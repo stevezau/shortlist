@@ -5,6 +5,7 @@ from __future__ import annotations
 from loguru import logger
 
 from shortlist.engine.curator.base import (
+    CuratorError,
     ThreadLocalTokenCounts,
     build_web_prompt,
     parse_web_titles,
@@ -26,6 +27,9 @@ from shortlist.engine.web_guidance import Guidance
 # model id is a dated bug waiting for Google's retirement schedule; `gemini-flash-latest` is
 # maintained by Google and cannot rot the same way. (`gemini-2.5-flash-lite` is equally dead.)
 DEFAULT_MODEL = "gemini-flash-latest"
+
+# The provider's own API. A bounded run is pinned to it, and the server names it as the destination to approve.
+BASE_URL = "https://generativelanguage.googleapis.com"
 
 # Gemini's schema dialect is NOT JSON Schema: a union type like {"type": ["integer", "null"]} is
 # rejected by google-genai's own validator before the request is even sent. Single type, plus
@@ -71,7 +75,7 @@ class GoogleCurator(ThreadLocalTokenCounts):
         except ImportError as e:
             raise ImportError("Google provider needs `pip install shortlist[google]`") from e
         if provider_controls is not None and base_url is None:
-            base_url = "https://generativelanguage.googleapis.com"
+            base_url = BASE_URL
         # google-genai's HttpOptions.timeout is in MILLISECONDS; without this the constructor's
         # timeout was silently dropped, so a stalled Gemini call was bounded only by the SDK default.
         #
@@ -105,7 +109,7 @@ class GoogleCurator(ThreadLocalTokenCounts):
             },
         )
         self._provider_controls = provider_controls
-        self._destination = (base_url or "https://generativelanguage.googleapis.com").rstrip("/")
+        self._destination = (base_url or BASE_URL).rstrip("/")
         self._model = model
         # Whether this model takes a response schema alongside grounding. Gemini 3 does; 2.5 does not.
         # The owner picks the model, so this is learned from the first call and then remembered — a
@@ -154,11 +158,13 @@ class GoogleCurator(ThreadLocalTokenCounts):
         year-anchored prompt (see ``base._WEB``) it returns **12 of 12 from 2024 or later**,
         overlapping the titles the searching control found. Its training data is simply recent
         enough. So this logs at INFO, not WARNING: the one real cost is that it cannot refresh
-        itself as its cutoff recedes, where Claude and GPT can. Degrades to an empty list on any
-        provider error.
+        itself as its cutoff recedes, where Claude and GPT can.
 
         ``guidance`` is the row's AI instructions (#138); None sends the built-in prompt. ``taste`` is the
         history text (#152); only a wide one changes the prompt.
+
+        Raises:
+            CuratorError: the provider call failed.
         """
         self._record_tokens()
         system, user = build_web_prompt(profile, seeds, k, guidance=guidance, taste=taste)
@@ -169,18 +175,18 @@ class GoogleCurator(ThreadLocalTokenCounts):
         except Exception as e:  # google-genai raises provider-specific exceptions
             if self._provider_controls is not None:
                 logger.warning("llm_web (google) failed ({})", type(e).__name__)
-                return []
+                raise CuratorError(type(e).__name__) from None
             # Type only, never the message — the google-genai error text carries the API key.
             # Already schema-less, or the failure says nothing about the schema: dropping it cannot help.
             if not self._schema_supported or _says_nothing_about_schema(e):
                 logger.warning("llm_web (google) failed ({})", type(e).__name__)
-                return []
+                raise CuratorError(type(e).__name__) from None
             logger.debug("llm_web (google) structured attempt failed ({}); retrying plain", type(e).__name__)
             try:
                 r = self._grounded_call(system, user, with_schema=False)
             except Exception as retry_error:
                 logger.warning("llm_web (google) failed ({})", type(retry_error).__name__)
-                return []
+                raise CuratorError(type(retry_error).__name__) from None
             # Gemini 3 takes a schema alongside grounding; 2.5 does not. Only a reply without it shows the
             # schema was the fault, and the owner picks the model, so that is then remembered.
             self._schema_supported = False
@@ -195,7 +201,7 @@ class GoogleCurator(ThreadLocalTokenCounts):
             logger.info(
                 "llm_web (google): Gemini answered from its own knowledge rather than searching. Its "
                 "picks are current today, but unlike Claude and GPT it will not refresh them by "
-                "searching — so they age with the model. Exa or SearXNG always reads live articles."
+                "searching — so they age with the model. Exa, SearXNG or Keenable always reads live articles."
             )
         return parse_web_titles(r.text or "", k)
 
@@ -260,7 +266,7 @@ class GoogleCurator(ThreadLocalTokenCounts):
         except Exception as e:
             # Type only — the google-genai error text carries the API key (`?key=AIza…`).
             logger.warning("complete (google) failed ({})", type(e).__name__)
-            return ""
+            raise CuratorError(type(e).__name__) from None
         usage = getattr(r, "usage_metadata", None)
         self._record_tokens(getattr(usage, "total_token_count", 0) or 0, _output_tokens(usage))
         return r.text or ""

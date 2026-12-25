@@ -11,7 +11,7 @@ import type { Collection, RowEffectiveness } from "@/lib/types";
 
 const MEDIA_PLURAL: Record<string, string> = { movie: "movies", show: "shows" };
 
-/** "40 movies · 40 shows", or "40 titles" when the copy is one kind; null when nothing is on record. */
+/** "40 movies and 40 shows", or "40 titles" when the copy is one kind; null when nothing is on record. */
 function sharedTitlesLabel(counts: Record<string, number> | null | undefined): string | null {
   const entries = Object.entries(counts ?? {}).filter(([, count]) => count > 0);
   if (entries.length === 0) return null;
@@ -19,7 +19,7 @@ function sharedTitlesLabel(counts: Record<string, number> | null | undefined): s
   return entries
     .sort(([a], [b]) => Object.keys(MEDIA_PLURAL).indexOf(a) - Object.keys(MEDIA_PLURAL).indexOf(b))
     .map(([type, count]) => `${count.toLocaleString()} ${MEDIA_PLURAL[type] ?? "titles"}`)
-    .join(" · ");
+    .join(" and ");
 }
 
 /** The row's record in one line: when it last built, what it delivered, and whether anyone watched. */
@@ -177,8 +177,7 @@ export function RowLiveStrip({
             state={historyState}
             shared={collection.build === "shared"}
             onRetry={onRetryHistory}
-          />
-          {" · "}
+          />{" "}
           <Link
             to={`/runs?row=${encodeURIComponent(collection.slug)}`}
             className="rounded-sm underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

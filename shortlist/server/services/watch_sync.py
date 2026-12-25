@@ -345,7 +345,7 @@ class WatchSync:
                 answers[str(section.key)] = e
         return answers
 
-    def prefill_history(self, ctx, profiles, run_id: int | None = None) -> None:
+    def prefill_history(self, ctx, profiles) -> None:
         """Top up the cache and hand each profile its watched set, so the engine reads none itself.
 
         Narrated, not silent: on a cold cache this is a complete per-user PMS read, so without a
@@ -398,7 +398,7 @@ class WatchSync:
         scheduled run is always scoped and this is the common case, not the rare one.
 
         Asks the ENGINE, through its public `builds_anything_for`. The rule is the engine's — audience,
-        mute and run scope — and reaching in for the private `_in_audience`/`_is_muted` to re-assemble
+        mute and run scope — and reaching in for `_is_muted` and `RowSpec.is_for` to re-assemble
         it here meant the server owned a copy of a rule it does not define.
 
         Fails OPEN: any context that cannot answer (a test double) is treated as in-scope, so the worst case

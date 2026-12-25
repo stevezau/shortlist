@@ -131,7 +131,7 @@ export function SeasonEditorDialog({
 
   const clash = nameClash(draft.name, catalogue.data ?? [], editing?.slug ?? null);
   const emojiError = emojiProblem(draft.emoji);
-  const problems = draftProblems(draft, { clash, ruleError });
+  const problems = draftProblems(draft, { clash, ruleError, media: row.media });
   const nameError = clash
     ? `There's already a season called “${clash}”.${
         target.kind === "preset" && target.preset.label !== draft.name.trim()
@@ -294,6 +294,7 @@ export function SeasonEditorDialog({
                 )}
               </div>
               <SeasonTagPicker
+                media={row.media}
                 tags={draft.tags}
                 onChange={(tags) => update({ tags })}
                 perTag={preview.data?.per_tag}
@@ -306,7 +307,7 @@ export function SeasonEditorDialog({
                 counting={counting}
                 media={row.media}
               />
-              <SeasonPicksPicker picks={draft.picks} onChange={(picks) => update({ picks })} />
+              <SeasonPicksPicker picks={draft.picks} onChange={(picks) => update({ picks })} media={row.media} />
               <SeasonGenreFields
                 genre={draft.genre}
                 onGenre={(genre) => update({ genre })}

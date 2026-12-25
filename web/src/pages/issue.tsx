@@ -23,13 +23,13 @@ import {
   Bug,
   Check,
   ChevronDown,
-  ClipboardCopy,
   MessagesSquare,
   RefreshCw,
   Search,
   X,
 } from "lucide-react";
 
+import { CopyButton } from "@/components/copy-button";
 import { DownloadButton } from "@/components/download-button";
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
@@ -40,9 +40,9 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, apiErrorMessage } from "@/lib/api";
 import { queryKeys, useVersion } from "@/lib/queries";
+import { scrollBehavior } from "@/lib/scroll-behavior";
 import { DISCUSSIONS_URL, newBugReportUrl } from "@/lib/support";
 import { verdictFor } from "@/lib/issue-verdicts";
-import { useCopy } from "@/lib/use-copy";
 import type {
   SupportHealth,
   SupportStatus,
@@ -68,6 +68,10 @@ interface CheckArgs {
   endpoint: string;
   section: string;
 }
+
+const SUPPORT_COPY_LABEL = "Copy for support";
+/** The failed copy's label where the text is on screen to select. */
+const SELECT_INSTEAD_LABEL = "Select the text and press Ctrl+C";
 
 interface Check {
   id: string;
@@ -356,15 +360,12 @@ export function IssuePage() {
   useEffect(() => {
     if (!scrollTo) return;
     // Deferred a frame: straight from the effect the just-committed panel is not laid out yet and the
-    // scroll does nothing. `matchMedia` and `scrollIntoView` are both missing in jsdom.
+    // scroll does nothing. `scrollIntoView` is missing in jsdom.
     const frame = requestAnimationFrame(() => {
-      const reduced =
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       // `start`, not `nearest`: nearest left the panel's input on the bottom edge of the viewport.
       document.getElementById(panelId(scrollTo.id))?.scrollIntoView?.({
         block: "start",
-        behavior: reduced ? "auto" : "smooth",
+        behavior: scrollBehavior(),
       });
     });
     return () => cancelAnimationFrame(frame);
@@ -592,44 +593,6 @@ function ModeBanner({
   );
 }
 
-/** Copies `text`; a function is only called on click, for text that has to be fetched first. */
-function CopyButton({
-  text,
-  label = "Copy for support",
-  copiedLabel = "Copied",
-  // The default suits text that is on screen to select.
-  failedLabel = "Select the text and press Ctrl+C",
-  size = "sm",
-}: {
-  text: string | (() => Promise<string>);
-  label?: string;
-  copiedLabel?: string;
-  failedLabel?: string;
-  size?: "sm" | "default";
-}) {
-  const { state, copy } = useCopy(2500);
-  return (
-    <Button
-      size={size}
-      variant="outline"
-      onClick={() => copy(typeof text === "function" ? text() : text)}
-    >
-      {state === "copied" ? (
-        <Check className="mr-2 h-4 w-4" aria-hidden="true" />
-      ) : (
-        <ClipboardCopy className="mr-2 h-4 w-4" aria-hidden="true" />
-      )}
-      <span aria-live="polite">
-        {state === "copied"
-          ? copiedLabel
-          : state === "error"
-            ? failedLabel
-            : label}
-      </span>
-    </Button>
-  );
-}
-
 /** A read that failed, boxed to sit where its panel would have. */
 function ErrorPanel({
   error,
@@ -825,7 +788,7 @@ function CheckPanel({ check }: { check: Check }) {
             />
           ) : null}
           {typeof data?.text === "string" ? (
-            <CopyButton text={data.text} />
+            <CopyButton text={data.text} label={SUPPORT_COPY_LABEL} failedLabel={SELECT_INSTEAD_LABEL} />
           ) : null}
         </div>
       </div>
@@ -973,6 +936,7 @@ function CheckPanel({ check }: { check: Check }) {
           <div>
             <CopyButton
               label="Copy this failure"
+              failedLabel={SELECT_INSTEAD_LABEL}
               text={`${check.label}\n${apiErrorMessage(result.error, "Couldn’t run that check. Try again.")}`}
             />
           </div>
@@ -1029,7 +993,7 @@ function HealthStrip() {
             onClick={() => void health.refetch()}
           />
           {health.data?.text ? (
-            <CopyButton text={health.data.text} failedLabel="Couldn’t copy" />
+            <CopyButton text={health.data.text} label={SUPPORT_COPY_LABEL} />
           ) : null}
         </div>
       </div>

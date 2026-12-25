@@ -31,10 +31,7 @@ function phaseTimings(entries: RunLogEntry[]) {
       const start = firstSeen.get(stage)!;
       const next = ordered[index + 1];
       const end = next ? firstSeen.get(next)! : null;
-      return {
-        stage,
-        ms: end === null ? null : Math.max(0, end - start),
-      };
+      return { stage, ms: end === null ? null : Math.max(0, end - start) };
     })
     .filter(
       (p) => !BOUNDARIES.includes(p.stage as (typeof BOUNDARIES)[number]),
@@ -91,7 +88,7 @@ export function RunPhaseTimeline({ entries }: { entries: RunLogEntry[] }) {
       {open && (
       <CardContent className="space-y-1.5">
         {phases.map(({ stage, ms }) => (
-          // Label and time share a line with the bar under them below `sm`, three columns above
+          // Label and duration share a line with the bar under them below `sm`, three columns above
           // it. The single row was `w-56` + `w-16` + two `gap-3` — 312px of fixed width in a card
           // that has about 224px to give on a 320px screen, so the bar collapsed to nothing and the
           // page scrolled sideways regardless.

@@ -8,6 +8,7 @@ from loguru import logger
 
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.curator.base import (
+    CuratorError,
     ThreadLocalTokenCounts,
     build_web_prompt,
     parse_web_titles,
@@ -42,6 +43,9 @@ from shortlist.engine.web_guidance import Guidance
 #
 # Undated on purpose (see the note on the Anthropic default).
 DEFAULT_MODEL = "gpt-6-luna"
+
+# The provider's own API. A bounded run is pinned to it, and the server names it as the destination to approve.
+BASE_URL = "https://api.openai.com/v1"
 
 # Web search on the gpt-6 family runs at effort "low", never "none". At "none" the model searches in a
 # loop (search, open a page, find in the page) and never stops to answer: gpt-6-luna made 24 search
@@ -118,7 +122,7 @@ class OpenAICurator(ThreadLocalTokenCounts):
         except ImportError as e:
             raise ImportError("OpenAI provider needs `pip install shortlist[openai]`") from e
         if provider_controls is not None and base_url is None:
-            base_url = "https://api.openai.com/v1"
+            base_url = BASE_URL
         # `base_url` points the same client at any server speaking the OpenAI API — llama.cpp,
         # LM Studio, vLLM, LocalAI, OpenRouter (issue #7). None keeps OpenAI's own endpoint.
         self._client = openai.OpenAI(
@@ -133,7 +137,7 @@ class OpenAICurator(ThreadLocalTokenCounts):
             ),
         )
         self._provider_controls = provider_controls
-        self._destination = (base_url or "https://api.openai.com/v1").rstrip("/")
+        self._destination = (base_url or BASE_URL).rstrip("/")
         self._model = model
         # Whether this model takes a response schema alongside web search. Measured true on
         # gpt-4o-mini and gpt-4.1-mini; assumed true until a call proves otherwise, then remembered
@@ -228,12 +232,13 @@ class OpenAICurator(ThreadLocalTokenCounts):
     ) -> list[dict]:
         """Propose up to k titles to watch next via the Responses API web-search tool (``llm_web``).
 
-        Returns ``[{title, year, media}]`` for the caller to resolve against TMDB. Degrades to an
-        empty list on a provider error; the source's own try/except in candidates.py is the backstop
-        for any other failure, so a run never fails here.
+        Returns ``[{title, year, media}]`` for the caller to resolve against TMDB.
 
         ``guidance`` is the row's AI instructions (#138); None sends the built-in prompt. ``taste`` is the
         history text (#152); only a wide one changes the prompt.
+
+        Raises:
+            CuratorError: the provider call failed.
         """
         import openai
 
@@ -244,17 +249,17 @@ class OpenAICurator(ThreadLocalTokenCounts):
         except openai.OpenAIError as e:
             if self._provider_controls is not None:
                 logger.warning("llm_web (openai) failed ({})", type(e).__name__)
-                return []
+                raise CuratorError(type(e).__name__) from None
             # Already schema-less, or the failure says nothing about the schema: dropping it cannot help.
             if not self._schema_supported or self._says_nothing_about_schema(e):
                 logger.warning("llm_web (openai): {}", describe_error(e))
-                return []
+                raise CuratorError(type(e).__name__) from None
             logger.debug("llm_web (openai) structured attempt failed ({}); retrying without a schema", type(e).__name__)
             try:
                 r = self._web_search_call(system, user, with_schema=False)
             except openai.OpenAIError as retry_error:
-                logger.warning("llm_web (openai): {}", retry_error)
-                return []
+                logger.warning("llm_web (openai): {}", describe_error(retry_error))
+                raise CuratorError(type(retry_error).__name__) from None
             # Only a reply without the schema shows the schema was the fault: a request rejected for its own
             # content fails both ways. A model that rejects it does so every time, so it is remembered.
             self._schema_supported = False
@@ -374,7 +379,7 @@ class OpenAICurator(ThreadLocalTokenCounts):
                 )
         except openai.OpenAIError as e:
             logger.warning("complete (openai): {}", describe_error(e))
-            return ""
+            raise CuratorError(type(e).__name__) from None
         usage = getattr(r, "usage", None)
         self._record_tokens(getattr(usage, "total_tokens", 0) or 0, getattr(usage, "completion_tokens", 0) or 0)
         return r.choices[0].message.content or ""

@@ -69,6 +69,7 @@ class FakeSnippetSearch:
         self._results = results
         self.name = name
         self.results_per_query = results_per_query
+        self.cache_identity = name
         self.queries: list[str] = []
         self.counts: list[int] = []
 
@@ -93,6 +94,7 @@ class FakeExtractingSearch:
         self._titles = titles
         self.name = name
         self.results_per_query = results_per_query
+        self.cache_identity = name
         self.queries: list[str] = []
         self.counts: list[int] = []
 
@@ -105,10 +107,18 @@ class FakeExtractingSearch:
         return self.search(query, num_results=num_results), _for_query(self._titles, query)
 
 
-class TextCurator:
-    """A curator with no native web search (like Ollama): only ``complete`` powers llm_web."""
+class FakeCurator:
+    """What the engine reads off any curator before and after a call, as a provider's curator declares it."""
 
+    name = "fake"
     supports_native_web_search = False
+    can_complete = True
+    last_tokens = 0
+    last_output_tokens = 0
+
+
+class TextCurator(FakeCurator):
+    """A curator with no native web search (like Ollama): only ``complete`` powers llm_web."""
 
     def __init__(self, reply: str = "[]"):
         self.reply = reply

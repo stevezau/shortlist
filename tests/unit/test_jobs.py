@@ -1244,6 +1244,8 @@ class TestSafeMode:
 
         assert wrote == []
         assert result["dry_run"] is True
+        assert result["restored"] == [42]
+        assert result["detail"] == "Would put 1 row(s) back for sarah"
 
     def test_hiding_a_paused_user_writes_nothing_but_still_reports_the_plan(self, app_sessions):
         """A preview has to say what WOULD change, or an operator cannot tell "nothing to do" from

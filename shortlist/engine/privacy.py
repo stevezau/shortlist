@@ -35,6 +35,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Protocol
 from urllib.parse import unquote
 
+import httpx
 from loguru import logger
 
 from shortlist.engine.clients.http_retry import describe_error
@@ -49,6 +50,7 @@ from shortlist.engine.models import (
     UserProfile,
     UserType,
     is_group_label,
+    is_shared_label,
 )
 
 if TYPE_CHECKING:
@@ -104,13 +106,13 @@ class FilterCondition:
         """The value list re-joined with exactly the separators it was parsed with."""
         if not self.values:
             return ""
-        seps = self._padded_seps()
+        seps = self.padded_seps()
         out = self.values[0]
         for value, sep in zip(self.values[1:], seps, strict=True):
             out += sep + value
         return out
 
-    def _padded_seps(self) -> tuple[str, ...]:
+    def padded_seps(self) -> tuple[str, ...]:
         """One separator per gap. A condition built by hand (or grown by a merge) carries fewer than
         it needs, so the last known separator is repeated — which keeps an appended label in the same
         encoding as the values already there rather than mixing the two."""
@@ -365,11 +367,6 @@ def is_ours(value: str, label_prefix: str) -> bool:
     return unquote(value).lower().startswith(f"{label_prefix}_".lower()) or is_group_label(value)
 
 
-def is_shared_label(value: str) -> bool:
-    """A shared row's label, however it was encoded or cased."""
-    return unquote(value).casefold().startswith(SHARED_LABEL_PREFIX.casefold())
-
-
 def _enforced_exclude_values(conditions: list[FilterCondition]) -> list[str]:
     """Every `label!=` value sitting where Plex applies it."""
     return [
@@ -441,7 +438,7 @@ def voids_owner_restriction(raw: str, label_prefix: str) -> bool:
 
 def _without_values(condition: FilterCondition, drop: Callable[[str], bool]) -> FilterCondition | None:
     """`condition` minus every value `drop` matches, keeping each survivor's separators; None if emptied."""
-    seps = condition._padded_seps()
+    seps = condition.padded_seps()
     kept = [(value, index) for index, value in enumerate(condition.values) if not drop(value)]
     if not kept:
         return None
@@ -498,7 +495,7 @@ def _place_excludes(conditions: list[FilterCondition], missing: list[str], value
     # single value it has none, and defaulting to a plain comma there put a `,` inside a filter written
     # entirely with `%2C` — so fall back to the encoding the rest of this filter uses, not to ours.
     # Existing gaps keep exactly the separators they were read with.
-    existing = cond._padded_seps()
+    existing = cond.padded_seps()
     fill = cond.value_seps[-1] if cond.value_seps else value_sep
     grown = cond.values + tuple(missing)
     conditions[target] = replace(cond, values=grown, value_seps=existing + (fill,) * (len(grown) - 1 - len(existing)))
@@ -748,7 +745,7 @@ def admit_own_rows(raw: str, own_label: str, *, show: bool, label_prefix: str = 
                 conditions.insert(group[-1] + 1, FilterCondition("label", "=", (own_label,), sep="|"))
                 continue
             cond = conditions[clause]
-            existing = cond._padded_seps()
+            existing = cond.padded_seps()
             fill = cond.value_seps[-1] if cond.value_seps else house_value_sep
             grown = (*cond.values, own_label)
             conditions[clause] = replace(
@@ -859,7 +856,13 @@ def plan_trim(
 
 
 class FilterWriteUnconfirmed(RuntimeError):
-    """A filter write raised and plex.tv could not be read back, so it may or may not be stored."""
+    """A filter write that may or may not be stored: it raised and plex.tv could not be read back, or plex.tv
+    never answered and does not show it yet. Carries the `diff` that was sent, which the caller records as an
+    attempted write (rule 10, and it is flushed with the rest)."""
+
+    def __init__(self, message: str, diff: Mapping[str, tuple[str, str]]) -> None:
+        super().__init__(message)
+        self.diff = dict(diff)
 
 
 def put_filters(plextv: PlexTvClient, account_id: int, diff: Mapping[str, tuple[str, str]]) -> None:
@@ -871,8 +874,9 @@ def put_filters(plextv: PlexTvClient, account_id: int, diff: Mapping[str, tuple[
 
     Raises:
         FilterWriteRefused: plex.tv answered 422; nothing was stored.
-        FilterWriteUnconfirmed: The write raised and the account could not be read back.
-        Exception: The write's own error, when plex.tv does not hold the new values.
+        FilterWriteUnconfirmed: The write raised and the account could not be read back, or it went unanswered
+            and plex.tv does not hold the new values yet.
+        Exception: The write's own error, when plex.tv answered it and does not hold the new values.
     """
     try:
         plextv.update_user_filters(account_id, {name: after for name, (_before, after) in diff.items()})
@@ -884,9 +888,15 @@ def put_filters(plextv: PlexTvClient, account_id: int, diff: Mapping[str, tuple[
         except Exception:
             raise FilterWriteUnconfirmed(
                 f"the filter write may or may not be stored: it raised {describe_error(e)}, "
-                "and plex.tv could not be read back"
+                "and plex.tv could not be read back",
+                diff,
             ) from e
         if not all(held.get(name, "") == after for name, (_before, after) in diff.items()):
+            if isinstance(e, httpx.TimeoutException):
+                # Sent and never answered: plex.tv may still store it after this read.
+                raise FilterWriteUnconfirmed(
+                    f"the filter write may or may not be stored: {describe_error(e)}", diff
+                ) from e
             raise
         logger.warning(
             "plex.tv account {}: the filter write raised ({}) but plex.tv holds it", account_id, type(e).__name__

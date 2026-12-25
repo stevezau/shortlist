@@ -6,7 +6,7 @@ import { AssistantPermissionFields, type AssistantAccessRole } from "@/component
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState, ErrorState } from "@/components/query-boundary";
-import { CopyButton } from "@/components/settings/copy-button";
+import { CopyButton } from "@/components/copy-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
@@ -37,7 +37,7 @@ function CredentialDialog({ value, expiresAt, onClose }: {
         <DialogDescription>It can’t be shown again.</DialogDescription>
         {value && <div className="space-y-3">
           <code className="block break-all rounded-md border bg-muted p-3 font-mono text-xs">{value}</code>
-          <CopyButton value={value} label="Copy credential" />
+          <CopyButton text={value} label="Copy credential" />
           {expiresAt && <p className="text-xs text-muted-foreground">Expires {formatDate(expiresAt)}.</p>}
         </div>}
         <DialogFooter><Button variant="outline" onClick={onClose}>I saved it</Button></DialogFooter>

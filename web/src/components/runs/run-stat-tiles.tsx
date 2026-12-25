@@ -12,13 +12,15 @@ import type { LucideIcon } from "lucide-react";
 
 import { StatusCell, StatusRow, StatusStrip } from "@/components/status-strip";
 import { Badge } from "@/components/ui/badge";
-import { formatDuration, runElapsedMs, runStatusLabel, people } from "@/lib/format";
+import { formatDuration, people, runElapsedMs, runStatusLabel } from "@/lib/format";
+import { sourceLabel } from "@/lib/pick-provenance";
 import { nameList, runPrivacyVerdict } from "@/lib/run-privacy";
 import { builtRowSlugs } from "@/lib/run-rows";
 import { tokenSteps } from "@/lib/run-format";
 import { runHealth } from "@/lib/run-status";
 import type { RunDetail } from "@/lib/types";
 import { clockTime } from "@/lib/when";
+import type { DisplayNameLookup } from "@/lib/user-names";
 
 /** A finished run's summary: one strip of facts read at a glance, rather than one dense text line. */
 
@@ -54,7 +56,7 @@ function requestHint(s: RunDetail["stats"]): string | undefined {
   return `rated all ${pool}, none cleared the rating limit`;
 }
 
-/** The AI tokens tooltip: the in/out split, the per-step breakdown, and whether cached tokens count. */
+/** The AI tokens tooltip: the in/out split and the per-step breakdown. */
 function tokenTitle(
   tokens: number,
   output: number | undefined,
@@ -68,10 +70,7 @@ function tokenTitle(
   const stepsText = steps.length > 0 ? `${steps.join(", ")}.` : "";
   // A run recorded before the split was measured has only the total, so the title says what it counts.
   const what = split || stepsText ? "" : "Input plus output tokens.";
-  // Anthropic's `input_tokens` excludes cache reads and writes (and Shortlist sets no cache_control);
-  // OpenAI's `total_tokens` and Gemini's `total_token_count` count cached input inside the prompt figure.
-  const cached = "Cached input counts for OpenAI and Gemini, not for Claude.";
-  return [what, split, stepsText, cached].filter(Boolean).join(" ");
+  return [what, split, stepsText].filter(Boolean).join(" ");
 }
 
 /** Facts as one line of sentences: "A. B. Details below". */
@@ -83,7 +82,7 @@ function percent(share: number): string {
   return `${Math.round(share * 100)}%`;
 }
 
-export function RunStatTiles({ run }: { run: RunDetail }) {
+export function RunStatTiles({ run, displayName }: { run: RunDetail; displayName: DisplayNameLookup }) {
   const s = run.stats;
   const elapsed = runElapsedMs(run.began_at, run.finished_at);
   const failed = s.users_error ?? 0;
@@ -109,6 +108,9 @@ export function RunStatTiles({ run }: { run: RunDetail }) {
   // Absent on a run recorded before the figure existed, null when the run did not use the AI search.
   const webAll = run.web_share?.all ?? null;
   const webPicked = run.web_share?.picked ?? null;
+  const failedSources = Object.entries(s.failed_sources ?? {})
+    .map(([source, count]) => `${sourceLabel(source)} for ${people(count)}`)
+    .join(", ");
   const showTokens = tokens > 0;
   const showExa = exa > 0 || exaCacheHits > 0;
   // Only a warning or a failure earns a dot in place of the icon: a green dot on every healthy
@@ -163,7 +165,7 @@ export function RunStatTiles({ run }: { run: RunDetail }) {
                   : undefined
           }
         />
-        <PrivacyCell run={run} />
+        <PrivacyCell run={run} displayName={displayName} />
         <StatusCell
           icon={Shuffle}
           label="Titles added / removed"
@@ -200,6 +202,7 @@ export function RunStatTiles({ run }: { run: RunDetail }) {
                 : requestHint(s)
           }
         />
+        {failedSources && <MetaFact warn label="Sources that failed:" value={failedSources} />}
         {webAll != null && (
           <MetaFact
             icon={Search}
@@ -316,14 +319,11 @@ function ResultCell({ run }: { run: RunDetail }) {
  * run did not record who it could not vouch for. Accounts it could not vouch for are named under the
  * count. A count built on a check nobody ran is the all-clear this cell must never print.
  */
-function PrivacyCell({ run }: { run: RunDetail }) {
+function PrivacyCell({ run, displayName }: { run: RunDetail; displayName: DisplayNameLookup }) {
   const verdict = runPrivacyVerdict(
     run.privacy,
     run.users.map((user) => user.username),
   );
-  const displayName = (username: string) =>
-    run.users.find((user) => user.username.toLowerCase() === username.toLowerCase())?.display_name ||
-    username;
   // The callout under the strip names the account and carries the fix link, so the tile only points
   // at it: the same warning said three times (tile, link, callout) read as three problems.
   const flaggedLink = (flagged: string[]) => (flagged.length > 0 && run.privacy ? "Details below" : null);

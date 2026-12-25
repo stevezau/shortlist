@@ -797,9 +797,9 @@ def failure_summary(error: BaseException) -> str:
     return f"{type(error).__name__}, HTTP {status}" if status else type(error).__name__
 
 
-def _is_transient_pms_error(error: BaseException) -> bool:
-    """Whether a plexapi exception is a server-side wobble worth repeating."""
-    return plex_status(error) in _PMS_SERVER_ERROR_STATUSES
+def is_pms_overload(error: BaseException) -> bool:
+    """Whether a PMS call failed on a timeout or a 5xx: a server-side wobble worth repeating."""
+    return isinstance(error, _PMS_TIMEOUTS) or plex_status(error) in _PMS_SERVER_ERROR_STATUSES
 
 
 # How many times `place_rows` will re-read the managed shelf and re-place whatever did not end
@@ -904,7 +904,7 @@ def retry_idempotent(
                 # already done the work. Asking again for a state that now holds is success.
                 logger.debug("{}: already applied on retry ({})", label, type(error).__name__)
                 return
-            if not isinstance(error, _PMS_TIMEOUTS) and not _is_transient_pms_error(error):
+            if not is_pms_overload(error):
                 raise
             if attempt == attempts - 1:
                 raise
@@ -948,7 +948,7 @@ def _remove_items(collection: Collection, items: list) -> None:
             collection.removeItems([item])
         except Exception as error:
             faltered.set()
-            if not isinstance(error, _PMS_TIMEOUTS) and not _is_transient_pms_error(error):
+            if not is_pms_overload(error):
                 logger.warning("{}: Plex refused a removal ({})", label, type(error).__name__)
                 raise
             logger.warning("{}: a removal failed ({}), finishing one at a time", label, type(error).__name__)
@@ -1661,8 +1661,7 @@ class PlexClient:
 
     def _smart_write(self, key: str, method: str):
         """Send the smart-row write at `key` with the HTTP `method` ("post" or "put") through the PMS session."""
-        session = self._server._session
-        return self._server.query(key, method=getattr(session, method))
+        return self._server.query(key, method=getattr(self._http, method))
 
     def create_smart_collection(self, section: LibrarySection, title: str, keys: list[int], sort: str) -> Collection:
         """Create a smart collection whose rule is the fixed id list ``keys``, sorted by Plex with ``sort``.
@@ -1799,7 +1798,7 @@ class PlexClient:
         )
         path = f"/library/sections/{section_key}/all?{query}"
         retry_idempotent(
-            lambda: self._server.query(path, method=self._server._session.put),
+            lambda: self._server.query(path, method=self._http.put),
             label=f"{'remove' if remove else 'add'} label {label!r} on {len(rating_keys)} collections",
         )
 
@@ -2279,11 +2278,11 @@ class PlexClient:
         """Revert a collection to Plex's own artwork after we set a custom poster (cosmetic, best-effort).
 
         Selects a Plex-provided poster from the collection's options (the first that isn't our upload) and
-        unlocks the field so Plex manages it again. A collection with no such poster is only unlocked. A
-        selection that still fails after the retries is logged and the field is unlocked anyway.
+        unlocks the field so Plex manages it again. A collection with no such poster is only unlocked. When the
+        selection fails, the field is left locked: our poster is still the one on it.
 
         Raises:
-            Exception: The unlock failed after the retries.
+            Exception: Reading or selecting the artwork, or the unlock, failed after the retries.
         """
 
         def _select_default() -> None:
@@ -2296,14 +2295,8 @@ class PlexClient:
             if default is not None:
                 collection.setPoster(default)
 
-        name = log_title(collection.title)
-        label = f"resetPoster {name!r}"
-        try:
-            retry_idempotent(_select_default, label=label)
-        except Exception as e:
-            logger.warning(
-                "{}: could not put Plex's own artwork back, so the custom poster may stay ({})", name, type(e).__name__
-            )
+        label = f"resetPoster {log_title(collection.title)!r}"
+        retry_idempotent(_select_default, label=label)
         retry_idempotent(collection.unlockPoster, label=label)  # hand thumb management back to Plex
 
     def edit_collection_fields(self, collection: Collection, fields: dict[str, str | None]) -> None:
@@ -2743,7 +2736,8 @@ class PlexClient:
         exception messages, and rule 9 says a token never reaches either. The caller sends it as a
         header instead.
         """
-        base = self._server._baseurl.rstrip("/")
+        # The query is cut off: plexapi appends the token there when its own config asks for secrets in URLs.
+        base = self._server.url("", includeToken=False).split("?", 1)[0]
         scheme = "wss" if base.startswith("https://") else "ws"
         return f"{scheme}://{base.split('://', 1)[1]}/:/websockets/notifications"
 
@@ -3359,8 +3353,8 @@ class PlexClient:
             tmdb_id=tmdb_id,
             year=int(year) if year else None,
             rating_key=int(el.get("ratingKey")) if el.get("ratingKey") else None,
-            # Episodes watched is the frequency signal for a show — a 50-episode binge weighs like 50
-            # movie plays (see WatchedItem.watch_count). Floor at 1: a show whose watched episodes were
+            # Episodes watched is how much of a show they watched, as play count is for a film: the taste
+            # profile reads it, a seed's weight (recency alone) does not. Floor at 1: a show whose watched episodes were
             # deleted reads 0 here, and is still one show they watched (issue #173). Its own `viewCount`
             # counts plays, not episodes, so it must not stand in for the episode count.
             watch_count=max(1, viewed_leaf_count),
