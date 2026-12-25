@@ -2519,11 +2519,11 @@ def drift(request: Request) -> dict:
         store = SettingsStore(session, state.secrets)
         ledger = session.query(Delivery).all()
         on_plex: list[dict] = []
-        # Collections that are ours by TITLE MARKER, whatever their label says. `list_owned_collections`
-        # matches on the label alone, so "the rows were deleted" and "we could not read their labels"
-        # both come back as zero and are indistinguishable — which is exactly the ambiguity a reporter
-        # hit (issue #76: `in ledger 14 / on Plex 0`). The marker is independent of the label, so the
-        # two counts disagreeing says which of the two happened.
+        # Collections that are ours by TITLE MARKER, whatever their label says. `on_plex` keeps the labelled
+        # ones alone: by label, "the rows were deleted" and "we could not read their labels" both come back as
+        # zero and are indistinguishable — which is exactly the ambiguity a reporter hit (issue #76:
+        # `in ledger 14 / on Plex 0`). The marker is independent of the label, so the two counts disagreeing
+        # says which of the two happened.
         marked = 0
         error = None
         try:
@@ -2531,7 +2531,7 @@ def drift(request: Request) -> dict:
             if plex is None:
                 error = "Plex isn't connected."
             else:
-                on_plex = plex.list_owned_collections()
+                on_plex = [row for row in plex.list_owned_collections() if row["label"]]
                 # `flags=False`: this only needs the count, and the surface flags cost a round-trip
                 # per collection — 91 of them on a real server, for a number nothing here reads.
                 marked = sum(1 for r in plex.owned_row_surfaces(flags=False) if r.get("marked"))
