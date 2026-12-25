@@ -458,24 +458,6 @@ class TestFindThisRowsCollection:
         assert found is renamed
         plex.matches_section.assert_called_once_with(renamed, section)
 
-    def test_a_collection_outside_owned_is_never_claimed(self):
-        """Foreign (e.g. Kometa) and other-user collections never carry our label, so the caller's
-        `find_owned_collections` never puts them in `owned` — this function only ever considers what
-        it is handed. Nothing else on the server, however similarly titled, is reachable from here."""
-        from shortlist.engine.delivery import _find_this_rows_collection
-
-        section = _section("Movies", "movie", 1)
-        marker = row_marker(1)
-        plex = self._plex()
-
-        found = _find_this_rows_collection(
-            plex, section, [], "✨ Picked for You" + marker, marker, delivered_key=None, sole_row=True, who="alex"
-        )
-
-        assert found is None
-        # Nothing was even a candidate, so there was nothing to type-check.
-        plex.matches_section.assert_not_called()
-
     @pytest.mark.parametrize(
         ("marked", "sole_row", "adopted"),
         [

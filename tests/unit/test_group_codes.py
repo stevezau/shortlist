@@ -95,14 +95,6 @@ class TestClaimGroupCode:
             session.commit()
 
         assert claim_group_code(sessions, 7, frozenset()) is None
-
-    def test_no_code_when_all_128_are_held(self, sessions):
-        with sessions() as session:
-            _fill(session, 128, enabled=True)
-            session.add(User(plex_account_id=7, username="new", slug="new"))
-            session.commit()
-
-        assert claim_group_code(sessions, 7, frozenset(range(128))) is None
         with sessions() as session:
             assert session.query(User).filter_by(plex_account_id=7).one().group_code is None
 

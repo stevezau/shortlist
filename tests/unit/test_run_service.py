@@ -409,12 +409,21 @@ class TestRunExecution:
             assert len(events) == 2
             assert any(e.level == "error" for e in events)
 
-    def test_a_failed_run_queues_the_external_alert(self, service, sessions):
+    @pytest.mark.parametrize(
+        ("succeeded", "bell_id"),
+        [(True, "run-partial"), (False, "run-failed")],
+        ids=["someone succeeded", "nobody succeeded"],
+    )
+    def test_a_run_with_failures_queues_the_external_alert(self, service, sessions, monkeypatch, succeeded, bell_id):
         """The wiring, driven through the real `RunService` rather than by calling the hook.
 
         The hook itself is covered in `test_notify_delivery.py`; what only this can show is that
         `_run_locked` actually calls it, on the path where the engine RETURNS a not-ok report.
         """
+        report = fake_report()
+        if not succeeded:
+            report.users = [user for user in report.users if user.status == "error"]
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: report)
         with sessions() as session:
             SettingsStore(session).set("notify.webhook.enabled", True)
 
@@ -424,7 +433,7 @@ class TestRunExecution:
             queued = session.query(Job).filter(Job.kind == "notify.send").all()
         assert len(queued) == 1
         # The payload is the bell's own alert for THIS run, not a message written twice.
-        assert queued[0].payload["item"]["id"] == f"run-failed-{run.id}"
+        assert queued[0].payload["item"]["id"] == f"{bell_id}-{run.id}"
 
     def test_a_run_that_crashes_queues_the_alert_too(self, service, sessions, monkeypatch):
         """The other path to `error`, and the one worth waking up for: the engine RAISED.
