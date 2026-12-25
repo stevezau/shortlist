@@ -48,7 +48,6 @@ from shortlist.engine.models import (
     HubAnchor,
     MediaType,
     OwnedRow,
-    RequestOutcome,
     RequestReport,
     RowSpec,
     RunReport,
@@ -211,6 +210,8 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
         owned_at_start,
         marked_at_start,
     )
+    # Set here as well as after the requests pass: a run that stops at the privacy read still ordered its rows.
+    report.mdblist_rate_limited = ctx.mdblist_quota_spent
     if users:
         _group_label_step(group_labels.backfill_group_labels, ctx, report)
     # Every watched read of the run is over — the server's pre-fill and any the engine made itself — so
@@ -281,6 +282,8 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
     if requests_on:
         emit(ctx, "Shortlist", "requesting", {"wanted": _distinct_wanted(demand)})
     _request_phase(ctx, requests_on, demand, report)
+    if report.requests is not None and report.requests.ratings_rate_limited:
+        report.mdblist_rate_limited = True
 
     report.finished_at = datetime.now(UTC)
     people = [u for u in report.users if u.slug in slugs]
@@ -2318,6 +2321,7 @@ def converge_phase(
                 logger.warning("converge: Plex stopped answering, so the pass ended early — next run retries")
                 break
         if failed:
+            report.converge_failures += failed
             logger.warning("converge: {} read(s) or write(s) failed — next run retries them", failed)
 
     try:
@@ -2325,6 +2329,7 @@ def converge_phase(
     except Exception:
         # Best-effort: the run's real work is already done and this only ever removes visibility, so a
         # PMS wobble here must not fail the run. Next run converges again.
+        report.converge_failures += 1
         logger.exception("converge: could not list the libraries — next run retries")
     if deleted:
         report.orphans_removed = sorted(deleted)
@@ -2799,9 +2804,7 @@ def _request_phase(ctx: EngineContext, requests_on: bool, demand: requests_mod.R
             # A wholesale request-pass failure (e.g. building a client) is a footnote, never a run
             # failure — every Plex write already completed above.
             logger.exception("request pass failed — rows are unaffected")
-            report.requests = RequestReport(
-                outcomes=[RequestOutcome(0, "request pass", MediaType.MOVIE, "error", describe_error(e))]
-            )
+            report.requests = RequestReport(error=describe_error(e))
 
 
 def _server_audience(processed: list[UserProfile], roster: dict, known_slugs: dict[int, str]) -> list[UserProfile]:

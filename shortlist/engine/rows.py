@@ -914,6 +914,7 @@ def _rated_by_source(picks: list[Pick], ctx: EngineContext) -> dict[tuple[int, M
             # Latched for the whole run: without this every remaining rating-ordered row for every user
             # asks again, for an answer that is discarded.
             ctx.mdblist_off_for_run = True
+            ctx.mdblist_quota_spent |= isinstance(e, MdbListRateLimitError)
             logger.warning("{}; ordering rows by TMDB score instead of {} for the rest of this run", e, source)
             return None
         except Exception as e:  # an order is cosmetic: this row goes by TMDB, and the run carries on

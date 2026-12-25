@@ -623,6 +623,8 @@ _SCOPES_WITH_THEIR_OWN_ALERT = ("job.failed",)
 def _error_in_words(session: Session, event: Event) -> str | None:
     """One sentence for the kinds of error no other alert describes, or None for any other."""
     message = event.message if isinstance(event.message, dict) else {}
+    if event.scope == "requests.failed":
+        return "The request pass failed, so nothing was sent to your download apps."
     if event.scope == "backup.restore_failed":
         return "Restoring a backup failed, so the previous database is still in use."
     if event.scope == "user.departed.refused":

@@ -219,6 +219,8 @@ class EngineContext:
     # Latched by row ordering once MDBList's quota is spent or it has stopped answering, so the rest of the run
     # orders on TMDB instead of asking again once per rating-ordered row PER USER.
     mdblist_off_for_run: bool = False
+    # Set when the reason was the daily quota rather than an outage: the owner is told about that one.
+    mdblist_quota_spent: bool = False
     # (user_slug, stage, counts, reason) -> None. `reason` explains a non-failing outcome (a
     # skipped user) in plain English; None for every stage that needs no explaining.
     progress: Callable[[str, str, dict, str | None], None] | None = None

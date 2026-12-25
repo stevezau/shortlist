@@ -301,6 +301,7 @@ class TestTheErrorCountSaysWhatTheNewestErrorWas:
         ("scope", "message", "expected"),
         [
             ("backup.restore_failed", {}, "Restoring a backup failed"),
+            ("requests.failed", {"detail": "RuntimeError"}, "The request pass failed"),
             ("user.departed.refused", {"half": "mark"}, "did not mark anyone as gone"),
             ("user.departed.refused", {"half": "disable"}, "did not switch anyone off"),
         ],

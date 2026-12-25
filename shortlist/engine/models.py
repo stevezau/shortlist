@@ -1401,6 +1401,8 @@ class RequestReport:
     # read picked:3/because:0 while the caps had in fact allocated picked:4/because:1.
     claimed_by_row: dict[str, int] = field(default_factory=dict)
     outcomes: list[RequestOutcome] = field(default_factory=list)
+    # Why the whole pass failed, redacted. Empty when it ran; a title that alone failed is in `outcomes`.
+    error: str = ""
     # Titles handed back for the server to persist as pending so the owner can approve them by hand:
     # those that cleared the base floors but not the auto-send bar (or overflowed max_per_run), PLUS
     # any auto-send that was attempted and ERRORED (each carries its `.detail` so the inbox shows why).
@@ -1891,6 +1893,8 @@ class RunReport:
     #   orphan_deletions: {"label", "title", "rating_key", "library_key", "library"}.
     converge_demotions: list[dict] = field(default_factory=list)
     orphan_deletions: list[dict] = field(default_factory=list)
+    # Reads and writes the converge pass could not finish: rows it may have left on a surface they should not hold.
+    converge_failures: int = 0
     # Share filters we changed, keyed by plex account id. Editing someone's Plex share permissions
     # is the most sensitive write Shortlist makes, and most of the accounts we write to are not in
     # any run's user list — so without this, "what changed on whose share at 03:31" would have no
@@ -1931,6 +1935,8 @@ class RunReport:
     # Sonarr/Radarr requests made (or, in dry-run, that would be made) for picks the library lacks.
     # None when the feature is off — distinct from an empty report (on, but nothing qualified).
     requests: RequestReport | None = None
+    # MDBList's daily quota ran out, ordering a row or gating requests, so TMDB's scores were used instead.
+    mdblist_rate_limited: bool = False
     # (tmdb_id, media_type) the delivery libraries now hold. Lets the server prune inbox candidates
     # that have since arrived on the server (bought/grabbed elsewhere) so they stop lingering.
     library_present: set[tuple[int, MediaType]] = field(default_factory=set)
