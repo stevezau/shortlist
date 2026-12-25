@@ -662,3 +662,19 @@ class TestPostersAreDrawnOutsideTheWriteLock:
 
         assert results == [b"image", b"image"]
         assert ai.render.call_count == 1
+
+
+class TestOpenAIImageRetries:
+    def test_a_stalled_image_request_is_retried_as_often_as_the_curators(self, monkeypatch):
+        import sys
+
+        from shortlist.engine.provider_calls import PROVIDER_MAX_RETRIES
+        from shortlist.server.services.poster_service import _OpenAIArtist
+
+        fake_openai = MagicMock()
+        fake_openai.OpenAI.return_value.images.generate.return_value = MagicMock(data=[])
+        monkeypatch.setitem(sys.modules, "openai", fake_openai)
+
+        _OpenAIArtist("sk-test").render(title="T", subtitle="", style="", engine="ai")
+
+        assert fake_openai.OpenAI.call_args.kwargs["max_retries"] == PROVIDER_MAX_RETRIES
