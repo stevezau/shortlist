@@ -522,7 +522,8 @@ def register_tools(server: MCPServer, state) -> None:
     @tool(
         "shortlist_plan_requests",
         "Prepare explicit request candidate decisions or a bounded acquisition send. "
-        "Reject, restore and archive are local inbox changes. Send fixes the configured destination and title body; "
+        "Reject, restore, archive and delete are local inbox changes: archive hides sent titles from the log, delete "
+        "removes titles not yet sent, which lifts a rejection. Send fixes the configured destination and title body; "
         "an outcome that cannot be confirmed is never sent again.",
         read_only=False,
         external=True,
