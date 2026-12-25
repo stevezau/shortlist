@@ -1,4 +1,4 @@
-import { Loader2, X } from "lucide-react";
+import { ChevronRight, Loader2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { DiffCard } from "@/components/rows/ai-diff-card";
@@ -137,7 +137,11 @@ function AdvancedPrompts({
   if (!capabilities.data?.ai) return null;
   return (
     <details className="group rounded-lg border bg-elevated">
-      <summary className="cursor-pointer list-none rounded-lg px-4 py-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-4 py-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          className="h-4 w-4 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none"
+          aria-hidden="true"
+        />
         Advanced: how the AI is instructed
       </summary>
       <div className="border-t p-4">
