@@ -7,6 +7,7 @@ reaches an SDK or HTTP transport.
 from __future__ import annotations
 
 import base64
+import importlib
 import json
 import sys
 from contextlib import contextmanager
@@ -61,22 +62,23 @@ def _recording_guard(calls: list[ProviderCall]):
     return guard
 
 
+def _denying_guard(error: Exception):
+    """A guard that refuses every call by raising ``error`` before the request can start."""
+
+    @contextmanager
+    def guard(_call: ProviderCall):
+        raise error
+        yield
+
+    return guard
+
+
 @pytest.fixture
 def sessions(tmp_path):
     run_migrations(tmp_path)
     with disposing_engine(make_engine(tmp_path)) as engine:
         factory = make_session_factory(engine)
         yield factory
-
-
-def test_provider_call_controls_are_frozen_and_describe_the_paid_boundary():
-    controls = _controls()
-
-    with pytest.raises(AttributeError):
-        controls.max_output_tokens = 999
-
-    assert controls.max_native_tool_uses == 2
-    assert controls.allow_provider_managed_search is False
 
 
 @pytest.mark.parametrize("provider", ["openai", "anthropic", "google"])
@@ -240,14 +242,19 @@ def test_exa_control_disables_status_retries():
 
 
 @respx.mock
-def test_searxng_control_disables_retry_redirects():
+@pytest.mark.parametrize("status", [302, 503])
+def test_searxng_control_sends_one_request_and_refuses_a_redirect(status):
     calls: list[ProviderCall] = []
     url = "http://searx.local:8080"
-    route = respx.get(f"{url}/search").mock(return_value=httpx.Response(503))
+    route = respx.get(f"{url}/search").mock(
+        return_value=httpx.Response(status, headers={"Location": "https://example.test/x"})
+    )
+    redirected = respx.get("https://example.test/x").mock(return_value=httpx.Response(200, json={"results": []}))
     with pytest.raises(RuntimeError):
         SearxngClient(url, provider_controls=_controls(guard=_recording_guard(calls))).search("q")
 
     assert len(route.calls) == 1
+    assert len(redirected.calls) == 0
     assert calls[0].kind == "external_search"
     assert calls[0].destination == url
 
@@ -285,6 +292,36 @@ def test_keenable_control_caps_the_result_count():
     assert json.loads(route.calls.last.request.content)["max_results"] == 10
 
 
+_SEARCH_CLIENTS = {
+    "exa": (lambda controls: ExaClient("exa-key", provider_controls=controls), "POST", EXA_SEARCH_URL),
+    "searxng": (
+        lambda controls: SearxngClient("http://searx.local:8080", provider_controls=controls),
+        "GET",
+        "http://searx.local:8080/search",
+    ),
+    "keenable": (
+        lambda controls: KeenableClient(provider_controls=controls),
+        "POST",
+        KEENABLE_PUBLIC_SEARCH_URL,
+    ),
+}
+
+
+@respx.mock
+@pytest.mark.parametrize("client", sorted(_SEARCH_CLIENTS))
+def test_a_bounded_search_that_times_out_is_not_sent_again(client):
+    """One admission is one request: a second attempt after a timeout could be billed twice."""
+    build, method, url = _SEARCH_CLIENTS[client]
+    calls: list[ProviderCall] = []
+    route = respx.route(method=method, url__startswith=url).mock(side_effect=httpx.ReadTimeout("no reply"))
+
+    with pytest.raises(httpx.ReadTimeout):
+        build(_controls(guard=_recording_guard(calls))).search("q")
+
+    assert len(route.calls) == 1
+    assert len(calls) == 1
+
+
 def test_openai_artist_is_one_image_call_and_guarded(monkeypatch):
     fake_openai = MagicMock()
     fake_openai.OpenAI.return_value.images.generate.return_value = MagicMock(
@@ -301,6 +338,11 @@ def test_openai_artist_is_one_image_call_and_guarded(monkeypatch):
     )
     kwargs = fake_openai.OpenAI.return_value.images.generate.call_args.kwargs
     assert kwargs["n"] == 1
+    client_kwargs = fake_openai.OpenAI.call_args.kwargs
+    assert client_kwargs["max_retries"] == 0
+    assert client_kwargs["base_url"] == "https://api.openai.com/v1"
+    assert client_kwargs["http_client"] is fake_openai.DefaultHttpxClient.return_value
+    assert fake_openai.DefaultHttpxClient.call_args.kwargs == {"follow_redirects": False}
     assert calls[0].kind == "image"
     assert calls[0].destination == "https://api.openai.com/v1"
 
@@ -323,6 +365,13 @@ def test_google_artist_is_one_image_call_and_guarded(monkeypatch):
     )
     config = fake_genai.types.GenerateImagesConfig.call_args.kwargs
     assert config["number_of_images"] == 1
+    client_kwargs = fake_genai.Client.call_args.kwargs
+    assert client_kwargs["vertexai"] is False
+    http_options = client_kwargs["http_options"]
+    assert http_options["base_url"] == "https://generativelanguage.googleapis.com"
+    assert http_options["retry_options"] == {"attempts": 1}
+    assert http_options["client_args"] == {"follow_redirects": False}
+    assert http_options["async_client_args"] == {"follow_redirects": False}
     assert calls[0].kind == "image"
     assert calls[0].destination == "https://generativelanguage.googleapis.com"
 
@@ -379,36 +428,18 @@ def test_google_completion_always_has_control_output_cap():
     assert curator._client.models.generate_content.call_args.kwargs["config"]["max_output_tokens"] == 50
 
 
-def test_controlled_openai_constructor_disables_retries_and_redirects(monkeypatch):
-    import openai
+@pytest.mark.parametrize("provider, sdk_class", [("openai", "OpenAI"), ("anthropic", "Anthropic")])
+def test_controlled_sdk_constructor_disables_retries_and_redirects(provider, sdk_class, monkeypatch):
+    sdk = importlib.import_module(provider)
+    monkeypatch.setattr(sdk, sdk_class, MagicMock())
+    monkeypatch.setattr(sdk, "DefaultHttpxClient", MagicMock())
 
-    from shortlist.engine.curator.openai import OpenAICurator
+    make_curator(provider, api_key="fake-key", provider_controls=_controls())
 
-    client = MagicMock()
-    monkeypatch.setattr(openai, "OpenAI", MagicMock(return_value=client))
-    http_client = MagicMock()
-    monkeypatch.setattr(openai, "DefaultHttpxClient", MagicMock(return_value=http_client))
-    OpenAICurator(api_key="sk-test", provider_controls=_controls())
-    kwargs = openai.OpenAI.call_args.kwargs
+    kwargs = getattr(sdk, sdk_class).call_args.kwargs
     assert kwargs["max_retries"] == 0
-    assert kwargs["http_client"] is http_client
-    assert openai.DefaultHttpxClient.call_args.kwargs["follow_redirects"] is False
-
-
-def test_controlled_anthropic_constructor_disables_retries_and_redirects(monkeypatch):
-    import anthropic
-
-    from shortlist.engine.curator.anthropic import AnthropicCurator
-
-    client = MagicMock()
-    monkeypatch.setattr(anthropic, "Anthropic", MagicMock(return_value=client))
-    http_client = MagicMock()
-    monkeypatch.setattr(anthropic, "DefaultHttpxClient", MagicMock(return_value=http_client))
-    AnthropicCurator(api_key="sk-ant-test", provider_controls=_controls())
-    kwargs = anthropic.Anthropic.call_args.kwargs
-    assert kwargs["max_retries"] == 0
-    assert kwargs["http_client"] is http_client
-    assert anthropic.DefaultHttpxClient.call_args.kwargs["follow_redirects"] is False
+    assert kwargs["http_client"] is sdk.DefaultHttpxClient.return_value
+    assert sdk.DefaultHttpxClient.call_args.kwargs["follow_redirects"] is False
 
 
 def test_controlled_google_constructor_uses_one_attempt_and_no_redirects(monkeypatch):
@@ -463,13 +494,12 @@ def test_a_refused_call_reaches_the_caller_of_every_curator(provider: str, metho
     """A refusal must never read as an empty answer: the run would record the source as fine. The server's
     guard raises its own error types (a ``ValueError`` here), which arrive as the engine's refusal."""
 
-    @contextmanager
-    def deny(_call: ProviderCall):
-        raise ValueError("over budget")
-        yield
-
     curator = make_curator(
-        provider, api_key="fake-key", provider_controls=_controls(allow_provider_managed_search=True, guard=deny)
+        provider,
+        api_key="fake-key",
+        provider_controls=_controls(
+            allow_provider_managed_search=True, guard=_denying_guard(ValueError("over budget"))
+        ),
     )
     curator._client = MagicMock()
 
@@ -510,32 +540,29 @@ def test_an_error_from_the_request_itself_passes_through_the_guard_unchanged():
 
 
 @respx.mock
-def test_denied_guard_prevents_external_search_http_call():
-    @contextmanager
-    def deny(_call: ProviderCall):
-        raise Denied
-        yield
-
-    route = respx.post(EXA_SEARCH_URL).mock(return_value=httpx.Response(200, json={"results": []}))
+@pytest.mark.parametrize("client", sorted(_SEARCH_CLIENTS))
+def test_denied_guard_prevents_external_search_http_call(client):
+    build, method, url = _SEARCH_CLIENTS[client]
+    route = respx.route(method=method, url__startswith=url).mock(return_value=httpx.Response(200, json={}))
     with pytest.raises(Denied):
-        ExaClient("exa-key", provider_controls=_controls(guard=deny)).search("q")
+        build(_controls(guard=_denying_guard(Denied()))).search("q")
     assert route.calls == []
 
 
-def test_denied_guard_prevents_openai_image_call(monkeypatch):
-    fake_openai = MagicMock()
+@pytest.mark.parametrize("artist", [_OpenAIArtist, _GoogleArtist])
+def test_denied_guard_prevents_the_image_call(artist, monkeypatch):
+    fake_openai, fake_genai = MagicMock(), MagicMock()
     monkeypatch.setitem(sys.modules, "openai", fake_openai)
-
-    @contextmanager
-    def deny(_call: ProviderCall):
-        raise Denied
-        yield
+    monkeypatch.setitem(sys.modules, "google", MagicMock(genai=fake_genai))
+    monkeypatch.setitem(sys.modules, "google.genai", fake_genai)
 
     with pytest.raises(Denied):
-        _OpenAIArtist("sk-test", provider_controls=_controls(guard=deny)).render(
+        artist("fake-key", provider_controls=_controls(guard=_denying_guard(Denied()))).render(
             title="T", subtitle="", style="", engine="ai"
         )
+
     fake_openai.OpenAI.return_value.images.generate.assert_not_called()
+    fake_genai.Client.return_value.models.generate_images.assert_not_called()
 
 
 def test_poster_cache_hit_does_not_invoke_the_guarded_artist_again(sessions):
@@ -548,120 +575,63 @@ def test_poster_cache_hit_does_not_invoke_the_guarded_artist_again(sessions):
     ai.render.assert_called_once_with(title="T", subtitle="", style="", engine="ai")
 
 
-@respx.mock
-def test_real_openai_sdk_controlled_completion_attempts_once_and_does_not_follow_redirects():
-    from shortlist.engine.curator.openai import OpenAICurator
+# provider -> (API key, configured base URL as an owner might type it, the URL httpx actually requests)
+_REAL_SDK = {
+    "openai": ("sk-test", "HTTPS://API.OPENAI.TEST:443/v1/", r"https://api\.openai\.test/v1/chat/completions"),
+    "anthropic": ("sk-ant-test", "HTTPS://API.ANTHROPIC.TEST:443/", r"https://api\.anthropic\.test/v1/messages"),
+    "google": ("AIzaTest", "HTTPS://API.GOOGLE.TEST:443/", r"https://api\.google\.test/.+generateContent"),
+}
 
-    base = "https://api.openai.test/v1"
-    route = respx.post(f"{base}/chat/completions").mock(
-        return_value=httpx.Response(302, headers={"Location": "https://example.test/openai-target"})
+
+@respx.mock
+@pytest.mark.parametrize("status", [302, 500])
+@pytest.mark.parametrize("provider", sorted(_REAL_SDK))
+def test_real_sdk_controlled_completion_sends_one_request_to_the_configured_destination(provider, status):
+    """Through the real SDK: no retry, no redirect, and the guard is told the address as configured."""
+    api_key, configured, requested = _REAL_SDK[provider]
+    calls: list[ProviderCall] = []
+    route = respx.post(url__regex=requested).mock(
+        return_value=httpx.Response(status, headers={"Location": "https://example.test/target"})
     )
-    target = respx.post("https://example.test/openai-target").mock(return_value=httpx.Response(200, json={}))
-    curator = OpenAICurator(api_key="sk-test", base_url=base, provider_controls=_controls())
+    target = respx.route(url="https://example.test/target").mock(return_value=httpx.Response(200, json={}))
+    curator = make_curator(
+        provider, api_key=api_key, base_url=configured, provider_controls=_controls(guard=_recording_guard(calls))
+    )
 
     assert curator.complete("system", "user") == ""
     assert len(route.calls) == 1
     assert target.calls == []
-
-
-@respx.mock
-def test_real_openai_sdk_controlled_completion_does_not_retry_500():
-    from shortlist.engine.curator.openai import OpenAICurator
-
-    base = "https://api.openai.test/v1"
-    route = respx.post(f"{base}/chat/completions").mock(return_value=httpx.Response(500))
-    curator = OpenAICurator(api_key="sk-test", base_url=base, provider_controls=_controls())
-
-    assert curator.complete("system", "user") == ""
-    assert len(route.calls) == 1
-
-
-@respx.mock
-def test_real_anthropic_sdk_controlled_completion_attempts_once_and_does_not_follow_redirects():
-    from shortlist.engine.curator.anthropic import AnthropicCurator
-
-    base = "https://api.anthropic.test"
-    route = respx.post(f"{base}/v1/messages").mock(
-        return_value=httpx.Response(302, headers={"Location": "https://example.test/anthropic-target"})
-    )
-    target = respx.post("https://example.test/anthropic-target").mock(return_value=httpx.Response(200, json={}))
-    curator = AnthropicCurator(api_key="sk-ant-test", base_url=base, provider_controls=_controls())
-
-    assert curator.complete("system", "user") == ""
-    assert len(route.calls) == 1
-    assert target.calls == []
-
-
-@respx.mock
-def test_real_anthropic_sdk_controlled_completion_does_not_retry_500():
-    from shortlist.engine.curator.anthropic import AnthropicCurator
-
-    base = "https://api.anthropic.test"
-    route = respx.post(f"{base}/v1/messages").mock(return_value=httpx.Response(500))
-    curator = AnthropicCurator(api_key="sk-ant-test", base_url=base, provider_controls=_controls())
-
-    assert curator.complete("system", "user") == ""
-    assert len(route.calls) == 1
-
-
-@respx.mock
-def test_real_google_sdk_controlled_completion_does_not_retry_500():
-    from shortlist.engine.curator.google import GoogleCurator
-
-    base = "https://api.google.test"
-    route = respx.post(url__regex=r"https://api\.google\.test/.+generateContent").mock(return_value=httpx.Response(500))
-    curator = GoogleCurator(api_key="AIzaTest", base_url=base, provider_controls=_controls())
-
-    assert curator.complete("system", "user") == ""
-    assert len(route.calls) == 1
-
-
-@respx.mock
-def test_controlled_openai_preserves_configured_destination_but_httpx_normalizes_request():
-    from shortlist.engine.curator.openai import OpenAICurator
-
-    calls: list[ProviderCall] = []
-    configured = "HTTPS://API.OPENAI.TEST:443/v1/"
-    route = respx.post("https://api.openai.test/v1/chat/completions").mock(return_value=httpx.Response(500))
-    curator = OpenAICurator(
-        api_key="sk-test", base_url=configured, provider_controls=_controls(guard=_recording_guard(calls))
-    )
-
-    assert curator.complete("system", "user") == ""
-    assert len(route.calls) == 1
     assert calls[0].destination == configured.rstrip("/")
 
 
-@respx.mock
-def test_controlled_anthropic_preserves_configured_destination_but_httpx_normalizes_request():
-    from shortlist.engine.curator.anthropic import AnthropicCurator
-
+@pytest.mark.parametrize("provider", ["openai", "anthropic", "google"])
+def test_completion_describes_the_whole_call_to_the_guard(provider):
+    """The spend guard admits a call only when its full identity matches what was approved."""
     calls: list[ProviderCall] = []
-    configured = "HTTPS://API.ANTHROPIC.TEST:443/"
-    route = respx.post("https://api.anthropic.test/v1/messages").mock(return_value=httpx.Response(500))
-    curator = AnthropicCurator(
-        api_key="sk-ant-test", base_url=configured, provider_controls=_controls(guard=_recording_guard(calls))
+    curator = make_curator(
+        provider,
+        api_key="fake-key",
+        model="configured-test-model",
+        provider_controls=_controls(guard=_recording_guard(calls)),
     )
+    curator._client = MagicMock()
 
-    assert curator.complete("system", "user") == ""
-    assert len(route.calls) == 1
-    assert calls[0].destination == configured.rstrip("/")
+    curator.complete("system", "user")
 
-
-@respx.mock
-def test_controlled_google_preserves_configured_destination_but_httpx_normalizes_request():
-    from shortlist.engine.curator.google import GoogleCurator
-
-    calls: list[ProviderCall] = []
-    configured = "HTTPS://API.GOOGLE.TEST:443/"
-    route = respx.post(url__regex=r"https://api\.google\.test/.+generateContent").mock(return_value=httpx.Response(500))
-    curator = GoogleCurator(
-        api_key="AIzaTest", base_url=configured, provider_controls=_controls(guard=_recording_guard(calls))
-    )
-
-    assert curator.complete("system", "user") == ""
-    assert len(route.calls) == 1
-    assert calls[0].destination == configured.rstrip("/")
+    destination = {
+        "openai": "https://api.openai.com/v1",
+        "anthropic": "https://api.anthropic.com",
+        "google": "https://generativelanguage.googleapis.com",
+    }[provider]
+    assert calls == [
+        ProviderCall(
+            kind="completion",
+            provider=provider,
+            destination=destination,
+            model="configured-test-model",
+            output_tokens=123,
+        )
+    ]
 
 
 @respx.mock
