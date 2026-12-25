@@ -14,7 +14,7 @@ from loguru import logger
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session, sessionmaker
 
-from shortlist.engine.models import FilterSnapshot, UserType, dedupe_slug, slugify
+from shortlist.engine.models import SHARED_SLUG_PREFIX, FilterSnapshot, UserType, dedupe_slug, slugify
 from shortlist.server.db.models import CacheRow, RestrictionSnapshotRow, User
 
 
@@ -23,8 +23,15 @@ def unique_slug(session: Session, username: str) -> str:
     built from, so two Plex display names that slugify alike (a real possibility — Plex names are
     free text) must not collide: the second user would fail to save, and their share filter would
     then never be written.
+
+    A shared row is keyed `shared_<row slug>` in the run report, the stored labels and the delivery
+    ledger, beside people's slugs. So no person's slug starts with `shared_`: a "Shared Movies" would
+    otherwise take the key of the shared row "movies", and its report, picks and label with it.
     """
-    return dedupe_slug(slugify(username), lambda slug: session.query(User).filter_by(slug=slug).first() is not None)
+    base = slugify(username)
+    if base.startswith(f"{SHARED_SLUG_PREFIX}_"):
+        base = f"user_{base}"
+    return dedupe_slug(base, lambda slug: session.query(User).filter_by(slug=slug).first() is not None)
 
 
 class DbSnapshotStore:
