@@ -73,8 +73,8 @@ accounts with a problem first. Each account gets one verdict: "Sees it", "Rule s
 "Rule refused by Plex", "Left alone" or "Not checked". **Read again** in the page header re-reads
 plex.tv.
 
-The **Policy** panel holds **Disabled people see no rows at all**. It saves as you flip it and applies on the
-next run.
+The **Policy** panel holds **Disabled people see no rows at all**. It saves as you flip it and updates everyone's
+share filters straight away.
 
 <div class="preview-gallery">
   <figure><a href="{{ '/images/preview-privacy.webp' | relative_url }}"><img src="{{ '/images/preview-privacy.webp' | relative_url }}" alt="The Privacy page with its enforcement panel, a who-sees-what grid of Plex accounts and the Policy panel" loading="lazy"></a></figure>
