@@ -15,7 +15,8 @@ from shortlist.engine.models import MediaType, MissingTitle, RequestConfig
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests import STANDING_REFUSALS, Refusal
 from shortlist.engine.timestamps import as_utc
-from shortlist.server.db.models import Collection, Event, RequestCandidate, User
+from shortlist.server.db.models import Collection, RequestCandidate, User
+from shortlist.server.services.audit import add_audit
 
 MAX_ASSISTANT_REQUESTS = 25
 
@@ -115,7 +116,7 @@ def apply_request_action_in_session(session: Session, action: str, ids: list[int
         changed = clear_candidates(rows) + delete_candidates(session, rows)
     else:
         raise ValueError(f"unknown request action {action!r}")
-    session.add(Event(scope=f"requests.{action}", level="info", message={"ids": list(ids), "count": changed}))
+    add_audit(session, f"requests.{action}", "info", ids=list(ids), count=changed)
     session.flush()
     return {"action": action, "changed": changed, "candidate_ids": list(ids)}
 

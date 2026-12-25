@@ -333,6 +333,19 @@ def job_alert(event: str, job_id: int, label: str) -> dict:
     }
 
 
+def _unrun_job_alert(job_key: str, label: str, scheduled_for: str, *, kind: str, title: str, outcome: str) -> dict:
+    what = _missed_job_in_words({"name": label, "scheduled_for": scheduled_for})
+    return {
+        "id": f"{kind}-{re.sub(r'[^A-Za-z0-9]+', '-', f'{job_key}-{scheduled_for}')}",
+        "severity": "warning",
+        "title": f"{title}: {label}",
+        "body": f"{what} {outcome}",
+        "action_url": "/activity?tab=jobs",
+        "action_label": "Open Jobs",
+        "dismissable": True,
+    }
+
+
 def job_skipped_alert(job_key: str, label: str, scheduled_for: str) -> dict:
     """A scheduled job was skipped for starting too late (`job.skipped`). Webhook only.
 
@@ -346,16 +359,35 @@ def job_skipped_alert(job_key: str, label: str, scheduled_for: str) -> dict:
     Returns:
         A notification dict that names no account.
     """
-    what = _missed_job_in_words({"name": label, "scheduled_for": scheduled_for})
-    return {
-        "id": f"job-skipped-{re.sub(r'[^A-Za-z0-9]+', '-', f'{job_key}-{scheduled_for}')}",
-        "severity": "warning",
-        "title": f"Scheduled job skipped: {label}",
-        "body": f"{what} started too late, so it was skipped. Open Jobs to run it now.",
-        "action_url": "/activity?tab=jobs",
-        "action_label": "Open Jobs",
-        "dismissable": True,
-    }
+    return _unrun_job_alert(
+        job_key,
+        label,
+        scheduled_for,
+        kind="job-skipped",
+        title="Scheduled job skipped",
+        outcome="started too late, so it was skipped. Open Jobs to run it now.",
+    )
+
+
+def job_start_failed_alert(job_key: str, label: str, scheduled_for: str) -> dict:
+    """A scheduled run or job could not be started at all (`job.skipped`). Webhook only.
+
+    Args:
+        job_key: The scheduler's id for the job.
+        label: What to call the job.
+        scheduled_for: When it was due, ISO 8601.
+
+    Returns:
+        A notification dict that names no account.
+    """
+    return _unrun_job_alert(
+        job_key,
+        label,
+        scheduled_for,
+        kind="job-start-failed",
+        title="Scheduled job didn't start",
+        outcome="could not be started. Open the log to see why.",
+    )
 
 
 def exposed_accounts(session: Session) -> set[str]:

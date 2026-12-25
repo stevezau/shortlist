@@ -62,6 +62,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import plex_reachability, privacy_status
+from shortlist.server.services.audit import add_audit
 from shortlist.server.services.redaction import known_identifiers, redact_all, scrub_secrets
 from shortlist.server.services.run_persistence import live_pick_ids
 from shortlist.server.settings_store import SettingsStore
@@ -172,7 +173,7 @@ def enable(request: Request) -> dict:
     until = datetime.now(UTC) + timedelta(hours=_SUPPORT_HOURS)
     with request.app.state.sessions() as session:
         SettingsStore(session).set(ENABLED_UNTIL_KEY, until.isoformat())
-        session.add(Event(scope="support.enable", level="warning", message={"until": until.isoformat()}))
+        add_audit(session, "support.enable", "warning", until=until.isoformat())
         session.commit()
         return _status_payload(session)
 
@@ -182,7 +183,7 @@ def disable(request: Request) -> dict:
     """Switch support mode off immediately, without waiting for the expiry."""
     with request.app.state.sessions() as session:
         SettingsStore(session).set(ENABLED_UNTIL_KEY, "")
-        session.add(Event(scope="support.disable", level="info", message={"at": datetime.now(UTC).isoformat()}))
+        add_audit(session, "support.disable", "info")
         session.commit()
         return _status_payload(session)
 
@@ -222,7 +223,7 @@ def _audit(session, tool: str, detail: dict[str, Any]) -> None:
     """Record that a diagnostic ran. Support mode is a privileged surface, so "who looked at what,
     when" stays answerable the same way every write path is. Volume is bounded by the mode's own
     expiry, and the events table already has retention."""
-    session.add(Event(scope="support.read", level="info", message={"tool": tool, **detail}))
+    add_audit(session, "support.read", "info", tool=tool, **detail)
     session.commit()
 
 
