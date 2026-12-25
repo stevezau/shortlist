@@ -227,6 +227,21 @@ describe("RowRequestSettings", () => {
       expect(set).toHaveBeenLastCalledWith({ req_radarr_root_folder: "/data/Kids Movies" });
     });
 
+    it("says server default until a folder or profile is chosen, with the pickers open", async () => {
+      renderSection({}, films);
+      await userEvent.click(screen.getByLabelText(overrideName(/where films from this row land/)));
+      await screen.findByRole("option", { name: "HD-1080p" });
+      const badges = () => screen.queryAllByText("overridden here");
+
+      expect(folder()).toBeInTheDocument();
+      expect(badges()).toHaveLength(0);
+      await userEvent.selectOptions(profile(), "HD-1080p");
+      expect(badges()).toHaveLength(1);
+      await userEvent.selectOptions(profile(), "Same as Settings");
+      expect(badges()).toHaveLength(0);
+      expect(profile()).toHaveDisplayValue("Same as Settings");
+    });
+
     it("keeps the pickers on screen when the last choice goes back to the server's", async () => {
       const set = renderSection({ req_radarr_root_folder: "/data/Kids Movies" }, films);
       await screen.findByRole("option", { name: "/data/Kids Movies" });

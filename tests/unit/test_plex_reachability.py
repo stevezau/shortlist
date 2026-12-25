@@ -254,19 +254,13 @@ def test_a_swallowed_failure_is_logged_with_its_masked_message_and_where_it_was_
 
 def test_a_provider_failure_is_logged_without_its_message():
     """An AI SDK's message can carry a fragment of the key in a shape no redaction pattern knows."""
-    from loguru import logger
-
     from shortlist.server.services.plex_reachability import log_failure
 
-    lines: list[str] = []
-    sink = logger.add(lines.append, level="DEBUG", format="{message}")
-    try:
+    with captured_messages("DEBUG") as lines:
         try:
             raise RuntimeError("bad key: made-up-fragment")
         except RuntimeError as e:
             log_failure("could not ask", e, "WARNING", with_message=False)
-    finally:
-        logger.remove(sink)
 
     [line] = lines
     assert line.startswith("could not ask (RuntimeError at test_plex_reachability.py:")

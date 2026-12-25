@@ -25,6 +25,7 @@ from datetime import UTC, datetime, timedelta
 from typing import get_args
 
 from loguru import logger
+from sqlalchemy import update
 from sqlalchemy.orm import Session, sessionmaker
 
 import shortlist
@@ -511,12 +512,19 @@ class RunService:
         if force_dry_run() and not dry_run:
             logger.warning("SHORTLIST_DRY_RUN is set — forcing this {} run to dry-run (no Plex writes)", trigger)
             dry_run = True
-        with self._sessions() as session:
-            run = self.queue_run_in_session(
-                session, trigger=trigger, dry_run=dry_run, user_ids=user_ids, collection_ids=collection_ids
-            )
-            session.commit()
-            run_id = run.id
+
+        def save() -> int:
+            with self._sessions() as session:
+                run = self.queue_run_in_session(
+                    session, trigger=trigger, dry_run=dry_run, user_ids=user_ids, collection_ids=collection_ids
+                )
+                session.commit()
+                return run.id
+
+        # Off the loop: the commit can wait on a locked database.
+        run_id = await asyncio.to_thread(save)
+        if self._closing:
+            return run_id  # left queued, so the next boot reaps and resumes it
         self._cancels[run_id] = threading.Event()  # armed here so /cancel works the instant it's queued
         task = asyncio.create_task(self._execute(run_id, dry_run, user_ids, collection_ids))
         self._tasks.add(task)
@@ -584,9 +592,8 @@ class RunService:
             if cancel is not None and cancel.is_set():
                 try:
                     with self._sessions() as session:
-                        run = session.get(Run, run_id)
-                        if run is not None and run.status != "aborted":
-                            self._abort_unstarted(session, run)
+                        if self._abort_unstarted(session, run_id):
+                            self._announce_aborted(run_id)
                             logger.info("run {} was cancelled before it started — nothing was built", run_id)
                 finally:
                     # The SAME cleanup the main path's `finally` does, and it is not optional here.
@@ -596,7 +603,6 @@ class RunService:
                     self._cancels.pop(run_id, None)
                     self.flush_run_log(run_id)
                 return
-            self._bus.publish("run.progress", {"run_id": run_id, "status": "running"})
             log_sink: Callable[[dict], None] | None = None
             trigger = ""
             assistant_run = False
@@ -608,6 +614,9 @@ class RunService:
                 # AND runs the finally that frees the cancel Event — never leaves a run stuck "running".
                 with self._sessions() as session:
                     pending = session.get(Run, run_id)
+                    # A cancel writes from a worker thread, so it can land before this run's flag is armed.
+                    if pending.status == "aborted":
+                        return
                     trigger = pending.trigger
                     assistant_run = trigger == "assistant"
                     if assistant_run and (pending.status == "aborted" or pending.stats.get("cancel_requested")):
@@ -617,7 +626,9 @@ class RunService:
 
                         validate_execution_in_session(session, self.state, pending)
                         assistant_authorized = True
-                self._mark_started(run_id)
+                if not self._mark_started(run_id):
+                    return
+                self._bus.publish("run.progress", {"run_id": run_id, "status": "running"})
                 notify.enqueue_run_started(self._sessions, run_id)
                 log_sink = self._new_run_log(run_id)
                 # The ONE-WRITER lock, held from the first read of people, rows and the delivery ledger to the
@@ -858,7 +869,7 @@ class RunService:
         """
         return bool(self._cancels)
 
-    def _mark_started(self, run_id: int) -> None:
+    def _mark_started(self, run_id: int) -> bool:
         """Mark a run as executing, and stamp WHEN — the moment the engine actually began.
 
         Its own method rather than two lines inside `_run_locked` because the two must not drift:
@@ -869,12 +880,14 @@ class RunService:
         cancel-while-queued fix, and a stamp left behind would read as "never ran" on every run.
         """
         with self._sessions() as session:
-            run = session.get(Run, run_id)
-            if run is None:
-                return
-            run.status = "running"
-            run.began_at = datetime.now(UTC)
+            # One statement, so a cancel that committed first is never overwritten.
+            started = session.execute(
+                update(Run)
+                .where(Run.id == run_id, Run.status != "aborted")
+                .values(status="running", began_at=datetime.now(UTC))
+            ).rowcount
             session.commit()
+        return bool(started)
 
     def signal_stop(self, run_id: int) -> bool:
         """Ask the run executing here to stop, without recording it as cancelled.
@@ -903,54 +916,103 @@ class RunService:
             True if the run is stopping or cancelled, False if it is neither queued nor executing here (already
             finished, or a stale id).
         """
+        signalled, answer = self._signal_cancel(run_id)
+        if answer is not None:
+            return answer
+        return self._announce_cancel(run_id, signalled, self._record_cancel(run_id, signalled))
+
+    async def cancel_run_off_loop(self, run_id: int) -> bool:
+        """`cancel_run` for a coroutine: the database write, which can wait on a locked database, runs in a
+        thread. The signal and the events stay on the loop."""
+        signalled, answer = self._signal_cancel(run_id)
+        if answer is not None:
+            return answer
+        status = await asyncio.to_thread(self._record_cancel, run_id, signalled)
+        return self._announce_cancel(run_id, signalled, status)
+
+    def _signal_cancel(self, run_id: int) -> tuple[bool, bool | None]:
+        """Set the run's cancel flag, before anything that can wait: the flag IS the cancellation of a running run.
+
+        Returns:
+            Whether the run is executing here, and the answer to give without writing anything, or None.
+        """
         event = self._cancels.get(run_id)
         if event is not None and event.is_set():
-            return True  # already stopping — pressing again is a no-op, and a no-op is not an error
-        # The flag first: it IS the cancellation of a running run, and the write below can wait on a locked database.
-        if not self.signal_stop(run_id):
-            # No flag: not handed off yet, so the database row is the only thing to cancel.
-            with self._sessions() as session:
-                run = session.get(Run, run_id)
-                if run is None or run.status != "queued":
-                    return False
-                self._cancel_queued(session, run)
-            return True
-        if run_id in self._settling:
+            return True, True  # already stopping — pressing again is a no-op, and a no-op is not an error
+        signalled = self.signal_stop(run_id)
+        if signalled and run_id in self._settling:
             # The engine has returned and the run is being saved. The flag is moot, and the save owns
             # `Run.stats` now: writing to it would race the save or outlive the run.
             logger.info("run {} cancel ignored — it is already finishing", run_id)
-            return True
-        # Recorded on the run so a reloaded page knows. Best-effort: the run's own thread is writing users and
-        # log lines, so a busy timeout here must not surface as a failed cancel.
+            return True, True
+        return signalled, None
+
+    def _record_cancel(self, run_id: int, signalled: bool) -> str | None:
+        """Write the cancellation to the run's row.
+
+        Returns:
+            "aborted" when this call finished a queued run, "running" when an executing run is stopping, and
+            None when there was nothing to record.
+
+        Raises:
+            Exception: The database would not take it and the run has no flag, so nothing was cancelled.
+        """
         try:
             with self._sessions() as session:
+                # The write lock first: the status read here is still the status when the write lands.
+                session.connection().exec_driver_sql("BEGIN IMMEDIATE")
                 run = session.get(Run, run_id)
-                if run is not None:
-                    # A queued run is not left to finish when its turn comes: it would wait on exactly what it
-                    # is queued behind. The flag stays set, so one already mid-start bails there too.
-                    if run.status == "queued":
-                        self._cancel_queued(session, run)
-                        return True
-                    run.stats = {**(run.stats or {}), "cancel_requested": True}
-                    session.commit()
+                if run is None or run.status not in {"queued", "running"}:
+                    return None
+                if run.status == "running" and (run_id not in self._cancels or run_id in self._settling):
+                    return None
+                run.stats = {**(run.stats or {}), "cancel_requested": True}
+                # A queued run is not left to finish when its turn comes: it would wait on exactly what it
+                # is queued behind. The flag stays set, so one already mid-start bails there too.
+                if run.status == "queued":
+                    session.flush()
+                    self._abort_unstarted(session, run_id)
+                    return "aborted"
+                session.commit()
+                return "running"
         except Exception as e:
+            if not signalled:
+                raise
+            # Best-effort for a signalled run: its own thread is writing users and log lines, so a busy
+            # timeout here must not surface as a failed cancel.
             log_failure(f"run {run_id}: cancel accepted but not recorded", e, "WARNING")
-        self._bus.publish("run.progress", {"run_id": run_id, "status": "cancelling"})
-        logger.info("run {} cancel requested", run_id)
-        return True
+            return "running"
 
-    def _cancel_queued(self, session: Session, run: Run) -> None:
-        run.stats = {**(run.stats or {}), "cancel_requested": True}
-        self._abort_unstarted(session, run)
-        logger.info("run {} cancelled while queued — it never started", run.id)
+    def _announce_cancel(self, run_id: int, signalled: bool, status: str | None) -> bool:
+        """Publish what `_record_cancel` did, and answer the caller."""
+        # A run handed off while the row was being written has a flag only now.
+        armed = self.signal_stop(run_id)
+        if status == "aborted":
+            self._announce_aborted(run_id)
+            logger.info("run {} cancelled while queued — it never started", run_id)
+            return True
+        if status == "running" and run_id not in self._settling:
+            self._bus.publish("run.progress", {"run_id": run_id, "status": "cancelling"})
+            logger.info("run {} cancel requested", run_id)
+        return signalled or (armed and status is not None)
 
-    def _abort_unstarted(self, session: Session, run: Run) -> None:
-        """Finish a run that was cancelled before anything was built, and announce it."""
-        run.status = "aborted"
-        run.finished_at = datetime.now(UTC)
+    def _abort_unstarted(self, session: Session, run_id: int) -> bool:
+        """Finish a queued run that was cancelled before anything was built.
+
+        Returns:
+            False when it was no longer queued: whoever finished it announces it.
+        """
+        aborted = session.execute(
+            update(Run)
+            .where(Run.id == run_id, Run.status == "queued")
+            .values(status="aborted", finished_at=datetime.now(UTC))
+        ).rowcount
         session.commit()
+        return bool(aborted)
+
+    def _announce_aborted(self, run_id: int) -> None:
         invalidate_report_cache()
-        self._bus.publish("run.finished", {"run_id": run.id, "status": "aborted"})
+        self._bus.publish("run.finished", {"run_id": run_id, "status": "aborted"})
 
     def _persist_interrupted(self, run_id: int, report: RunReport) -> None:
         """Save what a run cut short by shutdown did, leaving it for the next boot to reap and resume.

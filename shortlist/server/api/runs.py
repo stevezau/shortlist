@@ -595,6 +595,6 @@ async def cancel_run(run_id: int, request: Request) -> dict:
     Asking twice succeeds. A queued run is cancelled at once. Answers 409 only when the run is neither queued
     nor executing on this server.
     """
-    if not request.app.state.run_service.cancel_run(run_id):
+    if not await request.app.state.run_service.cancel_run_off_loop(run_id):
         raise HTTPException(status_code=409, detail="This run isn't currently running.")
     return {"cancelling": True}

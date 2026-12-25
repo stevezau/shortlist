@@ -53,8 +53,8 @@
 
 - q: What happens to my Plex settings if I uninstall?
   a: >-
-    Use Shortlist's in-app uninstall before removing the container. It previews restoring the saved
-    share filters and deleting Shortlist's collections, then reports any accounts it could not restore.
+    Use Shortlist's in-app uninstall before removing the container. It previews removing Shortlist's
+    entries from your share filters and deleting its collections, then reports any accounts it could not change.
     Deleting the Docker container alone does not clean up Plex. To preview a run, set
     `SHORTLIST_DRY_RUN=1`: it shows every change it would make and writes nothing.
 

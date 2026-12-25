@@ -33,7 +33,7 @@ from shortlist.server.db.models import (
     WatchEvent,
     WatchSession,
 )
-from shortlist.server.services import report_service, run_persistence
+from shortlist.server.services import pick_outcomes, report_service
 from shortlist.server.services.pick_outcomes import (
     FINISHED_PERCENT,
     UNWATCH_WITHDRAW_DAYS,
@@ -55,7 +55,7 @@ REPORTED_AT = NOW + timedelta(days=2)
 def _clocks(monkeypatch):
     """Both modules read the wall clock. Left real, every seeded credit ages out of the withdrawal
     cutoff and the report windows, and the properties hold over no data."""
-    freeze_clock(monkeypatch, run_persistence, NOW)
+    freeze_clock(monkeypatch, pick_outcomes, NOW)
     freeze_clock(monkeypatch, report_service, REPORTED_AT)
 
 

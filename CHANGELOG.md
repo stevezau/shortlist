@@ -46,6 +46,7 @@ All notable changes to this project are documented here. This project follows
 - One account with a share filter or label Shortlist can't handle no longer stops the run for everyone. A rule of yours that a Shortlist rule was switching off applies again.
 - Privacy warnings now stay until a run or privacy sync measures again, update after the half-hourly sync, and tell apart two accounts with the same name.
 - Copying watch history from an account with nothing watched no longer un-marks everything on your watching account. Undo now covers TV shows and checks that it worked.
+- A watch history copy is refused when Plex returns an incomplete list, so titles it left out are no longer un-marked on your watching account.
 - Watch history copies now keep the true date of each play, report and retry failed writes, and are refused onto an account that already has its own row.
 - Stopping the container during a database upgrade no longer leaves it half done, and a container that keeps failing to start no longer replaces your backups with copies of the current database.
 - Backups now keep the number you chose instead of cutting back to 10 (the copy made before an upgrade is also kept for 7 days), restoring a backup from a newer version is refused with your database kept.

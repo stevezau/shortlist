@@ -162,7 +162,7 @@ def _history_xml(*, account=1, when=HISTORY_WHEN, key="owner-completion", copies
     row = (
         f'<Video accountID="{account}" ratingKey="100" type="movie" viewedAt="{int(when.timestamp())}"{history_key} />'
     )
-    return f'<MediaContainer size="{copies}">{row * copies}</MediaContainer>'
+    return f'<MediaContainer size="{copies}" totalSize="{copies}">{row * copies}</MediaContainer>'
 
 
 def _history_rows(sessions, *, personal=True):

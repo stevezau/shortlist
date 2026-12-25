@@ -569,7 +569,12 @@ class TestRunsApi:
 
     def test_cancelling_a_live_run_answers_that_it_is_stopping(self, client: TestClient, monkeypatch):
         cancelled: list[int] = []
-        monkeypatch.setattr(client.app.state.run_service, "cancel_run", lambda run_id: cancelled.append(run_id) or True)
+
+        async def cancel(run_id: int) -> bool:
+            cancelled.append(run_id)
+            return True
+
+        monkeypatch.setattr(client.app.state.run_service, "cancel_run_off_loop", cancel)
 
         r = client.post("/api/runs/7/cancel")
 

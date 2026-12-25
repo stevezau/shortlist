@@ -6,11 +6,14 @@ import asyncio
 import threading
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import event as sa_event
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import sessionmaker
 
+from shortlist.server.api import runs as runs_api
 from shortlist.server.api.schemas_events import RunFinishedEvent, RunProgressEvent
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Job, Run, User
 from shortlist.server.services import run_service as run_service_mod
@@ -218,3 +221,88 @@ def test_the_sweep_leaves_runs_alone_while_shutting_down(service: RunService) ->
     service.request_stop()
 
     assert service.close_unrecorded_runs() == []
+
+
+def _request_for(service: RunService):
+    return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(run_service=service)))
+
+
+def test_starting_and_cancelling_a_run_commit_off_the_event_loop(service: RunService) -> None:
+    """A commit waits out SQLite's busy timeout when another writer holds the database."""
+    on_the_loop: list[bool] = []
+    engine = service._sessions.kw["bind"]
+
+    def note(_conn) -> None:
+        on_the_loop.append(threading.current_thread() is threading.main_thread())
+
+    async def scenario() -> None:
+        async with service._lock:  # holds the run back, so only the two requests write
+            sa_event.listen(engine, "commit", note)
+            try:
+                started = await runs_api.trigger_run(runs_api.RunRequest(), _request_for(service))
+                await runs_api.cancel_run(started["run_id"], _request_for(service))
+            finally:
+                sa_event.remove(engine, "commit", note)
+            service.request_stop()
+        await service.shutdown()
+
+    asyncio.run(scenario())
+
+    assert on_the_loop == [False, False]
+    assert [name for name, _data in service._bus.published] == ["run.finished"]
+
+
+@pytest.mark.parametrize("trigger", ["manual", "assistant"])
+def test_a_run_whose_row_is_already_cancelled_never_starts(service: RunService, trigger: str) -> None:
+    """A cancel writes from a worker thread, so it can land before the run's cancel flag is armed."""
+    run_id = _queued_run(service)
+    with service._sessions() as session:
+        run = session.get(Run, run_id)
+        run.status, run.trigger = "aborted", trigger
+        session.commit()
+    service._cancels[run_id] = threading.Event()
+
+    async def reach_the_lock() -> None:
+        await service._run_locked(run_id, False, None, None, asyncio.get_running_loop())
+
+    asyncio.run(reach_the_lock())
+
+    with service._sessions() as session:
+        assert session.get(Run, run_id).status == "aborted"
+    assert service._bus.published == []
+    assert not service.is_running()
+
+
+def test_marking_a_run_as_running_cannot_undo_a_cancel(service: RunService) -> None:
+    run_id = _queued_run(service)
+    with service._sessions() as session:
+        session.get(Run, run_id).status = "aborted"
+        session.commit()
+
+    assert service._mark_started(run_id) is False
+
+    with service._sessions() as session:
+        assert session.get(Run, run_id).status == "aborted"
+
+
+def test_a_run_saved_while_the_app_began_closing_is_left_queued(
+    service: RunService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    queue = service.queue_run_in_session
+
+    def queue_then_close(session, **kwargs):
+        run = queue(session, **kwargs)
+        service._closing = True
+        return run
+
+    monkeypatch.setattr(service, "queue_run_in_session", queue_then_close)
+
+    async def scenario() -> int:
+        return await service.start_run(trigger="manual", dry_run=False)
+
+    run_id = asyncio.run(scenario())
+
+    assert not service._tasks
+    assert not service.is_running()
+    with service._sessions() as session:
+        assert session.get(Run, run_id).status == "queued"

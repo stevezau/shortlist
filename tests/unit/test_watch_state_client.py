@@ -29,8 +29,10 @@ MOVIES_URL = "http://pms:32400/library/sections/1/all"
 SHOWS_URL = "http://pms:32400/library/sections/2/all"
 
 
-def container(*rows: str) -> str:
-    return f'<MediaContainer size="{len(rows)}">{"".join(rows)}</MediaContainer>'
+def container(*rows: str, total: int | None = None) -> str:
+    """One page. ``total`` is the library's ``totalSize``, the page's own rows when it holds them all."""
+    total = len(rows) if total is None else total
+    return f'<MediaContainer size="{len(rows)}" totalSize="{total}">{"".join(rows)}</MediaContainer>'
 
 
 MOVIE_WATCHED = (
@@ -183,8 +185,8 @@ class TestReadingWatchState:
         rows = [f'<Video ratingKey="{key}" type="movie" viewCount="1"/>' for key in (1, 2, 3)]
         watched = respx.get(MOVIES_URL, params__contains={"unwatched": "0"}).mock(
             side_effect=[
-                httpx.Response(200, text=container(*rows[:2])),
-                httpx.Response(200, text=container(*rows[2:])),
+                httpx.Response(200, text=container(*rows[:2], total=3)),
+                httpx.Response(200, text=container(*rows[2:], total=3)),
             ]
         )
         respx.get(MOVIES_URL, params__contains={"viewOffset>": "0"}).mock(
