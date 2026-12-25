@@ -31,9 +31,6 @@ function watch(patch: Partial<WatchItem> & { title: string }): WatchItem {
     media_type: "movie",
     watched_at: "2026-07-30T10:00:00Z",
     year: 2024,
-    season: null,
-    episode: null,
-    episode_title: null,
     ...patch,
   };
 }

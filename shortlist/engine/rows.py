@@ -349,19 +349,11 @@ def media_filter(items: list, media: str) -> list:
     return [item for item in items if item.media_type is kind]
 
 
-# How many episodes watched = the person is clearly watching this show, not discovering it. The
-# ``show_pct`` fraction alone is unreachable for a long RETURNING series: it keeps adding episodes, so
-# watched/total can stay under 80% however many episodes someone is deep. A per-show floor catches those:
-# someone far in has plainly seen it, not sampled it.
-#
-# So a show is finished at max(3, 15% of its episodes). From 4 episodes up that floor is below the usual
-# ``show_pct`` of 80%, so the floor decides; a show of 1 to 3 episodes needs all of them.
-#
-# The floor SCALES with series length rather than being flat. 3 episodes = "given it a real try" for a
-# limited series; but 3 of a 200-episode run is 1.5%, still plainly a discovery. ``_ENGAGED_FRACTION``
-# lifts the floor toward ~15% of length for long shows (200 eps -> 30) while ``_ENGAGED_EPISODES`` holds
-# the 3-episode minimum for short ones. The counts are Plex's own per-user ``viewedLeafCount`` (marks
-# included), so the floor needs no over-count to compensate for invisible marks.
+# How many episodes watched = the person is clearly watching this show, not discovering it: max(3, 15% of
+# its episodes), capped at all of them. The share of the whole is small on purpose, because a returning series
+# keeps adding episodes and someone far in has plainly seen it, not sampled it. The count SCALES with length:
+# 3 episodes of a limited series is a real try, 3 of a 200-episode run is still a discovery. The counts are
+# Plex's own per-user ``viewedLeafCount`` (marks included), so no over-count makes up for invisible marks.
 _ENGAGED_EPISODES = 3
 _ENGAGED_FRACTION = 0.15
 
@@ -374,26 +366,23 @@ def _engaged_floor(total: int) -> float:
 def watched_titles(
     watched_movies: set[int],
     watched_shows: Mapping[int, tuple[int, int | None]],
-    show_pct: float,
 ) -> set[tuple[int, MediaType]]:
     """The (tmdb_id, media_type) titles this person has already watched — the ones a watched-cap counts.
 
-    Every watched movie, plus every show they've clearly watched: the lower of ``show_pct`` of its
-    episodes and a length-scaled "engaged" floor of them (``_engaged_floor``). A returning series that
-    keeps airing never reaches the fraction, so the floor is what catches a person far in; scaling it
-    with length stops 3 episodes of a 200-episode run counting as finished. The fraction is the lower
-    of the two only for a series of 1 to 3 episodes, where it means every episode.
+    Every watched movie, plus every show they've clearly watched: a length-scaled "engaged" number of its
+    episodes (``_engaged_floor``), or all of them when it has fewer than that. A share of the whole would
+    never be reached by a returning series that keeps airing; scaling with length stops 3 episodes of a
+    200-episode run counting as finished.
 
     Args:
         watched_movies: tmdb_ids of watched movies (each is finished on its own).
         watched_shows: ``tmdb_id -> (viewed_leaf_count, leaf_count)`` — the user's own watched-episode
             count and the show's total, straight from Plex. A show whose total is unknown (None/0) is
             counted as watched rather than risk re-surfacing one they've worked through.
-        show_pct: The finished fraction (0..1).
     """
     finished: set[tuple[int, MediaType]] = {(tid, MediaType.MOVIE) for tid in watched_movies}
     for tid, (viewed, total) in watched_shows.items():
-        if not total or viewed >= min(total * show_pct, _engaged_floor(total)):
+        if not total or viewed >= min(total, _engaged_floor(total)):
             finished.add((tid, MediaType.SHOW))
     return finished
 
@@ -2465,7 +2454,7 @@ class RowPolicy:
                 # Plex libraries arrives here as two items with the same tmdb_id, and history is
                 # newest-first, so a plain assignment let the OLDER copy overwrite the newer: someone
                 # who finished all 28 episodes in one library but sampled three in another landed in
-                # the engine as 3 of 28, stayed under `watched_show_pct`, and got recommended a show
+                # the engine as 3 of 28, stayed under the finished bar, and got recommended a show
                 # they had finished (issue #111). Movies are unaffected — that side is a set.
                 progress = item.viewed_leaf_count or item.watch_count
                 seen = self.watched_shows.get(tid, (-1, None))[0]
@@ -2474,11 +2463,11 @@ class RowPolicy:
 
     def mark_finished_titles(self) -> None:
         """Derive the finished-title set from the breakdown, once. Must run before any pool is built."""
-        self.watched_titles |= watched_titles(self.watched_movies, self.watched_shows, self.cfg.watched_show_pct)
+        self.watched_titles |= watched_titles(self.watched_movies, self.watched_shows)
         if (discover := self.owner_discover()) is not None and discover.checked:
             # Kept apart from `watched_movies`/`watched_shows`: a Discover play is not history, so it
             # must seed nothing and count toward no rewatch or hit rate. It only keeps a title out.
-            self.watched_titles |= watched_titles(set(discover.movies), discover.shows, self.cfg.watched_show_pct)
+            self.watched_titles |= watched_titles(set(discover.movies), discover.shows)
             self.discover_started = frozenset(started_shows(discover.shows))
             self.report.trace["discover_watched"] = {
                 "checked": discover.checked,
@@ -4893,7 +4882,6 @@ def _shared_row(
 # not because it resembles anything the person watched. A row of four genuinely-similar titles is
 # worth more than ten where six are filler — and filler is what a beta user saw when a medical drama
 # produced The Sandman, Servant and Torchwood, each captioned "Because you watched The Pitt".
-# Sources with no ranking of their own sit at the neutral 1.0 and so are never filtered out here.
 MIN_FILLER_AFFINITY = 0.35
 #: The sources that measure how close a title is to the watch it came from. A title another source also vouches
 #: for (discover, Trakt, web search, a season, a theme) stays, whatever that measure says.

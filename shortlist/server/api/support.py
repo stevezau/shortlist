@@ -377,7 +377,7 @@ def _plex_client(store: SettingsStore):
 
 
 def _counts_as_watched(
-    viewed: int | None, total: int | None, media_type: str, show_pct: float, *, cap: float, rewatch: bool = False
+    viewed: int | None, total: int | None, media_type: str, *, cap: float, rewatch: bool = False
 ) -> bool:
     """Whether the row this title was delivered into treats it as already-watched.
 
@@ -404,7 +404,7 @@ def _counts_as_watched(
         # (`WatchedItem.only_played_earlier`, #173). Started, never finished — `RowPolicy.started`.
         return cap == 0 and not rewatch
     shows = {1: (viewed or 0, total)}
-    finished = watched_titles(set(), shows, show_pct)
+    finished = watched_titles(set(), shows)
     if cap == 0 and not rewatch:
         finished = finished | started_shows(shows)
     return (1, MediaType.SHOW) in finished
@@ -438,16 +438,14 @@ def _until(pick: PickRow) -> str:
     return f"run #{pick.run_id}" if pick.run_id else f"{pick.created_at:%d %b}"
 
 
-def _row_verdict(
-    watched: WatchedTitle | None, collection: Collection | None, global_pct: float, show_pct: float
-) -> dict:
+def _row_verdict(watched: WatchedTitle | None, collection: Collection | None, global_pct: float) -> dict:
     """Whether one row treats the title as watched, with the cap and rewatch rule it judged by."""
     cap, cap_from, rewatch = global_pct, "global", False
     if collection is not None:
         cap, cap_from = _effective_cap(collection, global_pct)
         rewatch = bool(collection.rewatch)
     counts = watched is not None and _counts_as_watched(
-        watched.viewed_leaf_count, watched.leaf_count, watched.media_type, show_pct, cap=cap, rewatch=rewatch
+        watched.viewed_leaf_count, watched.leaf_count, watched.media_type, cap=cap, rewatch=rewatch
     )
     return {"counts_as_watched": counts, "cap_pct": cap, "cap_source": cap_from, "rewatch": rewatch}
 
@@ -635,7 +633,6 @@ def title_lookup(request: Request, q: str = Query(min_length=1, max_length=MAX_S
     state = request.app.state
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
-        show_pct = EngineConfig.watched_show_pct
         global_pct = float(store.get("recommendations.watched_pct") or 0.0)
 
         # Capped, and the cap is reported. A one-character query against a deep watched cache would
@@ -705,7 +702,7 @@ def title_lookup(request: Request, q: str = Query(min_length=1, max_length=MAX_S
             # `_counts_as_watched`.
             delivered: list[dict] = []
             for p in current:
-                verdict = _row_verdict(w, collections.get(p.collection_slug), global_pct, show_pct)
+                verdict = _row_verdict(w, collections.get(p.collection_slug), global_pct)
                 # The pick is persisted again by every run that redelivers it, so `created_at` is the latest
                 # delivery. Watching a pick afterwards is the point of it: it leaves at the next run.
                 since = w is not None and as_utc(w.source_viewed_at or w.viewed_at) > as_utc(p.created_at)
@@ -723,7 +720,7 @@ def title_lookup(request: Request, q: str = Query(min_length=1, max_length=MAX_S
                 )
             # The row that breaks its rule speaks for the title, else the first one.
             shown = next((d for d in delivered if d["problem"]), delivered[0] if delivered else None)
-            judged = shown or _row_verdict(w, None, global_pct, show_pct)
+            judged = shown or _row_verdict(w, None, global_pct)
             last = max(found["picks"], key=lambda p: p.id) if found["picks"] and not current else None
             rows.append(
                 {

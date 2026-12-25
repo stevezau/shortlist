@@ -159,7 +159,7 @@ def _rows_on_plex(monkeypatch, slugs) -> None:
         "_plex_client",
         lambda _store: _fake(
             PlexClient,
-            owned_collections=lambda _prefix: owned,
+            owned_collections=lambda: owned,
             # Consulted only when NO labels came back, to tell "no rows exist" from "the rows lost
             # their labels" — an empty server has no marked collections either.
             owned_row_surfaces=lambda *_a, **_k: [
@@ -1817,7 +1817,7 @@ class TestSharingCountsLabelsNotClauses:
             support,
             "_plex_client",
             lambda _store: _fake(
-                PlexClient, owned_collections=lambda _prefix: owned, owned_row_surfaces=lambda flags=False: []
+                PlexClient, owned_collections=lambda: owned, owned_row_surfaces=lambda flags=False: []
             ),
         )
         _enable(client)
@@ -2068,7 +2068,7 @@ class TestSharingCountsLabelsNotClauses:
             "_plex_client",
             lambda _store: _fake(
                 PlexClient,
-                owned_collections=lambda _prefix: {},  # no LABELS came back...
+                owned_collections=lambda: {},  # no LABELS came back...
                 owned_row_surfaces=lambda *_a, **_k: [{"marked": True}, {"marked": True}],  # ...but rows are there
             ),
         )
@@ -2105,7 +2105,7 @@ class TestSharingCountsLabelsNotClauses:
             "_shared_popular": OwnedRow(label=f"{SHARED_LABEL_PREFIX}popular"),
         }
         monkeypatch.setattr(
-            support, "_plex_client", lambda _store: _fake(PlexClient, owned_collections=lambda _prefix: owned)
+            support, "_plex_client", lambda _store: _fake(PlexClient, owned_collections=lambda: owned)
         )
         with client.app.state.sessions() as session:
             existing = session.query(User).filter(User.slug == "mike").one_or_none()

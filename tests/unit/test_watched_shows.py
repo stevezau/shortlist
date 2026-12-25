@@ -16,73 +16,73 @@ from shortlist.engine.rows import RowPolicy, _engaged_floor, watched_titles
 
 class TestWatchedShowFilter:
     """The ``watched_titles`` function decides which shows count as "finished" (already watched) based
-    on episodes watched vs. total episodes. A show is finished when the user has watched either:
+    on episodes watched vs. total episodes: ``max(3, 15% of episodes)``, or all of them when there are fewer
+    than three (``_engaged_floor``). It grows with length: 3 episodes of a 200-episode run is still a
+    discovery."""
 
-    - >= ``show_pct`` of its episodes (default 0.8 = 80%), OR
-    - >= a length-scaled "engaged" floor (``_engaged_floor``): ``max(3, 15% of episodes)``.
-
-    The bar is ``min(total * show_pct, _engaged_floor(total))``. From 4 episodes up the floor is the lower
-    of the two, and it grows with length: 3 episodes of a 200-episode run is still a discovery. The
-    percentage is what lets a one- or two-episode series count as finished, since neither reaches 3."""
+    @pytest.mark.parametrize("total", range(1, 31))
+    def test_the_finished_bar_at_every_short_length(self, total):
+        """One to thirty episodes: the floor, or every episode of a show shorter than it."""
+        needed = min(total, max(3, total * 0.15))
+        finished = {v for v in range(total + 1) if (1, MediaType.SHOW) in watched_titles(set(), {1: (v, total)})}
+        assert finished == {v for v in range(total + 1) if v >= needed}
 
     def test_a_show_with_3_episodes_watched_of_a_short_series_is_finished(self):
         """3 episodes of a 6-episode limited series = past the pilot, given it a real try → finished.
         For a short show the engaged floor is still 3 (15% of 6 = 0.9, below the minimum)."""
-        finished = watched_titles(set(), {100: (3, 6)}, 0.8)
+        finished = watched_titles(set(), {100: (3, 6)})
         assert (100, MediaType.SHOW) in finished, "3 of 6 (>= floor 3) → finished"
 
     def test_a_few_episodes_of_a_long_series_is_not_finished(self):
         """The fix: 3 episodes of a 60-episode show is 5% — plainly still a discovery, NOT finished.
         The engaged floor scales to 15% of length (9 here), so a light sample no longer suppresses a
         long show the way the old flat-3 floor did."""
-        # bar = min(60*0.8=48, floor=max(3, 60*0.15=9)=9) = 9; 3 < 9 → still a fresh pick
-        finished = watched_titles(set(), {100: (3, 60)}, 0.8)
+        # bar = max(3, 60*0.15=9) = 9; 3 < 9 → still a fresh pick
+        finished = watched_titles(set(), {100: (3, 60)})
         assert (100, MediaType.SHOW) not in finished, "3 of 60 (< floor 9) → not finished"
 
     def test_a_long_series_watched_to_its_scaled_floor_is_finished(self):
         """Once past ~15% of a long run, the person is engaged, not discovering → finished."""
-        finished = watched_titles(set(), {100: (9, 60)}, 0.8)  # 9 = exactly the 15%-of-60 floor
+        finished = watched_titles(set(), {100: (9, 60)})  # 9 = exactly the 15%-of-60 floor
         assert (100, MediaType.SHOW) in finished, "9 of 60 (>= floor 9) → finished"
 
     def test_two_episodes_of_a_short_series_is_not_finished(self):
         """2 episodes = still sampling, below the floor-of-3 → not finished yet."""
-        finished = watched_titles(set(), {100: (2, 6)}, 0.8)
+        finished = watched_titles(set(), {100: (2, 6)})
         assert (100, MediaType.SHOW) not in finished, "2 < floor 3 → not finished"
 
-    def test_a_short_show_at_80_percent_is_finished(self):
-        """8 of 10 passes both bars: the percentage (8) and the lower floor (max(3, 1.5) = 3)."""
-        finished = watched_titles(set(), {200: (8, 10)}, 0.8)  # 8 of 10 = 80%
-        assert (200, MediaType.SHOW) in finished, "8/10 = 80% → finished"
+    def test_a_short_show_watched_most_of_the_way_is_finished(self):
+        """8 of 10 is well past the floor of max(3, 1.5) = 3."""
+        finished = watched_titles(set(), {200: (8, 10)})
+        assert (200, MediaType.SHOW) in finished, "8 of 10 >= floor 3 → finished"
 
-    def test_a_short_show_at_70_percent_is_finished_by_the_floor(self):
-        """7 of 10 = 70% (< 80%) but well past the floor of 3 → finished by the floor bar."""
-        # 7 >= min(10*0.8=8, floor=max(3, 1.5)=3) = 3 → finished
-        finished = watched_titles(set(), {200: (7, 10)}, 0.8)
+    def test_a_short_show_past_the_floor_is_finished(self):
+        """7 of 10 is well past the floor of 3 → finished."""
+        finished = watched_titles(set(), {200: (7, 10)})
         assert (200, MediaType.SHOW) in finished, "7 episodes >= floor 3 → finished"
 
     @pytest.mark.parametrize(("viewed", "total", "is_finished"), [(1, 1, True), (2, 2, True), (1, 2, False)])
     def test_a_one_or_two_episode_series_is_finished_once_all_of_it_is_watched(self, viewed, total, is_finished):
-        """Too short to reach the floor of 3, so only the percentage can finish one."""
-        finished = watched_titles(set(), {100: (viewed, total)}, 0.8)
+        """Too short to reach the floor of 3, so all of it is the bar."""
+        finished = watched_titles(set(), {100: (viewed, total)})
         assert ((100, MediaType.SHOW) in finished) is is_finished
 
-    def test_a_long_returning_series_never_hits_80_percent(self):
-        """Gold Rush on a large production server: 160 episodes of 226 = 71%, never hits 80%. The scaled floor
-        (15% of 226 ≈ 34) catches it — and 160 is well past that."""
-        # 160 >= min(226*0.8=180.8, floor=max(3, 226*0.15=33.9)=33.9) = 33.9 → finished
-        finished = watched_titles(set(), {300: (160, 226)}, 0.8)
+    def test_a_long_returning_series_is_finished_far_short_of_its_end(self):
+        """Gold Rush on a large production server: 160 episodes of 226 and still airing. The scaled floor
+        (15% of 226 ≈ 34) catches it."""
+        finished = watched_titles(set(), {300: (160, 226)})
         assert (300, MediaType.SHOW) in finished, "160 watched >> floor 34 → finished by the floor bar"
 
     def test_a_show_with_unknown_total_is_treated_as_finished(self):
         """If Plex reports episodes watched but no total (leafCount absent/0), treat it as finished to
         be conservative — better to skip a potential recommendation than to re-recommend something the
         user has already worked through."""
-        assert (400, MediaType.SHOW) in watched_titles(set(), {400: (5, None)}, 0.8)
-        assert (401, MediaType.SHOW) in watched_titles(set(), {401: (5, 0)}, 0.8)
+        assert (400, MediaType.SHOW) in watched_titles(set(), {400: (5, None)})
+        assert (401, MediaType.SHOW) in watched_titles(set(), {401: (5, 0)})
 
     def test_movies_are_always_finished(self):
         """Movies have no episode complexity — any watch = finished."""
-        finished = watched_titles({500, 600}, {}, 0.8)
+        finished = watched_titles({500, 600}, {})
         assert (500, MediaType.MOVIE) in finished
         assert (600, MediaType.MOVIE) in finished
 
@@ -126,7 +126,7 @@ class TestWhatAZeroPctRowExcludes:
         from shortlist.engine.rows import RowPolicy, watched_titles
 
         stub = object.__new__(RowPolicy)
-        stub.watched_titles = watched_titles(watched_movies, watched_shows, 0.8)
+        stub.watched_titles = watched_titles(watched_movies, watched_shows)
         stub.watched_shows = watched_shows
         stub.played_earlier = set()
         return stub.zero_pct_exclusions()
@@ -178,7 +178,7 @@ class TestBreakdownAcrossLibraryCopies:
         return RowPolicy(
             ctx=MagicMock(),
             user=MagicMock(history=history),
-            cfg=MagicMock(watched_show_pct=0.8),
+            cfg=MagicMock(),
             specs=[],
             library_index={},
             report=MagicMock(),
