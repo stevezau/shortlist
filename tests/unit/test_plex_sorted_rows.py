@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 from urllib.parse import unquote
 
 import pytest
+import requests
 
 from shortlist.engine.clients import plex_pms
 from shortlist.engine.clients.plex_pms import PlexClient, is_smart, smart_row_sort
@@ -132,7 +133,7 @@ class TestSmartWrites:
     def test_set_smart_items_retries_an_overloaded_pms(self, monkeypatch):
         client, server = self._client()
         monkeypatch.setattr(plex_pms.time, "sleep", lambda _s: None)
-        server.query.side_effect = [plex_pms.requests.exceptions.ReadTimeout("slow"), None]
+        server.query.side_effect = [requests.exceptions.ReadTimeout("slow"), None]
 
         client.set_smart_items(self._collection(server), [1], "random", attempts=4)
 

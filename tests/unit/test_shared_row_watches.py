@@ -507,7 +507,7 @@ class TestTheExpensiveMapsAreBuiltOnce:
             calls["scan"] += 1
             return real_scan(*a, **k)
 
-        for mod in (watch_events, run_persistence):
+        for mod in (watch_events, run_persistence, pick_outcomes):
             monkeypatch.setattr(mod, "tmdb_by_rating_key", counted_map, raising=False)
             monkeypatch.setattr(mod, "scan_plays", counted_scan, raising=False)
 
@@ -550,7 +550,7 @@ class TestTheExpensiveMapsAreBuiltOnce:
         lazy field now; this asserts the laziness, not the intent."""
 
         calls = {"progress": 0}
-        real = run_persistence.session_progress
+        real = pick_outcomes.session_progress
 
         def counted(*a, **k):
             calls["progress"] += 1
@@ -568,7 +568,7 @@ class TestTheExpensiveMapsAreBuiltOnce:
         """The other half: laziness must not mean never. Same fixture, a play that DOES credit."""
 
         calls = {"progress": 0}
-        real = run_persistence.session_progress
+        real = pick_outcomes.session_progress
 
         def counted(*a, **k):
             calls["progress"] += 1
