@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from loguru import logger
 
-from shortlist.engine.clients.arr import ArrError, RadarrClient, SonarrClient
+from shortlist.engine.clients.arr import ArrError, RadarrClient, SonarrClient, sanitize_tag
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.seerr import SeerrClient, SeerrError, int_or_none
 from shortlist.engine.ledger_rows import is_watched, ledger_picks, record_selection, section_lookup
@@ -626,9 +626,10 @@ def _tagged_titles(
     sources: RequestSources,
 ) -> tuple[list[RequestedTitle], list[TagMatch], list[str]]:
     """Walk one Arr's library: ``(titles its owned tags prove, items per tag, problems)``."""
-    shortlist_tag_ids = {
-        i for i, label in tags.items() if sources.shortlist_tag and _norm(label) == _norm(sources.shortlist_tag)
-    }
+    # Compared as the Arr client writes it (`Shortlist.Auto` is stored `shortlist-auto`), not as `_norm` reads
+    # the owner's own tags. A setting that sanitises to nothing is never written.
+    ours_label = sanitize_tag(sources.shortlist_tag)
+    shortlist_tag_ids = {i for i, label in tags.items() if ours_label and sanitize_tag(label) == ours_label}
     titles: list[RequestedTitle] = []
     problems: list[str] = []
     counts: dict[tuple[str, str], int] = {}

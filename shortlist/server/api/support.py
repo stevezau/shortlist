@@ -30,7 +30,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from functools import wraps
 from types import MappingProxyType
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
@@ -43,11 +43,9 @@ import shortlist
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.plex_pms import watched_page_request
 from shortlist.engine.models import SHARED_LABEL_PREFIX, EngineConfig, RowSpec
-from shortlist.engine.placeholders import names_a_seed
-from shortlist.engine.rows import effective_idle_hold_days
+from shortlist.engine.rows import effective_idle_hold_days, effective_refresh_days, follows_a_watch
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.api.offload import MAX_SEARCH_CHARS
-from shortlist.server.api.users import CURRENT_PERSON
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
     DEFAULT_SLUG,
@@ -65,7 +63,8 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import plex_reachability, privacy_status
-from shortlist.server.services.audit import add_audit
+from shortlist.server.services.audit import actor_of, add_audit
+from shortlist.server.services.context_builder import BUILT_FOR
 from shortlist.server.services.redaction import known_identifiers, redact_all
 from shortlist.server.services.run_persistence import live_pick_ids
 from shortlist.server.settings_store import SettingsStore
@@ -171,22 +170,22 @@ def status(request: Request) -> dict:
 
 
 @_mode.post("/support/enable", response_model=StatusOut)
-def enable(request: Request) -> dict:
+def enable(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Switch support mode on for 24 hours. Enabling again extends from now. It does not stack."""
     until = datetime.now(UTC) + timedelta(hours=_SUPPORT_HOURS)
     with request.app.state.sessions() as session:
         SettingsStore(session).set(ENABLED_UNTIL_KEY, until.isoformat())
-        add_audit(session, "support.enable", "warning", until=until.isoformat())
+        add_audit(session, "support.enable", "warning", until=until.isoformat(), actor=actor_of(auth, request))
         session.commit()
         return _status_payload(session)
 
 
 @_mode.post("/support/disable", response_model=StatusOut)
-def disable(request: Request) -> dict:
+def disable(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Switch support mode off immediately, without waiting for the expiry."""
     with request.app.state.sessions() as session:
         SettingsStore(session).set(ENABLED_UNTIL_KEY, "")
-        add_audit(session, "support.disable", "info")
+        add_audit(session, "support.disable", "info", actor=actor_of(auth, request))
         session.commit()
         return _status_payload(session)
 
@@ -560,7 +559,7 @@ def _probe_tokens(session) -> tuple[bool, str]:
     and a live probe for every share would be a burst of plex.tv traffic every time someone opens
     the page. A person with no `watch_sync_state` row at all has never been read successfully.
     """
-    enabled = session.query(User).filter(User.enabled.is_(True), CURRENT_PERSON).all()
+    enabled = session.query(User).filter(*BUILT_FOR).all()
     if not enabled:
         return True, "no enabled users"
     synced = {row.user_id for row in session.query(WatchSyncState).all()}
@@ -1145,7 +1144,7 @@ def _people_worth_including(findings: dict[str, dict]) -> list[str]:
 def _effective_cadence(collection, global_days: int, global_template: str) -> tuple[int, str]:
     """How often this row rebuilds as the ENGINE will run it, in days, and where the answer came from.
 
-    Mirrors `RowPolicy.effective_refresh_days`, which FORCES 1 for a row that follows a watch — one
+    Calls the engine's `effective_refresh_days`, which FORCES 1 for a row that follows a watch — one
     named after its seed (`{top_seed}`) or one that cycles between several. The stored number is
     ignored for those, and the row editor hides the cadence control to match, so reporting it raw
     says "every 8d" about a row that runs nightly.
@@ -1169,11 +1168,17 @@ def _effective_cadence(collection, global_days: int, global_template: str) -> tu
     template = (
         global_template if collection.slug == DEFAULT_SLUG else (collection.name_template or collection.name)
     ) or ""
-    if names_a_seed(template) or int(collection.seed_window or 1) > 1:
-        return 1, "forced"
-    if collection.refresh_days is not None:
-        return max(0, collection.refresh_days), "row"
-    return max(0, global_days), "global"
+    spec = RowSpec(
+        slug=collection.slug,
+        name_template=template,
+        size=collection.size,
+        seed_window=int(collection.seed_window or 1),
+        refresh_days=collection.refresh_days,
+    )
+    days = max(0, effective_refresh_days(spec, template, EngineConfig(refresh_days=global_days)))
+    if follows_a_watch(spec, template):
+        return days, "forced"
+    return days, "row" if collection.refresh_days is not None else "global"
 
 
 def _effective_hold(collection, global_hold: int) -> tuple[int, str]:
@@ -1227,7 +1232,7 @@ def _copy_build_dates(session) -> dict[str, tuple[datetime, datetime]]:
     Only enabled people's live picks count: a copy that left Plex will never rebuild. A row with none (shared
     rows have no personal picks) answers with its newest build for both.
     """
-    enabled = {uid for (uid,) in session.query(User.id).filter(User.enabled.is_(True), CURRENT_PERSON)}
+    enabled = {uid for (uid,) in session.query(User.id).filter(*BUILT_FOR)}
     live = [pick_id for uid, ids in live_pick_ids(session).items() if uid in enabled for pick_id in ids]
     built_at = func.max(func.coalesce(PickRow.built_at, PickRow.created_at))
     copies: dict[str, list[datetime]] = {}
@@ -2068,7 +2073,7 @@ def connection(request: Request) -> dict:
     state = request.app.state
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
-        users = session.query(User).filter(User.enabled.is_(True), CURRENT_PERSON).order_by(User.slug).all()
+        users = session.query(User).filter(*BUILT_FOR).order_by(User.slug).all()
         synced: dict[int, set[str]] = {}
         for row in session.query(WatchSyncState).all():
             synced.setdefault(row.user_id, set()).add(row.section_key)
@@ -2519,11 +2524,11 @@ def drift(request: Request) -> dict:
         store = SettingsStore(session, state.secrets)
         ledger = session.query(Delivery).all()
         on_plex: list[dict] = []
-        # Collections that are ours by TITLE MARKER, whatever their label says. `list_owned_collections`
-        # matches on the label alone, so "the rows were deleted" and "we could not read their labels"
-        # both come back as zero and are indistinguishable — which is exactly the ambiguity a reporter
-        # hit (issue #76: `in ledger 14 / on Plex 0`). The marker is independent of the label, so the
-        # two counts disagreeing says which of the two happened.
+        # Collections that are ours by TITLE MARKER, whatever their label says. `on_plex` keeps the labelled
+        # ones alone: by label, "the rows were deleted" and "we could not read their labels" both come back as
+        # zero and are indistinguishable — which is exactly the ambiguity a reporter hit (issue #76:
+        # `in ledger 14 / on Plex 0`). The marker is independent of the label, so the two counts disagreeing
+        # says which of the two happened.
         marked = 0
         error = None
         try:
@@ -2531,7 +2536,7 @@ def drift(request: Request) -> dict:
             if plex is None:
                 error = "Plex isn't connected."
             else:
-                on_plex = plex.list_owned_collections()
+                on_plex = [row for row in plex.list_owned_collections() if row["label"]]
                 # `flags=False`: this only needs the count, and the surface flags cost a round-trip
                 # per collection — 91 of them on a real server, for a number nothing here reads.
                 marked = sum(1 for r in plex.owned_row_surfaces(flags=False) if r.get("marked"))

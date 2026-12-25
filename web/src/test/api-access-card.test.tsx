@@ -33,7 +33,7 @@ function renderCard() {
   );
 }
 
-const OFF: ApiTokenStatus = { enabled: false, created_at: null, token: null };
+const OFF: ApiTokenStatus = { enabled: false, created_at: null, token: null, unreadable: false };
 const ACTIVE: ApiTokenStatus = {
   enabled: true,
   created_at: "2026-07-19T00:00:00Z",
@@ -147,6 +147,15 @@ describe("ApiAccessCard when the status fetch fails", () => {
     expect(
       screen.getByRole("button", { name: /try again/i }),
     ).toBeInTheDocument();
+  });
+
+  it("says a saved token is unreadable and offers a new one", async () => {
+    getApiToken.mockResolvedValue({ ...OFF, unreadable: true });
+
+    renderCard();
+
+    expect(await screen.findByText(/saved token can.t be read/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /generate token/i })).toBeInTheDocument();
   });
 
   it("still offers Generate when the server says there is no token", async () => {

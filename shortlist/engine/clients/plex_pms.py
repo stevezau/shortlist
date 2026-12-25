@@ -1512,14 +1512,15 @@ class PlexClient:
 
     def list_owned_collections(self, label_prefix: str = "shortlist") -> list[dict]:
         """Every shortlist-owned collection currently on the server — one entry each (NOT collapsed by
-        slug), for a cleanup audit. Read-only and label-based, so it lists rows even for users or rows
+        slug), for a cleanup audit. Read-only, and read from Plex, so it lists rows even for users or rows
         no longer in the database (exactly the drift a cleanup needs to catch). Returns one
-        ``{library, title, label, rating_key}`` per collection."""
+        ``{library, title, label, rating_key}`` per collection. A collection is ours by label or by title
+        marker (rule 4), so it agrees with what an uninstall removes; ``label`` is "" for a marker-only one."""
         out: list[dict] = []
         for section in self.sections():
             for collection in self._section_collections(section):
-                label = next(iter(owner_labels(_label_names(collection), label_prefix)), None)
-                if label is None:
+                label = next(iter(owner_labels(_label_names(collection), label_prefix)), "")
+                if not label and not has_marker(collection.title):
                     continue
                 out.append(
                     {
