@@ -49,14 +49,15 @@ Each agent uses the cheapest model that does its job well.
 - An edit to a migration that has already shipped is refused.
 - Only one test run at a time on a machine.
 - A session can't finish while the Python it changed fails ruff or its tests.
-- A Bash command or MCP call that merges or approves a PR, adds the override label (in any letter case), calls the GitHub API, pushes `dev`, `main` or
-  `master`, force-pushes, deletes a tag it can see (`refs/tags/…` or a tag fetched locally), or deletes a repository over MCP is refused, including a push continued over lines, split by empty quotes or run after `cd` without a named branch (`hooks/no_merge_guard.py`; a guard against the usual forms, not a security boundary).
-  `no_merge_guard.py` is a tripwire for honest mistakes, not a security boundary. Fix a common phrasing it misses or
-  a false positive; don't extend it to chase deliberate bypasses; the GitHub rulesets are the boundary.
-- CI's `ai-review (dev)` runs the reviewers a diff needs on every PR's final diff, and a PR merges into `dev` only with no HIGH
-  finding open. A HIGH a verify pass can't confirm doesn't block. A PR that changes the review's own files or agent instructions (workflows, `.claude/` except `docs/`, `.agents/`, `scripts/ai_review.py`, any `AGENTS.md` or `CLAUDE.md`)
-  fails it until the owner reads them. The owner's `ai-review-override` label, added after the last push, passes one `dev` or `master` push; the owner's login, and so an agent using it, can add the label, release pull requests included.
-  A fork PR fails it too, since fork runs get no secrets: the owner comments `@claude review` (`claude.yml` posts a read-only review on a fork), reads it, adds the label and re-runs the job. Draft PRs are skipped until they leave draft. Which reviewers a diff needs, and when `safety-review` runs on Opus, is in `hooks/review_paths.py` (`python3 .claude/hooks/review_paths.py` lists them). A Dependabot PR that touches only dependency files passes without a review, since Dependabot runs get no token.
+- A command or MCP call that merges or approves a PR, adds the override label, calls the GitHub API, pushes
+  `dev`, `master` or `main`, force-pushes, or deletes a tag or repository is refused. The exact forms are in
+  [no_merge_guard.py](hooks/no_merge_guard.py). It catches honest mistakes; the GitHub rulesets are the security
+  boundary. Fix a common phrasing it misses or a false positive, and don't extend it to chase deliberate bypasses.
+- CI's `ai-review (dev)` runs the reviewers a diff needs, and a PR merges into `dev` only with no confirmed HIGH
+  finding open. Which reviewers, and when `safety-review` runs on Opus, is in
+  [review_paths.py](hooks/review_paths.py) (`python3 .claude/hooks/review_paths.py` lists them). The override
+  label, forks, Dependabot and changes to the review's own files are in
+  [release-and-branching.md](docs/release-and-branching.md).
 - CI checks the workflows (zizmor, actionlint, and a test of the rules for any job that runs Claude),
   type-checks the engine and runs CodeQL. Only the owner's push publishes an image.
 

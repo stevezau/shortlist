@@ -33,7 +33,6 @@ Read before pushing to `master`, cutting a release, or touching branch protectio
   publishes to a tag that already exists, so the tag ruleset doesn't block it. The one exception is the release
   tag: an agent pushes it over SSH with the owner's key, so the tag ruleset and `owner-pushes-only` both see the
   owner. That key is all that stands between an agent and a `:latest` deploy.
-  `enforce_admins` is off on both for emergencies.
 
   `ai-review (dev)` (`.github/workflows/ai-review.yml`) runs every reviewer the changed paths need on a `dev` PR's final
   diff and fails on a HIGH finding. On a `dev` → `master` PR it runs one architecture review of the whole release
@@ -44,6 +43,9 @@ Read before pushing to `master`, cutting a release, or touching branch protectio
   (`dependabot-lock.yml`, pushed with `GITHUB_TOKEN`) starts no `pull_request` run either, so `ai-review (dev)` has no
   result on that head; the owner closes and reopens the PR to run it. Dependabot runs see only Dependabot
   secrets, so the owner adds `CLAUDE_CODE_OAUTH_TOKEN` there too, or reads the change and adds the override label.
+  A Dependabot PR that touches only dependency files passes without a review. Draft PRs are skipped until they leave
+  draft. A fork PR that needs a reviewer fails, because fork runs get no secrets: the owner comments `@claude review`
+  (`claude.yml` posts a read-only review), reads it, adds the label and re-runs the job.
   A pull request that changes the files defining the review or instructing agents (`.github/workflows/`,
   `.github/issue-bot/`, `.github/copilot-instructions.md`, `.github/instructions/`, `.claude/` except `.claude/docs/`,
   `.agents/`, `.mcp.json`, `.pre-commit-config.yaml`,

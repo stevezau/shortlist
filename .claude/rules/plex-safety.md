@@ -80,8 +80,8 @@ is where this codebase's recurring bug lives.
      collections enumeration. A renamed person's old label stays in their allow list; it shows them nothing.
    - `users.manage_sharing=0` ("leave this account's sharing alone") makes the run remove our excludes from that
      one account with `privacy.clear_our_excludes`: it takes out exactly our `shortlist_*` exclude values,
-     leaves allow values (our own label included) alone, and byte-preserves everything else. It is the only
-     write that widens what an account sees; it is per-account, owner-chosen, and never touches another
+     leaves allow values (our own label included) alone, and byte-preserves everything else. It is one of the two
+     writes that widen what an account sees (the other is the trim, above); it is per-account, owner-chosen, and never touches another
      account's filter. It takes no snapshot, because by then the filter holds our labels and a snapshot would
      record them as the user's original setting.
 
