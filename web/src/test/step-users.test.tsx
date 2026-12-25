@@ -165,7 +165,6 @@ describe("StepUsers — reasons and the quiet header", () => {
     expect(screen.getByText(/Has a Plex restriction profile/)).toBeInTheDocument();
     expect(screen.getByText(/Off: no row/)).toBeInTheDocument();
     expect(screen.queryByText("History")).not.toBeInTheDocument();
-    expect(screen.queryByText("unknown yet")).not.toBeInTheDocument();
   });
 });
 

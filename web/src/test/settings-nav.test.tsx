@@ -99,14 +99,10 @@ describe("the Defaults jump list", () => {
   });
 
   it("follows the section being read after scrolling past the address's anchor", () => {
-    const tops: Record<string, number> = { sources: 0, refresh: 1500, "row-defaults": 3000, placement: 4500, requests: 6000 };
+    const tops: Record<string, number> = { sources: 0, refresh: 1500, "row-defaults": 3000, placement: 4500 };
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       const top = tops[this.id] ?? 0;
       return { top, bottom: top + 1000, left: 0, right: 800, width: 800, height: 1000, x: 0, y: top, toJSON() {} };
-    });
-    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      callback(0);
-      return 0;
     });
     renderJumps("/settings/defaults#sources");
     expect(screen.getByRole("link", { name: "Title sources" })).toHaveAttribute("aria-current", "true");

@@ -262,7 +262,8 @@ CATALOG: tuple[JobKind, ...] = (
             "Deletes Shortlist's old records so the database doesn't grow without limit: run history "
             "older than the “Runs kept” limit in Settings → System (three months by default), and "
             "expired saved lookups from TMDB and your libraries. Finished background jobs are cleared on the "
-            "same limit, keeping the newest of each kind. Nothing on Plex changes."
+            "same limit, keeping the newest of each kind. Cached posters nothing has used lately are dropped too "
+            "(30 days for text posters, 400 for AI ones); images you uploaded are kept. Nothing on Plex changes."
             "\n\nIt never deletes the figures on your dashboard or the record of which collection "
             "belongs to whom. It also trims the change log to the “Change log kept” limit in the same "
             "place. That limit is Forever by default, so nothing there is deleted until you choose one."
@@ -1686,6 +1687,7 @@ def _maintenance_prune(state, payload: dict) -> dict:
     it after a crash simply finds nothing left to delete.
     """
     from shortlist.server.assistant.retention import prune_assistant_state
+    from shortlist.server.services.poster_service import prune_generated
     from shortlist.server.services.report_cache import invalidate_report_cache
     from shortlist.server.services.run_persistence import prune_events, prune_expired_cache, prune_runs
 
@@ -1701,6 +1703,7 @@ def _maintenance_prune(state, payload: dict) -> dict:
         events = prune_events(session, event_months if 0 < event_months <= 24 else 0)
         cached = prune_expired_cache(session)
         finished_jobs = prune_jobs(session, months if 0 < months <= 24 else 0)
+        posters = prune_generated(session)
         # Fixed windows, not owner settings: these rows are working state (codes, tokens, unapplied plans).
         assistant = prune_assistant_state(session, now=datetime.now(UTC))
         session.commit()
@@ -1712,10 +1715,12 @@ def _maintenance_prune(state, payload: dict) -> dict:
         "events": events,
         "cache_rows": cached,
         "jobs": finished_jobs,
+        "posters": posters,
         "assistant": assistant,
         "detail": (
             f"Pruned {runs} run(s), {events} audit event(s), {cached} expired cache row(s), "
-            f"{finished_jobs} finished job(s) and {sum(assistant.values())} assistant row(s)"
+            f"{finished_jobs} finished job(s), {posters} unused cached poster(s) and "
+            f"{sum(assistant.values())} assistant row(s)"
         ),
     }
 

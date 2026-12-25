@@ -14,7 +14,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from loguru import logger
 from sqlalchemy import String, and_, cast, func, or_
-from sqlalchemy.orm import Session, defer
+from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.tmdb import release_year
@@ -620,7 +620,6 @@ def user_runs(user_id: int, request: Request, limit: int = Query(15, ge=1, le=50
             raise HTTPException(status_code=404, detail="user not found")
         run_users = (
             session.query(RunUser)
-            .options(defer(RunUser.trace))  # about 100 KB a run, and not part of this response
             .filter_by(user_id=user_id)
             .join(RunUser.run)
             .order_by(RunUser.run_id.desc())
