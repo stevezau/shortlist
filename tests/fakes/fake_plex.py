@@ -244,6 +244,9 @@ class FakeHistoryEntry:
     account_id: int
     rating_key: int
     viewed_at: int  # epoch seconds
+    #: The row's `historyKey` number. The fake PMS gives it when the row is first logged and never changes
+    #: it, as a real log does: the server deduplicates plays on it.
+    history_id: int = field(default=0, init=False, compare=False)
 
 
 @dataclass
@@ -286,6 +289,9 @@ class FakePlexState:
     #: scrobbles, log still empty). A fake that filed scrobbles as history would prove the opposite of
     #: what the server does, and the whole watching-account transfer rests on the distinction.
     leaf_state: dict[int, dict[int, list[int]]] = field(default_factory=dict)
+    #: When each account last scrobbled or moved a leaf, {(account_id, rating_key): epoch seconds}.
+    leaf_watched_at: dict[tuple[int, int], int] = field(default_factory=dict)
+    last_history_id: int = 0
     # What each account rated each title, {(account_id, rating_key): 0..10}. Keyed by ACCOUNT because
     # that is how Plex really scopes it: live-probed across 50 accounts on a real server, a title
     # reading 6.2 for the owner carried no `userRating` at all for any of the 49 viewers. A fake that
@@ -425,9 +431,8 @@ class FakePlexState:
 
         A Plex collection is a TAG on items, keyed by TITLE within a library — not an independent
         bag with its own membership. So two collections with the same title in the same library
-        are ONE membership: each returns the union of both. Verified on a live server (a large production server,
-        2026-07-13): a film picked for one user alone appeared in another user's row, carrying a
-        single collection tag.
+        are ONE membership: each returns the union of both. Verified on a live server (2026-07-13): a film
+        picked for one user alone appeared in another user's row, carrying a single collection tag.
 
         This is why every user's row must have a title no other row in that library uses. Modelling
         collections as independent objects is exactly what let the bug ship.
@@ -466,7 +471,7 @@ class FakePlexState:
         it sits in (e.g. a show-subtype collection inside a movie library) is matched by NEITHER
         filter, so its label exclude does nothing and it stays visible to every user. That is not
         a hypothetical: it is exactly how two users' rows ended up on everyone's Home screen on a
-        live server (a large production server, 2026-07-12).
+        live server (2026-07-12).
 
         Subtype is sticky — see FakeCollection.subtype — so swapping in items of the right type
         does NOT make a mistyped collection filterable again.
@@ -500,7 +505,14 @@ class FakePlexState:
     def last_viewed_at(self, account_id: int, rating_key: int) -> int:
         """The most recent watch time for one title, or 0 if never watched by this account."""
         times = [h.viewed_at for h in self.history if h.account_id == account_id and h.rating_key == rating_key]
-        return max(times, default=0)
+        return max([*times, self.leaf_watched_at.get((account_id, rating_key), 0)])
+
+    def log_plays(self) -> None:
+        """Number every play that has no history key yet, in the order the plays were added."""
+        for entry in self.history:
+            if not entry.history_id:
+                self.last_history_id += 1
+                entry.history_id = self.last_history_id
 
     def leaf(self, account_id: int, rating_key: int) -> list[int]:
         """`[view_count, view_offset_ms]` for one account and one leaf, created empty on first touch."""
@@ -531,6 +543,7 @@ class FakePlexState:
             # as 0 after one scrobble. Leaving it here would make the fake easier than the server and
             # hide a title losing its position every time its count is topped up.
             entry[1] = 0
+            self.leaf_watched_at[(account_id, leaf.rating_key)] = int(time.time())
         return True
 
     def unscrobble(self, account_id: int, rating_key: int) -> bool:
@@ -545,6 +558,7 @@ class FakePlexState:
         targets = self.episodes_of(rating_key) if item.media_type == "show" else [item]
         for leaf in targets or [item]:
             self.leaf(account_id, leaf.rating_key)[:] = [0, 0]
+            self.leaf_watched_at.pop((account_id, leaf.rating_key), None)
         return True
 
     def set_progress(self, account_id: int, rating_key: int, offset_ms: int) -> bool:
@@ -560,6 +574,7 @@ class FakePlexState:
         if offset_ms <= 0:
             return True
         self.leaf(account_id, rating_key)[1] = offset_ms
+        self.leaf_watched_at[(account_id, rating_key)] = int(time.time())
         return True
 
     def leaf_view(self, account_id: int, rating_key: int) -> tuple[int, int]:
@@ -768,7 +783,7 @@ def seed_state() -> FakePlexState:
     state.users[204] = FakeUser(id=204, username="kid", home=True, uuid="uuid-204", restriction_profile="older_kid")
     base_viewed = 1_752_000_000
     # One run then covers the whole delivery matrix: sarah watches both types (two rows), mike
-    # watches only TV (one row, in the TV library), the jess has no history (cold start).
+    # watches only TV (one row, in the TV library), jess has no history (cold start).
     watched = {
         201: list(range(101, 109)) + list(range(301, 305)),
         202: list(range(305, 313)),
@@ -807,12 +822,14 @@ def _container(**attrs) -> Element:
     return root
 
 
-def _leaf_xml(parent: Element, item: FakeMovie, view_count: int, view_offset: int) -> Element:
+def _leaf_xml(parent: Element, item: FakeMovie, view_count: int, view_offset: int, watched_at: int) -> Element:
     """One `<Video>` row of a LEAF read, shaped like the recorded fixtures.
 
     `viewCount` and `viewOffset` are OMITTED when zero, exactly as a real server omits them — the
     absent-vs-zero distinction is load-bearing: 72 films on a live account carried an offset and no
     `viewCount` at all, and reading that as "watched once" would mark every one of them finished.
+    A part-watched row still carries `lastViewedAt`. A test that writes `leaf_state` by hand gives no
+    watch time (`watched_at` 0), and the row is then dated by when the item was added.
     """
     element = SubElement(parent, "Video")
     element.set("ratingKey", str(item.rating_key))
@@ -820,6 +837,7 @@ def _leaf_xml(parent: Element, item: FakeMovie, view_count: int, view_offset: in
     element.set("type", item.media_type)
     element.set("title", item.title)
     element.set("duration", "3600000")
+    element.set("addedAt", str(item.added_at))
     if item.grandparent_rating_key is not None:
         element.set("grandparentRatingKey", str(item.grandparent_rating_key))
         element.set("grandparentKey", f"/library/metadata/{item.grandparent_rating_key}")
@@ -827,9 +845,10 @@ def _leaf_xml(parent: Element, item: FakeMovie, view_count: int, view_offset: in
         element.set("index", str(item.index))
     if view_count:
         element.set("viewCount", str(view_count))
-        element.set("lastViewedAt", str(item.added_at))
     if view_offset:
         element.set("viewOffset", str(view_offset))
+    if view_count or view_offset:
+        element.set("lastViewedAt", str(watched_at or item.added_at))
     return element
 
 
@@ -1195,7 +1214,7 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
                 size=len(listing[start : start + size]), totalSize=len(listing), librarySectionID=section_id
             )
             for item, count, offset in listing[start : start + size]:
-                _leaf_xml(root, item, count, offset)
+                _leaf_xml(root, item, count, offset, state.last_viewed_at(account_id or 0, item.rating_key))
             return _xml(root)
         # The share-token watched read (ShareTokenWatchSource): `unwatched=0` filters to what the
         # REQUESTING account has watched, served AS them with their own per-user viewCount/leaf counts.
@@ -1630,12 +1649,8 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
     def move_hub(section_id: int, identifier: str, request: Request) -> Response:
         # after=None (no query) -> pinned to the top of the Managed Recommendations shelf.
         after = request.query_params.get("after")
-        # And REALLY reorder. `manage_hubs` serves `state.collections` in insertion order, so this
-        # used to answer 200 while the shelf never moved — which is precisely the misbehaviour a real
-        # PMS was caught in (2026-08-12), and which `place_rows` now retries and reports as
-        # unverified. A fake that behaves like the bug makes every shelf-order assertion vacuous and
-        # would have had e2e re-issuing moves three times and finishing on a warning. Testing rule:
-        # the fake must be no easier than the real server.
+        # Really reorder the shelf `manage_hubs` serves: `place_rows` re-reads it after moving and retries
+        # a move that did not take, as a real PMS was once caught not taking one (2026-08-12).
         order = _shelf(section_id)
         if identifier not in order:
             return Response(status_code=404)
@@ -1705,38 +1720,59 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
             _el(root, "Account", id=user.id, key=f"/accounts/{user.id}", name=user.username, autoSelectAudio="1")
         return _xml(root)
 
+    def _play_attrs(entry: FakeHistoryEntry, item: FakeMovie) -> dict:
+        """One play-log row, shaped like `pms_play_history.xml.txt`.
+
+        TV plays are logged as EPISODE rows that name their show by path (`grandparentKey`) and carry no
+        `grandparentRatingKey`. A history entry holding a show's key means "played an episode of it".
+        """
+        section = state.section_of(item.rating_key)
+        assert section is not None
+        attrs = {
+            "historyKey": f"/status/sessions/history/{entry.history_id}",
+            "key": f"/library/metadata/{item.rating_key}",
+            "ratingKey": item.rating_key,
+            "librarySectionID": section.key,
+            "title": item.title,
+            "type": item.media_type,
+            "originallyAvailableAt": item.originally_available_at,
+            "viewedAt": entry.viewed_at,
+            "accountID": entry.account_id,
+        }
+        if item.media_type == "movie":
+            return attrs
+        if item.media_type == "show":
+            show_key, show_title, season, number = item.rating_key, item.title, 1, 1
+            episode_key = 90_000 + show_key
+            attrs |= {"key": f"/library/metadata/{episode_key}", "ratingKey": episode_key, "title": "Episode 1"}
+        else:
+            show = state.item(item.grandparent_rating_key)
+            assert show is not None
+            show_key, show_title, season, number = show.rating_key, show.title, item.parent_index, item.index
+        return attrs | {
+            "type": "episode",
+            "parentKey": f"/library/metadata/{80_000 + show_key}",
+            "grandparentKey": f"/library/metadata/{show_key}",
+            "grandparentTitle": show_title,
+            "parentIndex": season,
+            "index": number,
+        }
+
     @app.get("/status/sessions/history/all")
     def history(request: Request) -> Response:
+        state.log_plays()
         account_id = request.query_params.get("accountID")
-        rows = [h for h in state.history if account_id is None or h.account_id == int(account_id)]
+        since = int(request.query_params.get("viewedAt>") or 0)
+        rows = [
+            h for h in state.history if (account_id is None or h.account_id == int(account_id)) and h.viewed_at >= since
+        ]
         rows.sort(key=lambda h: h.viewed_at, reverse=True)
         start, size = _page(request, len(rows))
         page = rows[start : start + size]
         root = _container(size=len(page), totalSize=len(rows))
-        for i, row in enumerate(page):
-            item = state.item(row.rating_key)
-            if item is None:
-                continue
-            attrs = {
-                "historyKey": f"/status/sessions/history/{start + i + 1}",
-                "key": f"/library/metadata/{item.rating_key}",
-                "ratingKey": item.rating_key,
-                "title": item.title,
-                "type": item.media_type,
-                "viewedAt": row.viewed_at,
-                "accountID": row.account_id,
-            }
-            if item.media_type == "show":
-                # Plex logs TV watches as EPISODE rows: the show is the grandparent, and the
-                # episode's own title/ratingKey are useless as a recommendation seed.
-                attrs |= {
-                    "type": "episode",
-                    "title": f"Episode {i + 1}",
-                    "ratingKey": 90_000 + item.rating_key,
-                    "grandparentTitle": item.title,
-                    "grandparentRatingKey": item.rating_key,
-                }
-            _el(root, "Video", **attrs)
+        for entry in page:
+            if (item := state.item(entry.rating_key)) is not None:
+                _el(root, "Video", **_play_attrs(entry, item))
         return _xml(root)
 
     return app
