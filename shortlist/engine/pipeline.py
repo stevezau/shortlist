@@ -854,6 +854,24 @@ def _deliver_phase(
 
         return hide
 
+    # A run killed between a row's label and its exclude leaves a row that looks hidden and is not, and the
+    # sync queued at boot waits behind a resumed run. So the rows already on the server are merged before
+    # anything is built. It writes only what is missing: nothing, on a normal night.
+    if users and already_on_server and not ctx.cancelled() and not ctx.config.dry_run:
+        try:
+            with ctx.write_lock:
+                _exclude_first_rows(
+                    ctx,
+                    users,
+                    stored_labels,
+                    report,
+                    who="rows already on the server",
+                    start_rows=owned_at_start,
+                    start_marked=marked_at_start,
+                )
+        except Exception:
+            logger.exception("could not check the existing rows' excludes early — the end-of-run merge will")
+
     def process(user: UserProfile) -> tuple[UserProfile, UserRunReport, bool]:
         user_report = UserRunReport(username=user.username, slug=user.slug)
         # Cancelled: skip this user's gather/rank/delivery entirely. Checked here (not mid-user) so
@@ -1089,7 +1107,7 @@ def _exclude_first_rows(
     # Its own line: this runs inside the row's delivery, so its time is also in that row's timing — which would
     # otherwise read as Plex being slow.
     logger.info(
-        "{}: first row excluded early — {} share filter(s) written in {:.1f}s",
+        "{}: excluded early — {} share filter(s) written in {:.1f}s",
         who,
         written_accounts,
         time.monotonic() - started,
