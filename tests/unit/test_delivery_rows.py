@@ -348,6 +348,7 @@ class TestDeliverRows:
 
         assert diff.created is True
         assert diff.added == ["Movie 1", "Movie 2"]
+        assert diff.added_keys == [1001, 1002]
         assert stored == "Shortlist_sarah"
         plex.fetch_items.assert_called_once_with([1001, 1002])
         create = plex.create_collection.call_args
@@ -458,6 +459,7 @@ class TestDeliverRows:
 
         assert diff.created is False
         assert diff.added == ["Movie 2"]
+        assert diff.added_keys == [1002]
         assert diff.removed == ["Stale Movie"]
         assert diff.kept == ["Movie 1"]
         plex.delete_owned_collection.assert_not_called()  # its tag is not shared: no rebuild needed
@@ -625,6 +627,7 @@ class TestDeliverRows:
         plex.fetch_items.assert_called_once_with([1001, 1002])  # only the delta is fetched
         plex.set_items.assert_called_once_with(existing, stale, fetched, [1001, 1002])
         assert breakdown[0]["rating_key"] == 4242  # the ledger keeps pointing at the same collection
+        assert breakdown[0]["added_keys"] == [1001, 1002]
         assert diff.removed == [f"Stale {k}" for k in range(20)]
         assert diff.created is False
         assert stored == "Shortlist_sarah"

@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ApiModule from "@/lib/api";
 import { ActivityPage } from "@/pages/activity";
 import { JobsPanel } from "@/pages/jobs";
+import { FakeEventSource } from "@/test/fake-event-source";
 
 const {
   syncWatched,
@@ -105,30 +106,10 @@ const CATALOG = [
   }),
 ];
 
-// useSSE opens an EventSource; jsdom has none. This capturing stub lets a test drive the sync bars
-// by emitting `sync.progress` / `sync.finished` frames the way the server would.
-type Listener = (event: MessageEvent<string>) => void;
-class FakeEventSource {
-  static latest: FakeEventSource | null = null;
-  readonly listeners = new Map<string, Listener[]>();
-  onopen: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  constructor() {
-    FakeEventSource.latest = this;
-  }
-  addEventListener(name: string, listener: Listener): void {
-    this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener]);
-  }
-  close(): void {}
-  emit(name: string, data: unknown): void {
-    for (const listener of this.listeners.get(name) ?? []) {
-      listener({ data: JSON.stringify(data) } as MessageEvent<string>);
-    }
-  }
-}
-
+// useSSE opens an EventSource; jsdom has none. The fake one lets a test drive the sync bars by
+// emitting `sync.progress` / `sync.finished` frames the way the server would.
 function emitSse(name: string, data: unknown): void {
-  const source = FakeEventSource.latest;
+  const source = FakeEventSource.instances.at(-1);
   if (!source) throw new Error("no EventSource was created");
   act(() => source.emit(name, data));
 }
@@ -172,7 +153,7 @@ describe("JobsPage — sync users and watch history", () => {
     runJob.mockReset();
     getRuns.mockReset();
     getRuns.mockResolvedValue([]);
-    FakeEventSource.latest = null;
+    FakeEventSource.instances = [];
     vi.stubGlobal("EventSource", FakeEventSource);
   });
 
@@ -376,7 +357,7 @@ describe("JobsPage — sync check", () => {
     syncUsers.mockReset();
     getRuns.mockReset();
     getRuns.mockResolvedValue([]);
-    FakeEventSource.latest = null;
+    FakeEventSource.instances = [];
     vi.stubGlobal("EventSource", FakeEventSource);
   });
 
@@ -1152,7 +1133,7 @@ describe("JobsPage — one place for everything on a timer", () => {
         },
       ],
     });
-    FakeEventSource.latest = null;
+    FakeEventSource.instances = [];
   });
 
   it("offers Jobs and Job history — the schedule is not a third view", async () => {
@@ -1249,7 +1230,7 @@ describe("JobsPage — the schedule panel for a job you can switch off", () => {
     putSettings.mockResolvedValue({});
     getSchedule.mockReset();
     getSchedule.mockResolvedValue(scheduleWithCheck("45 5 * * *"));
-    FakeEventSource.latest = null;
+    FakeEventSource.instances = [];
     vi.stubGlobal("EventSource", FakeEventSource);
   });
 

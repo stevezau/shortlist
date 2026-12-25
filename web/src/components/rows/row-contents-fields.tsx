@@ -134,6 +134,11 @@ export function RowContentsFields({
         backend={settings ? webSearchProvider(settings) : "native"}
         inert={settings === undefined ? null : aiInstructionsInert(settings)}
         recency={input.recency}
+        history={{
+          favourite_count: input.favourite_count,
+          older_count: input.older_count,
+          max_seeds: input.max_seeds,
+        }}
       />
     </div>
   );
