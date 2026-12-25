@@ -64,8 +64,8 @@ overrides, and see who Plex restricts. Shortlist never changes a Plex restrictio
 
 ## Privacy
 
-The page opens with an enforcement panel: **Plex was applying the rules when last checked**, **Plex is
-ignoring the privacy filter**, or a note that Plex hasn't been checked recently. **Verify now** starts
+The page opens with an enforcement panel: **Plex was applying the share filters when last checked**, **Plex is
+ignoring the share filter**, or a note that Plex hasn't been checked recently. **Verify now** starts
 a run of every row to measure again.
 
 Under it, a who-sees-what grid lists each Plex account against the rows, read live from plex.tv,
@@ -73,7 +73,7 @@ accounts with a problem first. Each account gets one verdict: "Sees it", "Rule s
 "Rule refused by Plex", "Left alone" or "Not checked". **Read again** in the page header re-reads
 plex.tv.
 
-The **Policy** panel holds **Disabled users see nothing**. It saves as you flip it and applies on the
+The **Policy** panel holds **Disabled people see no rows at all**. It saves as you flip it and applies on the
 next run.
 
 <div class="preview-gallery">
@@ -120,7 +120,7 @@ The AI web-search card shows the exact Exa queries and the prompt the model sear
 each proposed title kept or dropped, or struck through when it matched no real title. Long lists of
 returned titles expand in place.
 
-Each watch-history seed has a **Don't seed** action. A failed change shows an error and **Try again**.
+To block a title a row searched from, select **Edit titles**, then **Block title**. A failed change shows an error and **Try again**.
 
 A person with too little history to search from gets the same page, showing the highest-rated titles
 from the server as their fallback. If their rows are set to skip instead (see
@@ -146,7 +146,7 @@ One page with four tabs: **Jobs**, **Job history**, **Log** and **Changes on Ple
 Every background job, one per line: its name, how the last run went, when the next one fires (or
 **Not scheduled**), and a button.
 
-**Run now** holds the eight you start yourself:
+**Upkeep** holds the eight you start yourself, each with a **Run** button:
 
 | Job                              | What it does                                    |
 | -------------------------------- | ----------------------------------------------- |
@@ -160,8 +160,8 @@ Every background job, one per line: its name, how the last run went, when the ne
 | **Show and hide rows for today** | Apply each row's day schedule and seasons       |
 
 A tag on the line says what a job changes on your server: **Can delete** on the one that can remove
-a collection, **Changes Plex** on the ones that write. Untagged jobs only read, or only touch
-Shortlist's own records.
+a collection, **Changes Plex** on the ones that write, **Deletes data** on the one that removes
+Shortlist's own old records. Untagged jobs only read, or only touch Shortlist's own records.
 
 **Automatic** holds the jobs Shortlist queues for itself when something changes: removing a disabled
 person's rows, hiding a paused one's, tidying up after a row edit. They have no button.

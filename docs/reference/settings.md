@@ -15,10 +15,10 @@ Settings has four tabs, each with its own address:
 - **Requests** (`/settings/requests`): request sources, limits, and the "don't request these
   automatically" hold filter.
 - **System** (`/settings/system`): retention, console log detail, run concurrency, the Plex request
-  timeout, **Pause all users**, the Plex cleanup audit, API access and the Danger zone (the full
+  timeout, **Pause all people**, the **Plex audit**, API access and the Danger zone (the full
   uninstall).
 
-The search box finds a setting by name and jumps to it. **Disabled users see nothing** is on the Privacy
+The search box finds a setting by name and jumps to it. **Disabled people see no rows at all** is on the Privacy
 page, and the search box points you there. Links such as `/settings#defaults` or
 `/settings#api-access` open the tab that holds that section.
 
@@ -74,7 +74,7 @@ For Ollama, set `OLLAMA_CONTEXT_LENGTH=16384` or higher. See
 [Ollama: raise the context window](../guides/ai.md#ollama-raise-the-context-window).
 
 Web search cost follows the number of distinct recent watches across your people,
-because a title many people watched is searched once for everyone. The Web search card in Settings shows
+because a title many people watched is searched once for everyone. The AI web search card in Settings shows
 "Last run: N web searches".
 
 ### Rows and recommendations
@@ -95,7 +95,7 @@ The default row, shelf order, and how titles are found and ranked.
 | <span id="key-recommendations-cast"></span>`recommendations.cast` | `0.0` | How strongly shared cast members lift a title in the ranking, from 0 (off) to 1. |
 | <span id="key-recommendations-recent-count"></span>`recommendations.recent_count` | `10` | How many of a person's most recent watches the `llm_web` source searches per row (1-25). One cached search each, "what to watch if you liked X". Results are cached 7 days and shared across people. Overridable per row, and per person on a row (User → Rows); each falls back to the next: person, then row, then this global. |
 | <span id="key-recommendations-favourite-count"></span>`recommendations.favourite_count` | `0` | How many long-time favourites (0-10) the AI web search also draws on: films watched twice or more, shows finished or with 20+ episodes watched, and anything rated 4 stars or more, strongest first. Counted from any time and fixed week to week. `0` adds none. Overridable per row and per person on a row, like `recent_count`. Settings shows presets: Recent only (0/0), A little older (3/3), Balanced (6/6), Deep (10/10), or Custom. Cost: nothing extra with the AI's own search; one more cached search each with Exa (and the AI is asked to give each group its fair share of picks); one more search each on your server with SearXNG. |
-| <span id="key-recommendations-older-count"></span>`recommendations.older_count` | `0` | How many older watches (0-10) the AI web search also draws on: titles from before the recent ones that are not favourites, not rated low, not marked "Don't seed", and not shows they dropped early. One is taken from each part of their history, and a new set rotates in each week. `0` adds none. Overridable per row and per person on a row. Costs the same as `favourite_count`. |
+| <span id="key-recommendations-older-count"></span>`recommendations.older_count` | `0` | How many older watches (0-10) the AI web search also draws on: titles from before the recent ones that are not favourites, not rated low, not blocked, and not shows they dropped early. One is taken from each part of their history, and a new set rotates in each week. `0` adds none. Overridable per row and per person on a row. Costs the same as `favourite_count`. |
 | <span id="key-recommendations-older-lookback-years"></span>`recommendations.older_lookback_years` | `0` | How far back older watches may reach: `0` for any time, or `5`, `3` or `1` years. Server-wide only. Favourites always count from any time. |
 | <span id="key-recommendations-max-seeds"></span>`recommendations.max_seeds` | `30` | How many of a person's watched titles every discovery source (not only `llm_web`) searches from. Fewer gives a tighter row about a couple of things; more gives broader coverage of their taste. Minimum 5 globally (5-100); rows can go down to 1 (1-100), which a `{top_seed}` row wants. |
 | <span id="key-recommendations-min-history"></span>`recommendations.min_history` | `10` | How many titles someone must have watched before Shortlist recommends from their taste (1-100). Below it they are a cold start and get what `recommendations.cold_start` says. |
@@ -177,7 +177,7 @@ Cron expressions for the background jobs. Empty means the default shown. See
 | <span id="key-privacy-sync-cron"></span>`privacy.sync_cron` | `""` (every 30 minutes) | The privacy sync: a re-merge of every account's share filter, which also picks up accounts newly shared with the server. It builds, delivers and promotes nothing, so it can only make the server more private. |
 | <span id="key-rows-visibility-cron"></span>`rows.visibility_cron` | `""` (daily 00:00) | Applies each row's day schedule (`collections.show_days`) and seasons (`collections.seasons`). It runs at midnight so a row changes on the day it should. It does nothing when no row narrows its days and no seasonal row has opened or closed a season in the last seven nights. |
 | <span id="key-sync-check-cron"></span>`sync.check_cron` | `""` (daily 05:45) | The drift check. This is the one schedule that can be switched off: it writes corrections to Plex, so **Off** in its frequency picker (Jobs → Check and fix rows on Plex) stores an empty value that the scheduler reads as "off". For every other schedule a blank means "use the built-in default". Its picker reads the effective cron from `GET /api/schedule`, because `GET /api/settings` can't tell the two apart. The **Built-in (05:45)** chip saves `null`, which deletes the stored value so the job inherits the default again. |
-| <span id="key-maintenance-prune-cron"></span>`maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all users** is on. Local database housekeeping. Nothing on Plex changes. |
+| <span id="key-maintenance-prune-cron"></span>`maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
 | <span id="key-themes-rotate-cron"></span>`themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |
 
 ### System
@@ -193,7 +193,7 @@ Cron expressions for the background jobs. Empty means the default shown. See
 | <span id="key-backup-max-keep"></span>`backup.max_keep` | `10` | How many automatic database backups to keep on disk. Older ones are deleted. |
 | <span id="key-plex-orphan-confirm-delay-s"></span>`plex.orphan_confirm_delay_s` | `30` | Seconds between the two independent reads that must both find a Shortlist collection unlabelled before Shortlist may delete it as an orphan (0-300). A single empty read never deletes anything. |
 | <span id="key-sync-watch-full-days"></span>`sync.watch_full_days` | `7` | How often the reconcile pass runs, in days (1-90). Reconcile drops the cached watches of removed libraries. It keeps watches of titles no longer in any library the person can see or present only as an Agregarr trailer (see [Agregarr](../integrations.md#everything-else)), and watch history copied with **copy watch history**. It asks the server twice before dropping more than half a library. See [Schedules](../guides/schedules.md). |
-| <span id="key-paused-all"></span>`paused_all` | `false` | The **Pause all users** switch under System → Run speed. While on, nobody is processed on any run, so no row is rebuilt and nobody's picks change. Nobody is disabled, and rows already on Plex stay. |
+| <span id="key-paused-all"></span>`paused_all` | `false` | The **Pause all people** switch under System → Run speed. While on, nobody is processed on any run, so no row is rebuilt and nobody's picks change. Nobody is disabled, and rows already on Plex stay. |
 
 ### Per-row request overrides
 

@@ -33,7 +33,7 @@ carries the nickname:
 delivery:deliver - jsmith: delivered 'Picked for Dad' to 'Movies' (20 items, label shortlist_jsmith)
 ```
 
-**Logs → Download** is the same log files with the same filtering. Logs are free text, so skim the
+**Activity → Log → Download .zip** is the same log files with the same filtering. Logs are free text, so skim the
 report before posting it anywhere public.
 
 To get a report from someone else, send them to `/issue`: switch the checks on, type the title,
@@ -156,8 +156,8 @@ cause. The three causes, most common first:
 3. Timing. The watched set is read per run, so a title marked watched after the last run stays eligible
    until the next one. **Activity → Jobs → Sync watch history** re-reads everyone's set immediately and
    writes nothing to Plex. Any run after that drops the title. A row also re-picks its titles only on a
-   rebuild night (every 8 days by default), so a change can take until then to show. The **"When does
-   each row next rebuild?"** check gives the date.
+   rebuild night (every 8 days by default), so a change can take until then to show. The **Next refresh of
+   each row** check gives the date.
 
 A show you have only started already counts as watched for a row left at 0%, so two episodes in is enough
 to keep it out. See
@@ -179,7 +179,7 @@ collections are never touched.
 
 ### Did anything drift out of sync?
 
-Settings → System → **What Shortlist has on your Plex** lists every shortlist-labeled collection read from
+Settings → System → **Plex audit** lists every shortlist-labeled collection read from
 Plex and flags any whose person or row no longer exists in Shortlist.
 
 ## Backups

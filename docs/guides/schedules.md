@@ -19,10 +19,10 @@ Jobs you can tune:
 - **Privacy sync** runs every 30 minutes by default. It re-merges every account's share filter and
   builds, delivers and promotes nothing. Someone you have just shared your server with stops seeing
   other people's rows within half an hour. A pass that changes nothing takes seconds and doesn't
-  appear in **Recent**. One that fails, changes something, or was started by a setting you changed does.
+  appear under **Recent** in the header's activity menu. One that fails, changes something, or was started by a setting you changed does.
 - **Check and fix rows on Plex** runs nightly at 05:45, after the rows build and the privacy pass. It
   repairs rows left on the wrong shelf. It is the only job whose frequency picker offers **Off**
-  (other jobs offer **Daily**). **Check now** works by hand with the schedule off.
+  (other jobs offer **Built-in**, with the time). **Run** works by hand with the schedule off.
 - **Show and hide rows for today** runs at midnight by default, and again whenever you change which
   days or seasons a row appears in. It puts each row on or off Plex's shelves to match its day
   schedule and seasons. A hidden row keeps its titles, so it comes back without being rebuilt, and
