@@ -131,7 +131,7 @@ describe("StepConnect", () => {
   it("renders a probe result's libraries (numeric keys) and links using its fields", async () => {
     // plexapi casts a Plex section's key to an int, and the probe passes it through unstringified —
     // `key: 1`, not `key: "1"`. Nothing rendered a resolved ProbeResult before this test; it's the
-    // regression guard for that shape (types.ts's LibrarySection used to claim `key: string`).
+    // regression guard for that shape (a hand-written type used to claim `key: string`).
     getServers.mockResolvedValue([
       serverWith([{ uri: UNREACHABLE, local: true, relay: false, ok: true }]),
     ]);
@@ -159,6 +159,14 @@ describe("StepConnect", () => {
       server_name: "Home Server",
       owner_account_id: 42,
     });
+  });
+
+  it("counts one library and one title in the singular", async () => {
+    getServers.mockResolvedValue([serverWith([{ uri: UNREACHABLE, local: true, relay: false, ok: true }])]);
+    setupProbe.mockResolvedValue({ ...RESULT, libraries: [{ key: 1, title: "Movies", type: "movie", count: 1 }] });
+    renderStep();
+
+    expect(await screen.findByText(/1 library: Movies \(1 movie\)$/)).toBeInTheDocument();
   });
 
   it("keeps the URL field and Run checks behind Server address, and Link as the only action", async () => {

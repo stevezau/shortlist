@@ -108,7 +108,7 @@ describe("kind metadata", () => {
       },
       requests: {
         title: "Your requests",
-        description: "Titles they requested in Overseerr that are now on Plex.",
+        description: "Titles they requested that are now on Plex.",
       },
       watchlist: {
         title: "From your watchlist",
@@ -1411,7 +1411,6 @@ describe("describeKindChange", () => {
         }).lines;
         expect(lines).toContain("Stops taking turns between their last 5 watches.");
         expect(lines).toContain("Matches picks to their last 30 watches (the global default).");
-        expect(lines).not.toHaveLength(0);
       });
 
       it("describes values a switch puts back, in both directions", () => {

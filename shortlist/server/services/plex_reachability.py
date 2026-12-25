@@ -1,9 +1,8 @@
 """Why the saved Plex address did not answer — in words an owner can act on.
 
-A Plex address that stops answering used to reach the owner as a Python exception
-(`ConnectionError: HTTPSConnectionPool(host=...)`), on the run page and on the Connections card alike.
-The two mistakes behind it are both invisible from that text: an address that only works over the
-internet, and `localhost` typed into a container (issue #139).
+A connection error's own text (`ConnectionError: HTTPSConnectionPool(host=...)`) does not tell the owner what
+to change. The two common mistakes are both invisible from it: an address that only works over the internet,
+and `localhost` typed into a container (issue #139).
 """
 
 from __future__ import annotations
@@ -252,14 +251,17 @@ def error_text(error: Exception) -> str:
     return describe_error(error)
 
 
-def log_failure(what: str, error: Exception, level: str) -> None:
+def log_failure(what: str, error: Exception, level: str, *, with_message: bool = True) -> None:
     """Log a swallowed exception with enough to find it: its redacted message and where it was raised.
 
     Args:
         what: What could not be done.
         error: The exception being swallowed.
         level: A loguru level name.
+        with_message: False for an AI provider's failure, whose message can carry a fragment of the key that
+            no redaction pattern knows. The class and the line are logged alone.
     """
     frames = traceback.extract_tb(error.__traceback__)
     where = f" at {Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else ""
-    logger.opt(depth=1).log(level, "{} ({}{})", what, error_text(error), where)
+    detail = error_text(error) if with_message else type(error).__name__
+    logger.opt(depth=1).log(level, "{} ({}{})", what, detail, where)

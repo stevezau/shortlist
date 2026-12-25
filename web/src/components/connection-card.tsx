@@ -6,7 +6,6 @@ import { MutationAlert } from "@/components/mutation-alert";
 import { Segmented } from "@/components/segmented";
 import { Badge } from "@/components/ui/badge";
 import { TestResult } from "@/components/test-result";
-import { plainTestMessage } from "@/lib/plain-test-error";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -18,9 +17,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   isSecretUnchanged,
-  REDACTED,
   SecretInput,
 } from "@/components/ui/secret-input";
+import { REDACTED } from "@/lib/constants";
 import { api } from "@/lib/api";
 import { SAVE_FAILED_MESSAGE, settingString } from "@/lib/format";
 import { useCuratorModels, useResetSettings, useSaveSettings } from "@/lib/queries";
@@ -527,9 +526,7 @@ export function ConnectionCard({
           // A passing background check is already shown, small, under the summary above; only the
           // footnote opened this section, so don't say it twice.
           test.data.ok && !testRequested ? null : (
-            <TestResult
-              result={{ ...test.data, message: plainTestMessage(test.data, title, /^https?:\/\//.test(summary) ? summary : undefined) }}
-            />
+            <TestResult result={test.data} />
           )
         ) : test.isError ? (
           <TestResult error={test.error} />

@@ -31,7 +31,9 @@ def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[RunServ
             session.add(User(plex_account_id=2, username="mike", slug="mike", enabled=True))
             session.commit()
         service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kwargs: SimpleNamespace(config=EngineConfig()))
+        monkeypatch.setattr(
+            service, "build_context", lambda **kwargs: SimpleNamespace(config=EngineConfig(), poster_artist=None)
+        )
         monkeypatch.setattr(service._watch, "prefill_history", lambda *args: None)
         yield service
 
@@ -39,7 +41,7 @@ def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[RunServ
 def _stopped_after_sarah(service: RunService):
     """An engine run that shutdown reaches once the first person is done."""
 
-    def engine_run(ctx, profiles) -> RunReport:
+    def engine_run(ctx, profiles, **_) -> RunReport:
         sarah, mike = sorted(profiles, key=lambda p: p.plex_account_id)
         done = UserRunReport(username=sarah.username, slug=sarah.slug, status="ok")
         ctx.on_user_done(sarah, done)
@@ -84,7 +86,7 @@ def test_a_hand_started_run_stopped_by_shutdown_is_saved_as_aborted(service, mon
 
 
 def test_a_queued_run_does_not_start_once_shutdown_has_begun(service, monkeypatch):
-    monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: pytest.fail("a queued run started"))
+    monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles, **_: pytest.fail("a queued run started"))
 
     async def scenario() -> int:
         async with service._lock:  # another run is ahead of it
@@ -106,9 +108,9 @@ def test_a_run_reads_its_people_and_context_while_it_holds_the_writer_lock(servi
 
     def build_context(**kwargs):
         held.append(locks[0].locked())
-        return SimpleNamespace(config=EngineConfig())
+        return SimpleNamespace(config=EngineConfig(), poster_artist=None)
 
-    def engine_run(ctx, profiles) -> RunReport:
+    def engine_run(ctx, profiles, **_) -> RunReport:
         now = datetime.now(UTC)
         return RunReport(started_at=now, finished_at=now, users=[])
 

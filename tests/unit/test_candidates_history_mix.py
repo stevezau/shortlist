@@ -5,14 +5,15 @@ from types import SimpleNamespace
 from shortlist.engine import candidates as candidates_mod
 from shortlist.engine.candidates import GatherStats, gather_candidates
 from tests.unit.candidates_support import (
+    TASTE,
     FakeExtractingSearch,
     NativeCurator,
     TextCurator,
+    _gather,
     extracted,
     quiet_tmdb,
     seed,
 )
-from tests.unit.test_candidates_favourites import TASTE, _gather
 
 
 def _by_watch(found: dict[str, list[str]]) -> FakeExtractingSearch:

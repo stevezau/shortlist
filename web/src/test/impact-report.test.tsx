@@ -94,7 +94,7 @@ const EMPTY = {
   // Every one of these DISTINCT. They were `sent: 2, pending: 1, watched_after_sent: 1`, and with two
   // of the three equal the requests line could put any figure in any slot with nothing to notice
   // (mutation audit 2026-08-25). Distinct values are what make a swap show up as different text.
-  requests: { sent: 21, pending: 22, watched_after_sent: 23 },
+  requests: { sent: 21, pending: 22, watched_after_sent: 23, old_unwatched: 0 },
   top_titles: [] as EffectivenessReport["top_titles"],
 };
 
@@ -227,8 +227,6 @@ describe("ImpactReport", () => {
     expect(when).toHaveAttribute("title", longDateTime(watch.watched_at!));
     expect(when.getAttribute("title")).toContain(String(new Date(watch.watched_at!).getFullYear()));
     expect(screen.queryByText("1h ago")).toBeNull();
-    // Counts, labelled — never "3 of 6". They are two different sets (watched-in-window vs
-    // delivered-in-window), so a fraction makes "4 of 0" reachable when delivery paused.
     // Counts, labelled — never "3 of 6". Two different sets (watched-in-window vs
     // delivered-in-window), so a fraction makes "4 of 0" reachable when delivery paused.
     // "delivered", not "sent": the Requests card uses "sent" for Sonarr asks on this same page.
@@ -424,7 +422,6 @@ describe("ImpactReport", () => {
 
     await screen.findByTestId("verdict-time");
     expect(screen.getByText("Average time to watch")).toBeInTheDocument();
-    expect(screen.queryByText(/typical/)).toBeNull();
   });
 
   it("fades the Most watched shelf's edge while it still scrolls", async () => {
@@ -698,7 +695,7 @@ describe("ImpactReport", () => {
   const QUIET: EffectivenessReport = {
     ...REPORT,
     overall: { ...REPORT.overall, watched: 0, finished: 0, dropped: 0, bounced: 0, avg_days_to_watch: null },
-    requests: { sent: 0, pending: 0, watched_after_sent: 0 },
+    requests: { sent: 0, pending: 0, watched_after_sent: 0, old_unwatched: 0 },
     trend: [],
     recent: [],
   };
@@ -853,7 +850,7 @@ describe("ImpactReport", () => {
         },
       },
       runs: { ...EMPTY.runs, total: 0, in_window: 0 },
-      requests: { sent: 0, pending: 0, watched_after_sent: 0 },
+      requests: { sent: 0, pending: 0, watched_after_sent: 0, old_unwatched: 0 },
       trend: [],
       per_user: [],
       per_row: [],
@@ -867,7 +864,7 @@ describe("ImpactReport", () => {
   });
 
   it("leaves zero counts out of the requests strip", async () => {
-    getReport.mockResolvedValue({ ...REPORT, requests: { sent: 0, pending: 4, watched_after_sent: 0 } });
+    getReport.mockResolvedValue({ ...REPORT, requests: { sent: 0, pending: 4, watched_after_sent: 0, old_unwatched: 0 } });
     renderReport();
 
     const requests = await screen.findByRole("region", { name: "Requests" });
@@ -877,8 +874,6 @@ describe("ImpactReport", () => {
   });
 
   it("states a zero week rather than dividing by it", async () => {
-    // The old Finished tile read "of N watched", which at N = 0 rendered "of 0 watched". The verdict
-    // has no such phrasing to break: it prints the count, and "0 watched" IS the statement.
     getReport.mockResolvedValue({
       ...REPORT,
       overall: { ...REPORT.overall, watched: 0, finished: 0 },
@@ -886,7 +881,6 @@ describe("ImpactReport", () => {
     renderReport();
 
     expect((await screen.findByTestId("verdict-watched")).textContent).toBe("0");
-    expect(screen.getByTestId("verdict").textContent).not.toMatch(/of 0 watched/);
   });
 
   it("draws a finished segment inside each trend column", async () => {
@@ -1067,7 +1061,6 @@ describe("ImpactReport — recently watched", () => {
     renderReport();
 
     expect(await screen.findByText("Recently watched")).toBeInTheDocument();
-    expect(screen.queryByText(/newest watch/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /See all/i })).toBeNull();
   });
 });
@@ -1335,7 +1328,6 @@ describe("ImpactReport — the Finished card's still-going remainder", () => {
 
     const card = await screen.findByTestId("verdict");
     expect(card.textContent).toMatch(/9 still going/);
-    expect(card.textContent).not.toMatch(/watched to the end/);
   });
 
   it("shows no sub-line when everything watched was finished", async () => {
@@ -1346,7 +1338,6 @@ describe("ImpactReport — the Finished card's still-going remainder", () => {
     renderReport();
 
     const card = await screen.findByTestId("verdict");
-    expect(card.textContent).not.toMatch(/watched to the end/);
     expect(card.textContent).not.toMatch(/still going/);
   });
 

@@ -15,21 +15,38 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from shortlist.server.auth import BrowserOwnerDep
-from shortlist.server.rate_limit import SlidingWindow
-from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
-
-from .authlib_adapter import ASGIAuthorizationServer, PreparedOAuthRequest
-from .destinations import (
+from shortlist.server.assistant_auth.authlib_adapter import ASGIAuthorizationServer, PreparedOAuthRequest
+from shortlist.server.assistant_auth.destinations import (
     ConfiguredDestination,
     DestinationSelection,
     DestinationSelectionConflict,
     configured_destinations,
 )
-from .oauth import OAuthService
-from .policy import AuthorizationDenied, basic_role_capabilities, owner_managed_capabilities
-from .repository import AssistantAuthRepository, GrantRemovalConflict, GrantUpdateConflict, GrantUpdateNotFound
-from .types import ASSISTANT_CAPABILITIES, Capability, GrantConstraints, GrantPreset, GrantSummary
+from shortlist.server.assistant_auth.oauth import OAuthService
+from shortlist.server.assistant_auth.policy import (
+    AuthorizationDenied,
+    basic_role_capabilities,
+    owner_managed_capabilities,
+)
+from shortlist.server.assistant_auth.repository import (
+    AssistantAuthRepository,
+    GrantRemovalConflict,
+    GrantUpdateConflict,
+    GrantUpdateNotFound,
+)
+from shortlist.server.assistant_auth.types import (
+    ASSISTANT_CAPABILITIES,
+    Capability,
+    GrantConstraints,
+    GrantPreset,
+    GrantSummary,
+)
+from shortlist.server.auth import BrowserOwnerDep
+from shortlist.server.rate_limit import SlidingWindow
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
+
+# How long a new connection lasts when the owner does not say.
+_CONNECTION_DAYS = 90
 
 
 class ConstraintsIn(StrictRequestModel):
@@ -75,7 +92,7 @@ class GrantCreateIn(StrictRequestModel):
     capabilities: set[Capability] | None = None
     constraints: ConstraintsIn = Field(default_factory=ConstraintsIn)
     selected_destinations: list[DestinationSelection] = Field(default_factory=list)
-    expires_in_days: int | None = Field(default=90, ge=1, le=365)
+    expires_in_days: int | None = Field(default=_CONNECTION_DAYS, ge=1, le=365)
     owner_managed: bool = False
     access_role: Literal["view", "manage"] | None = None
 
@@ -245,6 +262,7 @@ class ConsentFlowOut(PassthroughModel):
     redirect: ConsentRedirectOut
     requested_scopes: list[Capability]
     read_only_scopes: list[Capability]
+    manage_scopes: list[Capability]
     resource: str
     expires_at: str
 
@@ -257,6 +275,13 @@ class ConsentDecisionOut(PassthroughModel):
     redirect_to: str
 
 
+class NewConnectionIn(StrictRequestModel):
+    """The connection to create while approving a sign-in that reuses none."""
+
+    name: str = Field(min_length=1, max_length=255)
+    access_role: Literal["view", "manage"]
+
+
 class ConsentDecisionIn(StrictRequestModel):
     """One exact browser consent decision protected by an independent CSRF token."""
 
@@ -264,6 +289,7 @@ class ConsentDecisionIn(StrictRequestModel):
     csrf_token: str
     approved: bool
     grant_id: str | None = None
+    new_connection: NewConnectionIn | None = None
 
 
 class OAuthAuthorizeIn(StrictRequestModel):
@@ -298,6 +324,19 @@ class DynamicClientRegistrationIn(BaseModel):
     response_types: list[str] = Field(default_factory=lambda: ["code"])
 
 
+class ClientRegistrationOut(PassthroughModel):
+    """The public client that was registered (RFC 7591)."""
+
+    client_id: str
+    client_name: str
+    redirect_uris: list[str]
+    grant_types: list[str]
+    response_types: list[str]
+    token_endpoint_auth_method: str
+    #: Unix time in seconds.
+    client_id_issued_at: int
+
+
 def _runtime(request: Request):
     runtime = getattr(request.app.state, "assistant_auth", None)
     if runtime is None:
@@ -305,14 +344,19 @@ def _runtime(request: Request):
     return runtime
 
 
+def _refused_sign_in(reason: str) -> HTTPException:
+    """The consent page's answer to an authorization request OAuth will not accept."""
+    return HTTPException(
+        status_code=400, detail=f"This sign-in request was refused ({reason}). Start again from the app."
+    )
+
+
 def _consent_grant(server: ASGIAuthorizationServer, prepared: PreparedOAuthRequest, owner):
     """Authlib's own check of an authorization request, as a readable HTTP error."""
     try:
         return server.get_consent_grant(prepared, end_user=owner)
     except OAuth2Error as error:
-        raise HTTPException(
-            status_code=400, detail=f"This sign-in request was refused ({error.error}). Start again from the app."
-        ) from error
+        raise _refused_sign_in(error.error) from error
 
 
 def _callback_destination(redirect_uri: str) -> dict[str, Any]:
@@ -490,7 +534,7 @@ def create_oauth_router(
             code_challenge_method=body.code_challenge_method,
         )
         if not validation.is_valid:
-            raise HTTPException(status_code=400, detail=validation.error)
+            raise _refused_sign_in(validation.error)
         prepared = PreparedOAuthRequest.authorization(
             canonical_url=f"{current_oauth.issuer}/authorize",
             client_id=body.client_id,
@@ -522,8 +566,9 @@ def create_oauth_router(
             "client": {"id": client.client_id, "name": client.client_name},
             "redirect": _callback_destination(body.redirect_uri),
             "requested_scopes": sorted(scopes),
-            # The View role's ceiling, so the consent page does not keep its own copy of the list.
+            # Each role's ceiling, so the consent page does not keep its own copy of the lists.
             "read_only_scopes": sorted(capability.value for capability in basic_role_capabilities("view")),
+            "manage_scopes": sorted(capability.value for capability in basic_role_capabilities("manage")),
             "resource": body.resource,
             "expires_at": (now + timedelta(minutes=10)).isoformat(),
         }
@@ -534,10 +579,11 @@ def create_oauth_router(
         current_repository = repository or current_runtime.repository
         current_oauth = oauth or current_runtime.oauth
         authorization_server = ASGIAuthorizationServer(current_oauth)
-        # Everything that can refuse an approval is checked before the flow is consumed, so a refusal
+        # Everything that can refuse an approval is checked before anything is written, so a refusal
         # leaves the owner's sign-in pending and they can choose again.
-        if body.approved and not body.grant_id:
+        if body.approved and bool(body.grant_id) == (body.new_connection is not None):
             raise HTTPException(status_code=400, detail="Choose a connection before allowing access.")
+        new_connection = body.new_connection if body.approved else None
         now = datetime.now(UTC)
         expired = HTTPException(
             status_code=400, detail="This sign-in has expired or was already used. Start again from the app."
@@ -550,7 +596,16 @@ def create_oauth_router(
         requested_scopes = frozenset(pending.scope.split())
         approved_scopes = requested_scopes
         grant_context = None
-        if body.approved:
+        if new_connection is not None:
+            approved_scopes = requested_scopes & frozenset(
+                capability.value for capability in basic_role_capabilities(new_connection.access_role)
+            )
+            if not approved_scopes:
+                raise HTTPException(
+                    status_code=400,
+                    detail="That access has none of the permissions this app asked for. Choose another.",
+                )
+        elif body.approved:
             grant_context = current_repository.get_grant_context(body.grant_id, now=now)
             if (
                 grant_context is None
@@ -569,27 +624,41 @@ def create_oauth_router(
                     status_code=400,
                     detail="That connection has none of the permissions this app asked for. Choose another.",
                 )
-        flow = current_repository.consume_consent_flow(
-            body.flow_id,
-            owner_account_id=owner.account_id,
-            csrf_token=body.csrf_token,
-            approved=body.approved,
-            grant_id=body.grant_id,
-            now=now,
-        )
-        if flow is None:
-            raise expired
         prepared = PreparedOAuthRequest.authorization(
             canonical_url=f"{current_oauth.issuer}/authorize",
-            client_id=flow.client_id,
-            redirect_uri=flow.redirect_uri,
-            resource=flow.resource,
+            client_id=pending.client_id,
+            redirect_uri=pending.redirect_uri,
+            resource=pending.resource,
             scope=" ".join(sorted(approved_scopes)),
-            state=flow.client_state,
-            code_challenge=flow.code_challenge,
-            code_challenge_method=flow.code_challenge_method,
+            state=pending.client_state,
+            code_challenge=pending.code_challenge,
+            code_challenge_method=pending.code_challenge_method,
         )
         consent_grant = _consent_grant(authorization_server, prepared, owner)
+        if new_connection is not None:
+            grant_context = current_repository.approve_consent_with_new_grant(
+                body.flow_id,
+                owner_account_id=owner.account_id,
+                csrf_token=body.csrf_token,
+                name=new_connection.name,
+                access_role=new_connection.access_role,
+                expires_at=now + timedelta(days=_CONNECTION_DAYS),
+                now=now,
+            )
+            if grant_context is None:
+                raise expired
+        elif (
+            current_repository.consume_consent_flow(
+                body.flow_id,
+                owner_account_id=owner.account_id,
+                csrf_token=body.csrf_token,
+                approved=body.approved,
+                grant_id=body.grant_id,
+                now=now,
+            )
+            is None
+        ):
+            raise expired
         response = authorization_server.create_authorization_response(
             prepared,
             grant_user=grant_context,
@@ -633,7 +702,7 @@ def create_oauth_router(
             request, "revoke", lambda server, form: server.create_endpoint_response("revocation", form)
         )
 
-    @router.post("/register", status_code=201)
+    @router.post("/register", status_code=201, response_model=ClientRegistrationOut)
     def register(request: Request, body: DynamicClientRegistrationIn) -> dict[str, Any]:
         """Register a bounded public PKCE client; this grants no Shortlist access."""
         _rate_limit_registration()
@@ -649,6 +718,9 @@ def create_oauth_router(
         if current_repository.oauth_client_count() >= _MAX_OAUTH_CLIENTS:
             # Free the slots held by clients that never authorized before refusing a new one.
             current_repository.expire_unused_oauth_clients()
+        excess = current_repository.oauth_client_count() - _MAX_OAUTH_CLIENTS + 1
+        if excess > 0:
+            current_repository.evict_unused_oauth_clients(excess)
         if current_repository.oauth_client_count() >= _MAX_OAUTH_CLIENTS:
             raise HTTPException(status_code=429, detail="OAuth client registration capacity reached")
         client_id = f"client_{secrets.token_urlsafe(18)}"

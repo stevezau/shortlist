@@ -4,6 +4,7 @@ import { Link } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { EmptyState, ErrorState } from "@/components/query-boundary";
+import { SafeModeNotice } from "@/components/safe-mode-notice";
 import {
   NoMatches,
   PendingRow,
@@ -234,6 +235,8 @@ export function WaitingSection({
   const everyTitleSelected = selectedPending.length === total && total > items.length;
   const offerSelectAll = allChecked && total > items.length && !everyTitleSelected;
   const count = selectedPending.length.toLocaleString();
+  // Not `plural()`, which would drop the thousands separator `count` keeps.
+  const titleNoun = selectedPending.length === 1 ? "title" : "titles";
   const sendSelected = () => {
     if (selectedPending.length > SEND_BATCH) setConfirmingSend(true);
     else act(() => send.mutate({ ids: selectedPending }));
@@ -378,6 +381,7 @@ export function WaitingSection({
           )}
         </div>
       )}
+      {(send.data?.dry_run || progress?.dryRun) && <SafeModeNotice outcome="sent" />}
       {skippedNotes.length > 0 && (
         <ul role="status" className="space-y-1 px-1 text-sm text-muted-foreground">
           {skippedNotes.map((line) => (
@@ -436,9 +440,9 @@ export function WaitingSection({
       <Dialog open={confirmingSend} onOpenChange={setConfirmingSend}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{`Send ${count} titles?`}</DialogTitle>
+            <DialogTitle>{`Send ${count} ${titleNoun}?`}</DialogTitle>
             <DialogDescription>
-              {`This asks ${viaSeerr ? "Overseerr" : "Radarr or Sonarr"} for ${count} titles, ${SEND_BATCH} at a time. Stop ends it after the batch in progress. Titles not yet sent stay in Waiting. Leaving this page ends the sending.`}
+              {`This asks ${viaSeerr ? "Overseerr" : "Radarr or Sonarr"} for ${count} ${titleNoun}, ${SEND_BATCH} at a time. Stop ends it after the batch in progress. Titles not yet sent stay in Waiting. Leaving this page ends the sending.`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -530,6 +534,7 @@ export function SentSection({
               radarrUrl={radarrUrl}
               sonarrUrl={sonarrUrl}
               overseerrUrl={overseerrUrl}
+              viaSeerr={viaSeerr}
               onClear={(id) => clear.mutate([id])}
               clearing={clear.isPending}
               onRequestAgain={(id) => again.mutate(id)}

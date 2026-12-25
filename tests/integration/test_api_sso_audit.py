@@ -2,19 +2,10 @@
 
 from __future__ import annotations
 
-import pytest
 from fastapi.testclient import TestClient
 
 from tests.integration.conftest import OWNER_ID
-from tests.integration.test_api_sso import (
-    CONNECT,
-    LOGIN,
-    _connected,
-    _events,
-    provider,  # noqa: F401
-)
-
-pytestmark = pytest.mark.integration
+from tests.integration.sso_support import CONNECT, LOGIN, _connected, _events, provider  # noqa: F401
 
 ACTOR = {"via": "browser", "account_id": OWNER_ID, "client": "testclient"}
 

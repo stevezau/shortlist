@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, UserPlus } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { TransferSteps } from "@/pages/watching-account";
@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/table";
 import { api } from "@/lib/api";
 import { SYNC_QUEUED_REASON } from "@/lib/user-sync";
-import type { User } from "@/lib/types";
+import type { User, UserPatch } from "@/lib/types";
 import {
   queryKeys,
   usePatchUser,
@@ -27,11 +27,13 @@ import {
   useUsers,
 } from "@/lib/queries";
 import { personName } from "@/lib/user-names";
+import { profileBlocksRows } from "@/lib/user-state";
+import type { StepProps } from "@/pages/setup/step-props";
 
 /** Why this person has no row, said under their name so a switched-off switch is never a mystery. */
 function offReason(user: User): string {
   if (user.user_type === "owner") return "This is you. Switch on to get a row of your own.";
-  if (user.restricted) {
+  if (profileBlocksRows(user)) {
     return "Has a Plex restriction profile, so Shortlist can't hide other rows from them.";
   }
   return "Off: no row.";
@@ -40,10 +42,10 @@ function offReason(user: User): string {
 /**
  * Step 4 — pick users. Syncs the user list from plex.tv on entry, then a
  * toggle per user with select-all, plus the owner caveat surfaced up front.
- * Takes no wizard props — the step is always
- * leaveable and edits users directly via the API.
+ * The step is always leaveable and edits users directly via the API; the only
+ * wizard data it keeps is that everyone has been pre-selected.
  */
-export function StepUsers() {
+export function StepUsers({ data, update }: StepProps) {
   const usersQuery = useUsers();
   const patchUser = usePatchUser();
   const queryClient = useQueryClient();
@@ -72,14 +74,27 @@ export function StepUsers() {
   // switches respond to the click instead of to 48 sequential per-user round-trips.
   const setAll = useSetAllUsersEnabled();
 
+  // Every write that lands settles who is on, whether it was ours or the owner's.
+  const settled = () => update({ users_preselected: true });
+  // `mutateAsync`, so it is recorded even when the owner has pressed Next before the answer. A refusal
+  // is already on screen through `isError`, and records nothing.
+  const setEveryone = (enabled: boolean) => void setAll.mutateAsync(enabled).then(settled, () => {});
+  const setOne = (change: { id: number; patch: UserPatch }) =>
+    void patchUser.mutateAsync(change).then(settled, () => {});
+
   // Users are created disabled, so a default click-through would build zero rows. Pre-select everyone
-  // once, after the first sync — but only when NOBODY is enabled yet, so a returning owner who
-  // deliberately turned people off is never re-enabled behind their back.
+  // once per setup, and only when NOBODY is enabled yet, so an owner who turned people off is never
+  // re-enabled behind their back. The ref covers this mount, the saved flag every later one.
   const autoSelectedRef = useRef(false);
   const users = usersQuery.data;
-  const setAllMutate = setAll.mutate;
+  const preselected = data.users_preselected === true;
+  const preselect = useEffectEvent((everyone: User[]) => {
+    if (everyone.some((u) => u.enabled)) settled();
+    else setEveryone(true);
+  });
   useEffect(() => {
     if (
+      preselected ||
       autoSelectedRef.current ||
       !sync.isSuccess ||
       !users ||
@@ -87,8 +102,8 @@ export function StepUsers() {
     )
       return;
     autoSelectedRef.current = true;
-    if (!users.some((u) => u.enabled)) setAllMutate(true);
-  }, [sync.isSuccess, users, setAllMutate]);
+    preselect(users);
+  }, [preselected, sync.isSuccess, users]);
 
   const [showTransfer, setShowTransfer] = useState(false);
 
@@ -132,8 +147,8 @@ export function StepUsers() {
           onRetry={() => {
             const one = patchUser.variables;
             const all = setAll.variables;
-            if (patchUser.isError && one) patchUser.mutate(one);
-            if (setAll.isError && all !== undefined) setAll.mutate(all);
+            if (patchUser.isError && one) setOne(one);
+            if (setAll.isError && all !== undefined) setEveryone(all);
           }}
         />
       )}
@@ -192,7 +207,7 @@ export function StepUsers() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setAll.mutate(true)}
+                onClick={() => setEveryone(true)}
                 disabled={users.length > 0 && users.every((u) => u.enabled)}
               >
                 Select all
@@ -200,7 +215,7 @@ export function StepUsers() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setAll.mutate(false)}
+                onClick={() => setEveryone(false)}
                 disabled={users.every((u) => !u.enabled)}
               >
                 Select none
@@ -257,10 +272,8 @@ export function StepUsers() {
                     <TableCell className="text-right">
                       <Switch
                         checked={user.enabled}
-                        onCheckedChange={(enabled) =>
-                          patchUser.mutate({ id: user.id, patch: { enabled } })
-                        }
-                        aria-label={`Give ${user.username} a row`}
+                        onCheckedChange={(enabled) => setOne({ id: user.id, patch: { enabled } })}
+                        aria-label={`Give ${personName(user)} a row`}
                       />
                     </TableCell>
                   </TableRow>

@@ -24,6 +24,8 @@ const ITEM: RequestCandidate = {
   why: [],
   status: "pending",
   detail: "",
+  held_by: "",
+  sent_via: null,
   excluded: false,
   arr_slug: null,
   updated_at: null,
@@ -65,6 +67,6 @@ describe("what a waiting title says about Radarr", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /why/i }));
 
-    expect(await screen.findByText(/URL and API key are right in Settings › Connections/)).toBeInTheDocument();
+    expect(await screen.findByText(/URL and API key are right in Settings → Connections/)).toBeInTheDocument();
   });
 });

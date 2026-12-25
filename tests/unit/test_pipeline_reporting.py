@@ -1,6 +1,5 @@
 """What a run reports and logs about itself: its audit when it fails, its counts, and its error text."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 import threading
@@ -10,7 +9,6 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from loguru import logger
 
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine import seasons
@@ -26,20 +24,16 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.themes import ThemeSpec
 from tests.conftest import make_profile, plextv_user
-from tests.unit import test_privacy_hub_enforcement as hub_checks
-from tests.unit.pipeline_support import ctx  # noqa: F401 -- a fixture
+from tests.log_support import captured_messages
+from tests.unit import hub_enforcement_support as hub_checks
 
 TOKEN = "tOkEn1234567890abcdXYZ"
 LEAKY = f"HTTP 500 for http://pms.local:32400/library/all?X-Plex-Token={TOKEN}"
 
 
 def _logged(call: Callable[[], object], level: str = "DEBUG") -> list[str]:
-    lines: list[str] = []
-    sink = logger.add(lines.append, level=level, format="{level} {message}")
-    try:
+    with captured_messages(level, format="{level} {message}") as lines:
         call()
-    finally:
-        logger.remove(sink)
     return lines
 
 
@@ -238,7 +232,7 @@ class TestAHubAnchorFollowsItsPrecedence:
 
 class TestAnEnforcementCheckThatCouldNotLookSaysSo:
     def _drive(self, accts) -> list[str]:
-        return _logged(lambda: hub_checks.TestTheSpotCheckGivesUp()._drive(accts), level="WARNING")
+        return _logged(lambda: hub_checks._drive_spot_check(accts), level="WARNING")
 
     def test_every_read_failing_warns_once_per_account_type(self):
         accts = [hub_checks._Acct(f"user{i}", outcome="raise") for i in range(5)]

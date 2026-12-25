@@ -29,16 +29,22 @@ def blocked_entries(prefs: dict | None) -> list[dict]:
                 {
                     "tmdb_id": entry["tmdb_id"],
                     "title": entry.get("title") or "",
-                    "media_type": entry.get("media_type") or "",
+                    # A type the engine does not know means no type, and the request model refuses it on the way back.
+                    "media_type": entry["media_type"] if entry.get("media_type") in MediaType else "",
                     "year": entry.get("year"),
                 }
             )
     return out
 
 
+def blocked_list_keys(stored: list | None) -> set[BlockedSeed]:
+    """`blocked_keys` for a block list held on its own, as the server-wide setting is."""
+    return blocked_keys({"blocked_seeds": stored})
+
+
 def blocked_keys(prefs: dict | None) -> set[BlockedSeed]:
     """What the engine filters on: ``(tmdb_id, media_type)``, or the bare id where no type was stored."""
     return {
-        (entry["tmdb_id"], MediaType(entry["media_type"])) if entry["media_type"] in MediaType else entry["tmdb_id"]
+        (entry["tmdb_id"], MediaType(entry["media_type"])) if entry["media_type"] else entry["tmdb_id"]
         for entry in blocked_entries(prefs)
     }

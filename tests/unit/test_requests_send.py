@@ -13,23 +13,13 @@ from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.arr import RadarrClient
 from shortlist.engine.models import ArrTarget, MediaType, MissingTitle
 from shortlist.server.services.request_actions import AutomaticRequestGuard, recently_refused_requests
-from tests.unit.assistant_fixtures import request_env  # noqa: F401
-from tests.unit.test_requests import (
-    RADARR,
-    SONARR,
-    FakeArr,
-    FakeMdbList,
-    FakeTmdb,
-    _cand,
-    _cfg,
-    _request_missing,
-)
+from tests.unit.requests_support import RADARR, SONARR, FakeArr, FakeMdbList, FakeTmdb, _cand, _cfg, _request_missing
 
 
 def _movies(*ids: int) -> dict:
     """Movies ranked in the order given: the first is the most wanted."""
     return {
-        (MediaType.MOVIE, i): MissingTitle(
+        (i, MediaType.MOVIE): MissingTitle(
             i, f"film {i}", MediaType.MOVIE, 2020, rating=8.0, vote_count=900, demand=len(ids) - n
         )
         for n, i in enumerate(ids)
@@ -45,7 +35,7 @@ class TestAccumulateRating:
         demand: requests_mod.DemandMap = {}
         for candidate in [unrated, rated] if unrated_first else [rated, unrated]:
             requests_mod.accumulate(demand, [candidate])
-        title = demand[(MediaType.MOVIE, 2)]
+        title = demand[(2, MediaType.MOVIE)]
         assert (title.rating, title.vote_count) == (8.0, 500)
 
 
@@ -54,7 +44,7 @@ def test_a_rate_limit_falls_back_on_the_tmdb_scores_the_titles_arrived_with(monk
     fake = FakeArr()
     monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: fake)
     mdblist = FakeMdbList({1: (9.0, 0)}, rate_limit_after=1)
-    cfg = _cfg(radarr=RADARR, rating_source="tomatoes", mdblist_api_key="k", min_votes=100)
+    cfg = _cfg(radarr=RADARR, rating_source="tomatoes", min_votes=100)
 
     report = _request_missing(cfg, FakeTmdb(), _movies(1, 2), dry_run=False, mdblist=mdblist)
 
@@ -152,7 +142,7 @@ class TestArrPresenceCheckFailures:
         assert [m.tmdb_id for m in kept] == [1] and dropped == 0
 
 
-def test_a_send_refused_by_the_real_guard_holds_that_title_on_the_next_run(request_env, monkeypatch):  # noqa: F811
+def test_a_send_refused_by_the_real_guard_holds_that_title_on_the_next_run(request_env, monkeypatch):
     """The stored claim is read back by key, so both ends are run for real: a renamed key would stop
     the hold from applying."""
 
@@ -165,7 +155,7 @@ def test_a_send_refused_by_the_real_guard_holds_that_title_on_the_next_run(reque
     monkeypatch.setattr(requests_mod, "SonarrClient", lambda *a, **k: fake)
     cfg = _cfg(sonarr=replace(SONARR, url="http://sonarr.test/"), sonarr_monitor="lastSeason", season_count=2)
     show = MissingTitle(1399, "a show", MediaType.SHOW, 2011, rating=9.0, vote_count=900, demand=2)
-    demand = {(MediaType.SHOW, 1399): show}
+    demand = {(1399, MediaType.SHOW): show}
     guard = AutomaticRequestGuard(request_env.state.sessions)
     _request_missing(cfg, FakeTmdb({1399: 81189}), demand, dry_run=False, acquisition_guard=guard)
     with request_env.state.sessions() as session:

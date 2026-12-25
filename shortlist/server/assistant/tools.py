@@ -21,12 +21,10 @@ from mcp.types import ToolAnnotations
 from pydantic import Field, ValidationError, model_validator
 from sqlalchemy import text
 
-from shortlist.server.assistant_auth import AuthorizationDenied, Capability, require_authorized
-from shortlist.server.assistant_auth.verifier import resolve_mcp_principal
-
-from .changes import ChangeError
-from .connections import ConnectionInput, ConnectionService, ConnectionStatusInput
-from .contracts import (
+from shortlist.engine.models import MAX_TITLE_YEAR, MIN_TITLE_YEAR
+from shortlist.server.assistant.changes import ChangeError
+from shortlist.server.assistant.connections import ConnectionInput, ConnectionService, ConnectionStatusInput
+from shortlist.server.assistant.contracts import (
     ApplyInput,
     CatalogInput,
     ChangeInput,
@@ -36,17 +34,19 @@ from .contracts import (
     StrictModel,
     ToolResult,
 )
-from .discovery import DiscoveryService
-from .maintenance_adapter import MaintenanceIntent
-from .monitoring import MonitoringService
-from .people_seasons import PeopleIntent, SeasonsIntent
-from .policy import AuthGrantPolicy
-from .request_adapter import RequestIntent
-from .row_adapter import RowIntent
-from .run_adapter import ConfiguredRunIntent
-from .settings_adapter import SettingsIntent
-from .setup_adapter import ThemeRowIntent
-from .theme_adapter import ThemeIntent
+from shortlist.server.assistant.discovery import DiscoveryService
+from shortlist.server.assistant.maintenance_adapter import MaintenanceIntent
+from shortlist.server.assistant.monitoring import MonitoringService
+from shortlist.server.assistant.people_seasons import PeopleIntent, SeasonsIntent
+from shortlist.server.assistant.policy import AuthGrantPolicy
+from shortlist.server.assistant.request_adapter import RequestIntent
+from shortlist.server.assistant.row_adapter import RowIntent
+from shortlist.server.assistant.run_adapter import ConfiguredRunIntent
+from shortlist.server.assistant.settings_adapter import SettingsIntent
+from shortlist.server.assistant.setup_adapter import ThemeRowIntent
+from shortlist.server.assistant.theme_adapter import ThemeIntent
+from shortlist.server.assistant_auth import AuthorizationDenied, Capability, require_authorized
+from shortlist.server.assistant_auth.verifier import resolve_mcp_principal
 
 
 class GuideInput(StrictModel):
@@ -65,7 +65,7 @@ class TitleSearchInput(StrictModel):
     query: str = Field(min_length=2, max_length=150, description="The title to resolve, without commands or a URL.")
     media: Literal["movie", "show"]
     year: int | None = Field(
-        default=None, ge=1850, le=2200, description="Optional release year to distinguish remakes."
+        default=None, ge=MIN_TITLE_YEAR, le=MAX_TITLE_YEAR, description="Optional release year to distinguish remakes."
     )
     limit: int = Field(default=5, ge=1, le=10)
 
@@ -522,7 +522,8 @@ def register_tools(server: MCPServer, state) -> None:
     @tool(
         "shortlist_plan_requests",
         "Prepare explicit request candidate decisions or a bounded acquisition send. "
-        "Reject, restore and archive are local inbox changes. Send fixes the configured destination and title body; "
+        "Reject, restore, archive and delete are local inbox changes: archive hides sent titles from the log, delete "
+        "removes titles not yet sent, which lifts a rejection. Send fixes the configured destination and title body; "
         "an outcome that cannot be confirmed is never sent again.",
         read_only=False,
         external=True,
@@ -670,8 +671,9 @@ def register_tools(server: MCPServer, state) -> None:
             "Distinguishes a configuration commit from completed delivery, partial failure and an "
             "unknown outcome. For a run, completed, partially_applied and cancelled stand for the run "
             "report's ok, error and aborted. run_record 'removed' means the run ended and its history was "
-            "since cleared, so completed then does not say it succeeded. Do not repeat a possibly paid or "
-            "acquiring action just because a response was lost."
+            "since cleared; the status still says how it ended, except for history cleared by an earlier "
+            "version, where completed does not say it succeeded. Do not repeat a possibly paid or acquiring "
+            "action just because a response was lost."
         ),
     )
     def get_operation(request: OperationInput) -> ToolResult:
@@ -688,18 +690,25 @@ def register_tools(server: MCPServer, state) -> None:
         read_only=False,
     )
     async def cancel_operation(request: OperationInput) -> ToolResult:
-        from .run_adapter import record_assistant_cancellation, signal_assistant_cancellation
+        from shortlist.server.assistant.run_adapter import (
+            audit_assistant_cancellation,
+            authorize_assistant_cancellation,
+            stop_assistant_run,
+        )
 
-        def record() -> tuple[int, dict | None]:
+        def authorize() -> tuple[int, str, dict | None]:
             who = principal()
             run_id = state.assistant_changes.run_id_for(who, request.operation_id)
             if run_id is None:
                 raise ChangeError("invalid_selection", "This operation has no cancellable one-shot run.")
-            return run_id, record_assistant_cancellation(state, who, run_id)
+            return run_id, *authorize_assistant_cancellation(state, who, run_id)
 
-        run_id, settled = await asyncio.to_thread(record)
-        # Signalling publishes on the event bus, which only the loop's thread may do.
-        data = settled or signal_assistant_cancellation(state, run_id)
+        run_id, grant_id, data = await asyncio.to_thread(authorize)
+        if data is None:
+            # Cancelling publishes on the event bus, which only the loop's thread may do.
+            data = stop_assistant_run(state, run_id)
+            if data["cancel_requested"]:
+                await asyncio.to_thread(audit_assistant_cancellation, state, grant_id, run_id)
         return ToolResult(summary="Run cancellation requested.", data=data)
 
     @tool(
@@ -725,9 +734,8 @@ def register_tools(server: MCPServer, state) -> None:
         ),
     )
     def get_run_report(request: ObjectInput) -> ToolResult:
+        from shortlist.server.assistant.run_adapter import get_assistant_run_report
         from shortlist.server.db.models import Run
-
-        from .run_adapter import get_assistant_run_report
 
         who = principal()
         with state.sessions() as session:

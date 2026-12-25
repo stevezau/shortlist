@@ -115,7 +115,7 @@ Guardrails, the auto-send bar and the inbox work the same on this route. Two thi
 
 ### A row of what they asked for
 
-The **Your requests** row kind puts what each person asked for in Overseerr, once it's on Plex and
+The **Your requests** row kind puts what each person asked for, once it's on Plex and
 until they've watched it, in a private row of their own. It works whether or not Shortlist sends its
 own requests. See [Your requests rows](#your-requests-rows).
 
@@ -194,9 +194,8 @@ when rated** (8.0 by default). A 7.9 wanted by twenty people still waits. Other 
   Nothing was sent, so the next run tries again.
 - Already in Radarr/Sonarr: the card shows a **Downloaded / Downloading / Searching / Not monitored**
   badge if either app already tracks it, which normally means someone added it by hand after it
-  landed here. A show added under **Add unmonitored** reads as Not monitored. Films drop off the list on the next
-  run. Shows drop off only on Sonarr v4, because matching them back needs Sonarr's own TMDB id, which
-  v3 doesn't report. On v3 the badge appears and the entry stays until you clear it.
+  landed here. A show added under **Add unmonitored** reads as Not monitored. Titles drop off the list on the next
+  run.
 
 ### Nothing is being requested at all
 
@@ -424,7 +423,7 @@ account's requests and appear in its own Your requests row. Choose a dedicated O
 
 **Show titles that landed in the last** (default 90 days) drops older
 arrivals. 0 keeps every title until they've watched it. The row also uses the same **Libraries**,
-**Row size** and schedule settings as any other row. A show counts as ready when the season they asked
+**How many titles** and schedule settings as any other row. A show counts as ready when the season they asked
 for has landed (from Overseerr) or when it has episodes they haven't watched (from a tag). A title
 their Plex restrictions hide from them stays out. A run's **How we picked** page has a **What they
 asked for** step listing every request and where it ended up: in the row, not on Plex yet, that season

@@ -12,8 +12,6 @@ from shortlist.server.services.request_actions import AutomaticRequestGuard, acq
 from tests.integration.requests_support import _RADARR, FakeArr, _fake_requests_ctx
 from tests.integration.requests_support import client as client
 
-pytestmark = pytest.mark.integration
-
 
 def _assert_skipped_claimed(response) -> None:
     assert response.status_code == 200
@@ -158,9 +156,9 @@ def _release_body(claim: dict, expected_status: str = "outcome_unknown") -> dict
 def test_owner_recovery_rejects_bearer_auth(client):
     claim = _seed_claim(client, "outcome_unknown")
     client.headers["Authorization"] = "Bearer any-token"
-    assert client.get("/api/requests/acquisition-claims").status_code in {401, 403}
+    assert client.get("/api/requests/acquisition-claims").status_code == 401
     endpoint = f"/api/requests/acquisition-claims/{claim['id']}/release"
-    assert client.post(endpoint, json=_release_body(claim)).status_code in {401, 403}
+    assert client.post(endpoint, json=_release_body(claim)).status_code == 401
 
 
 def test_release_refuses_a_claim_that_is_not_in_the_expected_status(client):
@@ -267,7 +265,7 @@ def test_request_again_needs_owner_browser_and_csrf(client):
     assert client.post("/api/requests/1/request-again").status_code == 403
     client.headers["x-shortlist-csrf"] = csrf
     client.headers["Authorization"] = "Bearer any-token"
-    assert client.post("/api/requests/1/request-again").status_code in {401, 403}
+    assert client.post("/api/requests/1/request-again").status_code == 401
     del client.headers["Authorization"]
     client.cookies.clear()
     assert client.post("/api/requests/1/request-again").status_code == 401

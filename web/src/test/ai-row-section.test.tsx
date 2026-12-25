@@ -11,6 +11,7 @@ import type * as ApiModule from "@/lib/api";
 import { blankInput } from "@/lib/collections";
 import type { PendingTheme } from "@/lib/themes";
 import type { Collection, CollectionInput, Theme, ThemePreview } from "@/lib/types";
+import { fullCollection } from "@/test/collection-builders";
 import { themeStats } from "@/test/theme-fixtures";
 
 const api = vi.hoisted(() => ({
@@ -65,7 +66,7 @@ function preview(patch: Partial<ThemePreview> = {}): ThemePreview {
 }
 
 function savedRow(patch: Partial<Collection> = {}): Collection {
-  return { id: 9, theme_id: 5, ai_paused: false, ai_tokens: 1234, ...patch } as unknown as Collection;
+  return fullCollection({ id: 9, theme_id: 5, ai_tokens: 1234, ...patch });
 }
 
 type Props = {

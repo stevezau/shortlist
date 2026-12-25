@@ -4,7 +4,6 @@ import json
 import threading
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import ClassVar
 from unittest.mock import MagicMock
 
@@ -24,6 +23,7 @@ from shortlist.engine.models import (
     RequestSources,
     RowSpec,
     SeerrTarget,
+    TitleKey,
     UserProfile,
     UserType,
 )
@@ -38,14 +38,13 @@ from shortlist.engine.requests_row import (
     seerr_identity,
 )
 from tests.conftest import MemorySnapshotStore, fake_media_item, make_profile, make_watched, plextv_user
+from tests.log_support import captured_logs
 from tests.unit.ledger_rows_support import ledger_person, ledger_policy, library_section
+from tests.unit.requests_row_support import ARR, FIX, RADARR, _radarr
 
-FIX = Path(__file__).resolve().parents[1] / "fixtures"
 REQS = json.loads((FIX / "overseerr_requests_page.json").read_text())
-RADARR = json.loads((FIX / "radarr_request_tags.json").read_text())
 SONARR = json.loads((FIX / "sonarr_request_tags.json").read_text())
 SEERR = SeerrTarget(url="http://seerr", api_key="k")
-ARR = ArrTarget(url="http://arr", api_key="k", quality_profile_id=0, root_folder="", tag="shortlist")
 
 
 def _people() -> list[UserProfile]:
@@ -66,14 +65,6 @@ def _seerr(requests=None, users=None, media=None, identities=None) -> MagicMock:
     )
     c.arr_settings.return_value = {"radarr": [{"name": "r", "is4k": False, "tagRequests": True}], "sonarr": []}
     c.media_dates.return_value = media or {}
-    return c
-
-
-def _radarr(items=None, tags=None) -> MagicMock:
-    c = MagicMock()
-    c.app_name = "Radarr"
-    c.tags.return_value = {t["id"]: t["label"] for t in (tags or RADARR["tags"])}
-    c.movies.return_value = RADARR["tagged_items"] if items is None else items
     return c
 
 
@@ -375,7 +366,7 @@ class TestCollectFromTags:
     def test_a_tagged_title_whose_request_is_gone_dates_from_seerr_media(self):
         item = dict(RADARR["tagged_items"][0], hasFile=True, movieFile={"dateAdded": "2026-09-16T03:00:00Z"})
         media = {
-            ("movie", item["tmdbId"]): {
+            TitleKey(item["tmdbId"], MediaType.MOVIE): {
                 "mediaAddedAt": "2026-09-15T00:00:00.000Z",
                 "lastSeasonChange": None,
                 "tvdbId": None,
@@ -436,11 +427,14 @@ class TestCollectFromTags:
         )
         assert [(t.tmdb_id, t.pattern) for t in ledger.titles] == [(501, "")]
 
-    def test_a_tag_only_show_reads_seerr_media_dates_under_the_tv_key(self):
+    def test_a_tag_only_show_reads_the_media_dates_of_the_show_not_the_film(self):
         item = SONARR["tagged_items"][0]  # tag 85 -> person14, episodes on disk
         tv = {"mediaAddedAt": "2026-09-10T00:00:00.000Z", "lastSeasonChange": "2026-09-20T00:00:00.000Z"}
         decoy = {"mediaAddedAt": "2000-01-01T00:00:00.000Z", "lastSeasonChange": "2000-01-01T00:00:00.000Z"}
-        media = {("tv", item["tmdbId"]): tv, ("show", item["tmdbId"]): decoy}
+        media = {
+            TitleKey(item["tmdbId"], MediaType.SHOW): tv,
+            TitleKey(item["tmdbId"], MediaType.MOVIE): decoy,
+        }
         ledger = collect_requests(
             RequestSources(overseerr=SEERR, sonarr=ARR),
             _people(),
@@ -808,13 +802,8 @@ class TestTheSourcesAreReadAtOnce:
             return {}
 
         radarr.tags.side_effect = tags_that_warn
-        records = []
-        sink_id = logger.add(lambda m: records.append(m.record), level="WARNING")
-        try:
-            with logger.contextualize(shortlist_run_log=42):
-                collect_requests(RequestSources(radarr=ARR), _people(), radarr=radarr)
-        finally:
-            logger.remove(sink_id)
+        with captured_logs("WARNING") as records, logger.contextualize(shortlist_run_log=42):
+            collect_requests(RequestSources(radarr=ARR), _people(), radarr=radarr)
 
         assert [r["extra"].get("shortlist_run_log") for r in records if r["message"] == "retrying"] == [42]
 

@@ -8,17 +8,8 @@ from unittest.mock import patch
 import pytest
 
 from shortlist.engine.models import RowOverride
-from tests.unit.taste_support import _history, _NativeCurator, _policy, _row, make_policy
-
-
-class _TasteCurator(_NativeCurator):
-    def __init__(self):
-        super().__init__()
-        self.calls: list[dict] = []
-
-    def recommend_web(self, profile, seeds, k, *, guidance=None, **kwargs):
-        self.calls.append(kwargs)
-        return []
+from tests.unit.candidates_support import NativeCurator
+from tests.unit.taste_support import _history, _policy, _row, make_policy
 
 
 class TestWhoGetsATasteProfile:
@@ -73,7 +64,8 @@ class TestPoolKey:
 
     def test_zero_counts_keep_the_key_an_ai_web_search_row_always_had(self):
         """A key that changed would gather every such row afresh, and pay for the search again."""
-        policy = _policy(favourite_count=0, older_count=0)
+        # recency 0.5 is the product default. A row leaning neutral or older sends another prompt and keys apart.
+        policy = _policy(favourite_count=0, older_count=0, recency=0.5)
         policy.user.history = []
         assert policy.pool_key(_row()) == (("llm_web",), "both", (), True, False, 10, (), "", "")
 
@@ -98,7 +90,7 @@ class TestWhatReachesTheGather:
         [({}, False), ({"favourite_count": 3}, True), ({"older_count": 3}, True)],
     )
     def test_the_native_curator_is_handed_a_taste_only_when_a_count_is_set(self, counts, expects_taste):
-        curator = _TasteCurator()
+        curator = NativeCurator()
         policy = make_policy(
             sources=["llm_web"],
             cfg_overrides={**counts, "web_search_provider": "native"},
@@ -113,7 +105,7 @@ class TestWhatReachesTheGather:
         assert (taste is not None and taste.wide) is expects_taste
 
     def test_a_single_seed_row_is_handed_no_taste_in_wide_mode(self):
-        curator = _TasteCurator()
+        curator = NativeCurator()
         policy = make_policy(
             sources=["llm_web"], cfg_overrides={"favourite_count": 4, "web_search_provider": "native"}, curator=curator
         )

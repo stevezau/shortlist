@@ -26,7 +26,7 @@ editing it later changes fresh installs only. The rules are in the docstring of
    fails on any drift.
 5. If the migration rewrites rows (`execute`, `bulk_insert`), name its revision in a test that seeds rows in the
    shape the product really writes. Settings are stored as `{"v": value}`: seed them with
-   `tests/unit/test_migrations.py::_write_setting`.
+   `tests/migration_helpers.py::write_setting`.
    `tests/unit/test_migration_freeze.py::test_every_data_migration_is_named_in_a_test` enforces the naming; it
    cannot check the shape.
 6. Stamp it: `python scripts/check_migration_freeze.py --write`. The pre-commit hook refuses the commit without

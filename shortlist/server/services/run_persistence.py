@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from functools import cached_property
 
 from loguru import logger
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -27,9 +28,6 @@ from shortlist.engine.models import SHARED_SLUG_PREFIX, RunReport
 from shortlist.engine.requests import QUEUE_REASON_PREFIXES
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import (
-    Collection,
-    CollectionAudience,
-    CollectionUserOverride,
     Delivery,
     Event,
     PickRow,
@@ -56,7 +54,9 @@ from shortlist.server.services.plex_reachability import log_failure
 from shortlist.server.services.watch_events import (
     RowMembership,
     attribution_floor,
+    delivery_snapshots,
     event_credits,
+    played,
     scan_plays,
     session_progress,
     shared_credits,
@@ -182,7 +182,7 @@ def _refresh_pending(row: RequestCandidate, m) -> None:
     row.why = _why_json(m.why)
     # Keep the newest claim: that is the row whose target an approval would use now.
     row.row_slug = _row_slug(m) or row.row_slug
-    # A queued title now always carries a reason ("max_per_run (5) already filled"), so a plain
+    # A queued title now always carries a reason ("over your per-run limit of 5"), so a plain
     # `m.detail or row.detail` would overwrite yesterday's REAL failure ("Sonarr returned HTTP 503")
     # with today's threshold note — erasing the only record that Sonarr was broken. A failure detail
     # is the more important fact, so it survives until a send actually succeeds.
@@ -633,18 +633,25 @@ class _CreditInputs:
         return out
 
 
-def _credit_inputs(session: Session) -> _CreditInputs:
+def _credit_inputs(session: Session, *, snapshot_path: bool) -> _CreditInputs:
     """Read the play log once and derive everything the credit passes decide from.
 
     Membership is a question about the PAST — "was this in their row when they pressed play" —
     answered from the play log's exact timestamps against the delivery history in `picks` + `runs`.
 
-    `tmdb_by_rating_key` is a DISTINCT over the largest table in the schema and `scan_plays` walks the
-    whole event log, so each is built once per pass. They stay private to this object: they are how the
-    credits are derived, not something a caller should re-derive its own answer from.
+    The snapshots are read once, the rating-key map covers only what was played, and `scan_plays` walks
+    the whole event log, so each is built once per pass. The last two stay private to this object: they
+    are how the credits are derived, not something a caller should re-derive its own answer from.
+
+    Args:
+        session: Open session.
+        snapshot_path: Whether the caller also credits titles Plex flags watched with no play behind
+            them. That asks about people with no play, so membership then holds everyone.
     """
-    membership = RowMembership(session)
-    tmdb_of = tmdb_by_rating_key(session)
+    accounts, rating_keys = played(session)
+    snapshots = delivery_snapshots(session)
+    membership = RowMembership(session, snapshots, accounts=None if snapshot_path else accounts)
+    tmdb_of = tmdb_by_rating_key(session, rating_keys, snapshots)
     scan = scan_plays(session, tmdb_of)
     return _CreditInputs(
         membership=membership,
@@ -684,7 +691,7 @@ def reconcile_from_events(sessions: sessionmaker[Session]) -> int:
     """
     changed = 0
     with sessions() as session:
-        inputs = _credit_inputs(session)
+        inputs = _credit_inputs(session, snapshot_path=False)
         # Before `inputs.progress` is read, so the lazy field is never computed on the path that
         # returns here — which is most stops, since most plays are not of anything we recommended.
         if not inputs.credits and not inputs.shared:
@@ -774,7 +781,7 @@ def reconcile_watched(
         # The same world the cheap pass sees — see `_credit_inputs`. `live_picks` below is the old
         # snapshot path, kept only for the watches that produced no event (a title Plex marked watched
         # with no play recorded) and therefore still have to be asked about as of now.
-        inputs = _credit_inputs(session)
+        inputs = _credit_inputs(session, snapshot_path=True)
         membership, credits, shared, progress, observed = (
             inputs.membership,
             inputs.credits,
@@ -789,12 +796,13 @@ def reconcile_watched(
         # or watched before the log existed never generated one. Events run first and win where they
         # have an answer; this catches the rest.
         live = live_picks if live_picks is not None else live_pick_ids(session)
+        users_by_slug = {u.slug: u for u in session.query(User)}
         for profile in profiles:
-            user = session.query(User).filter_by(slug=profile.slug).first()
+            user = users_by_slug.get(profile.slug)
             if user is None:
                 continue
             # Only when this pass actually READ their history: a scoped run (see
-            # `WatchSync.has_a_row_in_scope`) leaves every out-of-scope profile empty, and writing that
+            # `builds_anything_for`) leaves every out-of-scope profile empty, and writing that
             # would show "0 titles watched" for most people. An empty history with no prior value still
             # writes 0, which is the truth for someone who has none.
             if profile.history or "history_depth" not in (user.prefs or {}):
@@ -918,18 +926,20 @@ def _masked(error: str | None) -> str | None:
     return redact(error) if error else error
 
 
-def persist_report(
-    sessions: sessionmaker[Session], run_id: int, report, *, status: str | None = None, error: str | None = None
-) -> None:
+def persist_report(sessions: sessionmaker[Session], run_id: int, report, *, status: str | None = None) -> None:
     """Persist a run's outcome. `status` overrides the report's own (a cancelled run is stored as
-    `aborted`), and `error` replaces the report's error."""
+    `aborted`)."""
     with sessions() as session:
         run = session.get(Run, run_id)
         users_by_slug = {u.slug: u for u in session.query(User).all()}
+        # Whoever the live per-user persist already wrote.
+        stored = set(session.scalars(select(RunUser.user_id).where(RunUser.run_id == run_id)))
         # Skipped is its OWN outcome, not a success: a skipped user built nothing, and folding
         # them into `ok` made a run where every single person was skipped report "3 succeeded ·
         # all succeeded" above three rows badged "Skipped".
         ok = errors = skipped = 0
+        # A shared row is nobody, so it is counted apart from the three counters of people.
+        shared = dict.fromkeys(("ok", "error", "skipped"), 0)
         for user_report in report.users:
             user = users_by_slug.get(user_report.slug)
             if user is None:
@@ -939,10 +949,7 @@ def persist_report(
                 # (plex-safety rule 10), and a failed shared row produced an errored run with
                 # nothing to show for it.
                 if user_report.slug.startswith(f"{SHARED_SLUG_PREFIX}_"):
-                    if user_report.status == "error":
-                        errors += 1
-                    elif user_report.status == "skipped":
-                        skipped += 1
+                    shared[user_report.status if user_report.status in shared else "ok"] += 1
                     # The event is the AUDIT record (rule 10) and stays. The row beside it is the
                     # queryable one: the event carries status and diff titles, but not the trace,
                     # breakdown, token spend or picks, so "why did this row pick that" had no answer.
@@ -957,31 +964,65 @@ def persist_report(
                 ok += 1
             # Skip anyone already written by the live per-user persist — still counted above for
             # the finalize stats. This backstops users the live path missed (e.g. it errored).
-            if session.query(RunUser).filter_by(run_id=run_id, user_id=user.id).first() is None:
+            if user.id not in stored:
                 _persist_user_report(session, run_id, user, user_report, report.dry_run)
-        audit_sweep(session, report, dry_run=report.dry_run, run_id=run_id)
+                stored.add(user.id)
         audit_exclusions_skipped(session, report, dry_run=report.dry_run, run_id=run_id)
-        audit_filter_writes(session, report, dry_run=report.dry_run, run_id=run_id)
-        audit_group_labels(session, report, dry_run=report.dry_run, run_id=run_id)
-        persist_group_verifications(session, report, dry_run=report.dry_run)
-        audit_demotions(session, report, dry_run=report.dry_run, run_id=run_id)
-        audit_orphan_deletes(session, report, dry_run=report.dry_run, run_id=run_id)
-        audit_converge_failures(session, report, dry_run=report.dry_run, run_id=run_id)
-        _emit_hub_ordering_events(session, run_id, report)
+        audit_server_writes(session, report, dry_run=report.dry_run, run_id=run_id)
+        audit_hub_orderings(session, report, dry_run=report.dry_run, run_id=run_id)
         # Filed first: the audit event and the run stats both say how many titles truly wait.
         requests_waiting = persist_request_queue(session, run_id, report)
         _emit_request_events(session, run_id, report, waiting=requests_waiting)
         if report.error:
             _add_event(session, "run", "error", run_id, error=_masked(report.error))
-        _finalize_run(run, report, status, error, ok, errors, skipped, requests_waiting)
-        for account_id, username in report.restrictions_restored.items():
-            add_audit(session, RESTRICTION_RESTORED_SCOPE, "info", account_id=account_id, username=username)
+        _finalize_run(run, report, status, ok, errors, skipped, requests_waiting, shared)
+        _emit_restored_restriction_events(session, report)
         session.commit()
     # Retention is applied AFTER this transaction commits, as its own `maintenance.prune` job.
     # Sharing this transaction would let a failed bulk delete across runs/run_users/run_log_lines/picks
     # take the persist down with it, discarding the results of a run that had already written to Plex.
     # Housekeeping must never be able to cost a run its record.
     _queue_retention_prune(sessions)
+
+
+def audit_server_writes(
+    session: Session, report: RunReport, *, dry_run: bool, run_id: int | None = None, job: str | None = None
+) -> None:
+    """Add the events for what a pass did to Plex and plex.tv (plex-safety rule 10), and store what it verified.
+
+    The one list of them, shared by a saved run, a failed run and a job that persists no run. Each emitter adds
+    nothing for an empty list.
+    """
+    audit_sweep(session, report, dry_run=dry_run, run_id=run_id, job=job)
+    audit_filter_writes(session, report, dry_run=dry_run, run_id=run_id, job=job)
+    audit_group_labels(session, report, dry_run=dry_run, run_id=run_id, job=job)
+    persist_group_verifications(session, report, dry_run=dry_run)
+    audit_demotions(session, report, dry_run=dry_run, run_id=run_id, job=job)
+    audit_orphan_deletes(session, report, dry_run=dry_run, run_id=run_id, job=job)
+    audit_converge_failures(session, report, dry_run=dry_run, run_id=run_id, job=job)
+
+
+def audit_failed_run(sessions: sessionmaker[Session], run_id: int, report: RunReport) -> None:
+    """Record what a run that raised had already done to Plex, which `persist_report` will never see.
+
+    The retry finds that work done, so it is recorded now or never (rule 10). People's rows are saved as each
+    person finishes; a shared row is only in the report.
+    """
+    with sessions() as session:
+        for user_report in report.users:
+            if user_report.slug.startswith(f"{SHARED_SLUG_PREFIX}_"):
+                _persist_shared_row_report(session, run_id, user_report, report.dry_run)
+                _emit_shared_row_event(session, run_id, user_report, report.dry_run)
+        audit_exclusions_skipped(session, report, dry_run=report.dry_run, run_id=run_id)
+        audit_server_writes(session, report, dry_run=report.dry_run, run_id=run_id)
+        audit_hub_orderings(session, report, dry_run=report.dry_run, run_id=run_id)
+        _emit_restored_restriction_events(session, report)
+        session.commit()
+
+
+def _emit_restored_restriction_events(session: Session, report: RunReport) -> None:
+    for account_id, username in report.restrictions_restored.items():
+        add_audit(session, RESTRICTION_RESTORED_SCOPE, "info", account_id=account_id, username=username)
 
 
 def _queue_retention_prune(sessions: sessionmaker[Session]) -> None:
@@ -1097,10 +1138,31 @@ def delete_runs(session: Session, run_ids: list[int] | None) -> int:
         query = session.query(model)
         return query if run_ids is None else query.filter(run_id_column.in_(run_ids))
 
+    _keep_assistant_outcomes(session, of_those_runs(Run, Run.id).filter(Run.trigger == "assistant").all())
     of_those_runs(PickRow, PickRow.run_id).update({PickRow.run_id: None}, synchronize_session=False)
     for model in (RunUser, RunLogLine, RunSharedRow):
         of_those_runs(model, model.run_id).delete(synchronize_session=False)
     return of_those_runs(Run, Run.id).delete(synchronize_session=False)
+
+
+def _keep_assistant_outcomes(session: Session, runs: list[Run]) -> None:
+    """Keep how each assistant run ended on its operation, which outlives the run record.
+
+    Done as the record is removed, the one point every way a run can settle passes through.
+    """
+    if not runs:
+        return
+    # Imported here: the assistant package imports this module.
+    from shortlist.server.assistant.operation_models import AssistantOperation
+    from shortlist.server.assistant.run_spend import run_outcome_status, run_usages
+
+    operation_ids = {run.id: (run.stats or {}).get("assistant_actor", {}).get("operation_id") for run in runs}
+    usages = run_usages(session, operation_ids)
+    for run in runs:
+        operation = session.get(AssistantOperation, operation_ids[run.id]) if operation_ids[run.id] else None
+        if operation is not None:
+            # An underscore key is never disclosed in a receipt.
+            operation.result = {**operation.result, "_run_status": run_outcome_status(run, usages[run.id])}
 
 
 def prune_events(session: Session, retention_months: int) -> int:
@@ -1181,49 +1243,6 @@ def _pick_dicts(user_report) -> list[dict]:
     ]
 
 
-def _shared_muted(session: Session, slug: str) -> list[int] | None:
-    """The plex account ids that had this shared row switched off at delivery; None = nobody.
-
-    Stored on the run's record as history. Who gets credit for a watch is read from the delivery snapshots
-    (`delivery_snapshots.record_snapshots`), not from this.
-    """
-    collection = session.query(Collection).filter_by(slug=slug).first()
-    if collection is None:
-        return None
-    muted = sorted(
-        account_id
-        for (account_id,) in session.query(User.plex_account_id)
-        .join(CollectionUserOverride, CollectionUserOverride.user_id == User.id)
-        .filter(
-            CollectionUserOverride.collection_id == collection.id,
-            CollectionUserOverride.muted.is_(True),
-        )
-        .all()
-    )
-    return muted or None
-
-
-def _shared_audience(session: Session, slug: str) -> list[int] | None:
-    """The plex account ids that could see this shared row at delivery; None = everyone.
-
-    Stored on the run's record as history. Who gets credit for a watch is read from the delivery snapshots
-    (`delivery_snapshots.record_snapshots`), not from this. Mutes are not subtracted: `_shared_muted` holds them.
-    """
-    collection = session.query(Collection).filter_by(slug=slug).first()
-    if collection is None:
-        return None
-    if collection.audience != "subset":
-        # Public is public. `None` means no allow-list at all.
-        return None
-    return sorted(
-        account_id
-        for (account_id,) in session.query(User.plex_account_id)
-        .join(CollectionAudience, CollectionAudience.user_id == User.id)
-        .filter(CollectionAudience.collection_id == collection.id)
-        .all()
-    )
-
-
 def _persist_shared_row_report(session: Session, run_id: int, user_report, dry_run: bool) -> None:
     """One shared row's `run_shared_rows` record, and its delivery-ledger entries.
 
@@ -1247,6 +1266,7 @@ def _persist_shared_row_report(session: Session, run_id: int, user_report, dry_r
     row.status = user_report.status
     row.error = _masked(user_report.error)
     row.reason = user_report.reason
+    row.reason_code = user_report.reason_code
     row.duration_ms = int(user_report.duration_s * 1000)
     row.llm_tokens = user_report.llm_tokens
     row.llm_tokens_by_step = dict(user_report.llm_tokens_by_step)
@@ -1255,8 +1275,6 @@ def _persist_shared_row_report(session: Session, run_id: int, user_report, dry_r
     row.breakdown = breakdown
     row.trace = user_report.trace
     row.picks = _pick_dicts(user_report)
-    row.audience = _shared_audience(session, slug)
-    row.muted = _shared_muted(session, slug)
     # Stamped HERE, as the row is persisted, which is the moment its contents are on Plex. See the
     # column's own comment for why `Run.started_at` is the wrong clock.
     row.delivered_at = datetime.now(UTC)
@@ -1625,41 +1643,61 @@ def persist_group_verifications(session: Session, report: RunReport, *, dry_run:
             users[account_id].group_verified_code = code
 
 
-def _emit_hub_ordering_events(session: Session, run_id: int, report) -> None:
-    # Recommended-shelf reorders. Moving a managed hub shifts every collection's position on a
-    # server-wide shelf that a co-managing tool (Kometa) also cares about, so each library we
-    # actually moved rows in is audited — "what changed on the shelf at 03:31" (plex-safety rule 10)
-    # — and so is each one whose configured placement could not be applied (a refused anchor).
+def audit_hub_orderings(
+    session: Session, report: RunReport, *, dry_run: bool, run_id: int | None = None, job: str | None = None
+) -> None:
+    """Add one event per Recommended-shelf record: a library we moved rows in, or a placement we did not apply.
+
+    Moving a managed hub shifts every collection's position on a server-wide shelf that a co-managing tool
+    (Kometa) also cares about, so "what changed on the shelf at 03:31" has to be answerable (plex-safety
+    rule 10). A run's events are `run.hub_*`; a job persists no run and writes `shelf.*`.
+
+    An unplaced record gets its OWN scope. `_shelf_contention` reads `shelf.order`/`run.hub_order` within a
+    bounded event budget looking for rows moved over and over; one stale anchor writes a record every pass,
+    so sharing the scope would let a setting nobody has fixed crowd out the evidence contention needs. A row
+    with nothing built in a library yet (`nothing_built`) is expected there, so it is info, not a warning.
+
+    Args:
+        session: An open session; the caller owns the commit.
+        report: The pass's report; one event per `hub_orderings` entry.
+        dry_run: Whether the pass only previewed its moves.
+        run_id: The persisted run, or None when a job ran the pass.
+        job: The job kind that ran the pass. Omitted from a run's event, as on `run.sweep`.
+    """
+    origin = {"job": job} if job is not None else {}
     for entry in report.hub_orderings:
         # `verified` is the whole point of the record. "We asked" and "it happened" are different
         # facts — a co-managing tool (agregarr, Kometa) reorders the same shelf on its own clock — and an
         # audit that only ever said the first would report a shelf owned by another tool as a
-        # successful reorder. A dry run asked for nothing, so it is neither verified nor a warning.
-        #
-        # An unplaceable entry asked Plex for nothing either, so it carries NO `verified` and gets its
-        # own scope — `_shelf_contention` counts repeated moves within a bounded event budget, and a
-        # stale anchor re-reported every pass has nothing to tell it.
-        verified = entry.get("verified")
-        unplaced = entry.get("placed") is False
-        _add_event(
-            session,
-            "run.hub_unplaced" if unplaced else "run.hub_order",
-            "info" if report.dry_run else ("warning" if unplaced or verified is False else "info"),
-            run_id,
-            dry_run=report.dry_run,
-            library=entry.get("library"),
-            anchor=entry.get("anchor"),
-            moved=entry.get("moved", []),
+        # successful reorder. An unplaced entry asked Plex for nothing, so it carries no `verified`.
+        verified = entry.verified
+        unplaced = not entry.placed
+        nothing_built = entry.nothing_built
+        failed = (unplaced and not nothing_built) or verified is False
+        # A dry run asked Plex for nothing, so it is a preview either way, never a warning.
+        level: Level = "warning" if failed and not dry_run else "info"
+        fields = {
+            "library": entry.library,
+            "anchor": entry.anchor,
+            "moved": entry.moved,
             # How many hubs the pass repositioned in TOTAL. A bottom-build writes to the backbone as
             # well as to our rows, and `moved` names only ours — so without this the feed understates
             # what reached Plex (plex-safety rule 10).
-            repositioned=entry.get("repositioned"),
-            verified=verified,
-            reason=entry.get("reason"),
+            "repositioned": entry.repositioned,
+            "verified": verified,
+            "reason": entry.reason,
             # The row that could not be placed, when the record is about one. Kept apart from
             # `anchor`, which everywhere else names what we anchored TO (rule 10).
-            row=entry.get("row"),
-        )
+            "row": entry.row,
+            **({"nothing_built": True} if nothing_built else {}),
+            **origin,
+        }
+        fields["dry_run"] = dry_run
+        # Spelled out at each call: `test_plex_write_scopes` reads the scopes off the writers.
+        if run_id is None:
+            _add_event(session, "shelf.unplaced" if unplaced else "shelf.order", level, run_id, **fields)
+        else:
+            _add_event(session, "run.hub_unplaced" if unplaced else "run.hub_order", level, run_id, **fields)
 
 
 def _requests_warnings(requests) -> list[str]:
@@ -1768,8 +1806,8 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
     """
     if report.requests is None or report.dry_run:
         return 0
-    waiting: set[tuple[str, int]] = set()
-    existing = {(r.media_type, r.tmdb_id): r for r in session.query(RequestCandidate).all()}
+    waiting: set[tuple[int, str]] = set()
+    existing = {(r.tmdb_id, r.media_type): r for r in session.query(RequestCandidate).all()}
     # Drop pending candidates the library now holds; leave sent/rejected alone (owner-actioned).
     # `arr_present` is best-effort: empty when a check was skipped or failed.
     present = report.library_present | report.requests.arr_present
@@ -1838,21 +1876,25 @@ def kept_stats(stats: dict | None) -> dict:
     """The queue-time stats keys a run keeps when it finishes, by either road (finalised or errored).
 
     `assistant_*` is the assistant handoff; `scope` lets the early requests-row poll tell what the run covered
-    (#191). One helper for both writers so they cannot drift. `expected_*` stay dropped: the Runs page falls
-    back to `run.users` once a run is done.
+    (#191); `requested` is what "Run again" repeats. One helper for both writers so they cannot drift.
+    `expected_*` stay dropped: the Runs page falls back to `run.users` once a run is done.
     """
-    return {key: value for key, value in (stats or {}).items() if key.startswith("assistant_") or key == "scope"}
+    return {
+        key: value
+        for key, value in (stats or {}).items()
+        if key.startswith("assistant_") or key in ("scope", "requested")
+    }
 
 
 def _finalize_run(
     run: Run,
     report,
     status: str | None,
-    error: str | None,
     ok: int,
     errors: int,
     skipped: int = 0,
     requests_waiting: int = 0,
+    shared: dict[str, int] | None = None,
 ) -> None:
     # `report.ok` — not `errors == 0`. A run-level failure (the sweep could not run, so we
     # refused to write) has no per-user error to count, and must never report success.
@@ -1874,6 +1916,9 @@ def _finalize_run(
         "users_error": errors,
         # Built nothing, but nothing went wrong — see RunUser.reason for which case it was.
         "users_skipped": skipped,
+        "shared_ok": (shared or {}).get("ok", 0),
+        "shared_error": (shared or {}).get("error", 0),
+        "shared_skipped": (shared or {}).get("skipped", 0),
         "dry_run": report.dry_run,
         "rows_swept": sum(
             len(titles) for key, titles in report.swept_rows.items() if not key.startswith(FREED_NAME_HELPER_KEY)
@@ -1920,6 +1965,8 @@ def _finalize_run(
         # recorded before it was measured — the UI then shows the total alone.
         "llm_output_tokens": sum(u.llm_output_tokens for u in report.users),
         "llm_tokens_by_step": tokens_by_step,
+        "ai_posters_made": report.ai_posters_made,
+        "ai_posters_failed": report.ai_posters_failed,
         "exa_searches": sum(u.exa_searches for u in report.users),
         # Cache hits served from the shared web-search cache (`WEB_SEARCH_CACHE_TTL_S`). Reported so the UI can read
         # "1 searched · N from cache" — without it a fully-cached run shows a bare exa_searches:1
@@ -1933,7 +1980,7 @@ def _finalize_run(
             if any(u.pool_costs or u.failed_sources for u in report.users)
             else {}
         ),
-        "error": _masked(error or report.error),
+        "error": _masked(report.error),
         # Every account whose share filter Plex refused this run. These are the reason nothing
         # was promoted, so the UI can say so instead of leaving "Failed" unexplained (issue #1).
         "promotion_blockers": list(report.promotion_blockers),
@@ -1953,7 +2000,7 @@ def _finalize_run(
     # and every badge. Absent now means "this run did not measure", which is what they already
     # assumed it meant.
     if report.unhideable_measured:
-        stats["unhideable_rows"] = {name: list(keys) for name, keys in report.unhideable_rows.items()}
+        stats["unhideable_rows"] = dict(report.unhideable_rows)
         # Same measured-flag discipline, same reason: the privacy loop that fills it ran, so empty is a
         # finding that clears the alert (#116 — filters Plex itself cannot read).
         stats["unreadable_filters"] = dict(report.unreadable_filters)
@@ -1968,7 +2015,7 @@ def _finalize_run(
     # newest run carrying the key: writing only when non-empty pinned an undismissable error card
     # through every clean run that followed one bad night.
     if report.filters_enforcement_measured:
-        stats["filters_not_enforced"] = {name: list(keys) for name, keys in report.filters_not_enforced.items()}
+        stats["filters_not_enforced"] = dict(report.filters_not_enforced)
     # Written only on a run that measured, empty included: the notification reads the newest run carrying the key.
     if report.slow_smart_collections is not None:
         stats["slow_smart_collections"] = [

@@ -1,6 +1,5 @@
 """Shelf placement and sequencing, and library scoping of a run."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from collections import Counter
@@ -11,6 +10,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 import shortlist.engine.pipeline as pipeline_mod
+from shortlist.engine.clients.plex_pms import ShelfWriteError
 from shortlist.engine.clients.tmdb import NullCache
 from shortlist.engine.context import EngineContext
 from shortlist.engine.delivery import (
@@ -24,15 +24,10 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.pipeline import _promote_phase
 from tests.conftest import make_profile, make_watched, plextv_user
+from tests.log_support import captured_messages
 from tests.plex_doubles import placement
-from tests.unit.pipeline_support import (
-    _ranked,
-    ctx,  # noqa: F401
-    placement_ctx,
-    run_report,
-    sarah_run_report,
-    shared_sarah,
-)
+from tests.unit.candidates_support import DictCache
+from tests.unit.pipeline_support import _ranked, placement_ctx, run_report, sarah_run_report, shared_sarah
 
 
 class TestPlacement:
@@ -515,17 +510,6 @@ class TestPlacement:
         assert all(slug == "picked" for slug in report.users[0].placement_titles.values())
 
 
-class _DictCache:
-    def __init__(self):
-        self.store: dict[str, str] = {}
-
-    def get(self, key):
-        return self.store.get(key)
-
-    def set(self, key, value, ttl_s):
-        self.store[key] = value
-
-
 class TestLibraryScoping:
     """Only the libraries a row targets are read — an unselected/off-type library is never scanned."""
 
@@ -664,7 +648,7 @@ class TestLibraryIndexCache:
         `library_genre_counts` empty, so genre avoidance silently does nothing for up to the whole
         TTL — or for ever on a library whose signature never moves.
         """
-        cache = _DictCache()
+        cache = DictCache()
         section = MagicMock(key="1", title="Movies")
         pipeline_mod._library_index(self._ctx_with_genres(cache), section)  # dial off
 
@@ -676,7 +660,7 @@ class TestLibraryIndexCache:
         assert ctx_on.plex.build_library_index.call_count == 1, "it should have re-scanned"
 
     def test_a_cached_tally_is_served_without_re_scanning(self):
-        cache = _DictCache()
+        cache = DictCache()
         section = MagicMock(key="1", title="Movies")
         pipeline_mod._library_index(self._ctx_with_genres(cache), section, Counter())
 
@@ -694,7 +678,7 @@ class TestLibraryIndexCache:
         Inferring "no tally" from "empty tally" would make such a section re-scan on every run for
         ever — a complete section walk per run, which is the cost this cache exists to avoid.
         """
-        cache = _DictCache()
+        cache = DictCache()
         section = MagicMock(key="1", title="Movies")
         pipeline_mod._library_index(self._ctx_with_genres(cache, genres={}), section, Counter())
 
@@ -704,7 +688,7 @@ class TestLibraryIndexCache:
         assert ctx_second.plex.build_library_index.call_count == 0, "an empty tally re-scanned for ever"
 
     def test_a_tallied_entry_still_serves_a_run_that_does_not_want_genres(self):
-        cache = _DictCache()
+        cache = DictCache()
         section = MagicMock(key="1", title="Movies")
         pipeline_mod._library_index(self._ctx_with_genres(cache), section, Counter())
 
@@ -713,7 +697,7 @@ class TestLibraryIndexCache:
         assert ctx_second.plex.build_library_index.call_count == 0
 
     def test_unchanged_library_serves_the_cached_index_without_re_scanning(self):
-        ctx = self._ctx(_DictCache())
+        ctx = self._ctx(DictCache())
         section = MagicMock(key="1", title="Movies")
         first = pipeline_mod._library_index(ctx, section)
         second = pipeline_mod._library_index(ctx, section)
@@ -721,7 +705,7 @@ class TestLibraryIndexCache:
         assert ctx.plex.build_library_index.call_count == 1  # second run served from cache
 
     def test_a_changed_signature_re_scans(self):
-        ctx = self._ctx(_DictCache())
+        ctx = self._ctx(DictCache())
         section = MagicMock(key="1", title="Movies")
         pipeline_mod._library_index(ctx, section)
         ctx.plex.section_signature.return_value = "101:200"  # a title was added/removed/edited
@@ -736,7 +720,7 @@ class TestLibraryIndexCache:
         assert ctx.plex.build_library_index.call_count == 2
 
     def test_a_missing_signature_disables_the_cache(self):
-        ctx = self._ctx(_DictCache())
+        ctx = self._ctx(DictCache())
         ctx.plex.section_signature.return_value = None  # neither totalSize nor updatedAt available
         section = MagicMock(key="1", title="Movies")
         pipeline_mod._library_index(ctx, section)
@@ -817,9 +801,27 @@ class TestShelfOrderFailureIsAudited:
 
         assert len(report.hub_orderings) == 1, "a failed shelf write must leave a record"
         entry = report.hub_orderings[0]
-        assert entry["library"] == "Movies"
-        assert entry["placed"] is False
-        assert "RuntimeError" in entry["reason"]
+        assert entry.library == "Movies"
+        assert entry.placed is False
+        assert "RuntimeError" in entry.reason
+
+    @pytest.mark.parametrize(
+        ("error", "moves"), [(ShelfWriteError(2), 2), (RuntimeError("plex 500"), None)], ids=["counted", "unknown"]
+    )
+    def test_the_failure_record_carries_the_move_count_or_says_it_is_unknown(self, error, moves):
+        from types import SimpleNamespace
+
+        from shortlist.engine.pipeline import _apply_placement
+
+        def fail(*args, **kwargs):
+            raise error from RuntimeError("boom")
+
+        ctx = placement_ctx(fail)
+        report = run_report()
+
+        _apply_placement(ctx, report, SimpleNamespace(title="Movies", key=1), [("rows", {11})])
+
+        assert [entry.repositioned for entry in report.hub_orderings] == [moves]
 
     def test_a_pass_that_moved_only_foreign_hubs_is_still_audited(self):
         """The audit used to be gated on `moved`, which holds OUR row titles only.
@@ -841,7 +843,7 @@ class TestShelfOrderFailureIsAudited:
         _apply_placement(ctx, report, SimpleNamespace(title="Movies", key=1), [("rows", {11})])
 
         assert len(report.hub_orderings) == 1, "three hub moves went to Plex with no audit record"
-        assert report.hub_orderings[0]["repositioned"] == 3
+        assert report.hub_orderings[0].repositioned == 3
 
     def test_a_pass_that_wrote_moves_and_did_not_converge_is_still_audited(self):
         """The `verified: False` shape — moves accepted by Plex and not applied, which is the exact
@@ -857,7 +859,7 @@ class TestShelfOrderFailureIsAudited:
         _apply_placement(ctx, report, SimpleNamespace(title="Movies", key=1), [("rows", {11})])
 
         assert len(report.hub_orderings) == 1
-        assert report.hub_orderings[0]["verified"] is False
+        assert report.hub_orderings[0].verified is False
 
     def test_a_pass_with_nothing_to_do_records_nothing(self):
         """The other half of the gate. A settled shelf must stay silent, or the events feed fills with
@@ -956,21 +958,16 @@ class TestShelfSequence:
         they were told to follow. The editor allows this (it offers every other row as a candidate and
         only refuses self-reference and true cycles), so it is reachable.
         """
-        from loguru import logger as loguru_logger
 
         from shortlist.engine.models import HubAnchor
 
-        lines: list[str] = []
-        sink = loguru_logger.add(lines.append, level="WARNING")
-        try:
+        with captured_messages() as lines:
             specs = [
                 self._spec("second", {"1": HubAnchor(anchor_row="head")}),
                 self._spec("third", {"1": HubAnchor(anchor_row="head")}),
                 self._spec("head", {"1": HubAnchor(anchor_title="Gems")}),
             ]
             seq, _ = self._seq(specs, {"head": {11}, "second": {21}, "third": {31}})
-        finally:
-            loguru_logger.remove(sink)
 
         assert seq == [
             ("anchor", "Gems"),
@@ -1029,20 +1026,15 @@ class TestShelfSequence:
         the stdlib handler `caplog` reads, so an absence assertion against `caplog.text` passes on
         broken code as readily as on fixed code.
         """
-        from loguru import logger as loguru_logger
 
         from shortlist.engine.models import HubAnchor
 
-        lines: list[str] = []
-        sink = loguru_logger.add(lines.append, level="WARNING")
-        try:
+        with captured_messages() as lines:
             specs = [
                 self._spec("picked", {"1": HubAnchor(to_top=True)}),
                 self._spec("because", {"1": HubAnchor(anchor_row="picked", before=True)}),
             ]
             self._seq(specs, {"picked": {11}, "because": {21}})
-        finally:
-            loguru_logger.remove(sink)
 
         assert not [line for line in lines if "loop" in line.lower()], lines
 
@@ -1112,8 +1104,9 @@ class TestShelfSequence:
 
         assert seq == []
         assert len(report.hub_orderings) == 1
-        assert report.hub_orderings[0]["placed"] is False
-        assert "delivery ledger" in report.hub_orderings[0]["reason"]
+        assert report.hub_orderings[0].placed is False
+        assert "delivery ledger" in report.hub_orderings[0].reason
+        assert report.hub_orderings[0].nothing_built is True
 
     def test_two_rows_pointing_at_each_other_fall_back_to_row_order(self):
         """A loop cannot be honoured. Dropping the rows instead would let them sink to the bottom."""
@@ -1131,9 +1124,9 @@ class TestShelfSequence:
         # from the UI (plex-safety rule 10). This was a container-log warning and nothing else.
         assert len(report.hub_orderings) == 1, report.hub_orderings
         entry = report.hub_orderings[0]
-        assert entry["placed"] is False
-        assert "loop" in entry["reason"]
-        assert "a" in entry["row"] and "b" in entry["row"], entry["row"]
+        assert entry.placed is False
+        assert "loop" in entry.reason
+        assert "a" in entry.row and "b" in entry.row, entry.row
 
     def test_one_anchor_named_by_two_rows_is_marked_for_each_of_them(self):
         """The marker repeats on purpose. It used to be emitted once and the second row's block simply
@@ -1164,14 +1157,9 @@ class TestAFailedOrderingNeverLogsTheToken:
     LEAKY = f"HTTP 500 for http://pms.local:32400/library/collections/1/items?X-Plex-Token={TOKEN}"
 
     def _warnings_from(self, call) -> list[str]:
-        from loguru import logger as loguru_logger
 
-        lines: list[str] = []
-        sink = loguru_logger.add(lines.append, level="WARNING")
-        try:
+        with captured_messages() as lines:
             call()
-        finally:
-            loguru_logger.remove(sink)
         return lines
 
     def test_the_redactor_recognises_this_token_shape(self):

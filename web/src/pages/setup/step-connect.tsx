@@ -13,6 +13,7 @@ import { PlexPinButton } from "@/components/plex-pin-button";
 import { queryKeys, useSession } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 import type { PlexServer, ProbeCheck, ProbeResult } from "@/lib/types";
+import { plural } from "@/lib/format";
 
 import type { StepProps } from "./step-props";
 
@@ -61,7 +62,7 @@ export function StepConnect({ data, update }: StepProps) {
   const connected = session.data?.authenticated ?? false;
 
   const servers = useQuery({
-    queryKey: ["setup", "servers"],
+    queryKey: queryKeys.setupServers,
     queryFn: api.getServers,
     enabled: connected && !data.linked,
     staleTime: 30_000,
@@ -205,7 +206,7 @@ export function StepConnect({ data, update }: StepProps) {
                   queryKey: queryKeys.session,
                 });
                 void queryClient.invalidateQueries({
-                  queryKey: ["setup", "servers"],
+                  queryKey: queryKeys.setupServers,
                 });
               }}
             />
@@ -366,7 +367,7 @@ export function StepConnect({ data, update }: StepProps) {
                   queryKey: queryKeys.session,
                 });
                 void queryClient.invalidateQueries({
-                  queryKey: ["setup", "servers"],
+                  queryKey: queryKeys.setupServers,
                 });
                 runCheck(plexUrl);
               }}
@@ -395,11 +396,11 @@ export function StepConnect({ data, update }: StepProps) {
               />
             </ul>
             <p className="text-sm text-muted-foreground">
-              {result.libraries.length} libraries:{" "}
+              {plural(result.libraries.length, "library", "libraries")}:{" "}
               {result.libraries
                 .map(
                   (library) =>
-                    `${library.title} (${library.count} ${library.type}s)`,
+                    `${library.title} (${plural(library.count, library.type)})`,
                 )
                 .join(", ")}
             </p>

@@ -1,13 +1,10 @@
 """The assistant's adapters: each turns an intent into a prepared, approved, atomic change."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
-
 import time
 from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
-from loguru import logger
 from pydantic import ValidationError
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
@@ -30,6 +27,7 @@ from shortlist.server.db.models import (
     Job,
     RequestCandidate,
     Run,
+    RunSharedRow,
     RunUser,
     Setting,
     Theme,
@@ -41,10 +39,8 @@ from shortlist.server.services.settings_mutations import apply_settings_in_sessi
 from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
 from shortlist.server.services.setup_workflow import SetupReadiness
 from tests.db_helpers import create_schema, disposing_engine
-from tests.unit.assistant_fixtures import (
-    candidate,
-    setup_env,  # noqa: F401
-)
+from tests.log_support import captured_messages
+from tests.unit.assistant_fixtures import candidate
 
 
 @pytest.mark.parametrize(
@@ -118,6 +114,20 @@ def test_a_change_names_every_host_that_starts_receiving_prompts_or_queries(valu
         plan = SettingsAdapter(None).prepare(session, {"values": values})
 
     assert plan.requirements.destination_ids == destinations
+
+
+def test_planning_a_settings_change_looks_nothing_up(app_sessions, monkeypatch):
+    """The plan is made under SQLite's write lock, which a slow resolver must not hold."""
+
+    def lookup(*args, **kwargs):
+        raise AssertionError("a host was resolved inside the transaction")
+
+    monkeypatch.setattr("socket.getaddrinfo", lookup)
+
+    with app_sessions() as session:
+        mutation = prepare_settings_in_session(session, None, {"searxng.url": "http://searx.test:8080"})
+
+    assert mutation.values == {"searxng.url": "http://searx.test:8080"}
 
 
 @pytest.mark.parametrize("key", sorted(FETCHED_URL_KEYS))
@@ -322,23 +332,24 @@ def test_local_action_is_transaction_owned(app_sessions):
         assert session.get(RequestCandidate, 1).status == "pending"
 
 
-def test_an_archive_plan_says_that_archiving_can_delete(app_sessions):
-    """Archiving a rejected title deletes it, which lifts the owner's rejection."""
+def test_a_delete_plan_says_which_rejection_it_lifts(app_sessions):
     with app_sessions() as session:
         request = candidate()
         request.status = "rejected"
         session.add(request)
         session.commit()
         plan = RequestAdapter(SimpleNamespace(secrets=None)).prepare(
-            session, {"action": "archive", "candidate_ids": [request.id]}
+            session, {"action": "delete", "candidate_ids": [request.id]}
         )
 
-    assert "deletes a waiting or rejected one" in plan.summary["description"]
+    assert plan.summary["configuration_diff"] == {
+        "1": {"before": "rejected", "after": "deleted (can be suggested again)"}
+    }
 
 
 @pytest.mark.parametrize(
     ("action", "changing"),
-    [("reject", {"1"}), ("restore", {"2"}), ("archive", {"1", "2", "3"})],
+    [("reject", {"1"}), ("restore", {"2"}), ("archive", {"3"}), ("delete", {"1", "2"})],
 )
 def test_a_plan_lists_only_the_titles_the_action_will_change(app_sessions, action, changing):
     with app_sessions() as session:
@@ -358,6 +369,7 @@ def test_a_plan_lists_only_the_titles_the_action_will_change(app_sessions, actio
         applied = apply_request_action_in_session(session, action, [1, 2, 3, 4])
 
     assert set(plan.summary["configuration_diff"]) == changing
+    assert plan.summary["unchanged_candidate_ids"] == [i for i in (1, 2, 3, 4) if str(i) not in changing]
     assert f"{len(changing)} of the 4" in plan.summary["description"]
     assert applied["changed"] == len(changing)
 
@@ -462,13 +474,8 @@ def test_a_failed_setup_check_is_logged_by_type_only(setup_env, monkeypatch, ste
         raise RuntimeError("PRIVATE_DETAIL")
 
     monkeypatch.setattr(f"shortlist.server.assistant.maintenance_adapter.{target}", broken)
-    lines = []
-    sink = logger.add(lines.append, level="WARNING")
-    try:
-        with setup_env.sessions() as session, pytest.raises(ChangeError):
-            getattr(MaintenanceAdapter(SimpleNamespace(secrets=None)), step)(session, {"task": "setup.complete"})
-    finally:
-        logger.remove(sink)
+    with captured_messages() as lines, setup_env.sessions() as session, pytest.raises(ChangeError):
+        getattr(MaintenanceAdapter(SimpleNamespace(secrets=None)), step)(session, {"task": "setup.complete"})
 
     assert any("RuntimeError" in line for line in lines)
     assert not any("PRIVATE_DETAIL" in line for line in lines)
@@ -534,6 +541,40 @@ def test_people_who_failed_or_were_cancelled_before_their_rows_are_reported(moni
     assert listed[0]["people"] == [
         {"person_id": 1, "status": "error", "rows_considered": None, "has_error": True},
         {"person_id": 2, "status": "cancelled", "rows_considered": None, "has_error": False},
+    ]
+
+
+def test_a_shared_rows_stored_skip_code_is_listed_and_an_older_run_without_one_still_reads(monitored):
+    """The list reads named columns, so a column the report needs and the query omits breaks every list."""
+    with monitored.sessions() as session:
+        for run_id in (1, 2):
+            session.add(Run(id=run_id, trigger="schedule", status="ok", stats={"scope": {"row_slugs": ["one"]}}))
+        session.flush()
+        # Run 1 predates `reason_code`: only the sentence its version wrote says why.
+        session.add(
+            RunSharedRow(
+                run_id=1,
+                collection_slug="one",
+                status="skipped",
+                reason="Nobody in this row's audience is enabled, so there was no history to build it from.",
+            )
+        )
+        session.add(
+            RunSharedRow(
+                run_id=2,
+                collection_slug="one",
+                status="skipped",
+                reason="Reworded since.",
+                reason_code="insufficient_active_audience",
+            )
+        )
+        session.commit()
+
+    listed = monitored.service.runs(monitored.principal).data["items"]
+
+    assert [(item["run_id"], item["shared_rows"][0]["reason_code"]) for item in listed] == [
+        (2, "insufficient_active_audience"),
+        (1, "no_enabled_audience"),
     ]
 
 

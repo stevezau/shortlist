@@ -1,5 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,6 +6,7 @@ import { UserSharing } from "@/components/user-detail/user-sharing";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import type { User, UserPatch } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
 import { makeUser } from "@/test/user-fixtures";
 
 const patchUser = vi.hoisted(() => vi.fn<(id: number, patch: UserPatch) => Promise<unknown>>());
@@ -21,14 +21,7 @@ function user(patch: Partial<User> = {}): User {
 }
 
 function renderCard(value: User) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={client}>
-      <UserSharing user={value} />
-    </QueryClientProvider>,
-  );
+  return renderWithProviders(<UserSharing user={value} />);
 }
 
 describe("UserSharing", () => {
@@ -55,6 +48,24 @@ describe("UserSharing", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Plex did not answer.");
     expect(screen.getByRole("switch")).toBeChecked();
     expect(screen.queryByText(/^saved$/i)).toBeNull();
+  });
+
+  it("sends the same change again when asked, and then says it saved", async () => {
+    patchUser.mockRejectedValueOnce(new ApiError(502, "Plex did not answer."));
+    renderCard(user());
+
+    await userEvent.click(screen.getByRole("switch"));
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText(/^saved$/i)).toBeInTheDocument();
+    expect(patchUser).toHaveBeenCalledTimes(2);
+    expect(patchUser).toHaveBeenLastCalledWith(9, { manage_sharing: false });
+  });
+
+  it("names the switch with the words printed beside it", () => {
+    renderCard(user());
+
+    expect(screen.getByRole("switch", { name: "Manage their Plex sharing settings" })).toBeInTheDocument();
   });
 
   it("spells out the consequence while it is off, not just when it is set", () => {

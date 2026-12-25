@@ -7,52 +7,44 @@ recommendations would be an arbitrary sample. `source_viewed_at` is what stops t
 these tests are about it surviving.
 """
 
+# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
+
 from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime
-from pathlib import Path
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
 
 from shortlist.engine.clients.plex_pms import PlayEvent, WatchedRead
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
-from shortlist.engine.watch_replica import ItemState, OpKind, WatchState
-from shortlist.server.db.models import User, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
+from shortlist.engine.watch_replica import OpKind, WatchState
+from shortlist.server.db.models import Delivery, User, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
 from shortlist.server.services.on_server import OnServer
 from shortlist.server.services.watch_cache import WatchCache
 from shortlist.server.services.watch_events import scan_plays
 from shortlist.server.services.watching_account import (
+    _copy_play_events,
     candidate_home_users,
     stamp_true_dates,
     take_snapshot,
+    target_refusal,
     transfer_watch_history,
     undo_transfer,
 )
-from tests.db_helpers import disposing_engine
+from tests.unit.watching_account_support import FakePlex, _factory_for, leaf, replicate, session, sessions  # noqa: F401
 
 OLD = datetime(2024, 3, 1, tzinfo=UTC)
 NEWER = datetime(2026, 1, 1, tzinfo=UTC)
 STEVE = UserProfile(username="steve", plex_account_id=20, user_type=UserType.MANAGED, slug="steve")
 
 
-@pytest.fixture
-def sessions(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        factory = make_session_factory(engine)
-        yield factory
-
-
-@pytest.fixture
-def session(sessions):
-    with sessions() as db:
-        db.add(User(id=1, plex_account_id=10, username="owner", slug="owner", user_type="owner"))
-        db.add(User(id=2, plex_account_id=20, username="steve", slug="steve", user_type="managed"))
-        db.commit()
-        yield db
+def built_row(session, user_slug: str) -> None:
+    """A row on the server for this person, as the delivery ledger records it."""
+    session.add(Delivery(collection_slug="picked", user_slug=user_slug, library_key="1", rating_key=1))
+    session.commit()
 
 
 def watched(session, user_id: int, title: str, *, key: int, viewed_at: datetime, source: datetime | None = None):
@@ -130,8 +122,8 @@ class TestTransferredRowsSurviveTheSync:
         assert row.source_viewed_at.replace(tzinfo=UTC) == OLD
 
     def test_a_full_sync_does_not_erase_a_transfer_plex_knows_nothing_about(self, session):
-        """The DEFAULT transfer does not scrobble, so the PMS has never heard of these rows and the
-        full read returns nothing for them. A blind replace deletes the whole transfer, and the only
+        """Versions before 1.8 could copy without scrobbling, so the PMS has never heard of those rows
+        and the full read returns nothing for them. A blind replace deletes the whole transfer, and the only
         symptom is the new account's picks quietly reverting to cold-start."""
         watched(session, 2, "Dune", key=100, viewed_at=OLD, source=OLD)
         watched(session, 2, "Arrival", key=101, viewed_at=NEWER, source=NEWER)  # never scrobbled: one date in both
@@ -195,9 +187,7 @@ class TestCandidateHomeUsers:
 
     def test_flags_an_account_that_already_has_its_own_row(self, session):
         """Transferring onto someone who already has a Picked-for-You merges two people's taste."""
-        with session.no_autoflush:
-            session.query(User).filter(User.id == 2).update({"enabled": True})
-            session.commit()
+        built_row(session, "steve")
         plextv = MagicMock()
         plextv.home_users.return_value = [{"id": 20, "title": "Steve"}, {"id": 40, "title": "Spare"}]
 
@@ -206,89 +196,57 @@ class TestCandidateHomeUsers:
         assert by_id[20]["already_a_shortlist_user"] is True
         assert by_id[40]["already_a_shortlist_user"] is False
 
+    def test_being_switched_on_is_not_having_a_row(self, session):
+        """The setup wizard switches everyone on at the first sync, before anything has been built."""
+        session.query(User).filter(User.id == 2).update({"enabled": True})
+        session.commit()
+        plextv = MagicMock()
+        plextv.home_users.return_value = [{"id": 20, "title": "Steve"}]
 
-class FakeSection:
-    def __init__(self, key: str, type_: str) -> None:
-        self.key = key
-        self.type = type_
-
-
-class FakePlex:
-    """A PMS that behaves the way the real one was measured to behave.
-
-    Deliberately no easier than the server (testing rules): a scrobble ADDS one rather than setting a
-    total, an un-scrobble zeroes the count AND the offset (they are one call — `/:/unscrobble`), and a
-    read returns only leaves. Getting any of those wrong here hides the bug it models — this fake used
-    to zero only one field per op, which made `test_it_puts_the_account_back_exactly` pass for the
-    wrong reason and hid an undo that silently dropped view offsets.
-    """
-
-    def __init__(self, accounts: dict[str, dict[int, ItemState]] | None = None, history=()) -> None:
-        self.state: dict[str, dict[int, ItemState]] = accounts or {}
-        self.token = "ADMIN"
-        self._history = list(history)
-        self.writes: list[tuple] = []
-
-    def sections(self, types=("movie", "show")):
-        return [FakeSection("1", "movie"), FakeSection("2", "show")]
-
-    def read_watch_state(self, sections, token):
-        return WatchState(items=dict(self.state.get(token, {})))
-
-    def play_history(self, since=None):
-        return list(self._history)
-
-    def unscrobble_as(self, rating_key, token, *, dry_run=False):
-        """The show-key clear. Same call the real client makes, recorded like any other write."""
-        self.writes.append((OpKind.UNMARK, rating_key, 0, 0, dry_run))
-        if dry_run:
-            return True
-        account = self.state.setdefault(token, {})
-        for leaf_state in self.episodes_of(rating_key):
-            account.pop(leaf_state, None)
-        account.pop(rating_key, None)
-        return True
-
-    def episodes_of(self, show_rating_key):
-        return [k for k, v in self.state.get("TARGET", {}).items() if v.show_rating_key == show_rating_key]
-
-    def apply_watch_op(self, op, token, *, dry_run=False):
-        self.writes.append((op.kind, op.rating_key, op.scrobbles, op.offset_ms, dry_run))
-        if dry_run:
-            return True
-        account = self.state.setdefault(token, {})
-        current = account.get(
-            op.rating_key,
-            ItemState(rating_key=op.rating_key, media_type=op.media_type, show_rating_key=op.show_rating_key),
-        )
-        if op.kind is OpKind.MARK:
-            # ADDS, and CLEARS any existing offset — both measured on a real server. A scrobble
-            # cannot set a total (hence `scrobbles`), and it wipes the position (hence the
-            # reposition the planner emits after every mark).
-            current = replace(current, view_count=current.view_count + max(1, op.scrobbles), view_offset_ms=0)
-        elif op.kind is OpKind.SET_OFFSET:
-            current = replace(current, view_offset_ms=op.offset_ms)
-        else:
-            # UNMARK and CLEAR_OFFSET are the SAME call and it zeroes both fields. Modelling them as
-            # touching one field each let a plan that reset an item keep an offset it had really lost.
-            current = replace(current, view_count=0, view_offset_ms=0)
-        if current.view_count or current.view_offset_ms:
-            account[op.rating_key] = current
-        else:
-            account.pop(op.rating_key, None)
-        return True
+        assert candidate_home_users(plextv, session)[0]["already_a_shortlist_user"] is False
 
 
-def leaf(key: int, *, count=0, offset=0, at=0, show=None, kind="movie", title="") -> ItemState:
-    return ItemState(
-        rating_key=key,
-        media_type=kind,
-        view_count=count,
-        view_offset_ms=offset,
-        last_viewed_at=at,
-        show_rating_key=show,
-        title=title or f"title {key}",
-    )
+class TestWhoAHistoryMayBeCopiedOnto:
+    def test_an_account_with_its_own_row_is_refused_before_anything_is_written(self, session):
+        built_row(session, "steve")
+        plex = FakePlex({"ADMIN": {100: leaf(100, count=1)}, "TARGET": {77: leaf(77, count=1)}})
+
+        with pytest.raises(ValueError, match="already has a row of its own"):
+            replicate(session, plex)
+
+        assert plex.writes == []
+
+    def test_an_account_switched_on_with_no_row_yet_is_accepted(self, session):
+        session.query(User).filter(User.id == 2).update({"enabled": True})
+        session.commit()
+
+        assert target_refusal(session, session.get(User, 2)) is None
+
+    @pytest.mark.parametrize("field", ["departed_at", "removed_at"])
+    def test_someone_who_left_plex_home_is_refused_although_still_typed_managed(self, session, field):
+        session.query(User).filter(User.id == 2).update({field: utcnow()})
+        session.commit()
+        plex = FakePlex({"ADMIN": {100: leaf(100, count=1)}})
+
+        with pytest.raises(ValueError, match="no longer one of your own Plex Home users"):
+            replicate(session, plex)
+
+        assert plex.writes == []
+
+    @pytest.mark.parametrize("field", ["departed_at", "removed_at"])
+    def test_an_undo_is_refused_for_someone_who_left(self, session, field):
+        snapshot = WatchStateSnapshot(user_id=2, state=[[77, 1, 0, "movie", None]], taken_at=utcnow(), complete=True)
+        session.add(snapshot)
+        session.query(User).filter(User.id == 2).update({field: utcnow()})
+        session.commit()
+        plex = FakePlex({"TARGET": {88: leaf(88, count=1)}})
+
+        report = undo(session, plex, snapshot.id)
+
+        assert report.errors == [
+            "That account is no longer one of your own Plex Home users, so its watch history will not be overwritten."
+        ]
+        assert plex.writes == []
 
 
 class RaisingPlex(FakePlex):
@@ -305,24 +263,6 @@ class RefusingPlex(FakePlex):
         return False
 
 
-def replicate(session, plex, **kw):
-    """The service under test, with a REAL session factory.
-
-    The factory is not decoration: the snapshot has to commit in its own transaction before the first
-    Plex write, so passing a stub here would test a path production does not take.
-    """
-    return transfer_watch_history(
-        session,
-        sessions=_factory_for(session),
-        from_user_id=1,
-        to_user_id=2,
-        plex=plex,
-        source_token="ADMIN",
-        target_token="TARGET",
-        **kw,
-    )
-
-
 def undo(session, plex, snapshot_id, **kw):
     """`undo_transfer` of one snapshot on the target account, with the same real factory as `replicate`."""
     return undo_transfer(
@@ -335,16 +275,63 @@ def undo(session, plex, snapshot_id, **kw):
     )
 
 
-def _factory_for(session):
-    """A REAL factory over the same database file, so the snapshot commits independently.
+class TestAWriteThatRaisedIsReadBackBeforeItIsSentAgain:
+    class TimesOutOnce(FakePlex):
+        """The first scrobble times out, after the server has applied it or before."""
 
-    Handing back the caller's own session was the easy version and it tested nothing: `take_snapshot`
-    committing the caller's transaction would have passed identically, which is precisely the bug the
-    parameter exists to prevent. The "it would deadlock" justification was also wrong — measured, a
-    separate connection committing while the caller holds an open read completes in about a
-    millisecond, because WAL plus `busy_timeout` (`db/session.py`) is what makes it safe.
-    """
-    return make_session_factory(session.get_bind())
+        def __init__(self, *a, applied: bool, **kw):
+            super().__init__(*a, **kw)
+            self.applied_first = applied
+            self.failures = 0
+
+        def apply_watch_op(self, op, token, *, dry_run=False):
+            if op.kind is OpKind.MARK and not self.failures:
+                self.failures = 1
+                if self.applied_first:
+                    super().apply_watch_op(op, token, dry_run=dry_run)
+                raise httpx.ReadTimeout("slow")
+            return super().apply_watch_op(op, token, dry_run=dry_run)
+
+    @pytest.mark.parametrize("applied", [True, False], ids=["it landed", "it did not"])
+    def test_the_account_ends_on_the_sources_count(self, session, applied):
+        plex = self.TimesOutOnce({"ADMIN": {100: leaf(100, count=2)}}, applied=applied)
+
+        report = replicate(session, plex)
+
+        assert plex.state["TARGET"][100].view_count == 2
+        assert (report.applied, report.planned, report.failed, report.unanswered) == (1, 1, 0, 0)
+        assert (report.verify_mismatched, report.errors) == (0, [])
+
+    def test_a_write_that_keeps_failing_is_counted_and_said_first(self, session):
+        class Down(FakePlex):
+            def apply_watch_op(self, op, token, *, dry_run=False):
+                if op.rating_key == 100:
+                    raise httpx.ReadTimeout("slow")
+                return super().apply_watch_op(op, token, dry_run=dry_run)
+
+        report = replicate(session, Down({"ADMIN": {100: leaf(100, count=1), 101: leaf(101, count=1)}}))
+
+        assert (report.applied, report.failed, report.unanswered) == (1, 1, 1)
+        assert report.errors == ["1 change could not be written. Run the copy again.", "title 100: ReadTimeout"]
+
+    def test_a_title_the_second_read_cannot_see_is_not_sent_again(self, session):
+        """A read that did not cover every library cannot say a missing title is unwatched."""
+
+        class LosesSight(FakePlex):
+            def read_watch_state(self, sections, token):
+                state = super().read_watch_state(sections, token)
+                return replace(state, unreadable=("1",)) if token == "TARGET" and self.writes else state
+
+            def apply_watch_op(self, op, token, *, dry_run=False):
+                self.writes.append((op.kind, op.rating_key))
+                raise httpx.ReadTimeout("slow")
+
+        plex = LosesSight({"ADMIN": {100: leaf(100, count=1)}})
+
+        report = replicate(session, plex)
+
+        assert plex.writes == [(OpKind.MARK, 100)]
+        assert report.failed == 1
 
 
 class TestReplicatingWatchState:
@@ -489,7 +476,7 @@ class TestCopiedPlayEvents:
         when = datetime(2021, 5, 4, tzinfo=UTC)
         plex = FakePlex(
             {"ADMIN": {100: leaf(100, count=1)}},
-            history=[PlayEvent(10, 100, None, "movie", when, "h1"), PlayEvent(999, 555, None, "movie", when, "h2")],
+            history=[PlayEvent(1, 100, None, "movie", when, "h1"), PlayEvent(999, 555, None, "movie", when, "h2")],
         )
 
         report = replicate(session, plex)
@@ -513,7 +500,7 @@ class TestCopiedPlayEvents:
         """
         plex = FakePlex(
             {"ADMIN": {100: leaf(100, count=1)}},
-            history=[PlayEvent(10, 100, None, "movie", datetime(2021, 5, 4, tzinfo=UTC), "h1")],
+            history=[PlayEvent(1, 100, None, "movie", datetime(2021, 5, 4, tzinfo=UTC), "h1")],
         )
         replicate(session, plex)
         session.commit()
@@ -549,7 +536,7 @@ class TestCopiedPlayEvents:
     def test_re_running_does_not_duplicate_them(self, session):
         plex = FakePlex(
             {"ADMIN": {100: leaf(100, count=1)}},
-            history=[PlayEvent(10, 100, None, "movie", datetime(2021, 5, 4, tzinfo=UTC), "h1")],
+            history=[PlayEvent(1, 100, None, "movie", datetime(2021, 5, 4, tzinfo=UTC), "h1")],
         )
         replicate(session, plex)
         session.commit()
@@ -623,7 +610,7 @@ class TestUndo:
     def _transferred(self, session):
         plex = FakePlex(
             {"ADMIN": {100: leaf(100, count=1)}, "TARGET": {77: leaf(77, count=3, offset=8_000)}},
-            history=[PlayEvent(10, 100, None, "movie", datetime(2021, 5, 4, tzinfo=UTC), "h1")],
+            history=[PlayEvent(1, 100, None, "movie", datetime(2021, 5, 4, tzinfo=UTC), "h1")],
         )
         report = replicate(session, plex)
         session.commit()
@@ -694,7 +681,7 @@ class TestStampingTheTrueDates:
     def _transfer_with_history(self, session):
         plex = FakePlex(
             {"ADMIN": {100: leaf(100, count=1)}},
-            history=[PlayEvent(10, 100, None, "movie", OLD, "h1")],
+            history=[PlayEvent(1, 100, None, "movie", OLD, "h1")],
         )
         report = replicate(session, plex)
         session.commit()
@@ -722,8 +709,8 @@ class TestStampingTheTrueDates:
         plex = FakePlex(
             {"ADMIN": {11: leaf(11, count=1, show=9, kind="episode")}},
             history=[
-                PlayEvent(10, 11, 9, "episode", OLD, "h1"),
-                PlayEvent(10, 12, 9, "episode", NEWER, "h2"),
+                PlayEvent(1, 11, 9, "episode", OLD, "h1"),
+                PlayEvent(1, 12, 9, "episode", NEWER, "h2"),
             ],
         )
         replicate(session, plex)
@@ -791,10 +778,10 @@ class TestDatesWhenThereIsNoPlayLog:
     def test_a_title_the_log_covers_is_not_duplicated(self, session):
         """A play-log row is the stronger fact — an exact play time rather than the latest view — so
         a title the log covers must not also get a weaker synthesised row beside it."""
-        stamp = int(NEWER.timestamp())
+        stamp = int(OLD.timestamp())
         plex = FakePlex(
             {"ADMIN": {100: leaf(100, count=1, at=stamp)}},
-            history=[PlayEvent(10, 100, None, "movie", OLD, "h1")],
+            history=[PlayEvent(1, 100, None, "movie", OLD, "h1")],
         )
 
         replicate(session, plex)
@@ -802,7 +789,21 @@ class TestDatesWhenThereIsNoPlayLog:
 
         rows = session.query(WatchEvent).all()
         assert len(rows) == 1
-        assert rows[0].viewed_at.replace(tzinfo=UTC) == OLD  # the log's exact time, not lastViewedAt
+        assert rows[0].history_key == "transfer:20:h1"
+
+    def test_a_title_marked_watched_after_its_last_logged_play_keeps_the_later_date(self, session):
+        """A bulk "mark as watched" writes no log row, so the log alone would move the title back in time."""
+        plex = FakePlex(
+            {"ADMIN": {100: leaf(100, count=2, at=int(NEWER.timestamp()))}},
+            history=[PlayEvent(1, 100, None, "movie", OLD, "h1")],
+        )
+
+        replicate(session, plex)
+        session.commit()
+        watched(session, 2, "Dune", key=100, viewed_at=utcnow())
+        stamp_true_dates(session, 2)
+
+        assert session.query(WatchedTitle).one().source_viewed_at.replace(tzinfo=UTC) == NEWER
 
     def test_a_title_plex_reported_no_date_for_is_skipped(self, session):
         """`last_viewed_at` is 0 when Plex reported none. Writing epoch 1970 as a watch date would put
@@ -1391,3 +1392,13 @@ class TestUndoLeavesNoPhantomWatchesBehind:
         session.commit()
 
         assert session.query(WatchedTitle).filter(WatchedTitle.user_id == 2).one().source_viewed_at is not None
+
+
+def test_another_source_does_not_pick_up_the_owners_plays(session):
+    """The PMS files the owner's own plays under its local id 1; only a copy FROM the owner reads them."""
+    plex = FakePlex(history=[PlayEvent(1, 100, None, "movie", OLD, "h1")])
+    target = User(id=3, plex_account_id=30, username="spare", slug="spare")
+    session.add(target)
+    session.commit()
+
+    assert _copy_play_events(session, session.get(User, 2), target, plex, WatchState(items={})) == 0

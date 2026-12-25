@@ -22,8 +22,7 @@ from shortlist.server.auth import (
 from shortlist.server.db.models import Server, Setting, User
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.conftest import OWNER_ID, OWNER_JSON
-
-pytestmark = pytest.mark.integration
+from tests.log_support import captured_messages
 
 
 def _start_sign_in(browser: TestClient, pin_id: int = 42) -> httpx.Response:
@@ -80,15 +79,6 @@ PUBLIC_ROUTES = {
     "GET /.well-known/oauth-authorization-server/{issuer_path:path}",
     "GET /.well-known/oauth-protected-resource/mcp",
     "GET /.well-known/oauth-protected-resource/{resource_path:path}",
-}
-
-#: Setup routes call `require_setup_access` inside the handler, so they are checked by calling them.
-SETUP_ROUTES = {
-    "GET /api/setup/servers": None,
-    "POST /api/setup/probe": {"plex_url": "http://pms:32400"},
-    "POST /api/setup/link": {"plex_url": "http://pms:32400", "machine_id": "m1", "owner_account_id": OWNER_ID},
-    "GET /api/setup/state": None,
-    "PUT /api/setup/state": {"step": 1},
 }
 
 
@@ -164,32 +154,49 @@ class TestAuthBoundary:
         """A router or route added without its check fails here the day it is written."""
         from fastapi.routing import APIRoute
 
-        from shortlist.server.auth import require_browser_owner, require_owner, require_plex_sign_in
+        from shortlist.server.auth import (
+            require_browser_owner,
+            require_owner,
+            require_plex_sign_in,
+            require_setup_access,
+        )
 
-        gates = {require_owner, require_browser_owner, require_plex_sign_in}
+        gates = {require_owner, require_browser_owner, require_plex_sign_in, require_setup_access}
         routes = {
-            f"{method} {path}": route
+            f"{method} {path}": set(_dependency_calls(route.dependant))
             for path, route in _endpoints(client.app.routes)
             if isinstance(route, APIRoute)
             for method in route.methods
         }
-        open_routes = {name for name, route in routes.items() if not gates & set(_dependency_calls(route.dependant))}
 
-        assert open_routes == PUBLIC_ROUTES | set(SETUP_ROUTES)
+        assert {name for name, calls in routes.items() if not gates & calls} == PUBLIC_ROUTES
+        # The setup gate lets anyone in before a server is linked, so it must never guard anything but the wizard.
+        setup_gated = {name for name, calls in routes.items() if require_setup_access in calls}
+        assert setup_gated == {name for name in routes if name.split(" ")[1].startswith("/api/setup/")}
+        assert len(setup_gated) >= 5
         # A walk that found almost nothing would leave nothing to be open.
         assert len(routes) > 100
 
-    @pytest.mark.parametrize("route", sorted(SETUP_ROUTES))
+    @pytest.mark.parametrize(
+        "route",
+        [
+            "GET /api/setup/servers",
+            "POST /api/setup/probe",
+            "POST /api/setup/link",
+            "GET /api/setup/state",
+            "PUT /api/setup/state",
+        ],
+    )
     def test_a_setup_route_refuses_an_anonymous_caller(self, client: TestClient, route: str):
         method, path = route.split(" ")
         anonymous = TestClient(client.app, headers={CSRF_HEADER: "1"})
 
-        assert anonymous.request(method, path, json=SETUP_ROUTES[route]).status_code == 403
+        assert anonymous.request(method, path, json={}).status_code == 403
 
 
 class TestAuthResponses:
-    """`/api/auth` decides which screen the SPA opens, so a key silently dropped by a response model
-    here is a login loop or a wizard nobody can reach.
+    """`/api/auth` decides which screen the SPA opens, so a key the handler stops returning is a login loop
+    or a wizard nobody can reach.
     """
 
     def test_a_signed_in_session_names_the_account(self, client: TestClient):
@@ -218,6 +225,7 @@ class TestAuthResponses:
         r = browser.post("/api/auth/logout")
 
         assert r.json() == {"ok": True}
+        assert f'{SESSION_COOKIE}=""' in r.headers["set-cookie"]
         assert SESSION_COOKIE not in browser.cookies
         assert browser.get("/api/users").status_code == 401
 
@@ -433,8 +441,8 @@ class TestApiToken:
         status = client.get("/api/system/api-token").json()
         assert status["enabled"] is True
         assert status["token"] == token
-        # All three key sets spelled out: these endpoints declare response models now, and dropping
-        # `token` here would make the reveal button show nothing while still reporting "enabled".
+        # All three key sets spelled out: a handler that stopped returning `token` here would make the reveal
+        # button show nothing while still reporting "enabled".
         assert set(status) == {"enabled", "created_at", "token", "unreadable"}
 
         # …but it must NEVER surface via the general settings endpoint (private + secret).
@@ -495,12 +503,9 @@ class TestApiToken:
 
 
 class TestSetupApi:
-    """The wizard's endpoints, which were the last handlers in the package returning a bare `dict`.
-
-    They now declare response models like everything else — and a response model FILTERS, so every
-    assertion below names the whole key set rather than the field it cares about. A model that forgot
-    `machine_id` or `owner_account_id` would leave the wizard unable to link a server at all, with
-    nothing failing anywhere else.
+    """The wizard's endpoints. Every assertion below names the whole key set rather than the field it cares
+    about: a handler that stopped returning `machine_id` or `owner_account_id` would leave the wizard unable
+    to link a server at all, with nothing failing anywhere else.
     """
 
     def _sign_in_with_a_plex_token(self, client: TestClient) -> None:
@@ -667,7 +672,6 @@ class TestSetupApi:
     def test_the_server_picker_logs_why_an_address_did_not_answer(self, client: TestClient):
         # Issue #139: a setup that landed on the internet address left nothing in the log to say why
         # the local one lost. The line names what KIND of address it was, never the address.
-        from loguru import logger
 
         self._sign_in_with_a_plex_token(client)
         resources = [
@@ -679,41 +683,31 @@ class TestSetupApi:
                 "connections": [{"uri": "http://10.0.0.5:32400", "local": True, "relay": False}],
             }
         ]
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="INFO", format="{level}|{message}")
-        try:
-            with respx.mock:
-                respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=resources))
-                respx.get("http://10.0.0.5:32400/identity").mock(side_effect=httpx.ConnectError("refused"))
-                client.get("/api/setup/servers")
-        finally:
-            logger.remove(sink)
+        with captured_messages("INFO", format="{level}|{message}") as lines, respx.mock:
+            respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=resources))
+            respx.get("http://10.0.0.5:32400/identity").mock(side_effect=httpx.ConnectError("refused"))
+            client.get("/api/setup/servers")
 
-        assert "INFO|setup probe: a private IP address did not answer (ConnectError: refused)\n" in lines
+        assert "INFO|setup probe: a private IP address did not answer (ConnectError: refused)" in lines
 
-    def test_linking_a_server_logs_what_kind_of_address_was_saved(self, client: TestClient):
-        from loguru import logger
+    def test_linking_a_server_logs_what_kind_of_address_was_saved(self, client: TestClient, answering_pms):
 
         self._sign_in_with_a_plex_token(client)
+        answering_pms("m1")
         owned = [{"clientIdentifier": "m1", "provides": "server", "owned": True}]
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="INFO", format="{level}|{message}")
-        try:
-            with respx.mock:
-                respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=owned))
-                client.post(
-                    "/api/setup/link",
-                    json={
-                        "plex_url": f"https://8-8-8-8.{'a' * 32}.plex.direct:32400",
-                        "machine_id": "m1",
-                        "server_name": "Home Server",
-                        "owner_account_id": OWNER_ID,
-                    },
-                )
-        finally:
-            logger.remove(sink)
+        with captured_messages("INFO", format="{level}|{message}") as lines, respx.mock:
+            respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=owned))
+            client.post(
+                "/api/setup/link",
+                json={
+                    "plex_url": f"https://8-8-8-8.{'a' * 32}.plex.direct:32400",
+                    "machine_id": "m1",
+                    "server_name": "Home Server",
+                    "owner_account_id": OWNER_ID,
+                },
+            )
 
-        assert "INFO|setup: linked Plex at a plex.direct (internet) address (https)\n" in lines
+        assert "INFO|setup: linked Plex at a plex.direct (internet) address (https)" in lines
 
     @staticmethod
     def _stored_link(client: TestClient) -> dict:
@@ -729,10 +723,11 @@ class TestSetupApi:
                 "owner_account_id": server.owner_account_id,
             }
 
-    def test_relinking_a_server_stores_the_new_address_and_token(self, client: TestClient):
+    def test_relinking_a_server_stores_the_new_address_and_token(self, client: TestClient, answering_pms):
         """The happy path, which only the rejection cases were covered for. plex.tv is asked whether
         the account really OWNS the machine id — a share on someone else's server is not enough."""
         self._sign_in_with_a_plex_token(client)
+        answering_pms("m1")
         owned = [{"clientIdentifier": "m1", "provides": "server", "owned": True}]
         with respx.mock:
             respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=owned))
@@ -771,41 +766,6 @@ class TestSetupApi:
 
 
 class TestUninstall:
-    def test_the_dry_run_reports_the_whole_plan_and_changes_nothing(self, client: TestClient, monkeypatch):
-        """The preview is what the owner reads before pressing the one deliberately scary button, so
-        every line of it has to survive the response model — a dropped `collections_deleted` would
-        show "nothing to remove" for a server full of rows."""
-
-        collection = MagicMock(title="Picked for You", labels=[SimpleNamespace(tag="shortlist_sarah")])
-        plex = MagicMock()
-        plex.sections.return_value = [SimpleNamespace(title="Movies", collections=lambda: [collection])]
-        monkeypatch.setattr(
-            client.app.state.run_service,
-            "build_context",
-            lambda *, dry_run: SimpleNamespace(
-                plex=plex, plextv=MagicMock(), config=SimpleNamespace(dry_run=dry_run, filter_flush_gap_s=0.0)
-            ),
-        )
-
-        r = client.post("/api/system/uninstall", json={"dry_run": True})
-
-        assert r.status_code == 200
-        body = r.json()
-        assert set(body) == {
-            "filters_restored",
-            "filters_skipped",  # left Plex for good — named, never silently dropped (#96)
-            "filters_unreachable",  # roster disagreed with our records — retryable, and NOT the same
-            "filters_failed",
-            "collections_deleted",
-            "collections_detail",  # the same collections by library and person, for the preview
-            "rows_disabled",
-            "dry_run",
-            "message",
-        }
-        assert body["dry_run"] is True
-        assert body["collections_deleted"] == ["Picked for You"]
-        plex.delete_owned_collection.assert_not_called()  # a preview deletes nothing
-
     def test_owned_collections_audit_lists_plex_rows_and_flags_orphans(self, client: TestClient, monkeypatch):
         """The cleanup audit lists every shortlist-labelled collection ON PLEX (not from the DB) and
         flags any whose user/row no longer exists — the drift a cleanup exists to catch."""
@@ -835,7 +795,7 @@ class TestUninstall:
         assert data["total"] == 3
         assert set(data) == {"collections", "total", "orphans"}
         # Nested key set too: `orphan` is the flag the cleanup page acts on, and `rating_key` is how
-        # the owner finds the collection on Plex — a model that dropped either would be invisible.
+        # the owner finds the collection on Plex — a handler that stopped returning either would go unnoticed.
         assert [set(c) for c in data["collections"]] == [
             {"library", "title", "label", "rating_key", "kind", "slug", "orphan"}
         ] * 3

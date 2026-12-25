@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.server.assistant.changes import ChangeError
-from shortlist.server.db.models import Server, Setting, User
+from shortlist.server.db.models import Setting, User
+from shortlist.server.services.linked_server import linked_server
 from shortlist.server.settings_store import SettingsStore
 
 #: What to say when the libraries could not be read at all, which is not the same as there being none.
@@ -75,21 +76,24 @@ def _connection(session: Session) -> tuple[str, str]:
 
 
 def _linked(session: Session) -> bool:
-    server = session.scalar(select(Server).limit(1))
+    server = linked_server(session)
     return bool(server and server.owner_account_id) and SettingsStore(session).has_secret("plex.token")
 
 
 def read_setup_libraries(session: Session, secrets) -> LibraryRead:
     """Ask Plex whether it has a movie or show library. A network call: never make it under the write lock.
 
-    Its titles, keys and failure details stay inside this service.
+    Its titles, keys and failure details stay inside this service. Ends ``session``'s transaction before calling
+    Plex, so its connection is not held for the read: the caller must have nothing staged on it.
     """
     connection = _connection(session)
     if not _linked(session):
         return LibraryRead(connection)
     store = SettingsStore(session, secrets)
     try:
-        plex = PlexClient(str(store.get("plex.url") or ""), str(store.get("plex.token") or ""))
+        url, token = str(store.get("plex.url") or ""), str(store.get("plex.token") or "")
+        session.commit()
+        plex = PlexClient(url, token)
         return LibraryRead(connection, found=bool(plex.sections()))  # movie and show libraries only
     except Exception as e:
         # The class name only: a transport failure's text can contain a tokened URL.
@@ -104,7 +108,7 @@ def setup_readiness_in_session(session: Session, secrets, libraries: LibraryRead
     reaches at least one movie or show library. One that is missing, or was made through a connection since
     replaced, proves nothing and counts as a failed read.
     """
-    server = session.scalar(select(Server).limit(1))
+    server = linked_server(session)
     plex_ownership = bool(server and server.owner_account_id)
     linked = _linked(session)
     current = libraries is not None and libraries.connection == _connection(session)

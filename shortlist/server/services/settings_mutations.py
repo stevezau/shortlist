@@ -37,7 +37,7 @@ class SettingsMutation:
 
 def _ai_key_destination(get: Callable[[str], object]) -> tuple[str, str]:
     """Where the saved AI key may be sent: the provider, plus the server address for a self-hosted one."""
-    provider = str(get("curator.provider") or "none").lower()
+    provider = str(get("curator.provider") or DEFAULTS["curator.provider"]).lower()
     if provider != "openai_compatible":
         return provider, ""
     url = str(get("curator.openai_base_url") or "")
@@ -52,7 +52,10 @@ def ai_key_moves(saved: Callable[[str], object], proposed: Callable[[str], objec
 def prepare_settings_in_session(
     session: Session, secrets, values: dict, *, resets: tuple[str, ...] = ()
 ) -> SettingsMutation:
-    """Validate a complete update and derive ordered effects without changing any row."""
+    """Validate a complete update and derive ordered effects without changing any row.
+
+    The assistant's way in. It checks no address: an assistant may set none (`validate_assistant_values`).
+    """
     checked = check_settings_change(SettingsStore(session, secrets), values, resets)
     return plan_settings_in_session(session, secrets, checked, resets=resets)
 

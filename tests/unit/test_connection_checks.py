@@ -8,8 +8,16 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from shortlist.engine.curator.null import NullCurator
 from shortlist.server.api import settings as settings_api
-from shortlist.server.services.connection_checks import app_address, probe_read_only_connection
+from shortlist.server.services.connection_checks import (
+    OWNER_ONLY_PROBES,
+    READ_ONLY_PROBES,
+    TESTABLE_SERVICES,
+    app_address,
+    probe_connection,
+    probe_read_only_connection,
+)
 from shortlist.server.settings_store import SettingsStore
 
 SAVED = {
@@ -73,7 +81,6 @@ class TestEveryProbe:
         expected = {
             "plex": "Connected to Den (Plex Media Server 1.0)",
             "tautulli": "Tautulli responded",
-            "tmdb": "TMDB key works",
         }
         assert message == expected.get(service, "all good")
 
@@ -104,18 +111,21 @@ def test_an_unconfigured_service_says_what_is_missing(service: str, message: str
         probe_read_only_connection(service, lambda _key: None)
 
 
-def test_an_empty_tmdb_answer_is_reported_as_a_rejected_key(monkeypatch: pytest.MonkeyPatch):
-    _fake_client(monkeypatch, "tmdb", MagicMock(return_value=False))
-
-    with pytest.raises(RuntimeError, match="TMDB rejected the key"):
-        probe_read_only_connection("tmdb", SAVED.get)
-
-
 def test_an_app_address_is_trimmed_and_blank_when_unset():
     saved = {"requests.radarr.url": "  http://radarr.example/  ", "requests.radarr.apikey": "k"}
 
     assert app_address(saved.get, "requests.radarr") == ("http://radarr.example/", "k")
     assert app_address({}.get, "requests.radarr") == ("", "")
+
+
+def test_no_probe_that_spends_or_sends_is_one_the_assistant_may_run():
+    assert not READ_ONLY_PROBES & set(OWNER_ONLY_PROBES)
+    assert set(TESTABLE_SERVICES) == READ_ONLY_PROBES | set(OWNER_ONLY_PROBES)
+
+
+def test_a_name_with_no_probe_of_its_own_is_not_taken_for_the_ai_provider():
+    with pytest.raises(KeyError):
+        probe_connection("something-new", MagicMock())
 
 
 class TestTheAiProbe:
@@ -128,11 +138,11 @@ class TestTheAiProbe:
         return asyncio.run(settings_api.test_connection("llm", request))
 
     def test_a_provider_that_can_ping_reports_its_reply(self, app_sessions, monkeypatch: pytest.MonkeyPatch):
-        result = self._test_llm(app_sessions, monkeypatch, SimpleNamespace(ping=lambda: "pong"))
+        result = self._test_llm(app_sessions, monkeypatch, SimpleNamespace(can_complete=True, ping=lambda: "pong"))
 
         assert result == {"ok": True, "message": "Curator replied: 'pong'"}
 
     def test_the_built_in_picker_has_nothing_to_test(self, app_sessions, monkeypatch: pytest.MonkeyPatch):
-        result = self._test_llm(app_sessions, monkeypatch, SimpleNamespace())
+        result = self._test_llm(app_sessions, monkeypatch, NullCurator())
 
         assert result == {"ok": True, "message": "Built-in picker. There is no AI to test."}

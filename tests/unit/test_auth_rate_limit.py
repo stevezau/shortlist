@@ -11,7 +11,7 @@ from fastapi import HTTPException
 
 from shortlist.server import auth
 from shortlist.server.rate_limit import SlidingWindow
-from tests.unit.test_auth_gate import _request as gate_request
+from tests.unit.auth_support import _request as gate_request
 
 
 def _request(ip: str) -> SimpleNamespace:
@@ -34,6 +34,17 @@ class TestPinRateLimit:
         with pytest.raises(HTTPException) as exc:
             auth.rate_limit_pin(req)  # the (N+1)th trips the per-IP limiter
         assert exc.value.status_code == 429
+
+    def test_a_refused_address_leaves_the_global_allowance_unchanged(self):
+        req = _request("4.4.4.4")
+        for _ in range(auth._PIN_MAX_PER_WINDOW):
+            auth.rate_limit_pin(req)
+
+        for _ in range(auth._PIN_MAX_GLOBAL):
+            with pytest.raises(HTTPException):
+                auth.rate_limit_pin(req)
+
+        assert len(auth._PIN_ALL) == auth._PIN_MAX_PER_WINDOW
 
     def test_limit_is_per_ip(self):
         for _ in range(auth._PIN_MAX_PER_WINDOW):
@@ -131,7 +142,7 @@ class TestApiTokenBruteForce:
                 for i in range(auth._TOKEN_MAX_FAILS + 3)
             ]
 
-        assert codes[0] in (401, 403), "an early guess should be a plain rejection"
+        assert codes[0] == 401, "an early guess should be a plain rejection"
         assert 429 in codes, "past the budget a wrong token is answered 429"
 
     def test_only_failures_are_counted(self, monkeypatch):

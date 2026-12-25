@@ -15,7 +15,7 @@ import dataclasses
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import HTTPException
@@ -26,7 +26,8 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.breaker import Breaker
 from shortlist.engine.curator import provider_configured
-from shortlist.engine.models import MediaType, UserProfile
+from shortlist.engine.models import MediaType, TitleKey, UserProfile
+from shortlist.engine.timestamps import naive_utc
 from shortlist.engine.web_guidance import AiInstructions
 from shortlist.server.db.models import (
     Collection,
@@ -42,6 +43,7 @@ from shortlist.server.db.models import (
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.context_builder import BUILT_FOR, curator_kwargs
 from shortlist.server.services.library_index import library_index
+from shortlist.server.services.plex_reachability import log_failure
 from shortlist.server.services.setup_messages import NO_PLEX, NO_TMDB
 from shortlist.server.services.theme_author import (
     BUILD_SYSTEM_GUIDANCE,
@@ -60,6 +62,7 @@ from shortlist.server.services.theme_models import (
     spec_view,
 )
 from shortlist.server.services.theme_store import (
+    THEMES_REMEMBERED,
     RowPaused,
     ThemeStoreError,
     TitleClash,
@@ -72,7 +75,6 @@ from shortlist.server.services.theme_store import (
 #: The next theme is built this many days before it starts, so the owner can look at it and change it.
 NEXT_LEAD_DAYS = 1
 DEFAULT_THEME_DAYS = 7
-_RECENT_NAMES = 6
 _CLASH_NAMES = 3
 _DEFAULT_BRIEF = "Choose a theme this person would love from what they watch."
 TOP_UP_CHANGE = "Add about 40 more titles that fit this theme. Do not repeat any title already on the list."
@@ -156,7 +158,7 @@ def rotate_themes(
     A ``dry_run`` reports what each person is due, with no AI call and nothing saved or promoted. Once the AI
     provider stops answering, people still waiting for a theme keep theirs; queued themes are still promoted.
     """
-    moment = _naive_utc(now)
+    moment = naive_utc(now)
     targets = rotation_targets(sessions)
     breaker = Breaker()
     deps = _Pass(
@@ -226,8 +228,7 @@ def authoring_tools(state) -> AuthoringTools:
         try:
             curator = make_curator(provider, **curator_kwargs(store.get))
         except Exception as e:
-            # Class name only: an SDK's message can carry a fragment of the key.
-            logger.warning("theme authoring: could not set up the AI provider ({})", type(e).__name__)
+            log_failure("theme authoring: could not set up the AI provider", e, "WARNING", with_message=False)
             return AuthoringTools(
                 unavailable="The AI provider settings are invalid. Check them in Settings.", status=422
             )
@@ -262,7 +263,7 @@ def rotating_users(session: Session, collection: Collection) -> list[User]:
     return [u for u in audience_users(session, collection) if u.id not in muted]
 
 
-def recent_theme_names(session: Session, collection_id: int, user_id: int, limit: int = _RECENT_NAMES) -> list[str]:
+def recent_theme_names(session: Session, collection_id: int, user_id: int, limit: int = THEMES_REMEMBERED) -> list[str]:
     """The names of the person's newest themes on this row, newest first, whatever their state."""
     query = (
         select(ThemeHistory.theme_name)
@@ -282,7 +283,7 @@ def promote_next(session: Session, collection_id: int, user_id: int, now: dateti
     _retire_all_current(session, collection_id, user_id)
     days = _theme_days(session.get(Collection, collection_id))
     upcoming.state = "current"
-    upcoming.started_at = _naive_utc(now)
+    upcoming.started_at = naive_utc(now)
     upcoming.due_at = upcoming.started_at + timedelta(days=days)
 
 
@@ -363,13 +364,10 @@ def author_for_person(
     *,
     sessions: Callable[[], Session],
     secrets,
-    unavailable: str = "",
     collection: Collection,
     user_id: int,
     author,
-    curator,
-    tmdb,
-    plex,
+    tools: AuthoringTools,
     profile_for: Callable[[Session, int], UserProfile],
     spent: list[int] | None = None,
     max_details: int | None = None,
@@ -377,29 +375,36 @@ def author_for_person(
     """Write a new theme for one person on one row and save it through the theme store (tokens charged to the row).
 
     The caller owns the commit. Raises `ThemeAuthorError` or `ThemeStoreError` and leaves nothing half-saved.
-    ``unavailable`` is why authoring cannot happen at all (no provider, no TMDB key); it is raised as the error.
+    ``tools.unavailable`` is why authoring cannot happen at all (no provider, no TMDB key); it is raised as the
+    error.
     ``spent`` receives the tokens the AI call cost the moment it returns, usable reply or not, so a caller can
     still charge them when nothing is saved.
     """
-    if unavailable:
-        raise ThemeAuthorError(unavailable)
+    if tools.unavailable:
+        raise ThemeAuthorError(tools.unavailable)
     media = row_media(collection)
+    brief = explore_brief_for(session, collection, user_id)
+    # The library, their history and the AI each take up to a minute. Nothing is staged yet, so ending the
+    # transaction before each gives the database connection back.
+    session.commit()
     index = library_index(
-        plex,
+        tools.plex,
         sessions,
         media=collection.media or "both",
         library_keys=[str(k) for k in collection.library_keys or []],
     )
-    names = TagNames(tmdb)
+    profile = profile_for(session, user_id)
+    session.commit()
+    names = TagNames(tools.tmdb)
     try:
         draft = author(
-            brief=explore_brief_for(session, collection, user_id),
+            brief=brief,
             media=media,
-            curator=curator,
+            curator=tools.curator,
             tmdb=names,
-            plex=plex,
+            plex=tools.plex,
             library_index=index,
-            profile=profile_for(session, user_id),
+            profile=profile,
             guidance=theme_guidance(AiInstructions.from_stored(collection.prompt)),
             max_details=max_details,
         )
@@ -506,13 +511,10 @@ def _author(
             session,
             sessions=deps.sessions,
             secrets=deps.secrets,
-            unavailable=built.unavailable,
             collection=collection,
             user_id=user_id,
             author=deps.author,
-            curator=built.curator,
-            tmdb=built.tmdb,
-            plex=built.plex,
+            tools=built,
             profile_for=deps.profile_for,
             spent=spent,
         )
@@ -547,7 +549,7 @@ def queue_next(
     """
     if not checked:
         reject_person_title_clash(session, secrets, collection, user_id, theme)
-    moment = _naive_utc(now)
+    moment = naive_utc(now)
     session.query(ThemeHistory).filter(
         ThemeHistory.collection_id == collection.id, ThemeHistory.user_id == user_id, ThemeHistory.state == "next"
     ).delete()
@@ -687,14 +689,6 @@ def _log_failure(sessions, collection_id: int, user_id: int, error: Exception, *
         logger.exception("theme rotation: could not record the failure for collection {}", collection_id)
 
 
-def _naive_utc(moment: datetime) -> datetime:
-    """The DB keeps these timestamps as naive UTC."""
-    return moment.astimezone(UTC).replace(tzinfo=None) if moment.tzinfo else moment
-
-
-# --- Top-up: one extra AI call per theme, once someone has run out of its named titles (#138) ----------------
-
-
 def top_up_rows(sessions) -> list[int]:
     """The enabled AI rows whose lists could be topped up: not paused, and built per person from a theme."""
     with sessions() as session:
@@ -720,7 +714,7 @@ def _row_themes(session: Session, collection: Collection) -> dict[int, list[tupl
     for user in people:
         current = _history(session, collection.id, user.id)["current"]
         if current is not None and current.theme_id is not None:
-            themes.setdefault(current.theme_id, []).append((user.id, _naive_utc(current.started_at)))
+            themes.setdefault(current.theme_id, []).append((user.id, naive_utc(current.started_at)))
     return themes
 
 
@@ -729,7 +723,7 @@ def _saved_at(session: Session, theme: Theme) -> datetime:
     last_save = session.scalar(
         select(func.max(Event.ts)).where(Event.scope == "theme.build", Event.message["theme"].as_string() == theme.slug)
     )
-    stamps = [_naive_utc(t) for t in (theme.created_at, last_save) if t is not None]
+    stamps = [naive_utc(t) for t in (theme.created_at, last_save) if t is not None]
     return max(stamps)
 
 
@@ -746,7 +740,7 @@ def _unnamed_shown(session: Session, slug: str, user_id: int, theme: Theme, sinc
         .order_by(Run.id.desc())
         .limit(1)
     ).first()
-    if latest is None or _naive_utc(latest.started_at) <= since:
+    if latest is None or naive_utc(latest.started_at) <= since:
         return set()
     shown = session.execute(
         select(PickRow.tmdb_id, PickRow.media_type).where(
@@ -768,7 +762,7 @@ def _collection_members(theme: Theme, tools: Callable[[], AuthoringTools]) -> se
                 return None
             members |= {(int(t.tmdb_id), t.media_type.value) for t in found}
     except Exception as e:
-        logger.warning("theme top-up: theme {} collections unreadable ({})", theme.id, type(e).__name__)
+        log_failure(f"theme top-up: theme {theme.id} collections unreadable", e, "WARNING")
         return None
     return members
 
@@ -820,7 +814,7 @@ def top_up_themes(
     setup failure). The new picks are MERGED into the list; nothing the theme has is removed or changed.
     Returns how many themes were topped up. A dry run makes no call and writes nothing.
     """
-    moment = _naive_utc(now)
+    moment = naive_utc(now)
     breaker = Breaker()
     deps = _Pass(
         sessions=sessions, secrets=secrets, author=_watched(author, breaker), tools=call_once(tools), breaker=breaker
@@ -847,7 +841,7 @@ def top_up_themes(
                     done += _top_up_one(session, collection_id, theme_id, moment, deps)
             except Exception as e:
                 # Not marked: the failure came before any AI call was made.
-                logger.warning("theme top-up: theme {} not topped up ({})", theme_id, type(e).__name__)
+                log_failure(f"theme top-up: theme {theme_id} not topped up", e, "WARNING", with_message=False)
     return done
 
 
@@ -864,6 +858,7 @@ def _top_up_one(session, collection_id: int, theme_id: int, moment: datetime, de
     if deps.breaker.open:
         logger.info("theme top-up: theme {} waits (the AI provider isn't answering)", theme_id)
         return 0
+    session.commit()  # only read so far: give the connection back while Plex answers
     tool = deps.tools()
     if tool.unavailable:
         logger.info("theme top-up: theme {} waits ({})", theme_id, tool.unavailable)
@@ -903,7 +898,7 @@ def _top_up_one(session, collection_id: int, theme_id: int, moment: datetime, de
         session.rollback()
         tokens = tokens or int(getattr(e, "tokens", 0) or 0)
         answered = drafted or tokens > 0 or bool(getattr(e, "answered", False))
-        logger.warning("theme top-up: theme {} kept its list ({})", theme_id, type(e).__name__)
+        log_failure(f"theme top-up: theme {theme_id} kept its list", e, "WARNING", with_message=False)
         theme = session.get(Theme, theme_id, populate_existing=True)
         before = len(theme.picks or [])
         if not answered:
@@ -939,7 +934,7 @@ def _merge_new_picks(session, secrets, collection: Collection, theme: Theme, dra
             "media": p.media.value,
             "origin": "ai",
             "reason": p.reason,
-            "title": draft.titles.get((p.media, p.tmdb_id), ""),
+            "title": draft.titles.get(TitleKey(p.tmdb_id, p.media), ""),
             "year": None,
         }
         for p in draft.spec.picks

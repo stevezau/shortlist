@@ -13,14 +13,7 @@ from shortlist.server.catalogs.models import ResetBehavior
 from shortlist.server.catalogs.settings import get_settings_catalog
 from shortlist.server.db.models import Setting
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.test_assistant_mcp_tool_matrix import (
-    _apply,
-    _approve_owner_change,
-    _wait_for_operation,
-    _wire_app,
-)
-
-pytestmark = pytest.mark.integration
+from tests.integration.assistant_wire_support import _apply, _approve_owner_change, _wait_for_operation, _wire_app
 
 SETTING_VALUES = {
     "plex.orphan_confirm_delay_s": 0.1,
@@ -177,7 +170,9 @@ def test_mcp_sdk_catalogued_list_options_are_accepted_and_unknown_members_are_at
             _approve_owner_change(wire, app, plan["change_id"])
         _apply(wire, plan["change_id"], f"list-option-{key}")
         for invalid in ([*SETTING_VALUES[key], "not-a-supported-choice"], "tmdb_discover", [1], None):
-            wire.expect_error("shortlist_plan_configuration", {"values": {key: invalid, "row.size": 20}})
+            wire.expect_error(
+                "shortlist_plan_configuration", {"values": {key: invalid, "row.size": 20}}, code="invalid_selection"
+            )
         with app.state.sessions() as session:
             store = SettingsStore(session, app.state.secrets)
             assert store.get(key) == SETTING_VALUES[key]
@@ -200,22 +195,27 @@ def test_sdk_browser_only_settings_and_mixed_invalid_changes_cannot_persist(tmp_
         browser_only = [item for item in get_settings_catalog() if not item.assistant_writable]
         assert browser_only
         for item in browser_only:
-            wire.expect_error("shortlist_plan_configuration", {"values": {item.key: item.default, "row.size": 20}})
-            wire.expect_error("shortlist_plan_configuration", {"resets": [item.key]})
+            for request in ({"values": {item.key: item.default, "row.size": 20}}, {"resets": [item.key]}):
+                wire.expect_error(
+                    "shortlist_plan_configuration",
+                    request,
+                    code="invalid_selection",
+                    message="must be managed directly in the owner's browser",
+                )
         for values in (
             {"row.size": True},
             {"row.size": 41},
             {"requests.target": "unknown"},
             {"recommendations.max_seeds": 16, "unknown.setting": 1},
         ):
-            wire.expect_error("shortlist_plan_configuration", {"values": values})
+            wire.expect_error("shortlist_plan_configuration", {"values": values}, code="invalid_selection")
         with app.state.sessions() as session:
             assert {row.key: row.value for row in session.query(Setting)} == before
             assert session.query(AssistantChange).count() == change_count
 
 
 def test_sdk_configuration_staleness_and_resource_denial_preserve_the_saved_values(tmp_path, monkeypatch):
-    from tests.integration.test_assistant_sdk_boundaries import _constrained_wire
+    from tests.integration.assistant_wire_support import _constrained_wire
 
     with _wire_app(tmp_path, monkeypatch) as (wire, app, _state):
         stale = wire.exercise([("shortlist_plan_configuration", {"values": {"row.size": 20}})])[

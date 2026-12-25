@@ -1,4 +1,3 @@
-import { useEffect, useRef } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { QueryBoundary } from "@/components/query-boundary";
@@ -21,9 +20,8 @@ const OFF_LABEL = "Don’t place this row";
 
 /** No entry = the default, which is the top of the shelf. `enabled: false` = never positioned.
  *
- * There is one default, stated here: a per-library default in Settings would be decided two ways
- * (the top with no library configured, "leave alone" for every other library once one was) while the
- * screen read "Wherever Plex puts them" in both cases. */
+ * There is one default, stated here. A per-library default in Settings would be a second place to
+ * decide the same thing, and could disagree with what this screen shows. */
 function modeOf(entry: Entry | undefined): Mode {
   if (!entry) return "top";
   if (entry.enabled === false) return "off";
@@ -217,15 +215,12 @@ function LibraryAnchor({
 
 /** Per-library placement of THIS row in the Recommended shelf. Each targeted library sits at the Top
  *  (the default when nothing is set), anchors after/before a collection or another row, or is left
- *  unpositioned. `pinnedTop` carries a legacy row-level pin over into per-library "Top" once, then
- *  `onConsumePin` lets the editor clear it. */
+ *  unpositioned. */
 export function RowShelfPlacement({
   value,
   libraryKeys,
   media,
   rowSlug,
-  pinnedTop = false,
-  onConsumePin,
   onChange,
 }: {
   value: HubAnchorMap;
@@ -234,13 +229,10 @@ export function RowShelfPlacement({
   /** The row being edited — excluded from the list of rows it can be positioned against, since a row
    *  cannot follow itself (issue #81). Undefined while creating: an unsaved row has no slug yet. */
   rowSlug?: string;
-  pinnedTop?: boolean;
-  onConsumePin?: () => void;
   onChange: (next: HubAnchorMap) => void;
 }) {
   const libraries = useLibraries();
   const rows = useCollections();
-  const migrated = useRef(false);
   // Every OTHER row is a candidate anchor. Named by row rather than by collection title because a
   // per-person row is one Plex collection per person — a title names one account's copy (issue #81).
   const otherRows = (rows.data ?? [])
@@ -258,31 +250,6 @@ export function RowShelfPlacement({
     else delete next[key];
     onChange(next);
   };
-
-  // Legacy pin_top -> per-library Top, exactly once (only libraries without an explicit choice), the
-  // moment the library list is known. Then tell the editor the pin is consumed so it clears pin_top.
-  useEffect(() => {
-    if (!pinnedTop || migrated.current || !libraries.data) return;
-    migrated.current = true;
-    const next = { ...value };
-    let changed = false;
-    for (const library of libraries.data) {
-      if (targetsLibrary(library, libraryKeys, media) && !next[library.key]) {
-        next[library.key] = { top: true };
-        changed = true;
-      }
-    }
-    if (changed) onChange(next);
-    onConsumePin?.();
-  }, [
-    pinnedTop,
-    libraries.data,
-    libraryKeys,
-    media,
-    value,
-    onChange,
-    onConsumePin,
-  ]);
 
   return (
     <QueryBoundary

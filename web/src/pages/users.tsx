@@ -43,12 +43,13 @@ import {
 import { SYNC_QUEUED_REASON } from "@/lib/user-sync";
 import { api, apiErrorMessage } from "@/lib/api";
 import { noRequestSource } from "@/lib/row-kinds";
-import { rowsNotHidden, rowsNotTheirs } from "@/lib/privacy-attention";
+import { exposureSentence, nobodyChecked, rowsNotHidden } from "@/lib/privacy-attention";
 import { accountHasProblem, accountSummary } from "@/lib/privacy-grid";
+import { PRIVACY_STATES } from "@/lib/privacy-states";
 import { profileName, restrictedTitle, USER_TYPE_LABEL } from "@/lib/user-profile";
 import { profileBlocksRows, userState, type UserState } from "@/lib/user-state";
 import type { AccountPrivacy, Collection, PrivacyStatus, RowSources, User } from "@/lib/types";
-import { capitalise, formatDate, plural, timeAgo, people } from "@/lib/format";
+import { formatDate, plural, timeAgo, people } from "@/lib/format";
 import { dayTime } from "@/lib/when";
 import { coarseHitArea } from "@/lib/hit-area";
 import {
@@ -144,20 +145,6 @@ function RestrictedPill({ user }: { user: User }) {
   );
 }
 
-/**
- * Each privacy state, short enough for a column, off the same live reading as the Privacy page
- * (`usePrivacyStatus`).
- */
-const PRIVACY_WORDS: Record<string, { label: string; dot: string }> = {
-  hiding: { label: "Hiding every row", dot: "bg-success" },
-  missing: { label: "Missing share filters", dot: "bg-destructive" },
-  unreadable_filter: { label: "Plex can’t read its share filter", dot: "bg-destructive" },
-  left_alone: { label: "Left alone by choice", dot: "bg-muted-foreground" },
-  refused_by_plex: { label: "Won’t accept share filters", dot: "bg-warning" },
-  owner: { label: "You own the server", dot: "bg-muted-foreground" },
-  unknown: { label: "Not checked", dot: "bg-muted-foreground" },
-};
-
 /** Rows on the server this person can see that are not theirs; 0 until the live reading is in. */
 function exposedRows(user: User, privacy: PrivacyQuery): number {
   const account = accountOf(user, privacy);
@@ -181,16 +168,18 @@ function PrivacyCell({ user, privacy }: { user: User; privacy: PrivacyQuery }) {
   const unapplied = unappliedRules(user, privacy);
   const name = personName(user);
   const exposure =
-    exposed > 0 ? (
-      <p className="mt-0.5" title={capitalise(rowsNotTheirs(exposed))}>
-        <span className="font-medium">Sees {plural(exposed, "row")} not theirs</span>
+    exposed > 0 && account && privacy.data ? (
+      <p className="mt-0.5" title={exposureSentence(name, account, privacy.data)}>
+        <span className="font-medium">
+          {nobodyChecked(account, privacy.data) ? "Nobody could check" : `Sees ${plural(exposed, "row")} not theirs`}
+        </span>
         {" · "}
         <Link
-          to={account?.state === "refused_by_plex" ? `/users/${user.id}` : "/privacy"}
-          aria-label={`${name} ${rowsNotTheirs(exposed)}, how to fix it`}
+          to={account.state === "refused_by_plex" ? `/users/${user.id}` : "/privacy"}
+          aria-label={`${exposureSentence(name, account, privacy.data)}, how to fix it`}
           className="whitespace-nowrap underline underline-offset-2"
         >
-          {account?.state === "refused_by_plex" ? "Fix in Plex →" : "See Privacy →"}
+          {account.state === "refused_by_plex" ? "How to fix in Plex →" : "See Privacy →"}
         </Link>
       </p>
     ) : null;
@@ -216,11 +205,11 @@ function PrivacyCell({ user, privacy }: { user: User; privacy: PrivacyQuery }) {
     const words =
       unapplied > 0
         ? { label: `${plural(unapplied, "rule")} stored, not applied`, dot: "bg-warning" }
-        : (PRIVACY_WORDS[account.state] ?? PRIVACY_WORDS.unknown);
+        : PRIVACY_STATES[account.state];
     state = (
       <span className="inline-flex items-center gap-2">
-        <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${words?.dot ?? ""}`} />
-        {words?.label}
+        <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${words.dot}`} />
+        {words.label}
       </span>
     );
   }
@@ -568,7 +557,10 @@ function PersonRow({
         <GatedSwitch
           checked={user.enabled && !blocked}
           reason={
-            blocked
+            // Still switchable off: a departed person can be on after the sync refused a mass switch-off.
+            user.departed && !user.enabled
+              ? "No longer on this Plex server"
+              : blocked
               ? `Plex's ${profileName(user)} restriction profile blocks Shortlist from hiding rows here. Clear it in Plex (Settings → Users & Sharing).`
               : undefined
           }
@@ -844,7 +836,7 @@ export function UsersPage() {
               Remove {removing && personName(removing)}?
             </DialogTitle>
             <DialogDescription>
-              Deletes their pick and run history and lowers your dashboard totals. Uninstall can still take Shortlist&rsquo;s entries out of their share filters.
+              Deletes their pick and run history, watch history and row settings, and lowers your dashboard totals. Keeps their account, the shared rows you chose them for, and the copy of their share settings that uninstall needs.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -864,7 +856,7 @@ export function UsersPage() {
                     );
                     setRemoving(null);
                   },
-                  onError: (e) => toast.error((e as Error).message),
+                  onError: (e) => toast.error(apiErrorMessage(e, "Couldn’t remove them. Try again.")),
                 });
               }}
             >

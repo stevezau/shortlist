@@ -1,10 +1,7 @@
 """What one row edit owes Plex, decided from the row's before/after state.
 
-``PATCH /collections/{id}`` used to carry this table itself: eleven mutable flags accumulated down a
-200-line handler, then eight conditional dispatches at the bottom, none of them reachable in a test
-without a Plex context. The rules are pure — they compare two snapshots of a row and return an ordered
-list of follow-up work — so they live here, and the handler becomes validate → apply → plan → enqueue
-→ drain.
+The rules are pure: they compare two snapshots of a row and return an ordered list of follow-up work, so they
+can be tested without a Plex context. The handler validates, applies, plans, then queues and drains.
 
 **Order is load-bearing.** ``privacy.sync`` drains the job queue as a side effect, so the removals
 planned BEFORE it are the ones that have actually happened by the time it computes each account's
@@ -95,6 +92,8 @@ class PlannedWork:
             privacy sync is owed (it lands in the job's detail line and the Jobs page).
         only_user_ids: RECONCILE — remove only these users' copies, not the whole row.
         in_sections: RECONCILE — remove only what is in these section keys.
+        left_scope: RECONCILE — the ``(media, library_keys)`` the row was narrowed FROM, when Plex could not say
+            which libraries that leaves behind. The job works them out when it runs.
         new_template: RENAME — the title to render.
         old_template: RENAME — the title the collections on Plex currently carry, which is the only
             way to tell this row's collection apart from the person's other rows.
@@ -104,17 +103,19 @@ class PlannedWork:
     scope: str
     only_user_ids: list[int] | None = None
     in_sections: list[str] | None = None
+    left_scope: tuple[str, tuple[str, ...]] | None = None
     new_template: str = ""
     old_template: str = ""
 
 
-def plan_row_changes(change: RowChange, stranded_sections: Callable[[], set[str]]) -> list[PlannedWork]:
+def plan_row_changes(change: RowChange, stranded_sections: Callable[[], set[str] | None]) -> list[PlannedWork]:
     """The follow-up work this edit owes Plex, in the order it must happen.
 
     Args:
         change: The row before and after the patch.
-        stranded_sections: Returns the section keys the row USED to deliver into and no longer does.
-            A callable rather than a value because answering it costs a Plex read, and only a row
+        stranded_sections: Returns the section keys the row USED to deliver into and no longer does, or
+            None when Plex cannot say. A callable rather than a value because answering it costs a Plex read,
+            and only a row
             whose media type or library list actually moved needs one.
 
     Returns:
@@ -155,7 +156,11 @@ def plan_row_changes(change: RowChange, stranded_sections: Callable[[], set[str]
     # it still targets are live and must survive.
     if (change.media_before, sorted(change.libraries_before)) != (change.media_after, sorted(change.libraries_after)):
         stranded = stranded_sections()
-        if stranded:
+        if stranded is None:
+            # The removal is still owed: nothing later looks in a library the row no longer targets.
+            left = (change.media_before, change.libraries_before)
+            plan.append(PlannedWork(kind=RECONCILE, scope="collection.libraries", left_scope=left))
+        elif stranded:
             plan.append(PlannedWork(kind=RECONCILE, scope="collection.libraries", in_sections=sorted(stranded)))
 
     # A shared row is ONE collection, so there is nothing per-person to delete — who SEES it is decided

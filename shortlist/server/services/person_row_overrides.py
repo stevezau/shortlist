@@ -7,15 +7,19 @@ from dataclasses import dataclass
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from shortlist.engine.models import MAX_ROW_SIZE, MIN_ROW_SIZE
+from shortlist.engine.models import (
+    MAX_PAST_COUNT,
+    MAX_RECENT_COUNT,
+    MAX_ROW_SIZE,
+    MIN_PAST_COUNT,
+    MIN_RECENT_COUNT,
+    MIN_ROW_SIZE,
+)
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, CollectionAudience, CollectionUserOverride, User
 from shortlist.server.settings_store import SettingsStore
 
 #: The numbers one person may set for one row. Each inherits when unset; `muted` is the one field that does not.
 OVERRIDE_COUNT_FIELDS = ("row_size", "recent_count", "favourite_count", "older_count")
-MIN_RECENT_COUNT, MAX_RECENT_COUNT = 1, 25
-#: Bounds of both the favourite and the older-title counts.
-MIN_PAST_COUNT, MAX_PAST_COUNT = 0, 10
 
 
 class RowOverridePatch(BaseModel):
@@ -63,13 +67,22 @@ def base_row_values(row: Collection, store: SettingsStore) -> dict[str, int]:
     return values
 
 
+def effective_row_values(base: dict[str, int], stored: dict[str, bool | int | None]) -> dict[str, int]:
+    """The numbers one person's row runs with: their own where saved, else ``base_row_values``."""
+    return {field: base[field] if stored[field] is None else int(stored[field]) for field in OVERRIDE_COUNT_FIELDS}
+
+
+class RowOverrideNotFound(ValueError):
+    """The person or the row does not exist. A ValueError, which is what the assistant turns into a refusal."""
+
+
 def _person_and_row(session: Session, user_id: int, collection_id: int) -> tuple[User, Collection]:
     user = session.get(User, user_id)
     if user is None:
-        raise ValueError("row override requires an existing person")
+        raise RowOverrideNotFound("row override requires an existing person")
     row = session.get(Collection, collection_id)
     if row is None:
-        raise ValueError("row override requires an existing row")
+        raise RowOverrideNotFound("row override requires an existing row")
     return user, row
 
 
@@ -181,7 +194,7 @@ def read_person_row_override_in_session(
     base = base_row_values(row, SettingsStore(session, secrets))
     effective: dict[str, bool | int] = {
         "muted": bool(stored["muted"]),
-        **{field: base[field] if stored[field] is None else int(stored[field]) for field in OVERRIDE_COUNT_FIELDS},
+        **effective_row_values(base, stored),
         **{f"base_{field}": value for field, value in base.items()},
     }
     return {"supported": True, "stored": stored, "effective": effective}

@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
-import { cannotHide, rowsNotHidden, rowsNotTheirs } from "@/lib/privacy-attention";
+import { cannotHide, exposureSentence, nobodyChecked, rowsNotHidden } from "@/lib/privacy-attention";
 import { nameList } from "@/lib/run-privacy";
 import type { PrivacyStatus } from "@/lib/types";
 
@@ -21,8 +21,9 @@ export function PrivacyCallout({ status }: { status: PrivacyStatus | undefined }
   const refused = stuck.filter((account) => account.state === "refused_by_plex");
   const unreadable = stuck.filter((account) => account.state === "unreadable_filter");
   const onlyRefused = refused.length === 1 ? refused[0] : undefined;
-  // Rows an account can see anyway, only when someone looked through it and saw them.
+  // Rows the account can see anyway, or may see because nobody could check.
   const exposed = onlyRefused ? rowsNotHidden(onlyRefused, status) : 0;
+  const seen = (account: (typeof stuck)[number]) => exposureSentence(nameOf(account), account, status);
 
   return (
     <div
@@ -37,7 +38,11 @@ export function PrivacyCallout({ status }: { status: PrivacyStatus | undefined }
               <>
                 <strong className="font-semibold">{nameOf(onlyRefused)}</strong>’s Plex Restriction Profile
                 {onlyRefused.restriction_profile ? ` (${onlyRefused.restriction_profile})` : ""} blocks share filters
-                {exposed > 0 ? `, so ${nameOf(onlyRefused)} ${rowsNotTheirs(exposed)}.` : "."}
+                {exposed === 0
+                  ? "."
+                  : nobodyChecked(onlyRefused, status)
+                    ? `. ${seen(onlyRefused)}.`
+                    : `, so ${seen(onlyRefused)}.`}
               </>
             ) : (
               <>

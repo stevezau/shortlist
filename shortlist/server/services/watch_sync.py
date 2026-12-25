@@ -13,10 +13,10 @@ orchestrator stays the single owner of them.
 from __future__ import annotations
 
 import asyncio
-import contextvars
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from loguru import logger
@@ -26,9 +26,11 @@ from shortlist.engine.clients.plex_pms import SectionNotShared
 from shortlist.engine.delivery import section_kind
 from shortlist.engine.models import MediaType, UserProfile, UserType
 from shortlist.engine.rows import builds_anything_for
+from shortlist.engine.threads import map_in_context
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import Setting, User
 from shortlist.server.services.on_server import OnServer, on_server
+from shortlist.server.services.plex_reachability import log_failure
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.user_profiles import user_profile
@@ -42,10 +44,8 @@ def _with_owner(session: Session, profiles: list) -> list:
     """Add the owner to a sweep that would otherwise skip them.
 
     `enabled` decides who gets a ROW, and the owner is created with it off — most never turn it on,
-    because Plex shows them everyone's rows anyway. Their watched set still has a consumer: the
-    watching-account transfer copies FROM it, and this sweep is the only thing that ever fills it.
-    Without this an owner who never gave themselves a row had an empty cache for ever, and the
-    wizard's offer to copy their history across silently copied nothing (#88).
+    because Plex shows them everyone's rows anyway. Their watched set still has a reader, the owner's
+    page in the app, and this sweep is what fills it for an owner with no row.
 
     Read-only, like everything else this list drives — it decides whose history is re-read, never
     who gets a row or what is written to Plex.
@@ -88,6 +88,19 @@ class NobodyReadError(RuntimeError):
     """A sync that read no one's watch history, though it had people to read."""
 
 
+@dataclass(frozen=True)
+class WatchSyncCounts:
+    """How many people one sweep read in full, only partly (a library could not be read), and not at all."""
+
+    read: int
+    partly: int
+    unread: int
+
+    @property
+    def total(self) -> int:
+        return self.read + self.partly + self.unread
+
+
 def _for_each_profile(ctx, profiles: list, work: Callable[[UserProfile], None]) -> None:
     """Call ``work`` once per profile, ``ctx.concurrency`` of them at a time.
 
@@ -97,23 +110,19 @@ def _for_each_profile(ctx, profiles: list, work: Callable[[UserProfile], None]) 
     Each person runs in a copy of the caller's contextvars, as in `pipeline.engine_run`: a pool thread
     starts with an empty context, so anything the caller scoped by contextvar would otherwise be lost.
     """
-    concurrency = getattr(ctx, "concurrency", 1)
-    if not isinstance(concurrency, int) or concurrency <= 1 or len(profiles) <= 1:
+    if ctx.concurrency <= 1 or len(profiles) <= 1:
         for profile in profiles:
             work(profile)
         return
     # Read /library/sections once, up front. `PlexClient`'s sections cache is unlocked, so parallel people
     # would each fetch it, and a dead-library sweep could act on a different answer per person. A failure
     # here is left to each person's own read, which reports it exactly as before.
-    plex = getattr(ctx, "plex", None)
-    if plex is not None:
-        try:
-            plex.sections()
-        except Exception:
-            logger.debug("watch-sync: sections pre-read failed; each person's read will report it")
-    contexts = [contextvars.copy_context() for _ in profiles]
-    with ThreadPoolExecutor(max_workers=concurrency) as pool:
-        list(pool.map(lambda context, profile: context.run(work, profile), contexts, profiles))
+    try:
+        ctx.plex.sections()
+    except Exception as e:
+        log_failure("watch-sync: sections pre-read failed; each person's read will report it", e, "DEBUG")
+    with ThreadPoolExecutor(max_workers=ctx.concurrency) as pool:
+        map_in_context(pool, work, profiles)
 
 
 class WatchSync:
@@ -131,18 +140,12 @@ class WatchSync:
     def _dead_sweep_due(self, store: SettingsStore) -> bool:
         """Is this the periodic pass?
 
-        Every sync reads the whole library (issue #108), so this gates ONE
-        thing, which must stay rare because it acts on ABSENCE from a single response and does not
-        self-heal: the dead-library sweep, which believes one `/library/sections` answer for every
-        user. Never having run counts as due.
+        It gates the dead-library sweep only, which must stay rare: it acts on ABSENCE from a single
+        `/library/sections` response, believes it for every user and does not self-heal. Never having
+        run counts as due.
 
-        Two things used to be gated here and no longer are, both because they made a correction the
-        person had already made in Plex take up to a week to show up. Dropping cached titles the read
-        did not return: guarded instead by proof the read saw the whole library, a confirming re-read
-        before any large deletion, and the fact that a wrong drop of one title returns on the next
-        sync. And withdrawing pick credit (#108, the dashboard still calling an un-marked title
-        "finished"): guarded instead by the completeness of the read plus withdrawal's own rules —
-        never a credit we watched happen, never one past 30 days, never an empty history.
+        Dropping un-watched titles and withdrawing their pick credit happen on every sync (issue #108),
+        guarded by the completeness of the read rather than by this cadence.
         """
         stamp = store.get("report.watch_full_at")
         if not isinstance(stamp, str) or not stamp:
@@ -273,9 +276,7 @@ class WatchSync:
                     # are already committed.
                     session.rollback()
                     failed.append(str(section.key))
-                    logger.warning(
-                        "watch cache: {} section {} failed ({})", profile.username, section.key, type(e).__name__
-                    )
+                    log_failure(f"watch cache: {profile.username} section {section.key} failed", e, "WARNING")
             # A library REMOVED from the server is swept here and nowhere else: `sync_section` only
             # ever replaces sections it read, so rows for one that is gone would otherwise be counted
             # as watched for ever. A section that merely 403'd above is still in `sections`, so an
@@ -303,8 +304,7 @@ class WatchSync:
         if failed:
             # A partial cache must NEVER be served as if it were complete: the watched set is what
             # stops an already-seen title being recommended again, so a stale one is a visible,
-            # confusing regression. Fall back to the direct complete read — exactly the behaviour
-            # before this cache existed, so it cannot be worse, only slower.
+            # confusing regression. Fall back to the direct complete read, which is only slower.
             logger.warning(
                 "watch cache: {} — {} section(s) unreadable, falling back to a direct read",
                 profile.username,
@@ -336,7 +336,7 @@ class WatchSync:
     @staticmethod
     def _read_ahead(token_source, profile, sections: list) -> dict[str, object]:
         """Each library's complete read for this person — or the exception it raised, which `read`
-        re-raises where the read used to happen, so a failed library is handled exactly as before."""
+        re-raises inside that library's own handling."""
         answers: dict[str, object] = {}
         for section in sections:
             try:
@@ -358,10 +358,8 @@ class WatchSync:
         # Only people this run will actually build for. `run_user` returns early — before its own
         # history read — for anyone with no row in scope, so pre-filling them is a complete per-user
         # PMS read spent on someone the run then skips.
-        wanted = [p for p in profiles if self.has_a_row_in_scope(ctx, p)]
-        # getattr, not attribute access: narration must never be the thing that fails a run, and a
-        # caller may hand in a context that has no progress hook at all.
-        progress = getattr(ctx, "progress", None)
+        wanted = [p for p in profiles if builds_anything_for(p, ctx.config)]
+        progress = ctx.progress
         total = len(wanted)
         started = 0
         started_lock = threading.Lock()
@@ -379,40 +377,13 @@ class WatchSync:
             try:
                 profile.take_history(self.refresh_watched(ctx, profile))
             except Exception as e:
-                logger.warning(
-                    "run: could not pre-fill history for {} ({}) — the engine will read it directly",
-                    profile.slug,
-                    type(e).__name__,
+                log_failure(
+                    f"run: could not pre-fill history for {profile.slug}; the engine will read it directly",
+                    e,
+                    "WARNING",
                 )
 
         _for_each_profile(ctx, wanted, prefill)
-
-    @staticmethod
-    def has_a_row_in_scope(ctx, profile) -> bool:
-        """Will this run build anything for this person?
-
-        Mirrors the engine's own gate in `rows.run_user` — a row this person is in the audience for,
-        not muted, and in this run's scope — rather than inventing a second rule. If it is empty the
-        engine returns "skipped" BEFORE reading any history, so pre-filling theirs is a complete
-        per-user PMS read spent on someone the run then skips. Every row carries its own cron, so a
-        scheduled run is always scoped and this is the common case, not the rare one.
-
-        Asks the ENGINE, through its public `builds_anything_for`. The rule is the engine's — audience,
-        mute and run scope — and reaching in for `_is_muted` and `RowSpec.is_for` to re-assemble
-        it here meant the server owned a copy of a rule it does not define.
-
-        Fails OPEN: any context that cannot answer (a test double) is treated as in-scope, so the worst case
-        is a complete history read for somebody the run then skips, never a person silently missing their
-        history.
-        """
-        config = getattr(ctx, "config", None)
-        if config is None:
-            return True
-        try:
-            return builds_anything_for(profile, config)
-        except Exception as e:
-            logger.debug("run scope check failed ({}); treating the profile as in scope", type(e).__name__)
-            return True
 
     async def sync_watched(
         self,
@@ -421,7 +392,7 @@ class WatchSync:
         enabled_profiles: Callable[[Session], list],
         reconcile_watched: Callable[..., None],
         run_lock: asyncio.Lock,
-    ) -> None:
+    ) -> WatchSyncCounts | None:
         """Refresh every enabled user's ``watched_at`` (and the owner's — see ``_with_owner``) from
         their current watch history WITHOUT rebuilding rows or writing to Plex — a read-only
         reconcile so the effectiveness report stays fresh daily even when a row's own cron is weekly
@@ -430,7 +401,7 @@ class WatchSync:
         Reads people ``run.concurrency`` at a time (`ctx.concurrency`); their cache writes still take
         turns — see ``_cache_writes``.
 
-        Skips quietly if Plex isn't connected yet. A per-user history-fetch failure is logged and
+        Skips quietly, returning None, if Plex isn't connected yet. A per-user history-fetch failure is logged and
         skipped rather than aborting the sweep. Anything else that fails, including reading nobody at
         all, is raised so the job queue retries it and reports it. Serialized against runs by
         ``run_lock`` — the run orchestrator's own lock — so it never overlaps a live run's per-user
@@ -444,7 +415,7 @@ class WatchSync:
             # work() runs in an executor thread; publish must hop back to the loop (see system.py).
             loop.call_soon_threadsafe(self._bus.publish, event, {"kind": "watched", **data})
 
-        def work() -> int:
+        def work() -> WatchSyncCounts:
             # Plex-only: this reads watch history and writes nothing anywhere. The full context also
             # builds TMDB, Trakt, Exa, MDBList and the LLM curator, so a nightly READ of watch history
             # failed when an LLM key was wrong — a failure with nothing to do with what it was doing.
@@ -452,8 +423,8 @@ class WatchSync:
             with self._sessions() as session:
                 profiles = enabled_profiles(session)
                 store = SettingsStore(session)
-                # The periodic reconcile: the dead-library sweep, dropping titles Plex no longer
-                # reports, and credit withdrawal. The READ below is always complete.
+                # Only the dead-library sweep waits for this. Every read is complete, so dropping
+                # un-watched titles and withdrawing their credit happen on every sync.
                 sweep_dead = self._dead_sweep_due(store)
                 # After the pause check, not before it: `enabled_profiles` returns nothing at all
                 # while "pause all" is on, and topping the owner back up would quietly make the
@@ -479,7 +450,7 @@ class WatchSync:
                     )
                 except Exception as e:
                     mark_unread()
-                    logger.warning("watch-sync: history fetch failed for {}: {}", profile.slug, type(e).__name__)
+                    log_failure(f"watch-sync: history fetch failed for {profile.slug}", e, "WARNING")
                 # Counted and emitted under one lock: people finish out of order, and the bar must
                 # never step backwards.
                 with finished_lock:
@@ -501,17 +472,10 @@ class WatchSync:
                     ingest_play_history(session, ctx.plex, SettingsStore(session))
                     session.commit()
             except Exception as e:
-                logger.warning(
-                    "watch-sync: play-history read failed ({}) — watched state is still fresh", type(e).__name__
-                )
+                log_failure("watch-sync: play-history read failed; watched state is still fresh", e, "WARNING")
             # No completeness flag passed: each profile carries its own, stamped by `refresh_watched`
             # above, and withdrawal consults that per person. A single roster-wide claim cannot be
             # true — one person's library being unreadable makes only THEIR read fail soft.
-            #
-            # Withdrawal is not gated on the WEEKLY sweep: that would keep a pick's credit for up to
-            # seven days after the person un-marked it in Plex (#108), with the dashboard calling a
-            # title "finished" that Plex no longer has as watched. Every read is of the whole library,
-            # so there is no partial read to protect against.
             reconcile_watched(profiles)
             if unread or partly:
                 logger.warning(
@@ -527,16 +491,17 @@ class WatchSync:
                 if sweep_dead:
                     store.set("report.watch_full_at", datetime.now(UTC).isoformat())
             invalidate_report_cache()
-            return total
+            return WatchSyncCounts(read=total - unread - partly, partly=partly, unread=unread)
 
         async with run_lock:
             try:
-                count = await loop.run_in_executor(None, work)
+                counts = await loop.run_in_executor(None, work)
             except Exception as e:
                 self._bus.publish("sync.finished", {"kind": "watched", "ok": False, "error": type(e).__name__})
                 if plex_is_connected(self._sessions):
                     raise
                 logger.info("watch-sync skipped: Plex is not connected yet")
-                return
-            logger.info("watch-sync: refreshed watch status for {} user(s)", count)
-            self._bus.publish("sync.finished", {"kind": "watched", "ok": True, "count": count})
+                return None
+            logger.info("watch-sync: refreshed watch status for {} user(s)", counts.total)
+            self._bus.publish("sync.finished", {"kind": "watched", "ok": True, "count": counts.total})
+            return counts

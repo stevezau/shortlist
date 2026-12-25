@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as ApiModule from "@/lib/api";
 import { RowPlacementSection } from "@/components/settings/row-placement-section";
 import { DOCS_SHELF_CONTENTION_URL } from "@/lib/support";
 import type { Settings } from "@/lib/types";
@@ -14,9 +15,8 @@ const { putSettings, getLibraries, getLibraryCollections } = vi.hoisted(() => ({
   getLibraryCollections: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({
-  ApiError: class extends Error {},
-  apiErrorMessage: (_e: unknown, fallback: string) => fallback,
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: {
     putSettings: (values: Settings) => putSettings(values),
     getLibraries: () => getLibraries(),
@@ -40,14 +40,8 @@ function renderSection(settings: Settings = {}) {
 describe("RowPlacementSection", () => {
   beforeEach(() => {
     putSettings.mockClear();
-    getLibraries.mockResolvedValue([
-      { key: "2", title: "TV Shows", type: "show" },
-    ]);
-    getLibraryCollections.mockResolvedValue([
-      { title: "New Series (Unwatched)", on_shelf: true },
-      { title: "Trending", on_shelf: true },
-      { title: "Archive 2019", on_shelf: false },
-    ]);
+    getLibraries.mockClear();
+    getLibraryCollections.mockClear();
   });
 
   it("saves only the master switch — placement itself lives on the row", async () => {
@@ -72,14 +66,16 @@ describe("RowPlacementSection", () => {
     renderSection();
     await screen.findByText("Row placement");
 
-    expect(screen.queryByLabelText("Place Shortlist rows")).toBeNull();
     expect(screen.queryByText("TV Shows")).toBeNull();
+    // Per-library controls could not be drawn without one of these reads.
+    expect(getLibraries).not.toHaveBeenCalled();
+    expect(getLibraryCollections).not.toHaveBeenCalled();
   });
 
   it("points at the row editor for where a row actually goes", async () => {
     renderSection({ "rows.manage_shelf_order": true });
 
-    expect(await screen.findByText(/Plex placement/)).toBeTruthy();
+    expect(await screen.findByText("Placement", { selector: "strong" })).toBeTruthy();
   });
 
   it("says what happens when ordering is off — new rows land at the end of the shelf", async () => {

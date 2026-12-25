@@ -85,7 +85,7 @@ export function AiHandEdit({
       <p className="rounded-md bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
         Built by hand (no AI provider). Add one in{" "}
         <Link to={CONNECTIONS_SETTINGS} className="underline underline-offset-2 hover:text-foreground">
-          Settings › Connections
+          Settings → Connections
         </Link>{" "}
         to have the AI write it.
       </p>

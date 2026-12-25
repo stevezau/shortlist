@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from shortlist.engine.models import UserRunReport
+from shortlist.engine.models import SkipReason, UserRunReport
 from shortlist.server.db.models import (
     Collection,
     CollectionAudience,
@@ -243,6 +243,27 @@ def test_shared_snapshot_and_current_personal_picks_survive_run_deletion(session
         assert RowMembership(session).visible_shared_rows(session.get(User, 1), {(11, "movie")}, NOW)
 
 
+def test_the_rows_list_collage_reads_the_current_snapshots_once(sessions, monkeypatch):
+    """Both halves of the collage, the personal picks and the shared rows, come from one read."""
+    from shortlist.server.services import delivery_snapshots
+    from shortlist.server.services.row_editing import preview_titles
+
+    deliver(sessions, [10], at=NOW - timedelta(hours=1))
+    deliver(sessions, [11], at=NOW - timedelta(hours=1), shared=True)
+    reads = []
+    real = delivery_snapshots.current_snapshots
+    monkeypatch.setattr(
+        delivery_snapshots, "current_snapshots", lambda session, **kw: reads.append(kw) or real(session, **kw)
+    )
+
+    with sessions() as session:
+        slugs = [slug for (slug,) in session.query(RowDeliverySnapshot.collection_slug).distinct()]
+        previews = preview_titles(session, slugs)
+
+    assert len(reads) == 1
+    assert sorted(title["rating_key"] for titles in previews.values() for title in titles)
+
+
 def test_removal_and_recreation_do_not_bridge_the_gap(sessions, monkeypatch):
     from shortlist.server.services import delivery_snapshots
     from tests.conftest import freeze_clock
@@ -297,12 +318,17 @@ def test_current_snapshot_outlives_run_retention(sessions):
         assert current_pick_ids(session) == before
 
 
-def test_pick_ids_are_validated_against_person_and_title(sessions):
+@pytest.mark.parametrize(
+    ("field", "other"),
+    [("user_id", 2), ("collection_slug", "other"), ("section_key", "2"), ("tmdb_id", 11), ("media_type", "show")],
+)
+def test_pick_ids_are_validated_against_every_identity_field(sessions, field, other):
     deliver(sessions, [10], at=NOW - timedelta(hours=1))
     with sessions() as session:
         row = session.query(RowDeliverySnapshot).one()
         pick = session.query(PickRow).one()
-        pick.user_id = 2
+        assert current_pick_ids(session) == {1: {pick.id}}
+        setattr(pick, field, other)
         session.commit()
         assert row.picks[0]["pick_id"] == pick.id
         assert current_pick_ids(session) == {}
@@ -706,3 +732,14 @@ def test_library_skipped_on_retry_retains_its_previous_success(sessions, retry_d
         persist(session, world.report)
         user = session.get(User, 1)
         assert RowMembership(session).visible_rows(user, {(11, "movie")}, NOW + timedelta(minutes=2)) == ["picked"]
+
+
+def test_a_shared_rows_skip_code_is_stored_beside_its_sentence(sessions):
+    run_id, report = deliver(sessions, [10], at=NOW - timedelta(hours=1), shared=True)
+    report.status, report.reason_code = "skipped", SkipReason.INSUFFICIENT_COMMON_HISTORY
+    with sessions() as session:
+        _persist_shared_row_report(session, run_id, report, False)
+        session.commit()
+
+        stored = session.query(RunSharedRow).one()
+        assert stored.reason_code == "insufficient_common_history"

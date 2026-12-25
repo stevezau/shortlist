@@ -1,9 +1,9 @@
+import { plural } from "@/lib/format";
 import {
   refreshDaysBadgeLabel,
   recencyBadgeLabel,
   watchedBadgeLabel,
 } from "@/lib/constants";
-import { effectiveSources } from "@/components/rows/row-sources-field";
 import { THEME, THEME_EMOJI } from "@/lib/placeholders";
 import { placementLabel } from "@/lib/placement";
 import { PICK_ORDER_LABELS, SORTED_BY_LABELS, visibleSettings } from "@/lib/row-kinds";
@@ -13,7 +13,7 @@ import {
 } from "@/lib/row-templates.generated";
 import { withoutWebSearchWhenSeasonal } from "@/lib/seasonal-sources";
 import { showDaysSummary } from "@/lib/show-days";
-import { SOURCES, sourceBlockedReason, sourceShortLabel } from "@/lib/sources";
+import { SOURCES, sourceBlockedReason, sourceShortLabel, effectiveSources } from "@/lib/sources";
 import type {
   Collection,
   CollectionInput,
@@ -97,7 +97,7 @@ export function toInput(collection: Collection): CollectionInput {
     req_preferred_languages: collection.req_preferred_languages ?? null,
     req_min_rating_other: collection.req_min_rating_other ?? null,
     req_skip_library_keys: collection.req_skip_library_keys ?? null,
-    req_auto_user_tag: collection.req_auto_user_tag ?? null,
+    req_auto_user_tag: collection.req_auto_user_tag,
     seed_window: collection.seed_window ?? 1,
     pick_order: collection.pick_order ?? "best",
     sorted_by: collection.sorted_by ?? "shortlist",
@@ -304,7 +304,7 @@ export function rowOverrides(
   // `seeds[:recent_count]`). null inherits the global on both, so only an override is badged.
   if (collection.max_seeds !== null && collection.max_seeds !== undefined) {
     parts.push(
-      `All sources: ${collection.max_seeds} ${collection.max_seeds === 1 ? "watch" : "watches"}`,
+      `All sources: ${plural(collection.max_seeds, "watch", "watches")}`,
     );
   }
 
@@ -313,7 +313,7 @@ export function rowOverrides(
     collection.recent_count !== undefined
   ) {
     parts.push(
-      `AI web search: ${collection.recent_count} ${collection.recent_count === 1 ? "watch" : "watches"}`,
+      `AI web search: ${plural(collection.recent_count, "watch", "watches")}`,
     );
   }
 
@@ -392,7 +392,7 @@ export function rowOverrides(
     if (collection.placement === collection.placement_friends) {
       if (collection.placement !== "both") parts.push(`Shows on: ${owner}`);
     } else {
-      parts.push(`Owner: ${owner} · Friends: ${friends}`);
+      parts.push(`Owner: ${owner} · Everyone else: ${friends}`);
     }
   }
   // A setting the editor hides on this row does nothing there, so it is not badged either.
@@ -400,7 +400,7 @@ export function rowOverrides(
   // None of these context values decides whether the settings below show.
   const shown = visibleSettings(input, { isDefault: false, globalMaxSeeds: 0, defaultRowName: "", globalSources: [] });
   if (shown.has("idle_hold_days") && input.idle_hold_days !== null) {
-    const held = input.idle_hold_days === 1 ? "1 day" : `${input.idle_hold_days} days`;
+    const held = plural(input.idle_hold_days, "day");
     parts.push(`Hold for inactive people: ${input.idle_hold_days <= 0 ? "off" : held}`);
   }
   if (shown.has("pick_order") && input.pick_order !== "best") {

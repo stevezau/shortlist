@@ -16,11 +16,10 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from sqlalchemy.orm import Session
 
 from shortlist.logging_config import LogLevel
+from shortlist.server.assistant.changes import EffectIntent
 from shortlist.server.db.models import Collection, Job
 from shortlist.server.services import jobs
 from shortlist.server.services.local_effects import LOCAL_STEP_KINDS, apply_local_step, without_local_steps
-
-from .changes import EffectIntent
 
 
 class _StrictModel(BaseModel):
@@ -58,6 +57,11 @@ class _RenamePayload(_StrictModel):
     scope: str = Field(min_length=1, max_length=120)
 
 
+class _ScopePayload(_StrictModel):
+    media: str = Field(min_length=1, max_length=20)
+    library_keys: list[str] = Field(max_length=100)
+
+
 class _ReconcilePayload(_StrictModel):
     slug: str = Field(min_length=1, max_length=255)
     build: Literal["per_person", "shared"] = "per_person"
@@ -65,6 +69,8 @@ class _ReconcilePayload(_StrictModel):
     dry_run: bool = False
     template: str | None = Field(default=None, max_length=512)
     in_sections: list[str] | None = Field(default=None, max_length=100)
+    # Set instead of `in_sections` when the libraries left could not be read at the time of the edit.
+    left_scope: _ScopePayload | None = Field(default=None, exclude_if=lambda value: value is None)
     scope: str = Field(min_length=1, max_length=120)
 
 
@@ -207,6 +213,7 @@ def reconcile_step(
     dry_run: bool = False,
     template: str | None = None,
     in_sections: list[str] | None = None,
+    left_scope: tuple[str, tuple[str, ...]] | None = None,
     scope: str,
 ) -> dict:
     return _step(
@@ -218,6 +225,7 @@ def reconcile_step(
             "dry_run": dry_run,
             "template": template,
             "in_sections": in_sections,
+            "left_scope": None if left_scope is None else {"media": left_scope[0], "library_keys": list(left_scope[1])},
             "scope": scope,
         },
     )

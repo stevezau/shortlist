@@ -38,7 +38,8 @@ from shortlist.engine.rows import _named_titles, _season_cold_picks, effective_r
 from shortlist.engine.seasons import BUILTIN_SEASONS, SeasonTitles
 from shortlist.engine.themes import ThemePick
 from tests.conftest import MemorySnapshotStore, fake_media_item, make_profile, make_watched, plextv_user
-from tests.unit.test_themes_rows import theme_row, theme_spec
+from tests.log_support import captured_messages
+from tests.unit.themes_support import theme_row, theme_spec
 
 CHRISTMAS = RowSeason(slug="christmas", name="Christmas", emoji="🎄", anchor=date(2026, 12, 25))
 HALLOWEEN = RowSeason(slug="halloween", name="Halloween", emoji="🎃", anchor=date(2026, 10, 31))
@@ -606,7 +607,6 @@ class TestLoadingSeasonTitles:
     def test_a_custom_seasons_collection_missing_tonight_is_logged_and_the_season_still_builds(self, ctx):
         """Kometa deletes its seasonal collections out of season (#137 D5). The run reads the collection from
         the server's own Plex, says it was missing, and builds the season from its picks."""
-        from loguru import logger
 
         from shortlist.engine.seasons import CollectionRef, DateRule, Season
 
@@ -625,12 +625,8 @@ class TestLoadingSeasonTitles:
         ]
         ctx.plex.collection_members.return_value = None
         ctx.tmdb.list_item.side_effect = lambda tmdb_id, media_type: {"id": tmdb_id, "title": "Brooklyn"}
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="INFO", format="{message}")
-        try:
+        with captured_messages("INFO") as lines:
             pipeline_mod._load_season_titles(ctx, _people(), {MediaType.MOVIE: {30: 1030}, MediaType.SHOW: {}})
-        finally:
-            logger.remove(sink)
 
         ctx.plex.collection_members.assert_called_once_with("1", "St Patrick's Movies")
         assert ctx.season_failures == {}
@@ -704,7 +700,7 @@ class TestRequestsFromASeasonalRow:
         pipeline_mod.run(ctx, _people())
 
         (row,) = captured["demand"]
-        assert [why.row for why in row.demand[(MediaType.MOVIE, 77)].why][:1] == ["🎄 Christmas picks"]
+        assert [why.row for why in row.demand[(77, MediaType.MOVIE)].why][:1] == ["🎄 Christmas picks"]
 
 
 class TestCarryingASeasonalRowForward:
@@ -828,6 +824,23 @@ class TestColdStartOnASeasonalRow:
         sources = [g["sources"][0] for g in sarah.trace["gathers"]]
         assert [s["drawn_from"] for s in sources] == [["popular", "season"]]
         assert {tuple(e["drawn_from"]) for e in sarah.trace["selection"]} == {("popular",)}
+
+
+class TestAColdSeasonalRowKeepsThePersonsRules:
+    def test_a_watched_title_and_an_excluded_genre_stay_out(self, ctx):
+        listed = ctx.tmdb.discover_all.side_effect
+        genres = {20: [27], 30: [28], 31: [28]}
+        ctx.tmdb.discover_all.side_effect = lambda media_type, params: [
+            {**item, "genre_ids": genres.get(item["id"], [])} for item in listed(media_type, params)
+        ]
+        ctx.tmdb.genre_names.return_value = {27: "Horror", 28: "Action"}
+        ctx.history_source.fetch.return_value = [make_watched("Elf", days_ago=1, tmdb_id=30, rating_key=1030)]
+        ctx.config.rows = [seasonal_spec()]
+        profile = make_profile("sarah", account_id=100, excluded_genres={"horror"})
+
+        report = pipeline_mod.run(ctx, [profile])
+
+        assert _picks(report, "sarah", "seasonal") == [31]
 
 
 class TestARewatchSeasonalRow:

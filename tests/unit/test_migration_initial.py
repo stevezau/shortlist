@@ -12,8 +12,7 @@ from alembic import command
 
 from shortlist.server.db.session import make_engine, run_migrations
 from tests.db_helpers import disposing_engine
-from tests.migration_helpers import alembic_config
-from tests.unit.test_migrations import _write_setting
+from tests.migration_helpers import alembic_config, write_setting
 
 
 class TestOllamaProviderMerge:
@@ -40,7 +39,7 @@ class TestOllamaProviderMerge:
 
         if provider == "ollama":
             # Written raw: the store no longer declares the key an install of the time saved.
-            _write_setting(config_dir, "curator.ollama_url", "http://nas:11434")
+            write_setting(config_dir, "curator.ollama_url", "http://nas:11434")
 
     @staticmethod
     def _read(config_dir: Path, key: str):

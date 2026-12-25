@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+from shortlist.server.catalogs.models import Capability, RowTemplateDefinition
 from shortlist.server.services.row_editing import CollectionIn
-
-from .models import Capability, RowTemplateDefinition
 
 # The row fields a new assistant row takes, in the order the frontend and assistants list them. Browser-only
 # transient controls such as defer_rename are deliberately absent: template values must be round-trippable.
@@ -110,7 +109,7 @@ _ROW_FIELD_DESCRIPTIONS: dict[str, str] = {
     "audience_user_ids": "User IDs used when audience is an explicit subset; ignored when audience is everyone.",
     "library_keys": "Permitted Plex library keys used by the row.",
     "poster": "Poster source and optional text fields. Text posters use the built-in renderer and no AI.",
-    "hub_anchor": "Optional placement after a row or foreign collection, or at the top of a library shelf.",
+    "hub_anchor": "Optional placement after a row or foreign collection, or at the top of a Recommended shelf.",
     "ai_instructions": "Instructions for provider-backed web search: default, add, or own.",
 }
 
@@ -225,9 +224,9 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
         "kind": "requests",
         "emoji": "📬",
         "title": "Your requests",
-        "summary": "Overseerr requests now on Plex",
+        "summary": "Requested titles now on Plex",
         "description": (
-            "Titles a person requested in Overseerr, shown once they are on Plex. "
+            "Titles a person requested, shown once they are on Plex. "
             "Each title leaves the row when they have watched it."
         ),
         "highlights": ("Newest first",),

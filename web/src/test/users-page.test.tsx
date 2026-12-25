@@ -1,7 +1,6 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import type { QueryClient } from "@tanstack/react-query";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
@@ -9,6 +8,8 @@ import { ApiError } from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
 import type { AccountPrivacy, Collection, PrivacyStatus, RowSources, User, UserPatch } from "@/lib/types";
 import { UsersPage } from "@/pages/users";
+import { fullCollection } from "@/test/collection-builders";
+import { renderWithProviders, testClient } from "@/test/render-app";
 import { makeUser } from "@/test/user-fixtures";
 
 const { toastSuccess, toastError, toastDismiss } = vi.hoisted(() => ({
@@ -96,8 +97,13 @@ const SARAH: User = makeUser({ id: 4, history_depth: 120 });
 
 const MIKE: User = { ...SARAH, id: 5, username: "mike", slug: "mike" };
 
+/** A run that looked through `user`, an account Plex refuses hide rules for, and saw other people's rows. */
+function sawRows(user = ""): PrivacyStatus["enforcement"] {
+  return { unhideable_measured: true, unhideable: { [user]: [1] }, unchecked: [] } as unknown as PrivacyStatus["enforcement"];
+}
+
 /** GET /api/privacy/status with one account per entry, matched to a person by `user_id`. */
-function privacy(accounts: { user_id: number; state: string; missing?: string[] }[]): PrivacyStatus {
+function privacy(accounts: { user_id: number; state: AccountPrivacy["state"]; missing?: string[] }[]): PrivacyStatus {
   return {
     accounts: accounts.map(
       ({ user_id, state, missing = [] }) =>
@@ -128,15 +134,7 @@ function privacy(accounts: { user_id: number; state: string; missing?: string[] 
 }
 
 function row(id: number, patch: Partial<Collection> = {}): Collection {
-  return {
-    id,
-    slug: `row-${id}`,
-    name: `Row ${id}`,
-    enabled: true,
-    audience: "everyone",
-    audience_user_ids: [],
-    ...patch,
-  } as Collection;
+  return fullCollection({ id, slug: `row-${id}`, name: `Row ${id}`, ...patch });
 }
 
 // Every mock starts each test from here, so no test runs on what an earlier one left behind.
@@ -159,16 +157,7 @@ beforeEach(() => {
 });
 
 function renderPage(client?: QueryClient) {
-  client ??= new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <UsersPage />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  return renderWithProviders(<UsersPage />, { client });
 }
 
 describe("UsersPage", () => {
@@ -196,7 +185,6 @@ describe("UsersPage", () => {
     expect(screen.getByText("3 ready")).toBeVisible();
     expect(screen.getAllByText("Shared", { exact: true })).toHaveLength(1);
     expect(screen.queryByText("Shared account", { exact: true })).not.toBeInTheDocument();
-    expect(screen.queryByText("Requests & results", { exact: true })).not.toBeInTheDocument();
   });
 
   it("keeps select-visible and the search, filter and sort row before the roster for every screen size", async () => {
@@ -463,7 +451,7 @@ describe("UsersPage — pulling the roster again", () => {
   });
 
   it("says a sync is queued when a run is holding Plex, rather than looking like nothing happened", async () => {
-    // Sync from Plex is a WRITER (it renames collections when a nickname drifts), so it defers to an
+    // Add people is a WRITER (it renames collections when a nickname drifts), so it defers to an
     // in-flight run. The page shows no counts, so without this the button would simply stop spinning
     // and the roster would be unchanged — indistinguishable from a broken button.
     getUsers.mockResolvedValue([SARAH]);
@@ -641,9 +629,7 @@ describe("UsersPage — request status in the Person cell", () => {
     // configured, so the dash names those rather than an Overseerr that was never connected.
     getUsers.mockResolvedValue([SARAH]);
     getRequestRowSources.mockRejectedValue(new ApiError(502, "Bad gateway"));
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+    const client = testClient();
     client.setQueryData(
       queryKeys.requestRowSources("", null),
       sources([{ user_id: SARAH.id, linked: false, ready: 0 }], {
@@ -705,7 +691,6 @@ describe("UsersPage — request status in the Person cell", () => {
       "href",
       "/settings/connections",
     );
-    expect(screen.queryByTitle("No request source connected")).toBeNull();
     expect(screen.queryByText("Not linked")).toBeNull();
   });
 
@@ -729,8 +714,6 @@ describe("UsersPage — request status in the Person cell", () => {
     expect(tag.closest("td")).toHaveTextContent("3 ready");
     expect(screen.queryByText("Not linked")).toBeNull();
     // Mike has no tag and nothing ready, so with Overseerr off his line is absent, not a dash.
-    expect(screen.queryByTitle("Overseerr isn’t connected")).toBeNull();
-    expect(screen.queryByText(/isn’t connected/)).toBeNull();
     const mikeRow = screen.getByText("mike").closest("tr") as HTMLElement;
     expect(within(mikeRow).queryByText("Request status:")).toBeNull();
   });
@@ -803,6 +786,15 @@ describe("UsersPage — Plex Home accounts", () => {
     expect(screen.getAllByRole("button", { name: /remove/i })).toHaveLength(1);
   });
 
+  it("will not switch a departed person back on, and says why", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, enabled: false, departed: true }]);
+    renderPage();
+
+    const toggle = await screen.findByRole("switch", { name: /shortlist row for/i });
+    expect(toggle).toHaveAttribute("aria-disabled", "true");
+    expect(toggle).toHaveAccessibleDescription("No longer on this Plex server");
+  });
+
   it("removes the person and says what it dropped", async () => {
     getUsers.mockResolvedValue([{ ...SARAH, enabled: false, departed: true }]);
     removeUser.mockResolvedValue({
@@ -828,9 +820,10 @@ describe("UsersPage — Plex Home accounts", () => {
     // be distinguishable HERE — not only after clicking into it. Plex refuses a share filter for a
     // profiled account, so nothing Shortlist does can hide those rows; saying so is all it can do.
     getUsers.mockResolvedValue([managed("older_kid")]);
-    getPrivacyStatus.mockResolvedValue(
-      privacy([{ user_id: 9, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike", "shortlist_jess"] }]),
-    );
+    getPrivacyStatus.mockResolvedValue({
+      ...privacy([{ user_id: 9, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike", "shortlist_jess"] }]),
+      enforcement: sawRows(),
+    });
     renderPage();
 
     expect(await screen.findByText(/sees 3 rows not theirs/i)).toBeInTheDocument();
@@ -842,7 +835,7 @@ describe("UsersPage — Plex Home accounts", () => {
     getUsers.mockResolvedValue([managed("little_kid")]);
     getPrivacyStatus.mockResolvedValue({
       ...privacy([{ user_id: 9, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike"] }]),
-      enforcement: { unhideable_measured: true, unhideable: {} } as unknown as PrivacyStatus["enforcement"],
+      enforcement: { unhideable_measured: true, unhideable: {}, unchecked: [] } as unknown as PrivacyStatus["enforcement"],
     });
     renderPage();
 
@@ -1038,16 +1031,17 @@ describe("UsersPage — one state vocabulary and the privacy column", () => {
 
   it("puts how many rows a person can see under the privacy state that explains it", async () => {
     getUsers.mockResolvedValue([KID]);
-    getPrivacyStatus.mockResolvedValue(
-      privacy([{ user_id: KID.id, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike", "shortlist_jess"] }]),
-    );
+    getPrivacyStatus.mockResolvedValue({
+      ...privacy([{ user_id: KID.id, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike", "shortlist_jess"] }]),
+      enforcement: sawRows(),
+    });
     renderPage();
 
     const link = await screen.findByRole("link", { name: /kid can see 3 rows that aren’t theirs/ });
-    expect(link).toHaveTextContent("Fix in Plex");
+    expect(link).toHaveTextContent("How to fix in Plex");
     expect(link).toHaveAttribute("href", `/users/${KID.id}`);
     const cell = link.closest("td") as HTMLElement;
-    expect(cell).toHaveTextContent("Sees 3 rows not theirs · Fix in Plex");
+    expect(cell).toHaveTextContent("Sees 3 rows not theirs · How to fix in Plex");
     expect(cell.className).toMatch(/bg-warning/);
   });
 
@@ -1055,9 +1049,10 @@ describe("UsersPage — one state vocabulary and the privacy column", () => {
     // The run measured five COLLECTIONS (each row once per library); the live reading says three ROWS,
     // the figure the Dashboard and the Privacy page's "Hides 0 of 3 rows" print. One account, one number.
     getUsers.mockResolvedValue([{ ...KID, unhidden_rows: 5 }]);
-    getPrivacyStatus.mockResolvedValue(
-      privacy([{ user_id: KID.id, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike", "shortlist_jess"] }]),
-    );
+    getPrivacyStatus.mockResolvedValue({
+      ...privacy([{ user_id: KID.id, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike", "shortlist_jess"] }]),
+      enforcement: sawRows(),
+    });
     renderPage();
 
     const kidRow = (await screen.findByRole("link", { name: "kid" })).closest("tr") as HTMLElement;

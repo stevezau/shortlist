@@ -8,7 +8,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Set
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 from urllib.parse import unquote
 
 from loguru import logger
@@ -17,6 +17,15 @@ from shortlist.engine.web_guidance import AiInstructions
 
 if TYPE_CHECKING:
     from shortlist.engine.themes import ThemeSpec
+
+
+class SkipReason(StrEnum):
+    """Why a shared row was skipped, stored beside the sentence so nothing has to read the sentence back."""
+
+    NO_ENABLED_AUDIENCE = "no_enabled_audience"
+    INSUFFICIENT_ACTIVE_AUDIENCE = "insufficient_active_audience"
+    INSUFFICIENT_COMMON_HISTORY = "insufficient_common_history"
+    INCOMPATIBLE_SHARED_TEMPLATE = "incompatible_shared_template"
 
 
 class MediaType(StrEnum):
@@ -115,8 +124,10 @@ def slugify(name: str) -> str:
     return text or "user"
 
 
-def dedupe_slug(base: str, is_taken: Callable[[str], bool]) -> str:
+def dedupe_slug(base: str, is_taken: Callable[[str], bool], separator: str = "_") -> str:
     """Return ``base``, or ``base_2``, ``base_3``, … — the first that ``is_taken`` reports free.
+
+    Theme and season slugs pass "-", the separator their names are slugified with.
 
     Slugs are what row labels are built from and must be unique per owner: two Plex display names
     can slugify alike (Plex names are free text), so the second claimant gets a numeric suffix
@@ -125,7 +136,7 @@ def dedupe_slug(base: str, is_taken: Callable[[str], bool]) -> str:
     slug = base
     n = 2
     while is_taken(slug):
-        slug = f"{base}_{n}"
+        slug = f"{base}{separator}{n}"
         n += 1
     return slug
 
@@ -170,6 +181,8 @@ class WatchedItem:
     # the share-token read returns the rating belonging to the token it was read with, never the
     # owner's. Kept as Plex sends it, fractions included: `is_human_rating` is what sets a tool's score aside.
     user_rating: float | None = None
+    #: The library this watch was read from. Blank from a source that does not say.
+    section_key: str = ""
 
     @property
     def is_human_rating(self) -> bool:
@@ -255,7 +268,12 @@ class Attribution:
     detail: str = ""  # the shared genres, the shared actor's name, or the franchise's
 
 
-TitleKey = tuple[MediaType, int]  # (media, tmdb_id)
+class TitleKey(NamedTuple):
+    """What identifies one title. TMDB numbers movies and shows separately, so the id alone does not."""
+
+    tmdb_id: int
+    media_type: MediaType
+
 
 KEEP_FRACTION = 2 / 3  # on a refresh night, keep the strongest ~two-thirds; swap the weakest third
 
@@ -350,7 +368,7 @@ class Candidate:
 
     @property
     def key(self) -> TitleKey:
-        return (self.media_type, self.tmdb_id)
+        return TitleKey(self.tmdb_id, self.media_type)
 
     @property
     def seed_frequency(self) -> int:
@@ -432,6 +450,10 @@ class Pick:
     lead_seed_tmdb_id: int | None = None
     lead_seed_title: str = ""
 
+    @property
+    def key(self) -> TitleKey:
+        return TitleKey(self.tmdb_id, self.media_type)
+
 
 @dataclass
 class RowOverride:
@@ -498,6 +520,14 @@ class UserProfile:
         self.played_earlier = [item for item in items if item.only_played_earlier]
 
     @property
+    def rated_history(self) -> list[WatchedItem]:
+        """Everything their ratings are judged over: `history`, plus the shows only played earlier (#173).
+
+        A rating is the person's own whatever became of the episodes.
+        """
+        return [*self.history, *self.played_earlier]
+
+    @property
     def display_name(self) -> str:
         """What `{user}` renders as — the nickname when they have one, else their Plex username."""
         return self.nickname.strip() or self.username
@@ -511,8 +541,20 @@ class UserProfile:
 # `slugify` collapses any run of non-alphanumerics to a SINGLE "_" and strips leading ones, so a
 # username can never produce a slug containing "__" — the DOUBLE underscore here makes a shared
 # label unreachable from any user slug, so a private row can never be mistaken for a shared one.
+# The run report and the delivery ledger key a shared row as `shared_<row slug>`, one underscore: that key is
+# kept apart from people by the server's `unique_slug`, which never gives a person a slug starting `shared_`.
 SHARED_SLUG_PREFIX = "shared"
 SHARED_LABEL_PREFIX = f"{LABEL_PREFIX}__shared_"
+
+
+def everyone_profile(*, slug: str = "everyone", history: list[WatchedItem] | None = None) -> UserProfile:
+    """The synthetic person a SHARED row is built and titled for.
+
+    A `{user}` in the row's name renders from this, at delivery and in every server-side title match.
+    """
+    return UserProfile(
+        username="Everyone", plex_account_id=0, user_type=UserType.SHARED, slug=slug, history=history or []
+    )
 
 
 @dataclass
@@ -531,6 +573,8 @@ class PosterSpec:
     title: str = ""  # generate mode: the headline text
     subtitle: str = ""  # generate mode: secondary text
     style: str = ""  # generate mode: art-style guidance
+    #: The text was filled from something that is one person's own, which no placeholder left in it can show.
+    personal: bool = False
 
 
 @dataclass(frozen=True)
@@ -890,6 +934,9 @@ class RowSpec:
 SORTED_BY_SHORTLIST = "shortlist"
 SORTED_BY_PLEX = "plex"
 SORTERS = frozenset({SORTED_BY_SHORTLIST, SORTED_BY_PLEX})
+
+#: What someone below the watch-history threshold gets: the server's popular titles, or no row.
+COLD_STARTS = ("popular", "skip")
 #: The only orders Plex can apply itself, as the `sort=` of a smart row's rule. "best", "new_first" and "rotate"
 #: are Shortlist's own and have no Plex sort; "shuffle" is `random`, which Plex keeps between ordinary Home loads
 #: and reshuffles when it rebuilds the hub.
@@ -963,6 +1010,15 @@ def row_language_mode_or_inherit(stored: str | None) -> str | None:
     — because the editor PATCHes the whole row back. See that function for the full account.
     """
     return stored if stored in LANGUAGE_MODES else None
+
+
+def is_language_code(value: str) -> bool:
+    """Whether ``value`` has the shape of TMDB's ``original_language``: two ASCII letters, in either case.
+
+    ``[a-z]{2}`` and not ``str.isalpha()``, which is Unicode-aware: a Cyrillic homoglyph pair passes it, reads
+    back identically to the Latin spelling and matches no TMDB title.
+    """
+    return re.fullmatch(r"[a-z]{2}", value.strip().lower()) is not None
 
 
 def normalise_languages(codes) -> tuple[str, ...]:
@@ -1150,7 +1206,6 @@ class RequestConfig:
     # A non-TMDB source needs the MDBList client passed to the request pass (`mdblist=`); without one the
     # gate falls back to TMDB.
     rating_source: str = "tmdb"  # tmdb | imdb | trakt | tomatoes | metacritic
-    mdblist_api_key: str = ""  # nothing reads it: the client above carries its own key
     min_rating: float = 7.0  # rating floor, 0..10, on the chosen source
     min_votes: int = 100  # vote-count floor (audience-vote sources only: imdb/trakt/tmdb)
     min_demand: int = 1  # a title must be wanted by at least this many distinct people
@@ -1239,7 +1294,7 @@ class RequestOverrides:
     argument after it — the hazard ``RowSpec.fallback_name`` records.
     One optional field appended at the end is safe; ten in the middle are not.
 
-    Deliberately absent: ``enabled``, ``rating_source``, ``mdblist_api_key``, ``max_per_run``, the
+    Deliberately absent: ``enabled``, ``rating_source``, ``max_per_run``, the
     rating-lookup budget and ``tag``. Those are the run's ceilings and its single API account — a row
     that could raise one would turn the owner's global setting into a suggestion.
 
@@ -1338,7 +1393,7 @@ class MissingTitle:
     # Why this title is not on the server yet — either a real send failure ("Sonarr GET …/lookup
     # returned HTTP 503"), so a FAILED auto-send is queued back to the inbox with the reason visible
     # instead of vanishing and silently retrying every night, OR the threshold that kept it waiting
-    # ("rating below auto_min_rating (7.5)"). Both answer the inbox's one question; a failure detail
+    # ("rated below 7.5, your minimum for automatic sending"). Both answer the inbox's one question; a failure detail
     # outranks a threshold one when merging (`run_persistence._is_failure_detail`).
     detail: str = ""
     # A show's resolved TheTVDB id, cached once (Sonarr keys on TVDB) so the arr-presence check and
@@ -1357,7 +1412,25 @@ class MissingTitle:
 
     @property
     def key(self) -> TitleKey:
-        return (self.media_type, self.tmdb_id)
+        return TitleKey(self.tmdb_id, self.media_type)
+
+
+#: What a send did with one title. The request claim records anything but the skips it knows as an uncertain
+#: send, so a new value needs a decision there too (``requests._REQUEUED_SKIPS``).
+RequestStatus = Literal[
+    "requested",
+    "would_request",
+    "skipped_present",
+    "skipped_claimed",
+    "skipped_no_tvdb",
+    "skipped_no_target",
+    "skipped_unsupported",
+    "skipped_no_seasons",
+    "skipped_not_sent",
+    "skipped_not_found",
+    "skipped_refused",
+    "error",
+]
 
 
 @dataclass
@@ -1367,9 +1440,7 @@ class RequestOutcome:
     tmdb_id: int
     title: str
     media_type: MediaType
-    # requested | would_request | skipped_present | skipped_no_tvdb | skipped_no_target | skipped_unsupported
-    # | skipped_no_seasons | skipped_not_sent | skipped_not_found | skipped_refused | error
-    status: str
+    status: RequestStatus
     detail: str = ""
     # The arr's own titleSlug (Sonarr/Radarr) for the resolved title, so the inbox can deep-link
     # straight to the series/movie page: Sonarr has no id-based URL, only `/series/<slug>`. None when
@@ -1378,7 +1449,7 @@ class RequestOutcome:
 
     @property
     def key(self) -> TitleKey:
-        return (self.media_type, self.tmdb_id)
+        return TitleKey(self.tmdb_id, self.media_type)
 
 
 @dataclass
@@ -1494,6 +1565,25 @@ DEFAULT_ROW_TEMPLATE = "✨ {library_name} Picked for You"
 MIN_ROW_SIZE = 5
 MAX_ROW_SIZE = 40
 
+# The bounds more than one of the settings validators, the settings catalog, the row API, themes and the web
+# mirror (pinned by tests/unit/test_web_constant_parity.py).
+#: Recent watches the AI web search looks up.
+MIN_RECENT_COUNT, MAX_RECENT_COUNT = 1, 25
+#: Long-time favourites, and older watches, it looks up on top of those.
+MIN_PAST_COUNT, MAX_PAST_COUNT = 0, 10
+#: Watched titles a row is built from. A single row may go down to one ("Because you watched"); the global may not.
+MIN_ROW_MAX_SEEDS, MIN_GLOBAL_MAX_SEEDS, MAX_MAX_SEEDS = 1, 5, 100
+#: Watched titles someone needs before their own taste is used.
+MIN_MIN_HISTORY, MAX_MIN_HISTORY = 1, 100
+#: Seasons a "first/last seasons" request takes.
+MIN_SEASON_COUNT, MAX_SEASON_COUNT = 1, 99
+#: The longest running time a row may ask for, in minutes.
+MAX_RUNTIME_MINUTES = 600
+#: Release years a row's or a theme's limits may name. Request windows use `MAX_REQUEST_YEAR`, with 0 for none.
+MIN_TITLE_YEAR, MAX_TITLE_YEAR = 1850, 2200
+#: Titles one run may request, and one row's share of them.
+MAX_REQUESTS_PER_RUN = 100
+
 # The slowest refresh cadence a row may be set to, in days. A VALIDATION bound (reject nonsense),
 # not a behaviour cap: the engine handles any period.
 #: The latest release year a request window may name, globally and on a row.
@@ -1549,7 +1639,7 @@ class EngineConfig:
     # Per-person blocks deliberately do NOT apply here: a shared row is public, and letting one
     # person's "don't seed this" quietly reshape what everyone else sees would make an individual
     # preference into a server-wide edit nobody else can see or undo.
-    blocked_shared_seeds: set[int] = field(default_factory=set)
+    blocked_shared_seeds: set[BlockedSeed] = field(default_factory=set)
     # A title someone rated at or below this in Plex (0..10, so 2 = one star, which is also where
     # thumbs-down lands) stops seeding THEIR rows. None = ignore Plex ratings entirely.
     #
@@ -1737,6 +1827,8 @@ class CollectionDiff:
     """What delivery changed (or would change, in dry-run) on the user's collections."""
 
     added: list[str] = field(default_factory=list)
+    # The ratingKeys of `added`, in the same order: two titles can share a name, and only the key says which.
+    added_keys: list[int] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
     kept: list[str] = field(default_factory=list)
     deleted: list[str] = field(default_factory=list)  # rows destroyed this run (swept, or rebuilt)
@@ -1813,6 +1905,8 @@ class UserRunReport:
     # row with one enabled user can never reach its 2-watcher floor, and nothing on screen said so.
     # Distinct from `error` because the UI counts every non-null `error` as a failed user.
     reason: str | None = None
+    #: A shared row's skip, as a code (`SkipReason`), where `reason` is one a reader can act on.
+    reason_code: SkipReason | None = None
     duration_s: float = 0.0
     # Total AI tokens this user cost this run — the llm_web source (web-search title discovery) is
     # the only thing that spends them now.
@@ -1826,9 +1920,8 @@ class UserRunReport:
     # Exa web searches run for this user (the llm_web external backend). Tracked apart from tokens:
     # Exa bills per search request, not per token, so the two must never be summed together.
     exa_searches: int = 0
-    # Searches served from the shared web-search cache (`WEB_SEARCH_CACHE_TTL_S`) instead of billed. Reported
-    # alongside exa_searches so a fully-cached run reads "1 searched · N from cache", not a bare "1" that looks
-    # like nothing ran.
+    # Searches served from the shared web-search cache instead of billed. Reported alongside exa_searches
+    # so a fully-cached run reads "1 searched · N from cache", not a bare "1" that looks like nothing ran.
     exa_cache_hits: int = 0
     # The candidate sources that failed for this person tonight, including an AI that did not answer.
     failed_sources: set[str] = field(default_factory=set)
@@ -1883,6 +1976,27 @@ class SlowSmartCollection:
 
 
 @dataclass
+class ShelfRecord:
+    """What one run did, or could not do, to one library's Recommended shelf. Audited per record."""
+
+    library: str
+    #: Every hub moved, ours or not. None when a write failed and the count is unknown.
+    repositioned: int | None
+    #: False when a configured placement could not be applied.
+    placed: bool = True
+    #: Not placed only because the row has no collection in this library yet, which is no failure.
+    nothing_built: bool = False
+    #: The row that could not be placed, when the record is about one.
+    row: str = ""
+    anchor: str = ""
+    #: Titles of our rows that were moved, or would be in a preview.
+    moved: list[str] = field(default_factory=list)
+    #: Whether a re-read found the wanted order. None when nothing was asked of Plex.
+    verified: bool | None = None
+    reason: str | None = None
+
+
+@dataclass
 class RunReport:
     """Aggregate outcome of one engine run."""
 
@@ -1913,6 +2027,9 @@ class RunReport:
     converge_demotions: list[dict] = field(default_factory=list)
     orphan_deletions: list[dict] = field(default_factory=list)
     # Reads and writes the converge pass could not finish: rows it may have left on a surface they should not hold.
+    # AI poster images drawn this run, and asked for and not got. Filled by the server, whose studio draws them.
+    ai_posters_made: int = 0
+    ai_posters_failed: int = 0
     converge_failures: int = 0
     # Share filters we changed, keyed by plex account id. Editing someone's Plex share permissions
     # is the most sensitive write Shortlist makes, and most of the accounts we write to are not in
@@ -1950,7 +2067,7 @@ class RunReport:
     # Empty when every library was already in place, when none holds a row of ours, or when `manage_shelf_order` is
     # off — NOT when no anchor is configured, which falls back to moving every row to the top and so fills this
     # normally.
-    hub_orderings: list[dict] = field(default_factory=list)
+    hub_orderings: list[ShelfRecord] = field(default_factory=list)
     # Sonarr/Radarr requests made (or, in dry-run, that would be made) for picks the library lacks.
     # None when the feature is off — distinct from an empty report (on, but nothing qualified).
     requests: RequestReport | None = None
@@ -1969,7 +2086,7 @@ class RunReport:
     # Plex will not accept a hide-list for. Not a blocker: nothing we do can hide these, so stopping
     # the run would punish everyone for one account. It is reported instead, because an exposure the
     # owner is not told about is the actual failure (see privacy.unhidden_rows_visible_to).
-    unhideable_rows: dict[str, list[int]] = field(default_factory=dict)
+    unhideable_rows: dict[int, dict] = field(default_factory=dict)
     # {plex account id: why} — accounts the owner asked us to LEAVE ALONE whose excludes we could not
     # actually take back off. Not a blocker (failing to remove an exclude leaves them more private
     # than asked, never less), but it is a state change the owner made that did not reach Plex, so it is
@@ -1986,7 +2103,7 @@ class RunReport:
     # ours can be written into it and verified. Not a blocker, by owner decision: one label name must not
     # take every other person's rows off Home. Read beside `unhideable_measured`, which says the privacy
     # loop ran — an empty dict clears the alert only on a run that looked.
-    unreadable_filters: dict[str, str] = field(default_factory=dict)
+    unreadable_filters: dict[int, dict] = field(default_factory=dict)
     # Smart collections in a big show library that make every Plex collection change slow. None = not
     # measured (privacy sync, or the check failed); [] = measured and clean, which clears the notification.
     slow_smart_collections: list[SlowSmartCollection] | None = None
@@ -1998,7 +2115,7 @@ class RunReport:
     # the "Plex is ignoring the privacy filter" notification and `GET /api/privacy/status`. Read it
     # beside `filters_enforcement_measured`, never alone: empty means "nothing exposed" ONLY when
     # that flag says a check actually ran.
-    filters_not_enforced: dict[str, list[int]] = field(default_factory=dict)
+    filters_not_enforced: dict[int, dict] = field(default_factory=dict)
     # Whether the enforcement spot-check actually RAN. Without it an empty result is ambiguous — "we
     # looked and every account was clean" and "we never got that far" are the same empty dict — so the
     # alert could never clear itself: written only when non-empty, one bad night pinned an

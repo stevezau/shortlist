@@ -15,7 +15,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return {
     ...actual,
     api: {
-      getLogs: (params: { level: string; q: string; limit: number }) =>
+      getLogs: (params: { level: string; q: string; limit: number; context: number }) =>
         getLogs(params),
       logsDownloadUrl: () => "/api/system/logs/download",
     },
@@ -116,23 +116,20 @@ describe("LogsPage", () => {
     );
   });
 
-  it("Warnings keeps each warning with the lines around it, and tints it", async () => {
-    const lines = ["a", "b", "c", "d", "e", "f", "g"].map((message) => line({ message }));
-    lines[3] = line({ level: "WARNING", message: "plex.tv rejected a filter" });
-    getLogs.mockResolvedValue(page(lines));
+  it("Warnings asks the server for each warning with the lines around it, and draws what comes back", async () => {
+    getLogs.mockResolvedValue(
+      page([line({ message: "writing filters" }), line({ level: "WARNING", message: "plex.tv rejected a filter" })]),
+    );
     renderPage();
 
     await userEvent.click(await screen.findByRole("button", { name: "Warnings" }));
 
+    await waitFor(() =>
+      expect(getLogs).toHaveBeenLastCalledWith(expect.objectContaining({ level: "WARNING", context: 2 })),
+    );
     const log = screen.getByRole("log", { name: /Application logs/i });
-    // Two lines each side of the warning stay; the far ends go.
-    expect(within(log).queryByText("a")).toBeNull();
-    expect(within(log).getByText("b")).toBeInTheDocument();
-    expect(within(log).getByText("f")).toBeInTheDocument();
-    expect(within(log).queryByText("g")).toBeNull();
+    expect(within(log).getByText("writing filters")).toBeInTheDocument();
     expect(within(log).getByText("WARNING").closest("div")).toHaveClass("bg-warning/10");
-    // It reads at INFO so the context exists.
-    expect(getLogs).toHaveBeenLastCalledWith(expect.objectContaining({ level: "INFO" }));
   });
 
   it("passes the search text to the server too", async () => {
@@ -223,7 +220,7 @@ describe("LogsPage", () => {
   });
 
   // NOTE: no error-state case here. The failing-query path is `QueryBoundary`'s, covered by
-  // library-picker.test.tsx; asserting it through THIS page kept surfacing the rejection as an
+  // query-boundary.test.tsx; asserting it through THIS page kept surfacing the rejection as an
   // unowned one and failing the file regardless of how the mock was shaped.
 
   it("says when the view is capped, so nobody mistakes it for the whole story", async () => {
@@ -238,38 +235,41 @@ describe("LogsPage", () => {
     ).toBeInTheDocument();
   });
 
-  it("says how far a capped Warnings view looked, instead of saying there are no warnings", async () => {
-    // The server sends only the newest lines, so an older warning is not in the page at all.
-    getLogs.mockResolvedValue(page([line()], { truncated: true, total_matched: 5000 }));
+  it("says there are no warnings only when the server, which searched further back, found none", async () => {
+    getLogs.mockResolvedValue(page([]));
     renderPage();
 
     await userEvent.click(await screen.findByRole("button", { name: "Warnings" }));
 
-    expect(await screen.findByText("No warnings in the newest 1 lines")).toBeInTheDocument();
+    expect(await screen.findByText("No warnings")).toBeInTheDocument();
     expect(screen.getByText(/The download has the full history/)).toBeInTheDocument();
     // "All" shows everything the server matched, so the button does not promise a level.
     expect(screen.getByRole("button", { name: "Show all lines" })).toBeInTheDocument();
   });
 
-  it("does not say no line has the text when the matches are just not near a warning", async () => {
-    getLogs.mockResolvedValue(page([line()]));
+  it("counts warnings, not their surrounding lines, when the Warnings view is capped", async () => {
+    getLogs.mockResolvedValue({
+      ...page([line(), line({ level: "WARNING", message: "slow" })]),
+      total_matched: 1500,
+      truncated: true,
+    });
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Warnings" }));
+
+    expect(
+      await screen.findByText(/Showing the newest 1000 of 1500 warnings and errors, with the lines around them/),
+    ).toBeInTheDocument();
+  });
+
+  it("says which lines a Warnings search looked in, when none matches", async () => {
+    getLogs.mockResolvedValue(page([]));
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Warnings" }));
 
     await userEvent.type(screen.getByLabelText("Filter log lines"), "server");
 
-    expect(await screen.findByText("No warnings, or lines beside one, contain “server”.")).toBeInTheDocument();
-  });
-
-  it("counts the lines a capped Warnings view shows, not the lines it read", async () => {
-    const messages = ["a", "b", "c", "d", "e", "f"].map((message) => line({ message }));
-    messages[0] = line({ level: "WARNING", message: "plex.tv was slow" });
-    getLogs.mockResolvedValue(page(messages, { truncated: true, total_matched: 5000 }));
-    renderPage();
-
-    await userEvent.click(await screen.findByRole("button", { name: "Warnings" }));
-
-    expect(await screen.findByText(/Showing 3 of the newest 6 lines \(5000 in all\)/)).toBeInTheDocument();
+    expect(await screen.findByText("No warning or error contains “server”.")).toBeInTheDocument();
   });
 
   it("says it is working while the zip is built, instead of looking dead", async () => {

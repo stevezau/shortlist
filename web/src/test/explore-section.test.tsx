@@ -9,6 +9,7 @@ import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import { blankInput } from "@/lib/collections";
 import type { Collection, CollectionInput, ThemePreview, ThemeRotation } from "@/lib/types";
+import { fullCollection } from "@/test/collection-builders";
 
 const api = vi.hoisted(() => ({
   getThemeRotation: vi.fn(),
@@ -42,6 +43,7 @@ function rotation(patch: Partial<ThemeRotation["targets"][number]> = {}): ThemeR
         started_at: "2026-10-01T00:00:00Z",
         next_due_at: "2026-10-08T12:00:00Z",
         history: [ref(7, "Space operas"), ref(8, "Courtroom drama")],
+        muted: false,
         ...patch,
       },
     ],
@@ -49,7 +51,7 @@ function rotation(patch: Partial<ThemeRotation["targets"][number]> = {}): ThemeR
 }
 
 function savedRow(patch: Partial<Collection> = {}): Collection {
-  return { id: 9, theme_id: 1, theme_mode: "explore", ai_paused: false, ...patch } as unknown as Collection;
+  return fullCollection({ id: 9, theme_id: 1, theme_mode: "explore", ...patch });
 }
 
 function preview(): ThemePreview {
@@ -223,6 +225,15 @@ describe("ExploreSection", () => {
     expect(within(card).getByText("Shortlist won’t pick these again soon.")).toBeInTheDocument();
   });
 
+  it("marks someone who muted the row and offers no new theme for them", async () => {
+    api.getThemeRotation.mockResolvedValue(rotation({ muted: true, next: null }));
+    renderSection(savedRow(), { ...blankInput(), theme_mode: "explore" });
+
+    expect(await screen.findByText("Muted")).toBeInTheDocument();
+    expect(screen.getByText("They muted this row, so it isn’t built for them.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pick another" })).toBeDisabled();
+  });
+
   it("asks the AI for another theme", async () => {
     api.getThemeRotation.mockResolvedValue(rotation());
     api.regenerateUpNext.mockResolvedValue(ref(4, "New"));
@@ -238,6 +249,7 @@ describe("ExploreSection", () => {
     renderSection(savedRow({ ai_paused: true }), { ...blankInput(), theme_mode: "explore" });
 
     expect(await screen.findByRole("button", { name: "Pick another" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Change it" })).toBeDisabled();
     expect(screen.getAllByText(/AI is paused for this row/).length).toBeGreaterThan(0);
   });
 

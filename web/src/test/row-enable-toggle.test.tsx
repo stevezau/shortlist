@@ -3,21 +3,23 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as ApiModule from "@/lib/api";
 import { RowEnableToggle } from "@/components/rows/row-enable-toggle";
 import { useCollections } from "@/lib/queries";
 import type { Collection } from "@/lib/types";
+import { fullCollection } from "@/test/collection-builders";
 
 const { listCollections, updateCollection } = vi.hoisted(() => ({
   listCollections: vi.fn(),
   updateCollection: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (_error: unknown, fallback: string) => fallback,
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: { listCollections: () => listCollections(), updateCollection: () => updateCollection() },
 }));
 
-const OFF = { id: 4, name: "Hidden Gems", enabled: false } as Collection;
+const OFF = fullCollection({ id: 4, enabled: false });
 
 /** The switch reading its row from the same list the Rows page does. */
 function FromList() {

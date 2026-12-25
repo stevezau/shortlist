@@ -16,13 +16,23 @@ from dataclasses import dataclass, field
 
 from loguru import logger
 
-from shortlist.engine.clients.tmdb import TmdbClient
+from shortlist.engine.clients.tmdb import TmdbClient, release_year
 from shortlist.engine.curator.base import Curator, taste_summary
-from shortlist.engine.models import MediaType, RowLimits, UserProfile, slugify
+from shortlist.engine.models import (
+    MAX_RUNTIME_MINUTES,
+    MAX_TITLE_YEAR,
+    MIN_TITLE_YEAR,
+    MediaType,
+    RowLimits,
+    TitleKey,
+    UserProfile,
+    slugify,
+)
 from shortlist.engine.picker import sanitise_ai_reason
 from shortlist.engine.seasons import CollectionReader
 from shortlist.engine.taste import RECENT_TITLES_MAX
 from shortlist.engine.themes import GENRE_IDS_BY_NAME, ThemePick, ThemeSpec, load_theme
+from shortlist.server.services.plex_reachability import log_failure
 from shortlist.server.services.theme_models import (
     BRIEF_MAX,
     EMOJI_MAX,
@@ -31,8 +41,6 @@ from shortlist.server.services.theme_models import (
     PICKS_MAX,
     REASON_MAX,
     TAGS_MAX,
-    YEAR_MAX,
-    YEAR_MIN,
 )
 
 __all__ = [
@@ -82,7 +90,6 @@ PREVIEW_MAX_DETAILS = 400
 _MAX_TITLES = 60
 _MAX_TAGS = 10
 _MAX_PHRASE = 120
-_MAX_RUNTIME = 600
 _MEDIA_NAMES = {"movie": MediaType.MOVIE, "show": MediaType.SHOW}
 
 
@@ -127,7 +134,7 @@ class ThemeDraft:
     brief: str
     stats: ThemeStats
     tokens: int
-    titles: dict[tuple[MediaType, int], str] = field(default_factory=dict)
+    titles: dict[TitleKey, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -186,8 +193,7 @@ def author_theme(
     try:
         raw = curator.complete(system, user, max_tokens=_REPLY_TOKENS)
     except Exception as exc:
-        # Class name only: an SDK's message can carry a fragment of the key.
-        logger.warning("theme author: AI call failed ({})", type(exc).__name__)
+        log_failure("theme author: AI call failed", exc, "WARNING", with_message=False)
         raise ThemeAuthorError(
             "The AI provider didn't respond. Check the provider in Settings and try again."
         ) from None
@@ -212,8 +218,8 @@ def author_theme(
         error.tokens, error.answered = tokens, True
         raise
     except Exception as exc:
-        # Class name only, and not the original text: the owner is shown this message.
-        logger.warning("theme author: could not check the AI's theme ({})", type(exc).__name__)
+        # Not the original text in what is raised either: the owner is shown that message.
+        log_failure("theme author: could not check the AI's theme", exc, "WARNING", with_message=False)
         raise ThemeAuthorError(_CHECK_FAILED, tokens=tokens, answered=True) from None
 
 
@@ -249,8 +255,8 @@ def _draft_from_reply(
     # The owner's picks stay theirs even when the AI names one again, and only the AI's additions give way to
     # the size cap.
     kept = [p for p in current.picks if p.origin != "ai"] if current else []
-    owned = {(p.media, p.tmdb_id) for p in kept}
-    added = [p for p in picks if (p.media, p.tmdb_id) not in owned][: max(PICKS_MAX - len(kept), 0)]
+    owned = {(p.tmdb_id, p.media) for p in kept}
+    added = [p for p in picks if (p.tmdb_id, p.media) not in owned][: max(PICKS_MAX - len(kept), 0)]
     kept_collections = current.collections if current else ()
     # A kind the AI named nothing for stays out: tag and genre matches alone would fill that library with filler.
     # A kind it NAMED stays in even when matching rejected or failed every title: only a kind the AI truly left
@@ -280,8 +286,8 @@ def _draft_from_reply(
     loaded = load_theme(tmdb, plex, spec, library_index, max_details=max_details)
     after_rules = sum(len(found) for found in loaded.titles.ids.values())
     held = loaded.held
-    in_spec = {(p.media, p.tmdb_id) for p in spec.picks}
-    ai_kept = sum(1 for p in picks if (p.media, p.tmdb_id) in in_spec and p.tmdb_id in loaded.titles.ids[p.media])
+    in_spec = {(p.tmdb_id, p.media) for p in spec.picks}
+    ai_kept = sum(1 for p in picks if (p.tmdb_id, p.media) in in_spec and p.tmdb_id in loaded.titles.ids[p.media])
     stats = ThemeStats(
         named=named,
         resolved=len(picks),
@@ -305,20 +311,20 @@ def _draft_from_reply(
 def diff_themes(
     old: ThemeSpec,
     new: ThemeSpec,
-    titles: dict[tuple[MediaType, int], str] | None = None,
+    titles: dict[TitleKey, str] | None = None,
     tag_names: Mapping[int, str] | None = None,
 ) -> ThemeDiff:
     """What a refinement changed: whether the rules moved, and which picks, tags and genres came or went.
 
-    ``titles`` names picks by (media, id) and ``tag_names`` tags by id; one it does not know is listed by its id.
+    ``titles`` names picks by title and ``tag_names`` tags by id; one it does not know is listed by its id.
     """
     names = titles or {}
     tag_label = tag_names or {}
-    before = {(p.media, p.tmdb_id) for p in old.picks}
-    after = {(p.media, p.tmdb_id) for p in new.picks}
+    before = {TitleKey(p.tmdb_id, p.media) for p in old.picks}
+    after = {TitleKey(p.tmdb_id, p.media) for p in new.picks}
 
-    def label(key: tuple[MediaType, int]) -> str:
-        return names.get(key) or str(key[1])
+    def label(key: TitleKey) -> str:
+        return names.get(key) or str(key.tmdb_id)
 
     def tag(tag_id: int) -> str:
         return tag_label.get(tag_id) or str(tag_id)
@@ -544,12 +550,12 @@ def _rules(value: object) -> RowLimits:
     """
     raw = value if isinstance(value, dict) else {}
     runtime = _number(raw.get("max_runtime"), int)
-    min_year = _bounded(_number(raw.get("min_year"), int), YEAR_MIN, YEAR_MAX)
-    max_year = _bounded(_number(raw.get("max_year"), int), YEAR_MIN, YEAR_MAX)
+    min_year = _bounded(_number(raw.get("min_year"), int), MIN_TITLE_YEAR, MAX_TITLE_YEAR)
+    max_year = _bounded(_number(raw.get("max_year"), int), MIN_TITLE_YEAR, MAX_TITLE_YEAR)
     if min_year is not None and max_year is not None and min_year > max_year:
         min_year = max_year = None
     return RowLimits(
-        max_runtime=None if runtime is None or runtime <= 0 else min(runtime, _MAX_RUNTIME),
+        max_runtime=None if runtime is None or runtime <= 0 else min(runtime, MAX_RUNTIME_MINUTES),
         min_year=min_year,
         max_year=max_year,
         min_rating=_bounded(_number(raw.get("min_rating"), float), 0, 10),
@@ -558,7 +564,7 @@ def _rules(value: object) -> RowLimits:
 
 def _resolve_titles(
     proposal: dict, medias: tuple[MediaType, ...], tmdb: TmdbClient
-) -> tuple[list[ThemePick], dict[tuple[MediaType, int], str], int, set[MediaType]]:
+) -> tuple[list[ThemePick], dict[TitleKey, str], int, set[MediaType]]:
     """Resolve the AI's titles. The last item is every kind the AI named a title for, found or not."""
     raw = proposal.get("titles")
     entries = [
@@ -566,8 +572,8 @@ def _resolve_titles(
     ]
     entries = [e for e in entries if e["title"].strip()][:_MAX_TITLES]
     picks: list[ThemePick] = []
-    titles: dict[tuple[MediaType, int], str] = {}
-    seen: set[tuple[MediaType, int]] = set()
+    titles: dict[TitleKey, str] = {}
+    seen: set[TitleKey] = set()
     asked_kinds: set[MediaType] = set()
     for entry in entries:
         # The AI says which kind each title is: searching both would resolve "Severance" to the 2006 film.
@@ -580,15 +586,15 @@ def _resolve_titles(
         title = entry["title"].strip()[:_MAX_PHRASE]
         try:
             hit = _best_match(tmdb.search_all(title, media), title, year)
-            key = (media, int(hit["id"])) if hit else None
-        except Exception:
-            logger.warning("theme author: TMDB search failed for a title")
+            key = TitleKey(int(hit["id"]), media) if hit else None
+        except Exception as e:
+            log_failure("theme author: TMDB search failed for a title", e, "WARNING")
             continue
         if key is None or key in seen:
             continue
         seen.add(key)
         reason = sanitise_ai_reason(str(entry.get("reason") or ""))[:REASON_MAX].strip()
-        picks.append(ThemePick(tmdb_id=key[1], media=media, origin="ai", reason=reason or None))
+        picks.append(ThemePick(tmdb_id=key.tmdb_id, media=media, origin="ai", reason=reason or None))
         titles[key] = str(hit.get("title") or hit.get("name") or title)
     return picks, titles, len(entries), asked_kinds
 
@@ -652,8 +658,7 @@ def _match_rank(asked: str, year: int | None, hit: dict) -> tuple[int, int] | No
     )
     if closeness == 0:
         return None
-    date = str(hit.get("release_date") or hit.get("first_air_date") or "")
-    hit_year = int(date[:4]) if date[:4].isdigit() else None
+    hit_year = release_year(hit)
     if year is None or hit_year is None:
         return (-closeness, 0) if closeness == 3 else None
     gap = abs(hit_year - year)
@@ -669,9 +674,9 @@ def _resolve_tags(proposal: dict, tmdb: TmdbClient) -> tuple[int, ...]:
     ids: list[int] = []
     for phrase in _strings(proposal.get("tags"))[:_MAX_TAGS]:
         try:
-            found = tmdb.search_keywords(phrase, limit=5)
-        except Exception:
-            logger.warning("theme author: TMDB keyword search failed")
+            found = tmdb.match_keywords(phrase, limit=5)
+        except Exception as e:
+            log_failure("theme author: TMDB keyword search failed", e, "WARNING")
             continue
         exact = [t for t in found if str(t.get("name", "")).lower() == phrase.strip().lower()]
         match = (exact or found or [None])[0]

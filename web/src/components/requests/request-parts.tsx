@@ -35,6 +35,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs } from "@/components/ui/tabs";
 import { Link } from "react-router";
 
 import { Select } from "@/components/ui/select";
@@ -310,7 +311,7 @@ const ARR_STATUS_LABELS: Record<
   awaiting_approval: {
     label: "Waiting for approval",
     variant: "warning",
-    hint: "Overseerr is holding it for someone to approve. Approve it there and it goes to Radarr or Sonarr. To approve automatically, change the account requests go out as in Settings › Requests.",
+    hint: "Overseerr is holding it for someone to approve. Approve it there and it goes to Radarr or Sonarr. To approve automatically, change the account requests go out as in Settings → Requests.",
   },
   // Amber, because nothing is coming and only a person can change that. It has two causes —
   // somebody unmonitored it by hand, or "How much of a show to grab" is set to None on purpose — so
@@ -318,7 +319,7 @@ const ARR_STATUS_LABELS: Record<
   unmonitored: {
     label: "Not monitored",
     variant: "warning",
-    hint: "Sonarr or Radarr has this title but isn't looking for it, so nothing downloads until it's monitored there. If “How much of a show to grab” is set to None, in Settings › Requests or on the row, this is expected.",
+    hint: "Sonarr or Radarr has this title but isn't looking for it, so nothing downloads until it's monitored there. If “How much of a show to grab” is set to None, in Settings → Requests or on the row, this is expected.",
   },
 };
 
@@ -362,7 +363,7 @@ function ArrStatusBadge({ view }: { view: ArrView }) {
           Can&rsquo;t reach {view.app}
         </Badge>
         <Why
-          text={`Shortlist couldn't reach ${view.app}. Check it is running and that its URL and API key are right in Settings › Connections.`}
+          text={`Shortlist couldn't reach ${view.app}. Check it is running and that its URL and API key are right in Settings → Connections.`}
         />
       </span>
     );
@@ -459,8 +460,6 @@ function RowMoreMenu({
   );
 }
 
-/** The opening words of a hold's reason, as `request_holds.HOLD_REASON_PREFIX` writes them. */
-const HELD_PREFIX = "held by your request filter";
 
 export function PendingRow({
   item,
@@ -587,10 +586,10 @@ export function PendingRow({
         ) : null}
         {/* The owner's "don't request these automatically" picks held it (`request_holds`). Sending it from
             here is the way through, so the note says so rather than reading like an error. */}
-        {item.detail?.startsWith(HELD_PREFIX) ? (
+        {item.held_by ? (
           <p className="order-4 text-xs text-warning sm:col-span-2">
-            Held by your request filter ({item.detail.slice(HELD_PREFIX.length).replace(/^\s*[\u2014:]\s*/, "")}), so it
-            won&rsquo;t be sent automatically. Send it yourself if you want it.
+            Held by your request filter ({item.held_by}), so it won&rsquo;t be sent automatically. Send it yourself if
+            you want it.
           </p>
         ) : null}
         {/* Decide this title on its own. The toolbar above still handles batches — these exist for
@@ -625,13 +624,21 @@ export function PendingRow({
   );
 }
 
-/** The send log: a title that went to Sonarr or Radarr — which app, when it went, the app's answer,
+/** How each app a title can be sent to is named and drawn. */
+const SENT_APPS = {
+  radarr: { name: "Radarr", Glyph: RadarrGlyph },
+  sonarr: { name: "Sonarr", Glyph: SonarrGlyph },
+  overseerr: { name: "Overseerr", Glyph: Inbox },
+} as const;
+
+/** The send log: a title that was sent — which app it went to, when, the app's answer,
  *  a link straight into that app, and why it was wanted. */
 export function SentRow({
   item,
   radarrUrl,
   sonarrUrl,
   overseerrUrl,
+  viaSeerr,
   onClear,
   clearing,
   onRequestAgain,
@@ -642,8 +649,9 @@ export function SentRow({
   item: RequestCandidate;
   radarrUrl: string;
   sonarrUrl: string;
-  /** Set only when requests route through Overseerr — which then answers for films AND shows. */
   overseerrUrl: string;
+  /** Today's route: where "Request again" would send it next. */
+  viaSeerr: boolean;
   onClear: (id: number) => void;
   clearing: boolean;
   onRequestAgain: (id: number) => void;
@@ -653,37 +661,38 @@ export function SentRow({
 }) {
   const [confirmingAgain, setConfirmingAgain] = useState(false);
   const isMovie = item.media_type === "movie";
-  // Naming the app is not cosmetic: the badge is a record of where this title actually went, and
-  // on the Overseerr route it read "Sent to Radarr" for every film — an app that was never asked.
-  const viaSeerr = Boolean(overseerrUrl);
-  const app = viaSeerr ? "Overseerr" : isMovie ? "Radarr" : "Sonarr";
-  const ArrGlyph = viaSeerr ? Inbox : isMovie ? RadarrGlyph : SonarrGlyph;
-  const base = (
-    viaSeerr ? overseerrUrl : isMovie ? radarrUrl : sonarrUrl
-  ).replace(/\/+$/, "");
+  // The badge and link are a record of where this title went, so they come from the send itself. A title
+  // with no recorded send names no app: today's route may not be the one it took.
+  const sentTo = item.sent_via ? SENT_APPS[item.sent_via] : null;
+  const nextApp = SENT_APPS[viaSeerr ? "overseerr" : isMovie ? "radarr" : "sonarr"].name;
+  const base = item.sent_via
+    ? { radarr: radarrUrl, sonarr: sonarrUrl, overseerr: overseerrUrl }[item.sent_via].replace(/\/+$/, "")
+    : "";
   // Deep-link straight to the title's page. Overseerr needs no slug at all — its own UI addresses
   // both types by TMDB id — which is why a *seerr send records none. Radarr accepts its TMDB id;
   // Sonarr has NO id URL, only /series/<titleSlug>, so it needs the slug captured at send time.
   // Without a slug (a title sent before we recorded it) fall back to the app's home page rather
   // than a dead link.
-  const arrPath = viaSeerr
-    ? `${isMovie ? "movie" : "tv"}/${item.tmdb_id}`
-    : isMovie
-      ? `movie/${item.arr_slug ?? item.tmdb_id}`
-      : item.arr_slug
-        ? `series/${item.arr_slug}`
-        : "";
+  const arrPath =
+    item.sent_via === "overseerr"
+      ? `${isMovie ? "movie" : "tv"}/${item.tmdb_id}`
+      : isMovie
+        ? `movie/${item.arr_slug ?? item.tmdb_id}`
+        : item.arr_slug
+          ? `series/${item.arr_slug}`
+          : "";
   const arrLink = base ? `${base}/${arrPath}` : "";
-  const lead = arrLink
-    ? [
-        {
-          label: `Open in ${app}`,
-          icon: <ArrGlyph className="h-3.5 w-3.5 rounded-[2px]" />,
-          href: arrLink,
-          strong: true,
-        },
-      ]
-    : [];
+  const lead =
+    sentTo && arrLink
+      ? [
+          {
+            label: `Open in ${sentTo.name}`,
+            icon: <sentTo.Glyph className="h-3.5 w-3.5 rounded-[2px]" />,
+            href: arrLink,
+            strong: true,
+          },
+        ]
+      : [];
   return (
     <div className="flex items-start gap-3 rounded-lg border p-3">
       <TitlePoster posterPath={item.poster_path} />
@@ -695,8 +704,8 @@ export function SentRow({
               column (measured: 111px wide, 312px tall at 320px). */}
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Badge variant="success" className="gap-1">
-              <ArrGlyph className="h-3.5 w-3.5 rounded-[2px]" />
-              Sent to {app}
+              {sentTo && <sentTo.Glyph className="h-3.5 w-3.5 rounded-[2px]" />}
+              {sentTo ? `Sent to ${sentTo.name}` : "Sent"}
             </Badge>
             <ArrStatusBadge view={arrView} />
             <Button
@@ -713,7 +722,7 @@ export function SentRow({
               size="sm"
               disabled={clearing}
               onClick={() => onClear(item.id)}
-              title={`Removes this from the send log. ${item.title} stays in ${app} and won't be re-requested.`}
+              title={`Removes this from the send log. ${item.title} stays in ${sentTo?.name ?? "the app it was sent to"} and won't be re-requested.`}
             >
               <X aria-hidden="true" />
               Clear
@@ -737,7 +746,7 @@ export function SentRow({
           <DialogHeader>
             <DialogTitle>Request {item.title} again?</DialogTitle>
             <DialogDescription>
-              {item.title} goes back to Waiting so you can send it to {app}{" "}
+              {item.title} goes back to Waiting so you can send it to {nextApp}{" "}
               again. If auto-send is on, the next run may send it.
             </DialogDescription>
           </DialogHeader>
@@ -900,67 +909,22 @@ export function RequestTabs({
   value: RequestView;
   tabs: { value: RequestView; label: string; count: number }[];
   onChange: (next: RequestView) => void;
-  /** Prefix for each tab's id (`<idBase>-<value>`) and the panel's (`<idBase>-panel`). */
+  /** The `Tabs` id; the list below is its `TabPanel`. */
   idBase: string;
 }) {
-  // The ARIA tabs pattern: one tab in the Tab order (the selected one), arrows move between them.
-  const move = (from: number, step: number | "first" | "last") => {
-    const next =
-      step === "first" ? 0 : step === "last" ? tabs.length - 1 : (from + step + tabs.length) % tabs.length;
-    const tab = tabs[next];
-    if (!tab) return;
-    onChange(tab.value);
-    document.getElementById(`${idBase}-${tab.value}`)?.focus();
-  };
-  const KEY_STEP: Record<string, number | "first" | "last"> = {
-    ArrowRight: 1,
-    ArrowLeft: -1,
-    Home: "first",
-    End: "last",
-  };
   return (
-    <div role="tablist" aria-label="Which requests to show" className="flex gap-6 border-b">
-      {tabs.map((tab, index) => {
-        const selected = tab.value === value;
-        return (
-          <button
-            key={tab.value}
-            id={`${idBase}-${tab.value}`}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            aria-controls={`${idBase}-panel`}
-            tabIndex={selected ? 0 : -1}
-            aria-label={tab.count ? `${tab.label} (${tab.count.toLocaleString()})` : tab.label}
-            onClick={() => onChange(tab.value)}
-            onKeyDown={(e) => {
-              const step = KEY_STEP[e.key];
-              if (step === undefined) return;
-              e.preventDefault();
-              move(index, step);
-            }}
-            className={cn(
-              "-mb-px inline-flex items-center gap-2 border-b-2 pb-2.5 pt-1 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              selected
-                ? "border-primary font-medium text-foreground"
-                : "border-transparent text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {tab.label}
-            {tab.count > 0 && (
-              <span
-                className={cn(
-                  "rounded-full px-2 text-xs tabular-nums",
-                  selected ? "bg-raised text-foreground" : "bg-muted text-muted-foreground",
-                )}
-              >
-                {tab.count.toLocaleString()}
-              </span>
-            )}
-          </button>
-        );
-      })}
-    </div>
+    <Tabs
+      id={idBase}
+      ariaLabel="Which requests to show"
+      value={value}
+      onChange={onChange}
+      options={tabs.map((tab) => ({
+        value: tab.value,
+        label: tab.label,
+        ariaLabel: tab.count ? `${tab.label} (${tab.count.toLocaleString()})` : tab.label,
+        count: tab.count > 0 ? tab.count.toLocaleString() : undefined,
+      }))}
+    />
   );
 }
 

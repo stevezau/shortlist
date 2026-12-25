@@ -6,7 +6,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
+import { findRowTemplate } from "@/lib/row-templates";
 import type { RowSources } from "@/lib/types";
+import { RowEditPage } from "@/pages/row-edit";
 import { RowNewPage } from "@/pages/row-new";
 import { CONNECTED } from "@/test/row-source-fixtures";
 
@@ -43,7 +45,7 @@ function person(id: number, username: string, over: Record<string, unknown> = {}
   };
 }
 
-function renderPage(url = "/rows/new") {
+function renderPage(url = "/rows/new", fullEditor = <p>full editor</p>) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -51,7 +53,7 @@ function renderPage(url = "/rows/new") {
         <Routes>
           <Route path="/rows" element={<p>rows list</p>} />
           <Route path="/rows/new" element={<RowNewPage />} />
-          <Route path="/rows/new/full" element={<p>full editor</p>} />
+          <Route path="/rows/new/full" element={fullEditor} />
           <Route path="/rows/:id" element={<p>row editor</p>} />
         </Routes>
       </MemoryRouter>
@@ -189,7 +191,7 @@ describe("RowNewPage", () => {
   it("holds Your requests back when nothing can say who asked for what", async () => {
     getRequestRowSources.mockResolvedValue({ ...CONNECTED, overseerr: "off" });
     renderPage("/rows/new?template=your-requests");
-    expect(await screen.findByText(/Needs Overseerr or Jellyseerr/)).toBeInTheDocument();
+    expect(await screen.findByText(/Needs Overseerr, or Radarr/)).toBeInTheDocument();
     const add = screen.getByRole("button", { name: "Add row" });
     expect(add).toBeDisabled();
     // The note above the button says why and links to Settings; the button does not repeat it.
@@ -254,6 +256,31 @@ describe("RowNewPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t add this row. Try again.");
     expect(name).toHaveValue("Weekend picks");
     expect(screen.queryByText("row editor")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["Continue", "/rows/new?template=describe-a-row", "button", "Continue"],
+    ["Set every option yourself", "/rows/new", "link", "Set every option yourself"],
+  ] as const)("carries the name and the people chosen into the full editor by %s", async (_how, url, role, label) => {
+    renderPage(url, <RowEditPage />);
+    await screen.findAllByText(/sarah, mike/);
+    const name = screen.getByRole("textbox", { name: "Row name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, "Weekend picks");
+    await userEvent.click(screen.getByRole("button", { name: "Choose people" }));
+    await userEvent.click(screen.getByRole("switch", { name: "mike" }));
+
+    await userEvent.click(screen.getByRole(role, { name: label }));
+
+    expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue("Weekend picks");
+    expect(await screen.findByText("1 of 2 people chosen")).toBeInTheDocument();
+  });
+
+  it("opens the full editor on the template's own defaults from a direct link", async () => {
+    renderPage("/rows/new/full?template=from-the-vault", <RowEditPage />);
+
+    expect(await screen.findByRole("textbox", { name: "Name" })).toHaveValue(findRowTemplate("from-the-vault")!.values.name);
+    expect(screen.queryByText(/people chosen/)).not.toBeInTheDocument();
   });
 
   it("keeps the full editor one link away", async () => {

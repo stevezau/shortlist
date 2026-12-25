@@ -320,9 +320,21 @@ def test_an_old_client_with_only_an_unexpired_consent_flow_survives(tmp_path) ->
             assert session.query(AssistantConsentFlow).count() == 1
 
 
-def test_register_reclaims_unused_clients_when_the_cap_is_reached(tmp_path, monkeypatch) -> None:
-    from fastapi import HTTPException
+def _register_endpoint(env):
+    from shortlist.server.assistant_auth import routes
 
+    oauth = OAuthService(env.repository, issuer="https://shortlist.example/oauth", resource=RESOURCE)
+    router = routes.create_oauth_router(env.repository, oauth)
+    return next(route.endpoint for route in router.routes if route.path.endswith("/register"))
+
+
+def _registration():
+    from shortlist.server.assistant_auth import routes
+
+    return routes.DynamicClientRegistrationIn(client_name="Real client", redirect_uris=[REDIRECT])
+
+
+def test_register_reclaims_unused_clients_when_the_cap_is_reached(tmp_path, monkeypatch) -> None:
     from shortlist.server.assistant_auth import routes
 
     with _env(tmp_path) as env:
@@ -331,25 +343,48 @@ def test_register_reclaims_unused_clients_when_the_cap_is_reached(tmp_path, monk
         old = NOW - UNUSED_CLIENT_TTL - timedelta(hours=1)
         for index in range(3):
             _client(env.repository, f"spam-{index}", created=old)
-        oauth = OAuthService(env.repository, issuer="https://shortlist.example/oauth", resource=RESOURCE)
-        register = next(
-            route.endpoint
-            for route in routes.create_oauth_router(env.repository, oauth).routes
-            if route.path.endswith("/register")
-        )
-        body = routes.DynamicClientRegistrationIn(client_name="Real client", redirect_uris=[REDIRECT])
-
-        created = register(SimpleNamespace(), body)
+        created = _register_endpoint(env)(SimpleNamespace(), _registration())
 
         assert created["client_id"].startswith("client_")
         assert env.repository.oauth_client_count() == 1
 
-        # A cap full of RECENT clients still refuses: only genuinely unused, aged ones are reclaimed.
-        for index in range(2):
-            _client(env.repository, f"recent-{index}", created=NOW)
+
+def test_a_full_cap_gives_up_its_oldest_never_used_client_however_recent(tmp_path, monkeypatch) -> None:
+    from shortlist.server.assistant_auth import routes
+
+    with _env(tmp_path) as env:
+        monkeypatch.setattr(routes, "_MAX_OAUTH_CLIENTS", 3)
+        monkeypatch.setattr(routes, "_REGISTRATION_HITS", routes.SlidingWindow(30, 60))
+        _client(env.repository, "used-client", created=NOW - timedelta(minutes=30))
+        _client(env.repository, "older", created=NOW - timedelta(minutes=20))
+        _client(env.repository, "newer", created=NOW - timedelta(minutes=10))
+        register = _register_endpoint(env)
+
+        created = register(SimpleNamespace(), _registration())
+
+        with env.sessions() as session:
+            assert {row.client_id for row in session.query(AssistantOAuthClient)} == {
+                "used-client",
+                "newer",
+                created["client_id"],
+            }
+
+
+def test_a_cap_full_of_clients_in_use_refuses_a_new_one(tmp_path, monkeypatch) -> None:
+    from fastapi import HTTPException
+
+    from shortlist.server.assistant_auth import routes
+
+    with _env(tmp_path) as env:
+        monkeypatch.setattr(routes, "_MAX_OAUTH_CLIENTS", 1)
+        monkeypatch.setattr(routes, "_REGISTRATION_HITS", routes.SlidingWindow(30, 60))
+        _client(env.repository, "used-client", created=NOW - timedelta(days=90))
+
         with pytest.raises(HTTPException) as refused:
-            register(SimpleNamespace(), body)
+            _register_endpoint(env)(SimpleNamespace(), _registration())
+
         assert refused.value.status_code == 429
+        assert env.repository.oauth_client_count() == 1
 
 
 def test_the_maintenance_prune_job_sweeps_assistant_state(tmp_path) -> None:

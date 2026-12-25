@@ -10,18 +10,31 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import HTTPException
 
-from shortlist.engine.candidates import EXTERNAL_SEARCH_MODES
+from shortlist.engine.candidates import SEARCH_PROVIDERS
 from shortlist.engine.clients.http_retry import without_url_credentials
 from shortlist.engine.clients.mdblist import KNOWN_SOURCES as RATING_SOURCES
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.engine.models import (
+    COLD_STARTS,
     LANGUAGE_MODES,
+    MAX_MAX_SEEDS,
+    MAX_MIN_HISTORY,
+    MAX_PAST_COUNT,
+    MAX_RECENT_COUNT,
     MAX_REFRESH_DAYS,
     MAX_REQUEST_YEAR,
+    MAX_REQUESTS_PER_RUN,
     MAX_ROW_SIZE,
+    MAX_SEASON_COUNT,
+    MIN_GLOBAL_MAX_SEEDS,
+    MIN_MIN_HISTORY,
+    MIN_PAST_COUNT,
+    MIN_RECENT_COUNT,
     MIN_ROW_SIZE,
+    MIN_SEASON_COUNT,
     REQUEST_TARGETS,
     SONARR_MONITOR_MODES,
+    is_language_code,
 )
 from shortlist.engine.placeholders import refusal
 from shortlist.engine.web_guidance import MAX_INSTRUCTIONS_CHARS
@@ -243,11 +256,19 @@ def _cron(value: object) -> str | None:
     return "must be a five-field cron schedule such as 0 4 * * *, or empty"
 
 
-def _int_list(value: object) -> str | None:
-    """A list of TMDB ids. Reached only by API/config today (there is no UI for it), which is exactly
-    why it needs validating — an untyped blob here would reach the engine as a set of whatever."""
-    if not isinstance(value, list) or not all(isinstance(v, int) and not isinstance(v, bool) for v in value):
-        return "must be a list of whole numbers (TMDB ids)"
+def _block_list(value: object) -> str | None:
+    """TMDB ids, each bare or with its media type. Reached only by API/config today (there is no UI for it),
+    which is exactly why it needs validating."""
+
+    def valid(entry: object) -> bool:
+        if isinstance(entry, dict):
+            if set(entry) != {"tmdb_id", "media_type"} or entry["media_type"] not in ("movie", "show"):
+                return False
+            entry = entry["tmdb_id"]
+        return isinstance(entry, int) and not isinstance(entry, bool)
+
+    if not isinstance(value, list) or not all(valid(entry) for entry in value):
+        return 'must be a list of TMDB ids, each a whole number or {"tmdb_id": 1, "media_type": "movie" or "show"}'
     return None
 
 
@@ -267,12 +288,8 @@ def _language_codes(value: object) -> str | None:
     # can store megabytes into, and it is read on every run — the ceiling is cheaper than the audit.
     if len(value) > _MAX_PREFERRED_LANGUAGES:
         return f"too many languages (max {_MAX_PREFERRED_LANGUAGES})"
-    # `[a-z]{2}`, not `.isalpha()`: str.isalpha() is Unicode-aware, so a two-character CJK string
-    # passes — and worse, so does a Cyrillic homoglyph pair, which renders identically to its Latin
-    # spelling in the error message the owner reads back. Either matches no TMDB `original_language`,
-    # so "only" mode would silently stop requesting anything. (Ruff's RUF003 flags the homoglyph if
-    # you try to write one here, which is the same hazard from the other direction.)
-    bad = [v for v in value if not re.fullmatch(r"[a-z]{2}", v.strip().lower())]
+    # A code TMDB never reports would leave "only" mode silently requesting nothing.
+    bad = [v for v in value if not is_language_code(v)]
     # Only the first few are echoed: the message goes back in an error body, and repeating a large
     # rejected list there just amplifies whatever was sent. The remainder is COUNTED, or an owner
     # fixes the five they were shown and is rejected again for values the message implied were fine.
@@ -376,8 +393,6 @@ def _known_sources(value: object) -> str | None:
     return f"unknown source(s) {unknown}; valid: {sorted(KNOWN_SOURCES)}" if unknown else None
 
 
-# Values the UI already constrains — but the API accepted anything, so a bad value from any other
-# client reached the engine (`row.size: "abc"` crashed every run and 500'd two endpoints).
 def _notify_events(value: object) -> str | None:
     from shortlist.server.services.notify import EVENTS
 
@@ -427,7 +442,9 @@ _TEXT_KEYS = (
     "tautulli.url",
 )
 
-# Every key in KNOWN_KEYS has an entry here (a test holds it to that). A later entry replaces an earlier one.
+# Values the UI already constrains are checked here too: any other client can send anything, and a bad value
+# reaches the engine. Every key in KNOWN_KEYS has an entry (a test holds it to that). A later entry replaces
+# an earlier one.
 VALIDATORS = {
     **dict.fromkeys(SECRET_KEYS, _is_text),
     **dict.fromkeys(_TEXT_KEYS, _is_text),
@@ -469,7 +486,7 @@ VALIDATORS = {
     "requests.hold_show_except_companies": _tmdb_companies,
     "requests.hold_show_except_min_rating": _hold_exception_rating,
     "candidates.sources": _known_sources,
-    "llm_web.search_provider": _one_of("native", *EXTERNAL_SEARCH_MODES),
+    "llm_web.search_provider": _one_of(*SEARCH_PROVIDERS),
     "llm_web.instructions": _text_at_most(MAX_INSTRUCTIONS_CHARS),
     # Validated here as well as clamped in the client: a typo saved through the API would otherwise
     # be a 400 from Exa on every seed of every run, and the owner would see an empty row, not a bad
@@ -494,17 +511,17 @@ VALIDATORS = {
     "recommendations.refresh_days": _bounded_int(0, MAX_REFRESH_DAYS),
     "recommendations.idle_hold_days": _bounded_int(0, MAX_REFRESH_DAYS),
     "recommendations.recency": _bounded_float(-1.0, 1.0),
-    "recommendations.recent_count": _bounded_int(1, 25),
-    "recommendations.favourite_count": _bounded_int(0, 10),
-    "recommendations.older_count": _bounded_int(0, 10),
+    "recommendations.recent_count": _bounded_int(MIN_RECENT_COUNT, MAX_RECENT_COUNT),
+    "recommendations.favourite_count": _bounded_int(MIN_PAST_COUNT, MAX_PAST_COUNT),
+    "recommendations.older_count": _bounded_int(MIN_PAST_COUNT, MAX_PAST_COUNT),
     "recommendations.older_lookback_years": _one_of_ints(0, 1, 3, 5),
-    "recommendations.max_seeds": _bounded_int(5, 100),
+    "recommendations.max_seeds": _bounded_int(MIN_GLOBAL_MAX_SEEDS, MAX_MAX_SEEDS),
     "recommendations.rating_source": _one_of(*RATING_SOURCES),
     # Floor of 1, not 0: at 0 nobody is ever cold, which silently disables the whole cold-start path
     # (and with it the "skip" setting below) in a way no owner would connect to this number.
-    "recommendations.min_history": _bounded_int(1, 100),
-    "recommendations.cold_start": _one_of("popular", "skip"),
-    "recommendations.blocked_shared_seeds": _int_list,
+    "recommendations.min_history": _bounded_int(MIN_MIN_HISTORY, MAX_MIN_HISTORY),
+    "recommendations.cold_start": _one_of(*COLD_STARTS),
+    "recommendations.blocked_shared_seeds": _block_list,
     "recommendations.use_plex_ratings": _is_bool,
     # Ceiling of 6 (three stars), not 10: at 10 every rated title counts as disliked and every rating
     # anyone has ever given stops seeding, which is a setting whose only use is to break the feature.
@@ -526,14 +543,14 @@ VALIDATORS = {
     "requests.auto_min_demand": _bounded_int(1, 1000),
     "requests.min_year": _bounded_int(0, MAX_REQUEST_YEAR),
     "requests.max_year": _bounded_int(0, MAX_REQUEST_YEAR),
-    "requests.max_per_run": _bounded_int(0, 100),
+    "requests.max_per_run": _bounded_int(0, MAX_REQUESTS_PER_RUN),
     "requests.overseerr.request_as_user_id": _bounded_int(0, 1_000_000),
     "requests.radarr.quality_profile_id": _bounded_int(0, 1_000_000),
     "requests.sonarr.quality_profile_id": _bounded_int(0, 1_000_000),
     # Sonarr 400s the whole add on a value outside its enum, so the typo is refused here rather than
     # discovered a fortnight later as a request that never arrived.
     "requests.sonarr.monitor": _one_of(*SONARR_MONITOR_MODES),
-    "requests.season_count": _bounded_int(1, 99),
+    "requests.season_count": _bounded_int(MIN_SEASON_COUNT, MAX_SEASON_COUNT),
     "row.name_template": _non_blank_row_template,
 }
 
@@ -612,11 +629,11 @@ def check_settings_change(
 ) -> dict[str, object]:
     """Refuse a change that may not be saved, and return its values as they will be stored.
 
-    Writes nothing. Resolves host names (`reject_blocked_urls`), so call it off the event loop.
+    Writes nothing and does no network I/O, so it can run inside a transaction. A caller that accepts addresses
+    must also call `reject_blocked_urls` on the result, outside one.
 
     Raises:
-        HTTPException: 422 for an unknown key, a key both set and reset, a value a setting may not hold or an
-            address the server must not fetch.
+        HTTPException: 422 for an unknown key, a key both set and reset, or a value a setting may not hold.
     """
     unknown = (set(values) | set(resets)) - KNOWN_KEYS
     if unknown:
@@ -625,7 +642,6 @@ def check_settings_change(
         raise HTTPException(status_code=422, detail="A setting cannot be assigned and reset in the same change.")
     stored = {key: store.get(key) for key in values if key not in SECRET_KEYS and store.has_row(key)}
     validate_values(dict(values), stored=stored)
-    reject_blocked_urls(dict(values))
     return {
         key: value.strip() if key in FETCHED_URL_KEYS and isinstance(value, str) else value
         for key, value in values.items()

@@ -541,11 +541,14 @@ def _breakdown(raw: dict, label) -> list[dict]:
     )
 
 
-def _requests_summary(session: Session, since: datetime | None) -> dict:
+def _requests_summary(session: Session, now: datetime, days: int | None) -> dict:
     """Requests that paid off: titles asked of Sonarr/Radarr that were LATER watched by someone.
 
     "Later" is the point: a title watched, then deleted from the library, then requested again has not paid
     off. So the watch is compared against `sent_at`, stamped once when the status flips to "sent".
+
+    ``old_unwatched`` counts the titles nobody watched among those sent at least HIT_WINDOW_DAYS ago, over the
+    same shifted window as :func:`_landing`: a title sent today has had no chance to arrive.
 
     `updated_at` is the fallback for rows sent before that column existed. It is a poor proxy — it has
     `onupdate`, so clearing an old title from the Sent log bumps it — but it is what those rows have,
@@ -555,12 +558,23 @@ def _requests_summary(session: Session, since: datetime | None) -> dict:
     def sent_time(row) -> datetime | None:
         return as_utc(row.sent_at or row.updated_at) if (row.sent_at or row.updated_at) else None
 
-    sent_rows = [
-        row
+    all_sent = [
+        (row.tmdb_id, row.media_type, when)
         for row in session.query(RequestCandidate).filter(RequestCandidate.status == "sent").all()
-        if (when := sent_time(row)) is not None and (since is None or when >= since)
+        if (when := sent_time(row)) is not None
     ]
-    sent = {(row.tmdb_id, row.media_type): sent_time(row) for row in sent_rows}
+
+    def sent_between(start: datetime | None, end: datetime | None = None) -> dict[tuple[int, str], datetime]:
+        return {
+            (tmdb_id, media): when
+            for tmdb_id, media, when in all_sent
+            if (start is None or when >= start) and (end is None or when < end)
+        }
+
+    span = timedelta(days=days) if days is not None else None
+    matured_until = now - timedelta(days=HIT_WINDOW_DAYS)
+    sent = sent_between(now - span if span else None)
+    matured = sent_between(matured_until - span if span else None, matured_until)
     # SHARED rows count, like everywhere else that counts a WATCH. The question here is "did asking
     # for this title lead to someone watching it", and a shared row is how a title reaches most of
     # the server — a request that landed on the shared row and was watched off it paid off exactly as
@@ -581,15 +595,19 @@ def _requests_summary(session: Session, since: datetime | None) -> dict:
             # both a personal and a shared row is one thing that person watched.
             if key not in watched_at_by_title or as_utc(watched) > as_utc(watched_at_by_title[key]):
                 watched_at_by_title[key] = watched
-    paid_off = sum(
-        1
-        for key, sent_at in sent.items()
-        if (watched := watched_at_by_title.get(key)) is not None and as_utc(watched) >= sent_at
-    )
+
+    def paid_off(titles: dict[tuple[int, str], datetime]) -> int:
+        return sum(
+            1
+            for key, sent_at in titles.items()
+            if (watched := watched_at_by_title.get(key)) is not None and as_utc(watched) >= sent_at
+        )
+
     return {
         "sent": len(sent),
         "pending": session.query(func.count(RequestCandidate.id)).filter_by(status="pending").scalar() or 0,
-        "watched_after_sent": paid_off,
+        "watched_after_sent": paid_off(sent),
+        "old_unwatched": len(matured) - paid_off(matured),
     }
 
 
@@ -620,17 +638,18 @@ def _playback_state(session: Session) -> tuple[set[tuple[int, int, str]], dict[t
     """
     from shortlist.server.services.watch_events import tmdb_by_rating_key
 
-    tmdb_of = tmdb_by_rating_key(session)
-    by_account = {u.plex_account_id: u.id for u in session.query(User).all()}
-    live: set[tuple[int, int, str]] = set()
-    last_seen: dict[tuple[int, int, str], datetime] = {}
-    for account_id, rating_key, show_rating_key, ended_at, seen_at in session.query(
+    rows = session.query(
         WatchSession.plex_account_id,
         WatchSession.rating_key,
         WatchSession.show_rating_key,
         WatchSession.ended_at,
         WatchSession.last_seen_at,
-    ).all():
+    ).all()
+    tmdb_of = tmdb_by_rating_key(session, {key for row in rows for key in (row.rating_key, row.show_rating_key) if key})
+    by_account = {u.plex_account_id: u.id for u in session.query(User).all()}
+    live: set[tuple[int, int, str]] = set()
+    last_seen: dict[tuple[int, int, str], datetime] = {}
+    for account_id, rating_key, show_rating_key, ended_at, seen_at in rows:
         user_id = by_account.get(account_id)
         if user_id is None:
             continue
@@ -1158,7 +1177,7 @@ def effectiveness(session: Session, window: str) -> dict:
         else 0
     )
 
-    requests = _requests_summary(session, since)
+    requests = _requests_summary(session, now, days)
 
     # The titles landing best: most distinct watchers among titles watched in the window. Shared rows
     # count — a title everyone found through the shared row is exactly what "landing best" means.
@@ -1346,12 +1365,75 @@ def effectiveness(session: Session, window: str) -> dict:
     }
 
 
+def shared_delivery_filters_for(slugs: list[str]) -> tuple:
+    """The `RunSharedRow` records that prove a shared row reached Plex: its own successful, real deliveries.
+
+    The parent run may later report an error for a different row, so the shared row's own outcome is decisive.
+    """
+    return (
+        RunSharedRow.collection_slug.in_(slugs),
+        RunSharedRow.status == "ok",
+        RunSharedRow.delivered_at.isnot(None),
+        Run.dry_run.is_(False),
+    )
+
+
+def _delivery_span(session: Session, slugs: list[str]) -> dict[str, tuple[datetime, datetime]]:
+    """``{slug: (first, last)}`` delivery of each row that has ever delivered.
+
+    Per-person rows are dated by their picks. Shared rows write none: they are dated by `RunSharedRow`, and by
+    the delivery snapshot for deliveries older than `RunSharedRow.delivered_at`. A snapshot is written only for
+    confirmed, non-dry deliveries and survives run-log retention. A `legacy:` snapshot may carry a run's start
+    time, so it cannot date a delivery.
+    """
+    reads = (
+        session.query(PickRow.collection_slug, func.min(PickRow.created_at), func.max(PickRow.created_at))
+        .filter(PickRow.collection_slug.in_(slugs))
+        .group_by(PickRow.collection_slug),
+        session.query(
+            RunSharedRow.collection_slug,
+            func.min(RunSharedRow.delivered_at),
+            func.max(RunSharedRow.delivered_at),
+        )
+        .join(Run, Run.id == RunSharedRow.run_id)
+        .filter(*shared_delivery_filters_for(slugs))
+        .group_by(RunSharedRow.collection_slug),
+        session.query(
+            RowDeliverySnapshot.collection_slug,
+            func.min(RowDeliverySnapshot.delivered_at),
+            func.max(RowDeliverySnapshot.delivered_at),
+        )
+        .filter(
+            RowDeliverySnapshot.collection_slug.in_(slugs),
+            RowDeliverySnapshot.shared.is_(True),
+            ~RowDeliverySnapshot.source_key.startswith("legacy:"),
+        )
+        .group_by(RowDeliverySnapshot.collection_slug),
+    )
+    span: dict[str, tuple[datetime, datetime]] = {}
+    for read in reads:
+        for slug, first, last in read.all():
+            if first is None:
+                continue
+            seen = span.get(slug, (first, last))
+            span[slug] = (min(seen[0], first), max(seen[1], last))
+    return span
+
+
+def last_delivered(session: Session, slugs: list[str]) -> dict[str, datetime]:
+    """When each row last delivered, keyed by slug; a row that never has is absent.
+
+    The one answer for the Rows list and the row editor, so the two cannot disagree.
+    """
+    return {slug: last for slug, (_first, last) in _delivery_span(session, slugs).items()}
+
+
 def row_effectiveness(session: Session, slug: str, now: datetime | None = None) -> dict:
     """Is ONE row working? The numbers the row editor shows beside that row's settings.
 
     Deliberately not a slice of ``effectiveness``: that report is ~30 queries (its own docstring says
     so, and it runs in a worker thread because it stalled the event loop) and computing all of it to
-    print three numbers on a settings page is the wrong trade. This is four queries against the same
+    print three numbers on a settings page is the wrong trade. This reads one row's history from the same
     columns and the same definitions, so the two can never disagree about what a "hit" is.
 
     The rate comes from a MATURED cohort — picks delivered at least ``HIT_WINDOW_DAYS`` ago, so all
@@ -1394,8 +1476,7 @@ def row_effectiveness(session: Session, slug: str, now: datetime | None = None) 
         return delivered, watched, finished
 
     delivered_all = counts([])[0]
-    first = session.query(func.min(PickRow.created_at)).filter(*mine).scalar()
-    last = session.query(func.max(PickRow.created_at)).filter(*mine).scalar()
+    first, last = _delivery_span(session, [slug]).get(slug, (None, None))
 
     # SHARED rows, which write no `picks` at all. Without this the panel reported 0/0/0 and no first
     # delivery for a row the dashboard was crediting on the same data — and `first_delivered_at is
@@ -1418,22 +1499,7 @@ def row_effectiveness(session: Session, slug: str, now: datetime | None = None) 
         _SHARED_PERSON_TITLE,
         [SharedRowWatch.finished_at.isnot(None), *shared_watch],
     )
-    # A shared watch proves only that somebody watched a title, not when that row reached Plex.
-    # `RunSharedRow.delivered_at` is stamped at the delivery boundary.  The parent run may later
-    # report an error for a different row, so the shared row's own successful outcome is decisive;
-    # dry runs never count as delivery history.
-    shared_delivery_filters = (
-        RunSharedRow.collection_slug == slug,
-        RunSharedRow.status == "ok",
-        RunSharedRow.delivered_at.isnot(None),
-        Run.dry_run.is_(False),
-    )
-    shared_first, shared_last = (
-        session.query(func.min(RunSharedRow.delivered_at), func.max(RunSharedRow.delivered_at))
-        .join(Run, Run.id == RunSharedRow.run_id)
-        .filter(*shared_delivery_filters)
-        .one()
-    )
+    shared_delivery_filters = shared_delivery_filters_for([slug])
     # How many titles the shared copy holds right now: the newest real delivery's picks, which span every
     # library the row builds. None when no shared delivery is on record (a per-person row, or one never built).
     latest_picks = (
@@ -1451,26 +1517,6 @@ def row_effectiveness(session: Session, slug: str, now: datetime | None = None) 
         for media_type, _ in sorted(distinct, key=lambda key: (str(key[0]), str(key[1]))):
             kind = str(media_type or "")
             shared_titles[kind] = shared_titles.get(kind, 0) + 1
-    # Before `RunSharedRow.delivered_at` existed, a non-legacy delivery snapshot is durable evidence
-    # that a shared row actually reached Plex. It is written only for confirmed, non-dry deliveries
-    # and survives run-log retention; a run's queued/start time and a later watch are not
-    # substitutes. Migration 0102's `legacy:` snapshots may instead carry inferred began/start
-    # times, so they cannot supply this panel's delivery clock. Keep this separate from `runs`
-    # below: the Runs tile must still mirror retained RunSharedRow records selected by /api/runs.
-    snapshot_first, snapshot_last = (
-        session.query(func.min(RowDeliverySnapshot.delivered_at), func.max(RowDeliverySnapshot.delivered_at))
-        .filter(
-            RowDeliverySnapshot.collection_slug == slug,
-            RowDeliverySnapshot.shared.is_(True),
-            ~RowDeliverySnapshot.source_key.startswith("legacy:"),
-        )
-        .one()
-    )
-    if first is not None or shared_first is not None or snapshot_first is not None:
-        first = min(value for value in (first, shared_first, snapshot_first) if value is not None)
-    if last is not None or shared_last is not None or snapshot_last is not None:
-        last = max(value for value in (last, shared_last, snapshot_last) if value is not None)
-
     # Counted the SAME way `/api/runs?collection=<slug>` selects them, because the panel's Runs tile
     # links straight to that list — a tile that says 40 above a list of 11 is worse than no tile.
     # Both therefore count runs STILL ON RECORD: `runs.retention` prunes old runs and nulls the

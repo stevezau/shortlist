@@ -3,22 +3,12 @@ feeds the run-detail "View trace" dialog. These assert what each stage RECORDS, 
 — the trace is the operator's only window into "what did the AI search, and what did it propose?"."""
 
 from datetime import UTC, datetime
-from types import SimpleNamespace
 
 from shortlist.engine import rows as rows_mod
 from shortlist.engine.candidates import GatherStats, gather_candidates
-from shortlist.engine.clients.search import SearchResult
 from shortlist.engine.history import ratings_policy
-from shortlist.engine.models import Candidate, MediaType, RowSpec, Seed, UserRunReport, WatchedItem
-from tests.unit.candidates_support import FakeCurator
-
-
-def make_result(title: str, text: str = "") -> SearchResult:
-    return SearchResult(title=title, url="https://example.com", text=text)
-
-
-def seed(tmdb_id: int, title: str = "Seed", media: MediaType = MediaType.MOVIE, weight: float = 1.0) -> Seed:
-    return Seed(tmdb_id=tmdb_id, title=title, media_type=media, weight=weight)
+from shortlist.engine.models import Candidate, MediaType, RowSpec, UserRunReport, WatchedItem
+from tests.unit.candidates_support import FakeSnippetSearch, TextCurator, make_result, seed, web_profile
 
 
 def _row_spec(slug: str = "picked") -> RowSpec:
@@ -31,32 +21,6 @@ def _report() -> UserRunReport:
 
 def _ranked(items: list[dict]) -> list[tuple[dict, float]]:
     return [(item, 1.0) for item in items]
-
-
-class _FakeSearch:
-    name = "exa"
-    cache_identity = "exa"
-    results_per_query = 10
-
-    def __init__(self, results):
-        self._results = results
-        self.queries: list[str] = []
-
-    def search(self, query, *, num_results=8):
-        self.queries.append(query)
-        return self._results
-
-
-class _NonNativeCurator(FakeCurator):
-    """Ollama-shaped: no native web search, `complete` proposes from the Exa results."""
-
-    supports_native_web_search = False
-
-    def __init__(self, reply):
-        self._reply = reply
-
-    def complete(self, system, user):
-        return self._reply
 
 
 class TestGatherTraceSources:
@@ -113,18 +77,18 @@ class TestGatherTraceSources:
 class TestGatherTraceWeb:
     """The web-search detail: the queries sent, the RAG prompt, and resolved vs. hallucinated titles."""
 
-    def test_records_exa_queries_rag_prompt_and_resolved_split(self, mock_tmdb):
+    def test_records_search_queries_rag_prompt_and_resolved_split(self, mock_tmdb):
         mock_tmdb.suggestions.side_effect = lambda tid, mt: _ranked([])
         mock_tmdb.genre_names.return_value = {}
         # "Real Film" resolves to a TMDB id; "Made Up" does not (a hallucination -> unresolved).
         resolved = {"Real Film": {"id": 800, "title": "Found", "genre_ids": [], "vote_average": 7.5}}
         mock_tmdb.search.side_effect = lambda title, mt, year=None: resolved.get(title)
-        search = _FakeSearch([make_result("Best of 2021", "great films")])
+        search = FakeSnippetSearch([make_result("Best of 2021", "great films")])
         reply = (
             '[{"title": "Real Film", "year": 2022, "media": "movie"}, '
             '{"title": "Made Up", "year": null, "media": "movie"}]'
         )
-        curator = _NonNativeCurator(reply)
+        curator = TextCurator(reply)
 
         stats = GatherStats()
         gather_candidates(
@@ -132,13 +96,13 @@ class TestGatherTraceWeb:
             [seed(1, "Arrival")],
             sources=["llm_web"],
             curator=curator,
-            profile=SimpleNamespace(history=[]),
+            profile=web_profile(),
             search=search,
-            web_search_mode="exa",
+            web_search_mode="searxng",
             stats=stats,
         )
         web = stats.trace["web"]
-        assert web["mode"] == "exa"
+        assert web["mode"] == "searxng"
         # One search per seed title, with the query and what it returned.
         assert len(web["searches"]) == 1
         assert web["searches"][0]["seed"] == "Arrival"
@@ -168,7 +132,7 @@ class TestRecordHistoryTrace:
         report = _report()
         history = [self._watch("Old", 1), self._watch("Newer", 10), self._watch("Newest", 20)]
         spec = _row_spec()
-        seeds = [seed(1, "A", weight=0.4), seed(2, "B", weight=0.9)]
+        seeds = [seed(1, "A", weight=0.4), seed(2, "B", weight=0.87654)]
 
         rows_mod._record_history_trace(
             report,
@@ -187,7 +151,7 @@ class TestRecordHistoryTrace:
         assert [w["title"] for w in hist["recent"]] == ["Newest", "Newer", "Old"]
         # Seeds strongest-first, with the weight rounded for display.
         assert [s["title"] for s in report.trace["seeds"]] == ["B", "A"]
-        assert report.trace["seeds"][0]["weight"] == 0.9
+        assert report.trace["seeds"][0]["weight"] == 0.877
 
     def test_a_seed_says_how_long_before_the_RUN_it_was_watched(self):
         """`recency_days` counts back from their newest watch, not from the run, so someone whose last
@@ -416,8 +380,9 @@ class TestRecordGatherTrace:
 class TestStampDisposition:
     """rows._stamp_disposition: stamps each recorded return with its FATE and tallies per source.
 
-    Covers every fate cell in one pass (bug shape 8 — the key-derivation branches, especially the
-    movie/show media hint and the ranked-vs-in_library relationship, must each be exercised)."""
+    One pass over what the function branches on, for films and shows: kept, lost the cut, a drop reason passed
+    through, and never pooled. The movie/show media hint and the ranked-vs-in_library relationship both feed
+    the key a fate is looked up by."""
 
     def test_stamps_every_fate_including_the_show_media_branch(self):
         def cand(tmdb_id: int, media: MediaType = MediaType.MOVIE) -> Candidate:

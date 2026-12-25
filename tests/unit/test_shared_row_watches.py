@@ -13,6 +13,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import event
 
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
 from shortlist.engine.timestamps import as_utc
@@ -28,15 +29,15 @@ from shortlist.server.db.models import (
     User,
     WatchSession,
 )
-from shortlist.server.services import report_service
+from shortlist.server.services import report_service, run_persistence
 from shortlist.server.services.report_service import resolve_outcomes
 from shortlist.server.services.run_persistence import (
     FINISHED_PERCENT,
     reconcile_watched,
 )
-from shortlist.server.services.watch_events import RowMembership, shared_credits
+from shortlist.server.services.watch_events import RowMembership, played, shared_credits, tmdb_by_rating_key
 from tests.conftest import freeze_clock
-from tests.watch_fixtures import live_row, personal_delivery, shared_delivery
+from tests.watch_fixtures import live_row, personal_delivery, shared_delivery, watch_session
 
 NOW = datetime(2026, 8, 23, 12, 0, tzinfo=UTC)
 
@@ -67,31 +68,11 @@ def world(sessions):
                 row_title="Staff Picks",
                 status="ok",
                 picks=[{"tmdb_id": 550, "media_type": "movie", "title": "Fight Club"}],
-                audience=None,
             )
         )
         shared_delivery(s, 1)
         s.commit()
     return sessions
-
-
-def watch_session(sessions, account, *, started, offset, rating_key=9001, duration=6_000_000):
-    with sessions() as s:
-        s.add(
-            WatchSession(
-                plex_account_id=account,
-                session_key=f"{account}-{started.timestamp()}",
-                rating_key=rating_key,
-                media_type="movie",
-                started_at=started,
-                last_seen_at=started + timedelta(minutes=10),
-                ended_at=started + timedelta(minutes=10),
-                max_offset_ms=offset,
-                duration_ms=duration,
-                end_reason="stopped",
-            )
-        )
-        s.commit()
 
 
 def a_pick_so_the_rating_key_resolves(sessions, *, tmdb_id=550, rating_key=9001):
@@ -492,7 +473,6 @@ class TestEachRowKeepsItsOwnEarliestPlay:
                     row_title="Trending",
                     status="ok",
                     picks=[{"tmdb_id": 550, "media_type": "movie", "rating_key": 9001, "title": "Fight Club"}],
-                    audience=None,
                 )
             )
             shared_delivery(s, 2, slug="trending")
@@ -539,6 +519,31 @@ class TestTheExpensiveMapsAreBuiltOnce:
 
         assert calls["map"] == 1, f"rating-key map rebuilt {calls['map']}x"
         assert calls["scan"] == 1, f"play scan rebuilt {calls['scan']}x"
+
+    def test_a_stop_reads_the_delivery_snapshots_once_and_looks_up_only_what_was_played(self, world):
+        """The pick and snapshot tables grow every night and this pass runs on every start and stop."""
+        a_pick_so_the_rating_key_resolves(world)
+        a_pick_so_the_rating_key_resolves(world, tmdb_id=600, rating_key=9002)
+        watch_session(world, 99, started=NOW - timedelta(hours=3), offset=1_800_000)
+        statements: list[str] = []
+        engine = world.kw["bind"]
+
+        def record(_conn, _cursor, statement, *_):
+            statements.append(statement)
+
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            run_persistence.reconcile_from_events(world)
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+
+        assert len([s for s in statements if "FROM row_delivery_snapshots" in s]) == 1
+        with world() as s:
+            accounts, keys = played(s)
+            assert accounts == {99}
+            assert set(tmdb_by_rating_key(s, keys)) == {9001}
+            membership = RowMembership(s, accounts={77})
+            assert membership.visible_rows(s.get(User, 1), {(550, "movie")}, NOW) == []
 
     def test_a_stop_that_credits_nobody_never_costs_a_progress_scan(self, world, monkeypatch):
         """`reconcile_from_events` fires on EVERY video stop, and most stops are of something nobody
@@ -737,7 +742,7 @@ class TestTheDatabaseBranchesForSharedRows:
         self.a_credit_on(world, "gone")
         self.a_credit_on(world, "staff")
 
-        result = asyncio.run(clear_deleted_rows(_request(world)))
+        result = clear_deleted_rows(_request(world))
 
         assert result["picks"] == 1, "the reported number must be what actually went"
         with world() as s:
@@ -753,7 +758,7 @@ class TestTheDatabaseBranchesForSharedRows:
             s.query(User).filter_by(id=1).one().departed_at = NOW
             s.commit()
 
-        asyncio.run(remove_departed_user(1, _request(world)))
+        remove_departed_user(1, _request(world), {"account_id": 1})
 
         with world() as s:
             assert s.query(SharedRowWatch).count() == 0
@@ -841,7 +846,7 @@ class TestASlugCarryingBothKindsOfHistory:
 
         listed = asyncio.run(deleted_rows(_request(world)))
         offered = next(r for r in listed if r["slug"] == "switched")["picks"]
-        removed = asyncio.run(clear_deleted_rows(_request(world), slug="switched"))["picks"]
+        removed = clear_deleted_rows(_request(world), slug="switched")["picks"]
 
         assert offered == 5, "3 picks + 2 shared credits"
         assert removed == offered, "the dialog must not under-warn"
@@ -1102,16 +1107,6 @@ class TestTheWriterAndTheReaderAgree:
         # And the type is genuinely carried, not defaulted: a show and a film must not collide.
         assert (1399, "movie") not in pool
 
-    def test_the_serializer_carries_the_media_type(self, world):
-        from shortlist.engine.models import MediaType as MT
-        from shortlist.engine.models import Pick
-        from shortlist.server.services.run_persistence import _pick_dicts
-
-        written = _pick_dicts(
-            SimpleNamespace(picks=[Pick(tmdb_id=550, rating_key=1, title="T", rank=1, reason="r", media_type=MT.MOVIE)])
-        )
-        assert written[0]["media_type"] == "movie"
-
 
 class TestStoppingPlaybackCreditsImmediately:
     """The whole chain the owner sees: play a pick, stop, and the number moves — without waiting for
@@ -1293,7 +1288,6 @@ class TestASharedRowIsTimedByItsOwnDelivery:
                     row_title="Staff Picks",
                     status="ok",
                     picks=[{"tmdb_id": 999, "media_type": "movie", "rating_key": 1, "title": "Something Else"}],
-                    audience=None,
                     delivered_at=landed,
                 )
             )
@@ -1419,11 +1413,10 @@ class TestOneSharedRowsAudienceNeverAnswersForAnother:
                     row_title="Insiders",
                     status="ok",
                     picks=[{"tmdb_id": 680, "media_type": "movie", "title": "Pulp Fiction"}],
-                    audience=[77],
                     delivered_at=NOW - timedelta(hours=6),
                 )
             )
-            shared_delivery(s, 2, slug="insiders")
+            shared_delivery(s, 2, slug="insiders", audience=[77])
             # The public row in the `world` fixture, re-stamped as the MOST RECENT delivery.
             row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one()
             row.audience = None

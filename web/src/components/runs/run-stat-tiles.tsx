@@ -1,18 +1,10 @@
-import {
-  Clock,
-  Download,
-  Layers,
-  Sparkles,
-  Search,
-  Shuffle,
-  Users,
-} from "lucide-react";
+import { Clock, Download, Layers, Sparkles, Search, Shuffle, Users, Image as ImageIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 
 import { StatusCell, StatusRow, StatusStrip } from "@/components/status-strip";
 import { Badge } from "@/components/ui/badge";
-import { formatDuration, people, runElapsedMs, runStatusLabel } from "@/lib/format";
+import { failedSummary, formatDuration, people, runElapsedMs, runStatusLabel } from "@/lib/format";
 import { sourceLabel } from "@/lib/pick-provenance";
 import { nameList, runPrivacyVerdict } from "@/lib/run-privacy";
 import { builtRowSlugs } from "@/lib/run-rows";
@@ -113,12 +105,14 @@ export function RunStatTiles({ run, displayName }: { run: RunDetail; displayName
     .join(", ");
   const showTokens = tokens > 0;
   const showExa = exa > 0 || exaCacheHits > 0;
+  const postersMade = s.ai_posters_made ?? 0;
+  const postersFailed = s.ai_posters_failed ?? 0;
   // Only a warning or a failure earns a dot in place of the icon: a green dot on every healthy
   // run is a light nobody reads.
   const peopleTone =
     failed > 0
       ? "error"
-      : (skipped > 0 && sharedBuilt === 0) || run.status === "error"
+      : (skipped > 0 && sharedBuilt === 0) || (run.status === "error" && !s.shared_error)
         ? "warn"
         : undefined;
   return (
@@ -158,7 +152,8 @@ export function RunStatTiles({ run, displayName }: { run: RunDetail; displayName
                   : `${skipped} skipped`
                 : // Everyone can succeed while the RUN fails (a refused share filter belongs to no
                   // person), so a failed run says so here. A healthy one needs no words.
-                  run.status === "error"
+                  // A failed shared row is no person's failure; the Result cell names it.
+                  run.status === "error" && !s.shared_error
                   ? (s.users_ok ?? 0) > 0
                     ? "built, but not promoted"
                     : "nobody was built"
@@ -223,6 +218,16 @@ export function RunStatTiles({ run, displayName }: { run: RunDetail; displayName
             title={tokenTitle(tokens, s.llm_output_tokens, s.llm_tokens_by_step)}
           />
         )}
+        {(postersMade > 0 || postersFailed > 0) && (
+          <MetaFact
+            icon={ImageIcon}
+            label="AI posters"
+            value={postersMade.toLocaleString()}
+            hint={postersFailed > 0 ? `${postersFailed.toLocaleString()} failed` : undefined}
+            warn={postersFailed > 0}
+            title="Images the AI provider drew this run. A poster already drawn is reused and not counted."
+          />
+        )}
         {showExa && (
           <MetaFact
             icon={Search}
@@ -271,7 +276,7 @@ function MetaFact({
  * filter on `ok`/`error`) — it is an OK run whose privacy measurement flagged somebody.
  */
 function ResultCell({ run }: { run: RunDetail }) {
-  const failed = run.stats.users_error ?? 0;
+  const failed = failedSummary(run.stats);
   if (run.status === "ok") {
     const health = runHealth(run);
     const warned = health.warnings > 0;
@@ -288,7 +293,7 @@ function ResultCell({ run }: { run: RunDetail }) {
             "OK"
           )
         }
-        sub={failed > 0 ? `${people(failed)} failed` : undefined}
+        sub={failed || undefined}
       />
     );
   }
@@ -301,9 +306,7 @@ function ResultCell({ run }: { run: RunDetail }) {
         sub={
           run.promotion_blockers.length > 0
             ? "Nothing was promoted"
-            : failed > 0
-              ? `${people(failed)} failed`
-              : "Didn’t finish cleanly"
+            : failed || "Didn’t finish cleanly"
         }
       />
     );

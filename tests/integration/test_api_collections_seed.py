@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -12,8 +14,6 @@ from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.api_collections_context_support import build_rows, engine_config, retired_rows, row_spec
 from tests.integration.api_collections_support import POSTER_KEYS, _plex_jobs
-
-pytestmark = pytest.mark.integration
 
 
 class TestCollectionsSeed:
@@ -32,32 +32,42 @@ class TestCollectionsSeed:
                 True,
             )
 
-    def test_collection_reports_its_last_run(self, client: TestClient):
-        """The Rows UI links a row to its last run — last_run_id is the newest run that delivered it."""
-        from shortlist.server.db.models import PickRow, Run
+    @pytest.mark.parametrize("shared", [False, True])
+    def test_the_list_dates_a_rows_last_delivery_as_its_editor_does(self, client: TestClient, shared):
+        """A shared row writes no picks, so its date comes from its shared delivery records."""
+        from shortlist.server.db.models import PickRow, Run, RunSharedRow
 
+        delivered = datetime(2026, 9, 1, 3, 30, tzinfo=UTC)
         with client.app.state.sessions() as session:
-            uid = session.query(User).order_by(User.id).first().id
             run = Run(trigger="manual", status="ok")
             session.add(run)
             session.flush()
-            run_id = run.id
-            session.add(
-                PickRow(
-                    run_id=run_id,
-                    user_id=uid,
-                    tmdb_id=9,
-                    media_type="movie",
-                    rating_key=1,
-                    rank=1,
-                    collection_slug="picked",
-                    title="X",
+            if shared:
+                session.add(
+                    RunSharedRow(run_id=run.id, collection_slug="picked", status="ok", delivered_at=delivered, picks=[])
                 )
-            )
+            else:
+                uid = session.query(User).order_by(User.id).first().id
+                session.add(
+                    PickRow(
+                        run_id=run.id,
+                        user_id=uid,
+                        tmdb_id=9,
+                        media_type="movie",
+                        rating_key=1,
+                        rank=1,
+                        collection_slug="picked",
+                        title="X",
+                        created_at=delivered,
+                    )
+                )
             session.commit()
 
         picked = next(c for c in client.get("/api/collections").json() if c["slug"] == "picked")
-        assert picked["last_run_id"] == run_id
+        editor = client.get(f"/api/collections/{picked['id']}/effectiveness").json()
+
+        assert picked["last_delivered_at"] == "2026-09-01T03:30:00+00:00"
+        assert editor["last_delivered_at"] == picked["last_delivered_at"]
 
     def test_default_rows_serialized_name_is_the_global_template_not_the_stale_column(self, client: TestClient):
         """The Rows UI must show the ACTUAL default title (the global template it delivers), not the
@@ -392,10 +402,10 @@ class TestCollectionsSeed:
         [
             {"max_runtime": 0},
             {"max_runtime": 601},
-            {"min_year": 1869},
-            {"min_year": 2101},
-            {"max_year": 1869},
-            {"max_year": 2101},
+            {"min_year": 1849},
+            {"min_year": 2201},
+            {"max_year": 1849},
+            {"max_year": 2201},
             {"min_rating": -0.1},
             {"min_rating": 10.1},
         ],
@@ -404,13 +414,13 @@ class TestCollectionsSeed:
         assert client.post("/api/collections", json={"name": "X", **bad}).status_code == 422
 
     def test_a_limit_at_its_bounds_is_accepted(self, client: TestClient):
-        ok = {"max_runtime": 1, "min_year": 1870, "max_year": 2100, "min_rating": 0}
+        ok = {"max_runtime": 1, "min_year": 1850, "max_year": 2200, "min_rating": 0}
         assert client.post("/api/collections", json={"name": "Edge Row", **ok}).status_code == 201
 
-    def test_min_year_after_max_year_is_rejected_naming_both_fields(self, client: TestClient):
+    def test_min_year_after_max_year_is_rejected_in_plain_words(self, client: TestClient):
         response = client.post("/api/collections", json={"name": "X", "min_year": 2010, "max_year": 2000})
         assert response.status_code == 422
-        assert "min_year" in response.text and "max_year" in response.text
+        assert response.json()["detail"] == "The earliest year can't be later than the latest year."
 
     def test_patch_year_order_is_judged_against_the_stored_row(self, client: TestClient):
         cid = client.post("/api/collections", json={"name": "Years Row", "min_year": 1990, "max_year": 2000}).json()[
@@ -709,7 +719,7 @@ class TestCollectionsSeed:
         """The link between the two halves of issue #81: the API stores it and the engine receives it.
 
         Both ends are covered elsewhere — the API refuses bad anchors, and the engine places a row
-        after another row's block — but nothing proved the middle. `_parse_hub_anchors` reads `row`
+        after another row's block — but nothing proved the middle. `parse_hub_anchors` reads `row`
         BEFORE `anchor`, and a parse that dropped it would leave every save looking correct while the
         engine silently fell back to the library default.
         """
@@ -901,6 +911,13 @@ class TestCollectionsSeed:
         assert got["poster"]["mode"] == "upload" and got["poster"]["has_image"] is True
         image = client.get(f"/api/collections/{cid}/poster/image")
         assert image.status_code == 200 and image.headers["content-type"].startswith("image/") and image.content
+
+        # The image URL never changes, so the version is what tells a browser a replace happened.
+        first = got["poster"]["image_version"]
+        assert first
+        client.post(f"/api/collections/{cid}/poster/upload", files={"file": ("again.png", png, "image/png")})
+        again = next(c for c in client.get("/api/collections").json() if c["id"] == cid)
+        assert again["poster"]["image_version"] not in (None, first)
 
         # A non-image upload is rejected; Pillow is in the dev extras, so CI always can tell.
         bad = client.post(

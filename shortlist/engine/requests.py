@@ -43,12 +43,13 @@ from shortlist.engine.models import (
     RequestConfig,
     RequestOutcome,
     RequestReport,
+    RequestStatus,
     RequestWhy,
     SeerrTarget,
     TitleKey,
 )
 from shortlist.engine.request_alloc import allocate
-from shortlist.engine.request_holds import HOLD_REASON_PREFIX, hold_reason
+from shortlist.engine.request_holds import HOLD_REASON_PREFIX, held_detail, hold_reason
 from shortlist.engine.show_seasons import tmdb_request_seasons, tmdb_season_airing
 
 AcquisitionGuard = Callable[
@@ -131,7 +132,7 @@ DemandMap = dict[TitleKey, MissingTitle]
 RowDemand = dict[str, DemandMap]
 
 
-def wanted_count(row_demands: Iterable[DemandMap], handled: set[tuple[int, str]]) -> int:
+def wanted_count(row_demands: Iterable[DemandMap], handled: set[TitleKey]) -> int:
     """How many titles the owner is missing: distinct across rows, and net of the ones already handled.
 
     DISTINCT, not a sum over rows: a title two rows want is one title the owner does not have. The live
@@ -139,7 +140,7 @@ def wanted_count(row_demands: Iterable[DemandMap], handled: set[tuple[int, str]]
 
     Args:
         row_demands: Each row's demand map.
-        handled: ``(tmdb_id, str(media_type))`` of titles already requested or turned down.
+        handled: Titles already requested or turned down.
     """
     return len({key for demand in row_demands for key in demand if key not in handled})
 
@@ -240,14 +241,17 @@ QUEUE_REASON_PREFIXES = (
     "TMDB lists no seasons",
     "Nothing was sent",
     "the run was stopped",
-    "demand below",
+    "wanted by fewer than",
+    "rated below",
     "rating below",
+    "over your per-run limit",
+    # Reworded since, but still the opening of notes already stored in the database.
+    "demand below",
     "max_per_run",
 )
-# "rating below" above already covers the other-language reason ("rating below the bar for other
-# languages (8.5)") — it is a threshold note, not a failure, and must classify as one. Spelled out
-# here because the shared prefix is a coincidence of wording: reword either string independently and
-# the classifier silently starts calling a held title a failed request.
+# "rating below" covers the other-language reason ("rating below the bar for other languages (8.5)"), and
+# the notes stored before the rating reason was reworded. It is a threshold note, not a failure, and must
+# classify as one.
 
 
 # Sonarr's "how much of a show" modes that an Overseerr request, which takes only a season list, cannot express.
@@ -487,23 +491,13 @@ def _auto_eligible(
             # Named for the route: the Arrs call it an import-exclusion list and a *seerr calls it a
             # blocklist, and a reason line that names the wrong one sends the owner to the wrong app
             # to undo it. Both spellings are in QUEUE_REASON_PREFIXES.
-            #
-            # Written as a plain if/else with a literal in each arm, NOT a conditional expression:
-            # `test_every_queue_reason_the_gate_can_emit_classifies_as_a_threshold` walks this
-            # function's AST and refuses any reason it cannot read as a literal, precisely so a
-            # reason built by a lookup or a helper cannot slip past the classifier unchecked. Ruff's
-            # SIM108 asks for the ternary that test rejects, so it is silenced rather than obeyed —
-            # the linter is arguing about shape, the test is protecting a contract.
-            if cfg.target == "overseerr":  # noqa: SIM108 — see above; a ternary fails that test
-                reason = "on the blocklist"
-            else:
-                reason = "on an Arr exclusion list"
+            reason = "on the blocklist" if cfg.target == "overseerr" else "on an Arr exclusion list"
         elif hold := (holds or {}).get(m.key):
-            reason = f"held by your request filter: {hold}"
+            reason = held_detail(hold)
         elif m.demand < cfg.auto_min_demand:
-            reason = f"demand below auto_min_demand ({cfg.auto_min_demand})"
+            reason = f"wanted by fewer than {cfg.auto_min_demand} people, your minimum for automatic sending"
         elif m.rating < cfg.auto_min_rating:
-            reason = f"rating below auto_min_rating ({cfg.auto_min_rating})"
+            reason = f"rated below {cfg.auto_min_rating}, your minimum for automatic sending"
         elif cfg.language_mode == "prefer" and not is_preferred_language(cfg, m.language) and m.rating < other_bar:
             reason = f"rating below the bar for other languages ({other_bar})"
         else:
@@ -715,7 +709,7 @@ def _queue_overflow(
             m.detail = (
                 f"this row's own limit ({row_cap}), held for your approval"
                 if row_bound
-                else f"max_per_run ({base_cfg.max_per_run}) already filled"
+                else f"over your per-run limit of {base_cfg.max_per_run}"
             )
             blocked[m.detail] += 1
             report.queued.append(m)
@@ -904,7 +898,7 @@ class RequestBatch:
     clocks: dict[str, list[float]] = field(default_factory=dict)
 
 
-def _outcome(title: MissingTitle, status: str, detail: str, slug: str | None = None) -> RequestOutcome:
+def _outcome(title: MissingTitle, status: RequestStatus, detail: str, slug: str | None = None) -> RequestOutcome:
     """What happened to one title's send."""
     return RequestOutcome(
         tmdb_id=title.tmdb_id,
@@ -1077,8 +1071,8 @@ def _apply_arr_state(
     if sonarr and want_shows:
         show_present, show_present_tmdb = _fetch_or_empty(sonarr.library_ids, (set(), set()))
         show_excluded = _fetch_or_empty(sonarr.excluded_tvdb_ids, set())
-    arr_present: set[TitleKey] = {(MediaType.MOVIE, tid) for tid in movie_present}
-    arr_present |= {(MediaType.SHOW, tid) for tid in show_present_tmdb}
+    arr_present: set[TitleKey] = {TitleKey(tid, MediaType.MOVIE) for tid in movie_present}
+    arr_present |= {TitleKey(tid, MediaType.SHOW) for tid in show_present_tmdb}
 
     kept: list[MissingTitle] = []
     dropped = 0
@@ -1136,17 +1130,16 @@ def _apply_seerr_state(
         # a shape it cannot parse must not be the one thing in this function that fails the request
         # pass — the whole point here is that a reconcile problem costs a redundant request, never a
         # run.
-        blocked = seerr.blocklisted()
+        blocklisted = seerr.blocklisted()
     except SeerrError as e:
         logger.warning("Overseerr state fetch failed, skipping that check this run: {}", e)
         return pool, 0, set()
-    # The client spells the media type as `MediaType`'s own values, and no others.
-    known = {(MediaType(kind), tmdb_id) for kind, tmdb_id in state}
+    known = set(state)
     kept: list[MissingTitle] = []
     for m in pool:
         if m.key in known:
             continue
-        if m.key in blocked:
+        if m.key in blocklisted:
             m.excluded = True
         kept.append(m)
     return kept, len(pool) - len(kept), known
@@ -1176,11 +1169,14 @@ def _shows_without_tvdb(tmdb: TmdbClient, titles: list[MissingTitle]) -> set[Tit
     so that one still goes to the send, which retries the lookup and records the failure as a failure.
     The lookup is TMDB's cached external-ids payload, which `_enrich` has just read for the IMDb id.
     """
-    return {
-        m.key
-        for m in titles
-        if m.media_type is not MediaType.MOVIE and _tvdb_for_sonarr(m, tmdb)[1][0] == "skipped_no_tvdb"
-    }
+    unmapped: set[TitleKey] = set()
+    for m in titles:
+        if m.media_type is MediaType.MOVIE:
+            continue
+        found = _tvdb_for_sonarr(m, tmdb)
+        if isinstance(found, RequestOutcome) and found.status == "skipped_no_tvdb":
+            unmapped.add(m.key)
+    return unmapped
 
 
 def _resolve_tvdb(tmdb: TmdbClient, m: MissingTitle) -> int | None:
@@ -1281,8 +1277,8 @@ def _gate_by_source(
     return [title for title, _, _ in scored]
 
 
-def _tvdb_for_sonarr(title: MissingTitle, tmdb: TmdbClient) -> tuple[int | None, tuple[str, str]]:
-    """A show's TheTVDB id for Sonarr, or ``(None, (status, detail))`` saying why it cannot be sent.
+def _tvdb_for_sonarr(title: MissingTitle, tmdb: TmdbClient) -> int | RequestOutcome:
+    """A show's TheTVDB id for Sonarr, or the outcome saying why it cannot be sent.
 
     Both routes need this. The Arr route names the show to Sonarr by TVDB id itself; a *seerr is asked
     by TMDB id but hands the show to Sonarr by TVDB id, and Seerr 3.4.1 DELETES a request it cannot map
@@ -1292,7 +1288,7 @@ def _tvdb_for_sonarr(title: MissingTitle, tmdb: TmdbClient) -> tuple[int | None,
     Reuses the id if the reconcile or the auto-send bar already resolved it this run.
     """
     if title.tvdb_id is not None:
-        return title.tvdb_id, ("", "")
+        return title.tvdb_id
     try:
         title.tvdb_id = tmdb.tvdb_id(title.tmdb_id, title.media_type)
     except Exception as e:
@@ -1302,9 +1298,8 @@ def _tvdb_for_sonarr(title: MissingTitle, tmdb: TmdbClient) -> tuple[int | None,
         logger.warning("TVDB lookup for {!r} failed: {}", title.title, e)
         # Distinct from the skip below on purpose: THIS one is a lookup that failed (TMDB down, a
         # timeout), so retrying may well work. The skip is a settled fact about the data and never will.
-        return None, (
-            "skipped_not_sent",
-            "couldn't reach TMDB to look up this show's TheTVDB id. It may work next run",
+        return _outcome(
+            title, "skipped_not_sent", "couldn't reach TMDB to look up this show's TheTVDB id. It may work next run"
         )
     if title.tvdb_id is None:
         # Says what to DO, because nothing here can. Sonarr identifies shows by TheTVDB id and TMDB is
@@ -1314,11 +1309,12 @@ def _tvdb_for_sonarr(title: MissingTitle, tmdb: TmdbClient) -> tuple[int | None,
         #
         # A bare "no TheTVDB id" reads like a fault report, so the reason says whose data is missing
         # and the one thing that fixes it.
-        return None, (
+        return _outcome(
+            title,
             "skipped_no_tvdb",
             "TMDB has no TheTVDB id for this show, and Sonarr needs one. Add it in Sonarr yourself",
         )
-    return title.tvdb_id, ("", "")
+    return title.tvdb_id
 
 
 # Skips the inbox should still show. They are `skipped_*` rather than "error" because the request
@@ -1454,9 +1450,9 @@ def _request_one_seerr(
             title, "skipped_no_target", "Overseerr is the chosen request target but has no address or API key"
         )
     if title.media_type is not MediaType.MOVIE:
-        tvdb_id, blocked = _tvdb_for_sonarr(title, tmdb)
-        if tvdb_id is None:
-            return _outcome(title, *blocked)
+        found = _tvdb_for_sonarr(title, tmdb)
+        if isinstance(found, RequestOutcome):
+            return found
     seasons: list[int] | None = None
     if title.media_type is not MediaType.MOVIE:
         if monitor in _OVERSEERR_UNSUPPORTED_MODES:
@@ -1537,9 +1533,9 @@ def _request_one(
             return _outcome(
                 title, "skipped_no_target", "Sonarr not fully configured (check quality profile and root folder)"
             )
-        tvdb_id, blocked = _tvdb_for_sonarr(title, tmdb)
-        if tvdb_id is None:
-            return _outcome(title, *blocked)
+        tvdb_id = _tvdb_for_sonarr(title, tmdb)
+        if isinstance(tvdb_id, RequestOutcome):
+            return tvdb_id
         status, detail, slug = sonarr.add_series(
             tvdb_id,
             dry_run=dry_run,

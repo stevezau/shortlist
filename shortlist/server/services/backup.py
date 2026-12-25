@@ -31,6 +31,7 @@ from shortlist.server.assistant_auth.models import (
 from shortlist.server.auth import API_TOKEN_KEY
 from shortlist.server.db.models import Setting
 from shortlist.server.db.session import ALEMBIC_DIR, script_revisions
+from shortlist.server.settings_store import SSO_CONNECTION_KEY
 
 DEFAULT_MAX_BACKUPS = 10
 #: The largest `backup.max_keep` honoured, the same range the settings validator accepts.
@@ -200,7 +201,17 @@ def _saved_backup_limit(db_path: Path) -> int | None:
     except (sqlite3.Error, ValueError, TypeError) as e:
         logger.warning("could not read how many backups to keep ({}); keeping them all", type(e).__name__)
         return None
-    return keep if isinstance(keep, int) and 1 <= keep <= MAX_BACKUPS_CEILING else DEFAULT_MAX_BACKUPS
+    if keep is None:
+        return DEFAULT_MAX_BACKUPS
+    if type(keep) is int and 1 <= keep <= MAX_BACKUPS_CEILING:  # `type`: a stored true must not mean "keep 1"
+        return keep
+    logger.warning(
+        "backup.max_keep is {!r}, not a whole number from 1 to {}; keeping {} backups",
+        keep,
+        MAX_BACKUPS_CEILING,
+        DEFAULT_MAX_BACKUPS,
+    )
+    return DEFAULT_MAX_BACKUPS
 
 
 def _stat(path: Path) -> os.stat_result | None:
@@ -379,7 +390,7 @@ def restore_backup(config_dir: Path, backup_name: str) -> bool:
 
 
 #: Settings that let somebody sign in: the single sign-on account and the API token.
-_CREDENTIAL_SETTINGS = ("sso.connection", API_TOKEN_KEY, "api.token_created_at")
+_CREDENTIAL_SETTINGS = (SSO_CONNECTION_KEY, API_TOKEN_KEY, "api.token_created_at")
 #: Tables that let an assistant sign in, children before the grant they hang off: this connection does not
 #: cascade. Revoked token families are kept, and a registered OAuth client grants nothing on its own.
 _CREDENTIAL_TABLES = (

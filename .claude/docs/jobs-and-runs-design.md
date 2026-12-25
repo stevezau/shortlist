@@ -32,7 +32,8 @@ account's filter is written the moment it is seen; runs and jobs stay separate.
 - Rows are delivered unpromoted, filters are merged, then rows are promoted. A run killed part way leaves its new rows
   off every Home, but a person's first row can be seen in the Collections tab until an exclude for it lands.
 - On boot, an interrupted run is marked aborted and one `privacy.sync` is queued to write those excludes. A scheduled
-  run also gets one `resume` run, for only the people it never reached (`missed_by_restart`). The boot `privacy.sync`
+  run also gets one `resume` run, for only the people it never reached (`missed_by_restart`), unless the owner had
+  cancelled it; shared rows are not resumed. The boot `privacy.sync`
   runs to its end before the resume run starts; a failed pass stays queued and the run is resumed anyway. A resumed run is never
   resumed again, or a crash loop would re-curate the whole server each time.
 - `converge_phase` runs after promotion, over the Shortlist collections promotion did not reach. The owner has no share
@@ -79,7 +80,7 @@ The kinds below name the Plex pass a change owes. A change saved through the API
 | Per-person row's audience shrinks | `row.reconcile` for the people dropped |
 | Row's days or seasons change, and every midnight | `rows.visibility`, which merges filters, then hides or promotes |
 | Row switched between per-person and shared | `row.reconcile` and `privacy.sync` |
-| Row's media or libraries narrowed | `stranded_sections` finds the libraries it left; only those are swept. An unreadable Plex removes nothing |
+| Row's media or libraries narrowed | `stranded_sections` finds the libraries it left; only those are swept. An unreadable Plex removes nothing and queues `row.reconcile` with the scope the row left |
 | Row name template changed | Renamed in place, keyed on the previous template |
 | Person disabled | `user.cleanup` for each, then one `privacy.sync` |
 | Person paused / unpaused | `user.hide` / `user.restore` |
@@ -154,6 +155,12 @@ ledger's ratingKey (`delivered_key`); then `sole_row`, a count that is only safe
 - **Count muted rows too.** A muted row whose title cannot be rendered keeps its collection.
 - **Never remove by a title that cannot be rendered.** Muting one `{top_seed}` row deleted whichever row
   held that name. The guard is in `remove_row`, per library.
+- **Another row's collection is never a match**, even when it wears this row's title: `_deliver_one` leaves out the
+  keys the ledger and this run give the person's other rows. A row with no collection of its own is then skipped in
+  that library, because creating a second collection under the title would share its Plex tag.
+- **A ledger key never selects another row's name.** When the collection it points at wears a name only another of the
+  person's rows builds under, delivery does not retitle it (if that row records no collection there) and removal does
+  not delete it (`titles_only_others_build`).
 - **A key two rows claim is dropped**, and a key this run already delivered to is withheld, because Plex reuses
   ratingKeys.
 

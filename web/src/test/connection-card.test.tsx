@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,7 @@ import {
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import type { Settings } from "@/lib/types";
+import { testClient } from "@/test/render-app";
 
 const { putSettings, resetSettings, testConnection, getCuratorModels } = vi.hoisted(() => ({
   putSettings: vi.fn((values: Settings) => Promise.resolve(values)),
@@ -34,9 +35,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 });
 
 function renderCard(settings: Settings, fields: ConnectionField[]) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = testClient();
   render(
     <QueryClientProvider client={client}>
       <ConnectionCard
@@ -54,9 +53,7 @@ function renderCard(settings: Settings, fields: ConnectionField[]) {
 
 /** The AI curator card, whose "model" field drives the model dropdown fetch. */
 function renderCuratorCard(settings: Settings) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = testClient();
   return render(
     <QueryClientProvider client={client}>
       <ConnectionCard
@@ -141,7 +138,7 @@ describe("ConnectionCard", () => {
     // that stops you has to be the thing you see first — when you go to set it up. On the idle row
     // it read as a warning about a service nobody had even started on.
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={testClient()}>
         <ConnectionCard
           service="trakt"
           title="Trakt"
@@ -169,7 +166,7 @@ describe("ConnectionCard", () => {
 
   it("marks a connection Shortlist cannot run without as not set up, never Optional", async () => {
     render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={testClient()}>
         <ConnectionCard
           service="tmdb"
           title="TMDB"
@@ -442,7 +439,7 @@ const providerFields: ConnectionField[] = [
   { key: "curator.openai_base_url", label: "Server URL", kind: "text" },
 ];
 
-function providerCard(settings: Settings, service: "llm" | "exa" = "llm", client = new QueryClient()) {
+function providerCard(settings: Settings, service: "llm" | "exa" = "llm", client = testClient()) {
   return (
     <QueryClientProvider client={client}>
       <ConnectionCard
@@ -536,7 +533,7 @@ describe("testing after a save that changes the service", () => {
   beforeEach(() => testConnection.mockClear());
 
   it("tests the newly saved backend once the settings show it, never the old one again", async () => {
-    const client = new QueryClient();
+    const client = testClient();
     const view = render(providerCard(claudeWithKey, "llm", client));
     await waitFor(() => expect(testConnection).toHaveBeenCalledTimes(1));
 
@@ -567,12 +564,13 @@ describe("ConnectionCard when the service or the server fails", () => {
     putSettings.mockImplementation((values: Settings) => Promise.resolve(values));
   });
 
-  it("says the connection failed, and why in plain English, when the service does not answer", async () => {
-    testConnection.mockResolvedValue({ ok: false, message: "ConnectError: All connection attempts failed" });
+  it("says the connection failed, and why in the server's own words, when the service does not answer", async () => {
+    const message = "TMDB didn't answer. Check the connection and press Test.";
+    testConnection.mockResolvedValue({ ok: false, message });
     renderCard(saved, key);
 
     expect(await screen.findByText("Connection failed")).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t reach TMDB. Check the address and press Test.");
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
     expect(screen.queryByText("Connected")).not.toBeInTheDocument();
   });
 

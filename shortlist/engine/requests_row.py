@@ -24,9 +24,9 @@ from loguru import logger
 
 from shortlist.engine.clients.arr import ArrError, RadarrClient, SonarrClient, sanitize_tag
 from shortlist.engine.clients.http_retry import describe_error
-from shortlist.engine.clients.seerr import SeerrClient, SeerrError, int_or_none
+from shortlist.engine.clients.seerr import SEERR_MEDIA_TYPE, SeerrClient, SeerrError, int_or_none
 from shortlist.engine.ledger_rows import is_watched, ledger_picks, record_selection, section_lookup
-from shortlist.engine.models import MediaType, Pick, RequestSources, RowSpec, UserProfile
+from shortlist.engine.models import MediaType, Pick, RequestSources, RowSpec, TitleKey, UserProfile
 from shortlist.engine.timestamps import parse_iso_utc
 
 if TYPE_CHECKING:
@@ -41,9 +41,6 @@ _REQ_APPROVED, _REQ_COMPLETED = 2, 5
 _MEDIA_AVAILABLE = 5
 # Radarr/Sonarr lower-case a tag and turn spaces into dashes, so "Sarah Jones" is stored "sarah-jones".
 _TAG_CHARSET = re.compile(r"[^a-z0-9-]")
-#: Seerr's ``movie`` / ``tv``, both ways.
-SEERR_MEDIA_KIND = {MediaType.MOVIE: "movie", MediaType.SHOW: "tv"}
-SEERR_MEDIA_TYPE = {kind: media_type for media_type, kind in SEERR_MEDIA_KIND.items()}
 
 
 @dataclass(frozen=True)
@@ -312,7 +309,7 @@ def collect_requests(
                 _note_failure(ledger, "Overseerr's Radarr/Sonarr settings", e, SeerrError)
 
     # Overseerr's request list carries no title, so the names come from the libraries the Arrs just sent.
-    names: dict[tuple[MediaType, int], str] = {}
+    names: dict[TitleKey, str] = {}
     for kind, client, pending in arr_reads:
         try:
             tags, items = pending.result()
@@ -326,7 +323,9 @@ def collect_requests(
             _note_failure(ledger, client.app_name, e, ArrError)
             continue
         names.update(
-            ((kind, i["tmdbId"]), str(i["title"])) for i in items if isinstance(i.get("tmdbId"), int) and i.get("title")
+            (TitleKey(i["tmdbId"], kind), str(i["title"]))
+            for i in items
+            if isinstance(i.get("tmdbId"), int) and i.get("title")
         )
         ledger.problems.extend(problems + unmatched)
         ledger.tag_matches.extend(matches)
@@ -344,14 +343,14 @@ def collect_requests(
         if "overseerr" not in t.found_in
     ]
     if tag_only and seerr_client is not None:
-        media_dates: dict[tuple[str, int], dict] = {}
+        media_dates: dict[TitleKey, dict] = {}
         try:
             media_dates = seerr_client.media_dates()
         except Exception as e:
             _note_failure(ledger, "Overseerr media dates", e, SeerrError)
         for by_pattern, pattern in tag_only:
             t = by_pattern[pattern]
-            rec = media_dates.get((SEERR_MEDIA_KIND[t.media_type], t.tmdb_id))
+            rec = media_dates.get(TitleKey(t.tmdb_id, t.media_type))
             if not rec:
                 continue
             landed = parse_iso_utc(rec.get("lastSeasonChange")) if t.media_type is MediaType.SHOW else None
@@ -361,7 +360,7 @@ def collect_requests(
 
     ledger.titles = sorted(
         (
-            t if t.title else replace(t, title=names.get((t.media_type, t.tmdb_id), ""))
+            t if t.title else replace(t, title=names.get(TitleKey(t.tmdb_id, t.media_type), ""))
             for by_pattern in merged.values()
             for t in by_pattern.values()
         ),

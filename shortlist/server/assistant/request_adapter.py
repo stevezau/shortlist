@@ -10,38 +10,48 @@ from loguru import logger
 from pydantic import Field, model_validator
 from sqlalchemy import select, text
 
-from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests import request_titles_by_row
+from shortlist.server.assistant.changes import AccessRequirements, DomainPlan, DomainResult, EffectIntent, fingerprint
+from shortlist.server.assistant.contracts import StrictModel
+from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation, AssistantRequestDispatch
+from shortlist.server.assistant.policy import AuthGrantPolicy, ChangeError
+from shortlist.server.assistant.snapshots import settings_revision, table_snapshot
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.repository import StoredGrantIdentity, require_current_grant_in_session
-from shortlist.server.db.models import Collection, Job, RequestCandidate, Server
+from shortlist.server.db.models import Job, RequestCandidate
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.context_builder import ContextBuilder, row_request_overrides
+from shortlist.server.services.context_builder import ContextBuilder
+from shortlist.server.services.linked_server import linked_server
 from shortlist.server.services.request_actions import (
     MAX_ASSISTANT_REQUESTS,
     apply_request_action_in_session,
     build_request_send_payload,
     candidate_resources,
-    changed_by_action,
+    config_for_row,
     ensure_request_claims_available,
     finish_request_dispatch,
+    inbox_outcome,
     missing_title,
     normalize_candidate_ids,
     request_candidates_in_session,
+    request_configs_by_row,
     reserve_request_dispatches,
+    settle_unfinished_claims,
 )
 from shortlist.server.settings_store import SettingsStore
 
-from .changes import AccessRequirements, DomainPlan, DomainResult, EffectIntent, fingerprint
-from .contracts import StrictModel
-from .operation_models import AssistantChange, AssistantOperation, AssistantRequestDispatch
-from .policy import AuthGrantPolicy, ChangeError
-from .snapshots import settings_revision, table_snapshot
+#: What the plan shows as a title's "after" for each inbox outcome.
+_OUTCOME_TEXT = {
+    "pending": "pending",
+    "rejected": "rejected",
+    "hidden": "hidden from the send log (still recorded as sent)",
+    "deleted": "deleted (can be suggested again)",
+}
 
 
 class RequestIntent(StrictModel):
-    action: Literal["reject", "restore", "archive", "send"]
+    action: Literal["reject", "restore", "archive", "delete", "send"]
     candidate_ids: list[int] = Field(min_length=1, max_length=MAX_ASSISTANT_REQUESTS)
 
     @model_validator(mode="after")
@@ -80,7 +90,7 @@ class RequestAdapter:
             effects = (EffectIntent("assistant.request_send", payload, "request-send", max_attempts=1),)
             capabilities = (Capability.REQUESTS_SEND.value,)
             summary = {
-                "description": f"Send {payload['count']} explicit pending title(s) for acquisition.",
+                "description": f"Send {payload['count']} waiting title(s) to be requested.",
                 "configuration_diff": {},
                 "candidate_ids": list(body.candidate_ids),
                 "destinations": payload["destinations"],
@@ -101,17 +111,16 @@ class RequestAdapter:
             resources = candidate_resources(session, rows)
             effects = ()
             capabilities = (Capability.REQUESTS_MANAGE.value,)
-            changing = changed_by_action(body.action, rows)
-            description = f"{body.action.title()} {len(changing)} of the {len(rows)} request candidate(s) named."
-            if body.action == "archive":
-                description += (
-                    " Archiving hides a sent title and deletes a waiting or rejected one. A deleted title can be "
-                    "suggested again."
-                )
+            outcomes = {row.id: outcome for row in rows if (outcome := inbox_outcome(body.action, row)) is not None}
             summary = {
-                "description": description,
-                "configuration_diff": {str(row.id): {"before": row.status, "after": body.action} for row in changing},
+                "description": (f"{body.action.title()} {len(outcomes)} of the {len(rows)} named request(s)."),
+                "configuration_diff": {
+                    str(row.id): {"before": row.status, "after": _OUTCOME_TEXT[outcomes[row.id]]}
+                    for row in rows
+                    if row.id in outcomes
+                },
                 "candidate_ids": list(body.candidate_ids),
+                "unchanged_candidate_ids": [value for value in body.candidate_ids if value not in outcomes],
             }
         return DomainPlan(
             normalized_intent=body.model_dump(mode="json"),
@@ -161,7 +170,8 @@ def _authorized_operation(session, job_id: int) -> tuple[Job, AssistantOperation
     change = session.get(AssistantChange, operation.change_id) if operation else None
     if operation is None or change is None or change.kind != "requests":
         raise RuntimeError("Request dispatch has no saved request plan.")
-    owner = session.scalar(select(Server.owner_account_id).limit(1))
+    server = linked_server(session)
+    owner = server.owner_account_id if server else None
     if owner is None:
         raise PermissionError("The verified owner is no longer available.")
     identity = StoredGrantIdentity(
@@ -219,8 +229,7 @@ def _begin_dispatch(state, job_id: int, entry: dict, planned_settings: str):
             frozen = {key: value for key, value in entry.items() if key != "candidate_revision"}
             if current["entries"][0] != frozen:
                 raise ValueError("The approved request target or title changed.")
-            row = session.scalar(select(Collection).where(Collection.slug == entry.get("row_slug")))
-            effective = resolve_request_config(cfg, row_request_overrides(row)) if row is not None else cfg
+            effective = config_for_row(request_configs_by_row(session, cfg), entry.get("row_slug"))
             metadata_key = str(SettingsStore(session, state.secrets).get("tmdb.apikey") or "")
         except (PermissionError, ChangeError, ValueError):
             dispatch.status = "refused"
@@ -299,8 +308,22 @@ async def dispatch_assistant_requests(state, payload: dict, *, job_id: int) -> d
         return {"candidate_id": entry["candidate_id"], "status": status}
 
     outcomes = []
-    for entry in payload.get("entries", []):
-        outcomes.append(await send(entry))
+    try:
+        for entry in payload.get("entries", []):
+            outcomes.append(await send(entry))
+    except Exception:
+        # The job gets no second attempt, so the titles it never reached must not stay reserved. A cancellation
+        # (shutdown) is left out: the restart requeues the job, which then sends them.
+        with state.sessions() as session:
+            job = session.get(Job, job_id)
+            if job is not None and job.operation_id:
+                settle_unfinished_claims(
+                    session,
+                    AssistantRequestDispatch.operation_id == job.operation_id,
+                    detail="The send stopped before a final outcome was recorded.",
+                )
+                session.commit()
+        raise
     with state.sessions() as session:
         job = session.get(Job, job_id)
         operation = session.get(AssistantOperation, job.operation_id)

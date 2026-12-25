@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -47,6 +47,29 @@ def sync_users(client: TestClient, timeout_s: float = 30):
     return client.post("/api/users/sync")
 
 
+@pytest.fixture
+def answering_pms(monkeypatch) -> Callable[[str | None], list[tuple[str, str, bool]]]:
+    """Every PMS address answers as the given machine, or not at all when it is None.
+
+    Returns the list each read is recorded in, as (address, token, follow_redirects).
+    """
+
+    def answer(machine_id: str | None) -> list[tuple[str, str, bool]]:
+        asked: list[tuple[str, str, bool]] = []
+
+        class Pms:
+            def __init__(self, url: str, token: str, *, follow_redirects: bool = True, **_: object) -> None:
+                if machine_id is None:
+                    raise RuntimeError("no answer")
+                asked.append((url, token, follow_redirects))
+                self.machine_id = machine_id
+
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", Pms)
+        return asked
+
+    return answer
+
+
 @pytest.fixture(autouse=True)
 def _no_share_filter_waits(no_share_filter_waits) -> None:
     """Every run an integration test starts skips the share-filter waits (see tests/conftest.py)."""
@@ -82,7 +105,7 @@ OWNER_JSON = {
 
 @pytest.fixture
 def client(tmp_path: Path):
-    """The default `client` fixture (test_requests_api.py defines its own): a real app + TestClient,
+    """The default `client` fixture (requests_support.py adds queued titles to it): a real app + TestClient,
     a linked server (so owner checks are active), and two pre-seeded users (sarah, mike)."""
     app = app_for(tmp_path)
     with TestClient(app) as test_client:

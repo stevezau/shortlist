@@ -20,8 +20,7 @@ import respx
 from shortlist.engine.clients import arr as arr_mod
 from shortlist.engine.clients.arr import ArrError, RadarrClient, SonarrClient
 from shortlist.engine.models import SONARR_MONITOR_MODES, ArrTarget
-
-pytestmark = pytest.mark.integration
+from tests.log_support import captured_messages
 
 
 @pytest.fixture(autouse=True)
@@ -772,14 +771,9 @@ class TestArrQueuePaging:
         respx.get("http://radarr.test/api/v3/queue").mock(
             return_value=httpx.Response(200, json={"records": [{"movieId": 11}], "totalRecords": 500})
         )
-        lines: list[str] = []
-        from shortlist.engine.clients import arr as arr_mod
 
-        sink = arr_mod.logger.add(lines.append, level="WARNING", format="{message}")
-        try:
+        with captured_messages() as lines:
             status = RadarrClient(RADARR).status_by_tmdb()
-        finally:
-            arr_mod.logger.remove(sink)
 
         assert status[11] == "downloading"  # what WAS read is still used
         assert any("read only" in line and "500" in line for line in lines)
@@ -999,6 +993,31 @@ class TestStateReadsRefuseAMalformedAnswer:
         with pytest.raises(ArrError):
             RadarrClient(RADARR).add_movie(273481, dry_run=False, extra_tags={"req-sarah"})
         assert not tag_post.called and not movie_post.called
+
+
+class TestAFailureWithNoReplyIsMarkedUnreachable:
+    """The settings pages name the address for one of these, and pass any other message through."""
+
+    @respx.mock
+    def test_a_read_and_a_write_that_get_no_reply(self):
+        respx.get(url__startswith=RADARR.url).mock(side_effect=httpx.ConnectError("boom"))
+        with pytest.raises(ArrError) as read:
+            RadarrClient(RADARR).ping()
+        respx.post(f"{RADARR.url}/api/v3/tag").mock(side_effect=httpx.ReadTimeout("slow"))
+        respx.get(url__startswith=RADARR.url).mock(return_value=httpx.Response(200, json=[]))
+        with pytest.raises(ArrError) as write:
+            RadarrClient(RADARR)._resolve_tag("req-sarah")
+
+        assert read.value.unreachable and write.value.unreachable
+
+    @respx.mock
+    def test_a_refusal_is_not(self):
+        respx.get(url__startswith=RADARR.url).mock(return_value=httpx.Response(401))
+
+        with pytest.raises(ArrError) as refused:
+            RadarrClient(RADARR).ping()
+
+        assert not refused.value.unreachable
 
 
 class TestAServerAddressThatIsNotAUrl:

@@ -1,7 +1,5 @@
 """Run plans reject unbudgeted effects and pin explicit execution selectors."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
-
 from unittest.mock import MagicMock
 
 import pytest
@@ -9,7 +7,6 @@ import pytest
 from shortlist.server.assistant.changes import ChangeError
 from shortlist.server.assistant.run_adapter import RunAdapter, RunIntent
 from shortlist.server.db.models import Collection, Theme
-from tests.unit.assistant_fixtures import run_env  # noqa: F401
 
 
 def test_run_requires_explicit_nonempty_selectors():
@@ -325,6 +322,24 @@ def test_disabling_assistant_access_stops_queued_runs_before_execution(run_env, 
             assert run.status == "aborted"
 
 
+@pytest.mark.parametrize(("ended", "expected"), [("error", "partially_applied"), ("aborted", "cancelled")])
+def test_an_operation_keeps_how_its_run_ended_once_history_is_cleared(run_env, ended, expected):
+    from shortlist.server.db.models import Run
+    from shortlist.server.services.run_persistence import delete_runs
+
+    principal, service, receipt = _authorized_run(run_env)
+    with run_env.sessions() as session:
+        session.get(Run, receipt["result"]["run_id"]).status = ended
+        session.commit()
+        delete_runs(session, None)
+        session.commit()
+
+    view = service.get_operation(principal, receipt["operation_id"])
+
+    assert (view["status"], view["run_record"]) == (expected, "removed")
+    assert "_run_status" not in view["result"]
+
+
 @pytest.mark.parametrize(("call_status", "expected"), [(None, "completed"), ("external_started", "outcome_unknown")])
 def test_an_operation_whose_run_history_was_removed_is_judged_by_its_ledgers(run_env, call_status, expected):
     from shortlist.server.assistant.operation_models import AssistantRunCall
@@ -411,3 +426,29 @@ def test_cancelling_without_the_permission_says_so(run_env, monkeypatch):
 
     with pytest.raises(ToolError, match="missing_permission"):
         _cancel_through_the_tool(run_env, monkeypatch, lost_capability="jobs.cancel")
+
+
+def test_the_dispatch_job_says_what_it_did(run_env, monkeypatch):
+    """The Jobs page prints `detail`; without it the job's history shows a dash."""
+    import asyncio
+
+    from shortlist.server.db.models import Run
+
+    async def engine(*_args):
+        return None
+
+    monkeypatch.setattr(run_env.run_service, "_execute", engine)
+    _principal, _service, receipt = _authorized_run(run_env)
+    run_id = receipt["result"]["run_id"]
+
+    async def dispatch_twice():
+        first = await run_env.run_service.dispatch_queued_assistant_run(run_id)
+        with run_env.sessions() as session:
+            session.get(Run, run_id).status = "ok"
+            session.commit()
+        return first, await run_env.run_service.dispatch_queued_assistant_run(run_id)
+
+    started, finished = asyncio.run(dispatch_twice())
+
+    assert started["detail"] == f"Started run {run_id}"
+    assert finished["detail"] == f"Run {run_id} has already finished"

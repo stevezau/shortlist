@@ -87,8 +87,13 @@ export function formatSize(bytes: number): string {
 
 /** A duration in ms, or "—" when there isn't one yet — a run user who hasn't started has
  *  `duration_ms: null`, which must not render as the literal "nullms". */
-export function formatDuration(ms: number | null): string {
+export function formatDuration(ms: number | null, style: "short" | "words" = "short"): string {
   if (ms === null) return "—";
+  if (style === "words") {
+    // For a sentence: whole seconds under a minute, then whole minutes.
+    const wholeSeconds = Math.round(ms / 1000);
+    return wholeSeconds < 60 ? plural(wholeSeconds, "second") : plural(Math.round(ms / 60_000), "minute");
+  }
   // Each unit is chosen from the value rounded the way that unit shows it, so a part never reads 60.
   if (Math.round(ms) < 1000) return `${Math.round(ms)}ms`;
   const tenths = Math.round(ms / 100);
@@ -196,6 +201,19 @@ export function plural(count: number, noun: string, irregularPlural = `${noun}s`
 /** "1 person", "3 people". */
 export function people(count: number): string {
   return plural(count, "person", "people");
+}
+
+export function sharedRows(count: number): string {
+  return plural(count, "shared row");
+}
+
+/** Who and what failed in a run, e.g. "2 people and 1 shared row failed"; "" when nothing did. */
+export function failedSummary(stats: { users_error?: number; shared_error?: number }): string {
+  const parts = [
+    stats.users_error ? people(stats.users_error) : "",
+    stats.shared_error ? sharedRows(stats.shared_error) : "",
+  ].filter(Boolean);
+  return parts.length > 0 ? `${parts.join(" and ")} failed` : "";
 }
 
 /** "rows" → "Rows". */

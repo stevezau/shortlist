@@ -1,7 +1,7 @@
 """Full engine pipeline against the in-process fake PMS/plex.tv/TMDB.
 
 Real plexapi and real httpx over real (loopback) HTTP — the only stand-ins are the servers
-themselves (tests/fakes/fake_plex.py plus a tiny TMDB app below). No mocks on the engine side.
+themselves (tests/fakes/fake_plex.py and fake_tmdb.py). No mocks on the engine side.
 The per-user row hiding is asserted directly (each account's own Home shows only its own rows).
 
 Every roster built here filters out accounts with a parental restriction profile, because
@@ -20,8 +20,6 @@ from dataclasses import replace
 
 import httpx
 import pytest
-from fastapi import FastAPI
-from fastapi.responses import JSONResponse, Response
 
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import PlexTvClient
@@ -50,14 +48,14 @@ from tests.fakes.fake_plex import (
     make_fake_plex,
     make_fake_plextv,
     movie_title,
+    redirect_plextv,
     seed_state,
     show_title,
     tag_name,
 )
+from tests.fakes.fake_tmdb import make_fake_tmdb
 from tests.integration.engine_vs_fake_support import EngineConfig, clients, engine_ctx, roster
 from tests.uvicorn_thread import UvicornThread
-
-pytestmark = pytest.mark.integration
 
 _COLLECTION_KEY = re.compile(r"/library/collections/(\d+)")
 
@@ -69,58 +67,6 @@ def collection_id_from_hub(hub: dict) -> int | None:
     return int(match.group(1)) if match else None
 
 
-def _make_fake_tmdb(state: FakePlexState) -> FastAPI:
-    """Suggestions = the next 10 catalog titles after the seed — deterministic, always in-library.
-
-    Movie seeds suggest movies, TV seeds suggest shows — so a run produces picks of both types
-    and delivery has to get each into the right library.
-    """
-    app = FastAPI()
-    # How TV lookups fail, if they do. TMDB has two very different failure modes and they take
-    # different code paths: "empty" is a polite 200/404 that yields no candidates, while 429/500
-    # RAISE out of TmdbClient. A fake that can only express the polite one hides every bug that
-    # lives on the raised path — which is exactly what happened here.
-    app.state.tv_status = "ok"  # "ok" | "empty" | 429 | 500
-
-    def _suggest(items, tmdb_id: int, key: str) -> dict:
-        catalog = sorted(items.values(), key=lambda m: m.tmdb_id)
-        index = {item.tmdb_id: i for i, item in enumerate(catalog)}
-        base = index.get(tmdb_id, 0)
-        results = []
-        for offset in range(1, 11):
-            item = catalog[(base + offset) % len(catalog)]
-            results.append(
-                {
-                    "id": item.tmdb_id,
-                    key: item.title,
-                    "vote_average": item.audience_rating,
-                    "genre_ids": [1],
-                    ("release_date" if key == "title" else "first_air_date"): f"{item.year}-06-01",
-                }
-            )
-        return {"results": results}
-
-    @app.get("/genre/movie/list")
-    @app.get("/genre/tv/list")
-    def genres() -> dict:
-        return {"genres": [{"id": 1, "name": "Drama"}]}
-
-    @app.get("/movie/{tmdb_id}/{endpoint}")
-    def movie_suggestions(tmdb_id: int, endpoint: str) -> dict:
-        return _suggest(state.movies, tmdb_id, "title")
-
-    @app.get("/tv/{tmdb_id}/{endpoint}")
-    def tv_suggestions(tmdb_id: int, endpoint: str) -> Response:
-        status = app.state.tv_status
-        if status == "ok":
-            return JSONResponse(_suggest(state.shows, tmdb_id, "name"))
-        if status == "empty":
-            return JSONResponse({"results": []})
-        return JSONResponse({"status_message": "the api is unhappy"}, status_code=int(status))
-
-    return app
-
-
 @pytest.fixture(scope="module")
 def _fake_servers():
     """Three live fake servers for the whole module, with the engine's absolute URLs pointed at them.
@@ -129,7 +75,7 @@ def _fake_servers():
     three server start-ups and shutdowns per test.
     """
     state = seed_state()
-    tmdb_app = _make_fake_tmdb(state)
+    tmdb_app = make_fake_tmdb(state)
     servers = [
         UvicornThread(make_fake_plex(state)).start(),
         UvicornThread(make_fake_plextv(state)).start(),
@@ -137,7 +83,7 @@ def _fake_servers():
     ]
     pms, plextv, tmdb = servers
     patches = pytest.MonkeyPatch()
-    patches.setattr("shortlist.engine.clients.plextv.PLEXTV", plextv.url)
+    redirect_plextv(patches, plextv.url)
     patches.setattr("shortlist.engine.clients.tmdb.API", tmdb.url)
     yield state, pms.url, tmdb_app
     patches.undo()
@@ -155,7 +101,7 @@ def fakes(_fake_servers):
     return state, pms_url, tmdb_app
 
 
-def test_engine_run_end_to_end(fakes, tmp_path):
+def test_engine_run_end_to_end(fakes):
     state, pms_url, _tmdb_app = fakes
     plex, plextv = clients(state, pms_url)
     assert plex.machine_id == state.machine_id
@@ -163,7 +109,6 @@ def test_engine_run_end_to_end(fakes, tmp_path):
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(
             row_size=12,
             min_history=5,
@@ -197,7 +142,7 @@ def test_engine_run_end_to_end(fakes, tmp_path):
     by_slug = {u.slug: u for u in report.users}
     assert by_slug["sarah"].status == "ok"
     assert by_slug["mike"].status == "ok"
-    assert by_slug["jess"].status == "cold_start"  # no watch history seeded for the jess
+    assert by_slug["jess"].status == "cold_start"  # no watch history seeded for jess
 
     # Every user's rows, found by title-cased label. A user gets one collection per library they
     # have picks in — never one collection holding both types, which no share filter can hide.
@@ -272,7 +217,7 @@ def test_engine_run_end_to_end(fakes, tmp_path):
     jess_hub_ids = {collection_id_from_hub(h) for h in plex.user_hubs(jess_token)}
     assert set(owned["jess"].rating_keys) <= jess_hub_ids
     foreign = set(owned["sarah"].rating_keys) | set(owned["mike"].rating_keys)
-    assert not (foreign & jess_hub_ids), "another user's row is visible to the jess"
+    assert not (foreign & jess_hub_ids), "another user's row is visible to jess"
 
     # Second run is a steady-state no-op: same rows, zero filter writes, update path exercised
     # (sortUpdate + moveItem run against the existing collections instead of createCollection).
@@ -284,7 +229,7 @@ def test_engine_run_end_to_end(fakes, tmp_path):
         assert dict(state.users[account_id].filters) == filters, "a re-run rewrote a filter that was already right"
 
 
-def test_engine_run_deletes_a_genuine_unlabelled_orphan_end_to_end(fakes, tmp_path):
+def test_engine_run_deletes_a_genuine_unlabelled_orphan_end_to_end(fakes):
     """Plants a real interrupted-run orphan on the fake PMS and sweeps it through the REAL pipeline.
 
     The decision logic in `sweep_broken_rows` is well covered against MagicMocks, and
@@ -317,7 +262,6 @@ def test_engine_run_deletes_a_genuine_unlabelled_orphan_end_to_end(fakes, tmp_pa
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(
             row_size=12,
             min_history=5,
@@ -352,7 +296,7 @@ def _add_4k_movie_library(state: FakePlexState) -> FakeSection:
     return section
 
 
-def test_a_row_builds_in_every_movie_library_with_that_librarys_own_rating_keys(fakes, tmp_path):
+def test_a_row_builds_in_every_movie_library_with_that_librarys_own_rating_keys(fakes):
     """ "Movies" + "4K Movies": the very common layout that hid two live bugs.
 
     An unpinned row targets EVERY library of its type, so a user with movie picks gets a collection
@@ -374,7 +318,6 @@ def test_a_row_builds_in_every_movie_library_with_that_librarys_own_rating_keys(
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
     users = roster(plextv)
@@ -413,14 +356,14 @@ def test_a_row_builds_in_every_movie_library_with_that_librarys_own_rating_keys(
         )
         assert state.filterable(row)
 
-    # And the excludes hide every one of them from everyone else — through the jess's own eyes.
+    # And the excludes hide every one of them from everyone else — through jess's own eyes.
     for account_id in (202, 203):
         assert "Shortlist_sarah" in state.users[account_id].filters["filterMovies"]
         visible = {collection_id_from_hub(h) for h in plex.user_hubs(f"server-{account_id}")}
         assert not (set(owned["sarah"].rating_keys) & visible), f"account {account_id} sees sarah's row"
 
 
-def test_two_per_person_rows_share_one_label_and_are_both_hidden(fakes, tmp_path):
+def test_two_per_person_rows_share_one_label_and_are_both_hidden(fakes):
     """Multiple per-person rows: each is its own collection (told apart by title) but they all
     carry the user's single label, so one `label!=` exclude on everyone else hides the whole set —
     and every row is promoted and filterable. This is the core of the collections feature."""
@@ -430,7 +373,6 @@ def test_two_per_person_rows_share_one_label_and_are_both_hidden(fakes, tmp_path
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(
             row_size=12,
             min_history=5,
@@ -467,7 +409,7 @@ def test_two_per_person_rows_share_one_label_and_are_both_hidden(fakes, tmp_path
     assert "Shortlist_mike" in remote[201].filters["filterMovies"]
 
 
-def test_the_owners_own_row_is_built_from_their_history_and_hidden_from_everyone_else(fakes, tmp_path):
+def test_the_owners_own_row_is_built_from_their_history_and_hidden_from_everyone_else(fakes):
     """The server owner as a row-owning user (issue #1 — plex.tv's user list never returns them).
 
     Two things have to hold at once, and only one of them is about the owner's own account:
@@ -483,7 +425,6 @@ def test_the_owners_own_row_is_built_from_their_history_and_hidden_from_everyone
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
     owner = UserProfile(
@@ -530,7 +471,7 @@ def test_the_owners_own_row_is_built_from_their_history_and_hidden_from_everyone
     assert report.error is None
 
 
-def test_the_owners_history_is_never_confused_with_a_shared_users(fakes, tmp_path):
+def test_the_owners_history_is_never_confused_with_a_shared_users(fakes):
     """Each person's watched set is read AS them, so two people never get each other's picks.
 
     The owner reads with the admin token (they own the server, not shared to it), and their watched
@@ -566,19 +507,18 @@ def _shared_rows(plex: PlexClient, label: str) -> list:
     return [row for row in plex.owned_collections().values() if row.label.lower() == label.lower()]
 
 
-def _run(state, plex, plextv, tmp_path, rows) -> tuple:
+def _run(state, plex, plextv, rows) -> tuple:
     ctx = engine_ctx(
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12, rows=rows),
     )
     users = roster(plextv)
     return ctx, users, engine_run(ctx, users)
 
 
-def test_shared_row_is_public_built_from_aggregate_and_never_excluded(fakes, tmp_path):
+def test_shared_row_is_public_built_from_aggregate_and_never_excluded(fakes):
     """A shared 'popular on this server' row: one public collection built from aggregate history,
     promoted to everyone, excluded from NOBODY's share filter, and framed aggregately (never
     'because you watched'). The per-person rows keep their private label and excludes as before."""
@@ -589,7 +529,6 @@ def test_shared_row_is_public_built_from_aggregate_and_never_excluded(fakes, tmp
         state,
         plex,
         plextv,
-        tmp_path,
         [
             RowSpec(slug="picked", name_template="", size=12),
             RowSpec(slug="popular", name_template="Popular on this server", size=6, shared=True),
@@ -633,7 +572,7 @@ def test_shared_row_is_public_built_from_aggregate_and_never_excluded(fakes, tmp
     )
 
 
-def test_a_shared_rows_description_is_set_and_then_handed_back(fakes, tmp_path):
+def test_a_shared_rows_description_is_set_and_then_handed_back(fakes):
     """Issue #120 on the shared-row path, which has its own delivery call and its own persist.
 
     The ledger is keyed by the report's own slug — exactly what `_persist_shared_row_report` stores — so
@@ -652,7 +591,6 @@ def test_a_shared_rows_description_is_set_and_then_handed_back(fakes, tmp_path):
             state,
             plex,
             plextv,
-            tmp_path,
             EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12, rows=[row]),
             delivered_details=delivered_details,
         )
@@ -679,7 +617,7 @@ def test_a_shared_rows_description_is_set_and_then_handed_back(fakes, tmp_path):
     assert all((row.summary, row.summary_locked) == ("", False) for row in rows)
 
 
-def test_a_solo_watched_title_never_reaches_a_shared_row(fakes, tmp_path):
+def test_a_solo_watched_title_never_reaches_a_shared_row(fakes):
     """The aggregate-privacy floor: with no title watched by >= 2 distinct people, no shared row is
     written at all — so one person's viewing can never shape (or appear in) a public row. The
     seeded fixture has zero sarah/mike overlap, so min_watchers=2 (the enforced minimum) skips it."""
@@ -690,7 +628,6 @@ def test_a_solo_watched_title_never_reaches_a_shared_row(fakes, tmp_path):
         state,
         plex,
         plextv,
-        tmp_path,
         [RowSpec(slug="popular", name_template="Popular", size=6, shared=True, min_watchers=1)],
     )
     assert not _shared_rows(plex, "shortlist__shared_popular")
@@ -703,7 +640,7 @@ def test_a_solo_watched_title_never_reaches_a_shared_row(fakes, tmp_path):
     assert "2 or more of the 3 people" in skipped.reason
 
 
-def test_a_run_scoped_to_one_person_leaves_shared_rows_alone(fakes, tmp_path):
+def test_a_run_scoped_to_one_person_leaves_shared_rows_alone(fakes):
     """ "Run now" for one person hands the engine a SUBSET of the roster. A shared row must not be
     built from it — three selected people's overlap is not "popular on this server", and the row is
     published to everyone — and the engine must not judge the row against that subset either, or it
@@ -717,7 +654,6 @@ def test_a_run_scoped_to_one_person_leaves_shared_rows_alone(fakes, tmp_path):
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12, rows=[spec], users_scoped=True),
     )
 
@@ -729,7 +665,7 @@ def test_a_run_scoped_to_one_person_leaves_shared_rows_alone(fakes, tmp_path):
     assert not [u for u in report.users if u.slug == "shared_popular"]
 
 
-def test_a_shared_row_that_can_never_build_says_so_instead_of_just_skipping(fakes, tmp_path):
+def test_a_shared_row_that_can_never_build_says_so_instead_of_just_skipping(fakes):
     """The exact configuration from issue #3: one enabled user and a shared row. The 2-watcher floor
     is then arithmetically unreachable, so the row is skipped every single run — and the report has
     to say that it CAN'T work, not merely that it didn't.
@@ -743,7 +679,6 @@ def test_a_shared_row_that_can_never_build_says_so_instead_of_just_skipping(fake
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(
             row_size=12,
             min_history=5,
@@ -771,7 +706,7 @@ def test_a_shared_row_that_can_never_build_says_so_instead_of_just_skipping(fake
     assert "shared" in sarah.reason.lower()
 
 
-def test_shared_row_restricted_to_a_subset_is_hidden_from_the_rest(fakes, tmp_path):
+def test_shared_row_restricted_to_a_subset_is_hidden_from_the_rest(fakes):
     """A shared row with a chosen audience is hidden from everyone else — the same hide-from-
     outsiders machinery a private row uses, generalized to an arbitrary audience (Phase D)."""
     state, pms_url, _tmdb_app = fakes
@@ -781,7 +716,6 @@ def test_shared_row_restricted_to_a_subset_is_hidden_from_the_rest(fakes, tmp_pa
         state,
         plex,
         plextv,
-        tmp_path,
         [RowSpec(slug="staff", name_template="Staff Picks", size=6, shared=True, audience={201, 202})],
     )
     assert report.ok, [(u.username, u.error) for u in report.users]
@@ -795,7 +729,7 @@ def test_shared_row_restricted_to_a_subset_is_hidden_from_the_rest(fakes, tmp_pa
     assert "Shortlist__shared_staff" in remote[203].filters["filterTelevision"]
 
 
-def test_a_per_person_row_only_builds_for_its_audience(fakes, tmp_path):
+def test_a_per_person_row_only_builds_for_its_audience(fakes):
     """A per-person row restricted to a subset is built ONLY for those people; others get no such
     row (and privacy is untouched — it's just not created for them)."""
     state, pms_url, _tmdb_app = fakes
@@ -804,7 +738,6 @@ def test_a_per_person_row_only_builds_for_its_audience(fakes, tmp_path):
         state,
         plex,
         plextv,
-        tmp_path,
         [
             RowSpec(slug="picked", name_template="", size=12),
             RowSpec(slug="gems", name_template="Hidden Gems", size=8, audience={201}),  # sarah only
@@ -821,7 +754,7 @@ def test_a_per_person_row_only_builds_for_its_audience(fakes, tmp_path):
     assert "✨ TV Shows Picked for You" in mike_titles  # the everyone row is still his
 
 
-def test_a_run_heals_the_leaking_rows_a_previous_version_left_behind(fakes, tmp_path):
+def test_a_run_heals_the_leaking_rows_a_previous_version_left_behind(fakes):
     """The upgrade path, reproduced from the live failure (a large production server, 2026-07-12).
 
     The shipped version delivered every pick into the movie library regardless of type, so a TV
@@ -839,7 +772,6 @@ def test_a_run_heals_the_leaking_rows_a_previous_version_left_behind(fakes, tmp_
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
     users = roster(plextv)
@@ -873,7 +805,7 @@ def test_a_run_heals_the_leaking_rows_a_previous_version_left_behind(fakes, tmp_
         user.filters["filterMovies"] = f"label!={excludes}"
         user.filters["filterTelevision"] = f"label!={excludes}"
 
-    # Sanity: these really are leaks today — the jess sees both rows despite excluding both labels.
+    # Sanity: these really are leaks today — jess sees both rows despite excluding both labels.
     for collection in broken.values():
         assert not state.filterable(collection)
     before = {collection_id_from_hub(h) for h in plex.user_hubs("server-203")}
@@ -897,7 +829,7 @@ def test_a_run_heals_the_leaking_rows_a_previous_version_left_behind(fakes, tmp_
         assert not (foreign & visible), f"{slug} can still see another user's row"
 
 
-def test_a_bad_night_upstream_does_not_destroy_an_established_row(fakes, tmp_path):
+def test_a_bad_night_upstream_does_not_destroy_an_established_row(fakes):
     """One library going quiet must not delete the row in it.
 
     TMDB turns a 404 into an empty result rather than an error, so a single removed/unknown TV id
@@ -913,7 +845,6 @@ def test_a_bad_night_upstream_does_not_destroy_an_established_row(fakes, tmp_pat
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
         tmdb=tmdb,
     )
@@ -941,7 +872,7 @@ def test_a_bad_night_upstream_does_not_destroy_an_established_row(fakes, tmp_pat
         assert state.filterable(state.collections[key])
 
 
-def test_a_stranded_row_is_removed_even_from_a_user_who_produces_no_picks(fakes, tmp_path):
+def test_a_stranded_row_is_removed_even_from_a_user_who_produces_no_picks(fakes):
     """The user least likely to produce picks is the one most likely to be holding a leak.
 
     On the upgrade night, a TV-only watcher is exactly who has a show-collection stranded in the
@@ -956,7 +887,6 @@ def test_a_stranded_row_is_removed_even_from_a_user_who_produces_no_picks(fakes,
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
     mike = UserProfile(username="mike", plex_account_id=202, user_type=UserType.SHARED)
@@ -988,7 +918,7 @@ def test_a_stranded_row_is_removed_even_from_a_user_who_produces_no_picks(fakes,
     assert stranded.rating_key not in {collection_id_from_hub(h) for h in plex.user_hubs("server-201")}
 
 
-def test_a_cold_user_set_to_skip_loses_the_row_they_already_have(fakes, tmp_path):
+def test_a_cold_user_set_to_skip_loses_the_row_they_already_have(fakes):
     """Issue #66, against a real (fake) server: "skip" has to mean GONE, not "not refreshed".
 
     The dangerous case is not the new user with no row — it is the one who WAS warm. Their row was
@@ -1006,7 +936,6 @@ def test_a_cold_user_set_to_skip_loses_the_row_they_already_have(fakes, tmp_path
             state,
             plex,
             plextv,
-            tmp_path,
             EngineConfig(
                 row_size=12,
                 candidates_pre_rank=40,
@@ -1040,7 +969,7 @@ def test_a_cold_user_set_to_skip_loses_the_row_they_already_have(fakes, tmp_path
     assert sorted(cold.users[0].diff.deleted) == ["✨ Movies Picked for You", "✨ TV Shows Picked for You"]
 
 
-def test_a_cold_user_set_to_skip_still_gets_the_popular_row_from_a_row_that_wants_it(fakes, tmp_path):
+def test_a_cold_user_set_to_skip_still_gets_the_popular_row_from_a_row_that_wants_it(fakes):
     """Per-row beats global, on a real server: one row skips, its sibling still delivers popular
     titles. Global-only could not express this, which is half the point of the issue."""
     state, pms_url, _tmdb_app = fakes
@@ -1049,7 +978,6 @@ def test_a_cold_user_set_to_skip_still_gets_the_popular_row_from_a_row_that_want
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(
             row_size=6,
             min_history=999,  # everybody is cold
@@ -1077,7 +1005,7 @@ def test_a_cold_user_set_to_skip_still_gets_the_popular_row_from_a_row_that_want
     assert titles == {"🔥 Popular Right Now"}
 
 
-def test_a_stranded_row_is_removed_even_when_tmdb_errors_out(fakes, tmp_path):
+def test_a_stranded_row_is_removed_even_when_tmdb_errors_out(fakes):
     """The failure mode that actually happens: TMDB 429s, and the whole user RAISES.
 
     The polite outage (200 with no results) leaves the user with an empty pick list. A 429 or a
@@ -1092,7 +1020,6 @@ def test_a_stranded_row_is_removed_even_when_tmdb_errors_out(fakes, tmp_path):
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
     mike = UserProfile(username="mike", plex_account_id=202, user_type=UserType.SHARED)
@@ -1124,7 +1051,7 @@ def test_a_stranded_row_is_removed_even_when_tmdb_errors_out(fakes, tmp_path):
     assert stranded.rating_key not in {collection_id_from_hub(h) for h in plex.user_hubs("server-201")}
 
 
-def test_a_leaking_row_is_swept_even_when_its_owner_is_not_in_the_run(fakes, tmp_path):
+def test_a_leaking_row_is_swept_even_when_its_owner_is_not_in_the_run(fakes):
     """Whether a row can be hidden has nothing to do with whether its owner runs tonight.
 
     Disabling or pausing a user does not delete their collection — it only stops us rebuilding
@@ -1138,7 +1065,6 @@ def test_a_leaking_row_is_swept_even_when_its_owner_is_not_in_the_run(fakes, tmp
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
 
@@ -1168,7 +1094,7 @@ def test_a_leaking_row_is_swept_even_when_its_owner_is_not_in_the_run(fakes, tmp
     assert stranded.rating_key not in {collection_id_from_hub(h) for h in plex.user_hubs("server-201")}
 
 
-def test_the_sweep_runs_even_when_every_user_is_paused(fakes, tmp_path):
+def test_the_sweep_runs_even_when_every_user_is_paused(fakes):
     """`paused_all` makes the user list empty. A leak must still be cleaned up."""
     state, pms_url, _tmdb_app = fakes
     plex, plextv = clients(state, pms_url)
@@ -1176,7 +1102,6 @@ def test_the_sweep_runs_even_when_every_user_is_paused(fakes, tmp_path):
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(),
     )
     stranded = FakeCollection(
@@ -1197,7 +1122,7 @@ def test_the_sweep_runs_even_when_every_user_is_paused(fakes, tmp_path):
     assert stranded.rating_key not in state.collections
 
 
-def test_a_dry_run_reports_the_sweep_without_touching_the_server(fakes, tmp_path):
+def test_a_dry_run_reports_the_sweep_without_touching_the_server(fakes):
     """The preview an owner reads before authorising a destructive change must be exact — and
     must change nothing."""
     state, pms_url, _tmdb_app = fakes
@@ -1209,7 +1134,6 @@ def test_a_dry_run_reports_the_sweep_without_touching_the_server(fakes, tmp_path
             state,
             plex,
             plextv,
-            tmp_path,
             EngineConfig(
                 row_size=size,
                 min_history=5,
@@ -1248,7 +1172,7 @@ def test_a_dry_run_reports_the_sweep_without_touching_the_server(fakes, tmp_path
     assert {user.id: dict(user.filters) for user in state.users.values()} == filters_before
 
 
-def test_a_sweep_that_fails_part_way_aborts_the_run_and_still_audits_what_it_deleted(fakes, tmp_path):
+def test_a_sweep_that_fails_part_way_aborts_the_run_and_still_audits_what_it_deleted(fakes):
     """Fail closed, and never lose the record of a destructive write.
 
     The sweep deletes as it walks. If the PMS times out on the second of three deletions, the
@@ -1263,7 +1187,6 @@ def test_a_sweep_that_fails_part_way_aborts_the_run_and_still_audits_what_it_del
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5),
     )
     for rating_key, slug, section_id in ((99008, "mike", state.section_id), (99009, "sarah", state.section_id)):
@@ -1306,7 +1229,7 @@ def test_a_sweep_that_fails_part_way_aborts_the_run_and_still_audits_what_it_del
     assert {user.id: dict(user.filters) for user in state.users.values()} == filters_before
 
 
-def test_a_row_created_before_a_mid_delivery_failure_is_still_excluded_on_every_other_share(fakes, tmp_path):
+def test_a_row_created_before_a_mid_delivery_failure_is_still_excluded_on_every_other_share(fakes):
     """A half-finished delivery must never leave a row that nobody's filter hides.
 
     A user gets one row per library, so delivery can half-succeed: the movie row is created and
@@ -1322,7 +1245,6 @@ def test_a_row_created_before_a_mid_delivery_failure_is_still_excluded_on_every_
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
 
@@ -1358,7 +1280,7 @@ def test_a_row_created_before_a_mid_delivery_failure_is_still_excluded_on_every_
     assert not state.collections[sarah_rows[0]].promoted_shared_home
 
 
-def test_every_account_that_shares_the_server_gets_the_excludes_not_just_the_managed_ones(fakes, tmp_path):
+def test_every_account_that_shares_the_server_gets_the_excludes_not_just_the_managed_ones(fakes):
     """The leak that was live on a real server: 45 of its 48 accounts could see three other
     people's private rows.
 
@@ -1376,11 +1298,10 @@ def test_every_account_that_shares_the_server_gets_the_excludes_not_just_the_man
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
 
-    # Only sarah is processed. mike and the jess share the server but are not in this run.
+    # Only sarah is processed. mike and jess share the server but are not in this run.
     sarah = UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED)
     report = engine_run(ctx, [sarah])
 
@@ -1403,7 +1324,7 @@ def test_every_account_that_shares_the_server_gets_the_excludes_not_just_the_man
         assert not (set(sarah_rows) & visible), f"account {account_id} sees sarah's row on their Home"
 
 
-def test_a_user_who_is_no_longer_shared_with_does_not_block_everyone_elses_rows(fakes, tmp_path):
+def test_a_user_who_is_no_longer_shared_with_does_not_block_everyone_elses_rows(fakes):
     """A stale user row must not stop the whole server working.
 
     `POST /users/sync` never deletes users, so un-sharing the server with someone leaves a ghost
@@ -1416,7 +1337,6 @@ def test_a_user_who_is_no_longer_shared_with_does_not_block_everyone_elses_rows(
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
         known_slugs={201: "sarah", 999888: "ghost"},
     )
@@ -1433,7 +1353,7 @@ def test_a_user_who_is_no_longer_shared_with_does_not_block_everyone_elses_rows(
     )
 
 
-def test_a_user_who_renamed_themselves_is_not_hidden_from_their_own_row(fakes, tmp_path):
+def test_a_user_who_renamed_themselves_is_not_hidden_from_their_own_row(fakes):
     """Identity is the account id, not the name.
 
     Shortlist's slug — and therefore the label on a user's row — is fixed the first time it sees an
@@ -1448,7 +1368,6 @@ def test_a_user_who_renamed_themselves_is_not_hidden_from_their_own_row(fakes, t
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
         known_slugs={201: "sarah", 202: "mike"},
     )
@@ -1470,7 +1389,7 @@ def test_a_user_who_renamed_themselves_is_not_hidden_from_their_own_row(fakes, t
     assert set(mike_rows) <= visible, "a rename hid a user from their own row"
 
 
-def test_each_users_row_contains_only_their_own_picks(fakes, tmp_path):
+def test_each_users_row_contains_only_their_own_picks(fakes):
     """ "Picked for You" has to mean picked for YOU.
 
     A Plex collection is a TAG on items, keyed by TITLE within a library — not an independent bag.
@@ -1488,7 +1407,6 @@ def test_each_users_row_contains_only_their_own_picks(fakes, tmp_path):
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
         known_slugs={201: "sarah", 202: "mike", 203: "jess"},
     )
@@ -1510,7 +1428,7 @@ def test_each_users_row_contains_only_their_own_picks(fakes, tmp_path):
         )
 
 
-def test_migration_night_rebuilds_every_shared_row_in_one_run(fakes, tmp_path):
+def test_migration_night_rebuilds_every_shared_row_in_one_run(fakes):
     """Upgrade night on a server whose rows were all created before the marker existed.
 
     Every one of them shares a collection tag with every other row in its library, so each holds
@@ -1525,7 +1443,6 @@ def test_migration_night_rebuilds_every_shared_row_in_one_run(fakes, tmp_path):
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
         known_slugs={201: "sarah", 202: "mike", 203: "jess"},
     )
@@ -1574,7 +1491,7 @@ def test_migration_night_rebuilds_every_shared_row_in_one_run(fakes, tmp_path):
         assert got == expected, f"{user_report.slug}: {sorted(got - expected)} belong to someone else"
 
 
-def test_delivery_records_the_rating_key_of_the_collection_it_built(fakes, tmp_path):
+def test_delivery_records_the_rating_key_of_the_collection_it_built(fakes):
     """The delivery ledger's whole input, against a real PMS rather than a mock.
 
     Every on-demand reconcile has to answer "which object on the server is this row, for this person,
@@ -1589,7 +1506,6 @@ def test_delivery_records_the_rating_key_of_the_collection_it_built(fakes, tmp_p
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(
             row_size=12,
             min_history=5,
@@ -1619,7 +1535,7 @@ def test_delivery_records_the_rating_key_of_the_collection_it_built(fakes, tmp_p
     assert checked, "nothing was delivered, so there is no ledger input to check"
 
 
-def test_a_row_that_loses_most_of_its_titles_stays_the_same_plex_collection(fakes, tmp_path):
+def test_a_row_that_loses_most_of_its_titles_stays_the_same_plex_collection(fakes):
     """Issue #119, against the real request shapes: a big turnover used to delete the row and create a
     new one, and every tool that keys on a collection's ratingKey (agregarr's custom summary and sort
     title) lost its settings. The row must come out of the run as the SAME collection, holding the
@@ -1630,7 +1546,6 @@ def test_a_row_that_loses_most_of_its_titles_stays_the_same_plex_collection(fake
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
     sarah = UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED)
@@ -1654,13 +1569,12 @@ def test_a_row_that_loses_most_of_its_titles_stays_the_same_plex_collection(fake
     assert set(movie_row.item_keys) == set(delivered), "the row does not hold the titles it was given"
 
 
-def _renaming_ctx(state, pms_url, tmp_path, rows, ledger=None) -> EngineContext:
+def _renaming_ctx(state, pms_url, rows, ledger=None) -> EngineContext:
     plex, plextv = clients(state, pms_url)
     return engine_ctx(
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=8, min_history=5, candidates_pre_rank=40, max_seeds=12, rows=rows, rows_defined=True),
         delivered_keys=ledger or {},
     )
@@ -1680,7 +1594,7 @@ def _assert_breakdown_names_what_plex_holds(report: RunReport, state, account_id
             assert collection.title == entry["row_title"] + marker, "the run reports a name Plex does not have"
 
 
-def test_a_row_renamed_onto_a_deleted_collections_name_keeps_its_collection_and_gets_the_name(fakes, tmp_path):
+def test_a_row_renamed_onto_a_deleted_collections_name_keeps_its_collection_and_gets_the_name(fakes):
     """A real PMS keeps a deleted collection's name as a tag and refuses every rename onto it
     (pms_collection_title_tags.json). On a large production server that froze four `{top_seed}` rows on their old seed's
     name night after night, while the run reported the new one. The row must come out renamed, as the
@@ -1689,7 +1603,7 @@ def test_a_row_renamed_onto_a_deleted_collections_name_keeps_its_collection_and_
     sarah = UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED)
     marker = row_marker(sarah.plex_account_id)
     before = [RowSpec(slug="gems", name_template="Hidden Gems", size=8, media="movie")]
-    ctx = _renaming_ctx(state, pms_url, tmp_path, before)
+    ctx = _renaming_ctx(state, pms_url, before)
     assert engine_run(ctx, [sarah]).ok
     (row_key,) = _rows_of(state, sarah.plex_account_id, state.section_id)
     # A collection that once carried the new name, deleted the way the old rebuild deleted rows.
@@ -1700,7 +1614,7 @@ def test_a_row_renamed_onto_a_deleted_collections_name_keeps_its_collection_and_
 
     after = [RowSpec(slug="gems", name_template="Buried Treasure", size=8, media="movie")]
     ledger = {(sarah.slug, "gems", str(state.section_id)): row_key}
-    report = engine_run(_renaming_ctx(state, pms_url, tmp_path, after, ledger), [sarah])
+    report = engine_run(_renaming_ctx(state, pms_url, after, ledger), [sarah])
 
     assert report.ok
     assert state.collections[row_key].title == "Buried Treasure" + marker
@@ -1709,7 +1623,7 @@ def test_a_row_renamed_onto_a_deleted_collections_name_keeps_its_collection_and_
     _assert_breakdown_names_what_plex_holds(report, state, sarah.plex_account_id)
 
 
-def test_a_row_renamed_onto_its_twin_rows_name_in_another_library_is_rebuilt_under_that_name(fakes, tmp_path):
+def test_a_row_renamed_onto_its_twin_rows_name_in_another_library_is_rebuilt_under_that_name(fakes):
     """The one name Plex will not let a row take over by renaming: a LIVE collection of the same person
     in another library already has it (issue #121 lets two rows share a name across libraries). Only
     a create can use it, so the row is rebuilt once under the right name, and the twin is untouched."""
@@ -1720,7 +1634,7 @@ def test_a_row_renamed_onto_its_twin_rows_name_in_another_library_is_rebuilt_und
         RowSpec(slug="gems", name_template="Hidden Gems", size=8, media="movie"),
         RowSpec(slug="gems_tv", name_template="Buried Treasure", size=8, media="show"),
     ]
-    ctx = _renaming_ctx(state, pms_url, tmp_path, before)
+    ctx = _renaming_ctx(state, pms_url, before)
     assert engine_run(ctx, [sarah]).ok
     (movie_key,) = _rows_of(state, sarah.plex_account_id, state.section_id)
     (show_key,) = _rows_of(state, sarah.plex_account_id, state.show_section_id)
@@ -1731,7 +1645,7 @@ def test_a_row_renamed_onto_its_twin_rows_name_in_another_library_is_rebuilt_und
         (sarah.slug, "gems", str(state.section_id)): movie_key,
         (sarah.slug, "gems_tv", str(state.show_section_id)): show_key,
     }
-    report = engine_run(_renaming_ctx(state, pms_url, tmp_path, after, ledger), [sarah])
+    report = engine_run(_renaming_ctx(state, pms_url, after, ledger), [sarah])
 
     assert report.ok
     movie_rows = _rows_of(state, sarah.plex_account_id, state.section_id)
@@ -1745,7 +1659,7 @@ def test_a_row_renamed_onto_its_twin_rows_name_in_another_library_is_rebuilt_und
     _assert_breakdown_names_what_plex_holds(report, state, sarah.plex_account_id)
 
 
-def test_two_libraries_renamed_onto_one_name_in_one_run_never_use_the_helper(fakes, tmp_path):
+def test_two_libraries_renamed_onto_one_name_in_one_run_never_use_the_helper(fakes):
     """plexapi's `editTitle` leaves the object's title as it was, and
     the run's collection cache keeps that object. So after the Movies row took the new name, the TV row's
     refused rename looked the name up in the cache, saw the Movies row under its OLD title, found no holder
@@ -1758,7 +1672,7 @@ def test_two_libraries_renamed_onto_one_name_in_one_run_never_use_the_helper(fak
         RowSpec(slug="gems", name_template="Hidden Gems", size=8, media="movie"),
         RowSpec(slug="gems_tv", name_template="Buried Treasure", size=8, media="show"),
     ]
-    assert engine_run(_renaming_ctx(state, pms_url, tmp_path, before), [sarah]).ok
+    assert engine_run(_renaming_ctx(state, pms_url, before), [sarah]).ok
     (movie_key,) = _rows_of(state, sarah.plex_account_id, state.section_id)
     (show_key,) = _rows_of(state, sarah.plex_account_id, state.show_section_id)
 
@@ -1770,7 +1684,7 @@ def test_two_libraries_renamed_onto_one_name_in_one_run_never_use_the_helper(fak
         (sarah.slug, "gems", str(state.section_id)): movie_key,
         (sarah.slug, "gems_tv", str(state.show_section_id)): show_key,
     }
-    report = engine_run(_renaming_ctx(state, pms_url, tmp_path, after, ledger), [sarah])
+    report = engine_run(_renaming_ctx(state, pms_url, after, ledger), [sarah])
 
     assert report.ok
     movie_row = state.collections[movie_key]
@@ -1782,7 +1696,7 @@ def test_two_libraries_renamed_onto_one_name_in_one_run_never_use_the_helper(fak
     _assert_breakdown_names_what_plex_holds(report, state, sarah.plex_account_id)
 
 
-def test_a_rows_description_and_sort_title_reach_plex_and_clearing_them_hands_back_only_ours(fakes, tmp_path):
+def test_a_rows_description_and_sort_title_reach_plex_and_clearing_them_hands_back_only_ours(fakes):
     """Issue #120 through plexapi's real request shapes, with the fake following what a real PMS was
     measured doing (tests/fixtures/pms_collection_field_edits.json).
 
@@ -1806,7 +1720,6 @@ def test_a_rows_description_and_sort_title_reach_plex_and_clearing_them_hands_ba
             state,
             plex,
             plextv,
-            tmp_path,
             EngineConfig(
                 row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12, rows=[row], rows_defined=True
             ),
@@ -1845,7 +1758,7 @@ def test_a_rows_description_and_sort_title_reach_plex_and_clearing_them_hands_ba
     assert all(entry["title_sort_written"] is None for entry in second.users[0].breakdown)
 
 
-def test_a_new_row_is_already_hidden_from_library_browse_before_it_is_promoted(fakes, tmp_path, monkeypatch):
+def test_a_new_row_is_already_hidden_from_library_browse_before_it_is_promoted(fakes, monkeypatch):
     """Over the real request shapes: the early hide must actually land, not just be attempted. Every
     other test promotes, and promote() hides again, so a hide that silently failed would pass them all."""
     state, pms_url, _tmdb_app = fakes
@@ -1854,7 +1767,6 @@ def test_a_new_row_is_already_hidden_from_library_browse_before_it_is_promoted(f
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
     modes_at_promotion: dict[int, int] = {}
@@ -1872,7 +1784,7 @@ def test_a_new_row_is_already_hidden_from_library_browse_before_it_is_promoted(f
     assert set(modes_at_promotion.values()) == {0}, f"rows reached promotion still browsable: {modes_at_promotion}"
 
 
-def test_a_scoped_run_never_rebuilds_another_row_as_itself(fakes, tmp_path):
+def test_a_scoped_run_never_rebuilds_another_row_as_itself(fakes):
     """Rows have their own crons, so EVERY scheduled run is scoped to a subset — and delivery is
     allowed to treat a title mismatch as an in-place rename when a user has only one row.
 
@@ -1895,7 +1807,6 @@ def test_a_scoped_run_never_rebuilds_another_row_as_itself(fakes, tmp_path):
             state,
             plex,
             plextv,
-            tmp_path,
             EngineConfig(
                 row_size=8,
                 min_history=5,
@@ -1925,7 +1836,7 @@ def test_a_scoped_run_never_rebuilds_another_row_as_itself(fakes, tmp_path):
     assert len(after) > len(before), "row B should have built its own collection alongside row A's"
 
 
-def test_a_muted_unrenderable_row_is_not_taken_over_by_another_row(fakes, tmp_path):
+def test_a_muted_unrenderable_row_is_not_taken_over_by_another_row(fakes):
     """The other door into the same incident, and the one the first fix left open.
 
     A muted row is skipped for delivery, and `remove_row` can only remove one whose title is
@@ -1948,7 +1859,6 @@ def test_a_muted_unrenderable_row_is_not_taken_over_by_another_row(fakes, tmp_pa
             state,
             plex,
             plextv,
-            tmp_path,
             EngineConfig(
                 row_size=8,
                 min_history=5,
@@ -1977,7 +1887,7 @@ def test_a_muted_unrenderable_row_is_not_taken_over_by_another_row(fakes, tmp_pa
     assert len(after) > len(before), "'Hidden Gems' should have built its own collection"
 
 
-def test_a_multi_row_user_gets_a_rename_in_place_that_counting_could_never_do(fakes, tmp_path):
+def test_a_multi_row_user_gets_a_rename_in_place_that_counting_could_never_do(fakes):
     """The reason identity beats counting, rather than merely being safer than it.
 
     A row whose rendered title moves — a changed template, a renamed library, a nickname edit — must be
@@ -1996,7 +1906,6 @@ def test_a_multi_row_user_gets_a_rename_in_place_that_counting_could_never_do(fa
             state,
             plex,
             plextv,
-            tmp_path,
             EngineConfig(row_size=8, min_history=5, candidates_pre_rank=40, max_seeds=12, rows=rows, rows_defined=True),
             delivered_keys=delivered_keys or {},
         )
@@ -2032,7 +1941,7 @@ def test_a_multi_row_user_gets_a_rename_in_place_that_counting_could_never_do(fa
     assert not any(t.startswith("Hidden Gems") for t in now.values()), "a stale duplicate was left behind"
 
 
-def test_a_ledger_key_naming_another_row_cannot_hijack_it_mid_run(fakes, tmp_path):
+def test_a_ledger_key_naming_another_row_cannot_hijack_it_mid_run(fakes):
     """Identity matching trusts the ledger, so a key naming the WRONG live collection would retitle it
     and replace its membership — the takeover bug again, through the ledger this time.
 
@@ -2055,7 +1964,6 @@ def test_a_ledger_key_naming_another_row_cannot_hijack_it_mid_run(fakes, tmp_pat
             state,
             plex,
             plextv,
-            tmp_path,
             EngineConfig(
                 row_size=8, min_history=5, candidates_pre_rank=40, max_seeds=12, rows=these_rows, rows_defined=True
             ),
@@ -2087,7 +1995,7 @@ def test_a_ledger_key_naming_another_row_cannot_hijack_it_mid_run(fakes, tmp_pat
         assert now[key].startswith("✨"), f"gems hijacked picked's collection: now titled {now[key]!r}"
 
 
-def test_a_managed_user_with_a_parental_profile_is_left_out_of_the_filters(fakes, tmp_path):
+def test_a_managed_user_with_a_parental_profile_is_left_out_of_the_filters(fakes):
     """The full-stack cell for issue #20: the profile has to survive `/api/home/users` → `list_users()`
     → `sync_user_restrictions` and actually change the outcome.
 
@@ -2106,7 +2014,6 @@ def test_a_managed_user_with_a_parental_profile_is_left_out_of_the_filters(fakes
         state,
         plex,
         PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0),
-        tmp_path,
         EngineConfig(
             row_size=8,
             min_history=5,
@@ -2130,7 +2037,7 @@ def test_a_managed_user_with_a_parental_profile_is_left_out_of_the_filters(fakes
     assert not report.promotion_blockers
 
 
-def test_a_profiled_account_that_can_see_other_peoples_rows_is_measured_and_reported(fakes, tmp_path):
+def test_a_profiled_account_that_can_see_other_peoples_rows_is_measured_and_reported(fakes):
     """Issue #76 end to end: Plex refuses a hide-list for a profiled account, so the run has to look
     AS them and report what they can actually see.
 
@@ -2148,7 +2055,6 @@ def test_a_profiled_account_that_can_see_other_peoples_rows_is_measured_and_repo
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(
             row_size=8,
             min_history=5,
@@ -2171,14 +2077,14 @@ def test_a_profiled_account_that_can_see_other_peoples_rows_is_measured_and_repo
     # It looked — and that fact is recorded separately from the findings, so a run that never got
     # here cannot publish an empty result and clear a live alert.
     assert report.unhideable_measured is True
-    assert kid.username in report.unhideable_rows, "the profiled account's exposure was not reported"
-    assert report.unhideable_rows[kid.username], "reported the account but named no rows"
+    assert kid.id in report.unhideable_rows, "the profiled account's exposure was not reported"
+    assert report.unhideable_rows[kid.id]["found"], "reported the account but named no rows"
     # Not a blocker: one account nothing can hide must not stop everyone else being served.
     assert report.ok
     assert not report.promotion_blockers
 
 
-def test_a_run_that_never_reaches_the_privacy_phase_is_not_recorded_as_having_measured(fakes, tmp_path):
+def test_a_run_that_never_reaches_the_privacy_phase_is_not_recorded_as_having_measured(fakes):
     """The other half of the guard, at the level that actually sets it."""
     state, pms_url, _tmdb_app = fakes
     plex, plextv = clients(state, pms_url)
@@ -2186,7 +2092,6 @@ def test_a_run_that_never_reaches_the_privacy_phase_is_not_recorded_as_having_me
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(rows=[RowSpec(slug="picked", name_template="x", size=8)], rows_defined=True),
     )
     # Fail the PMS read the SWEEP makes, not the one `run()` makes before it — the sweep fails
@@ -2209,13 +2114,12 @@ def test_a_run_that_never_reaches_the_privacy_phase_is_not_recorded_as_having_me
     assert report.unhideable_measured is False
 
 
-def _rating_ctx(state, pms_url, tmp_path, *, dislike_threshold):
+def _rating_ctx(state, pms_url, *, dislike_threshold):
     plex, plextv = clients(state, pms_url)
     return engine_ctx(
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(
             row_size=12,
             min_history=5,
@@ -2246,10 +2150,10 @@ class TestPlexRatingsEndToEnd:
     DISLIKED = 103
     DISLIKED_TITLE = movie_title(3)
 
-    def test_a_title_sarah_rated_low_stops_seeding_her_row(self, fakes, tmp_path):
+    def test_a_title_sarah_rated_low_stops_seeding_her_row(self, fakes):
         state, pms_url, _ = fakes
         state.rate(201, self.DISLIKED, 2.0)  # sarah, one star
-        ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=2.0)
+        ctx, plextv = _rating_ctx(state, pms_url, dislike_threshold=2.0)
 
         report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
@@ -2259,27 +2163,27 @@ class TestPlexRatingsEndToEnd:
         assert self.DISLIKED_TITLE not in seeds
         assert movie_title(4) in seeds, "her other watches must still seed — this is not a blanket drop"
 
-    def test_the_same_title_still_seeds_when_the_feature_is_off(self, fakes, tmp_path):
+    def test_the_same_title_still_seeds_when_the_feature_is_off(self, fakes):
         """The control. Without it, a title missing from the seeds could be the fixture, the cap, or
         anything else — this pins the difference to the rating and nothing else."""
         state, pms_url, _ = fakes
         state.rate(201, self.DISLIKED, 2.0)
-        ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=None)
+        ctx, plextv = _rating_ctx(state, pms_url, dislike_threshold=None)
 
         report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
         assert self.DISLIKED_TITLE in _seed_titles(report, "sarah")
 
-    def test_a_rating_above_the_threshold_changes_nothing(self, fakes, tmp_path):
+    def test_a_rating_above_the_threshold_changes_nothing(self, fakes):
         state, pms_url, _ = fakes
         state.rate(201, self.DISLIKED, 10.0)  # five stars
-        ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=2.0)
+        ctx, plextv = _rating_ctx(state, pms_url, dislike_threshold=2.0)
 
         report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
         assert self.DISLIKED_TITLE in _seed_titles(report, "sarah")
 
-    def test_one_persons_rating_never_reaches_another_persons_row(self, fakes, tmp_path):
+    def test_one_persons_rating_never_reaches_another_persons_row(self, fakes):
         """The leak this feature could have caused. `userRating` is per-account on a real server, so
         mike rating a show badly must not remove it from sarah's seeds — and the only thing making
         that true is that each read uses that person's OWN share token."""
@@ -2287,7 +2191,7 @@ class TestPlexRatingsEndToEnd:
         both_watched = 301  # in sarah's watched set, and mike's once `_watch` adds it
         _watch(state, 202, both_watched)
         state.rate(202, both_watched, 2.0)  # mike hates it; sarah has not rated it
-        ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=2.0)
+        ctx, plextv = _rating_ctx(state, pms_url, dislike_threshold=2.0)
 
         report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
@@ -2297,23 +2201,23 @@ class TestPlexRatingsEndToEnd:
         sarah_watched = {show_title(n) for n in (1, 2, 3, 4)}
         assert sarah_watched <= _seed_titles(report, "sarah")
 
-    def test_a_tool_written_rating_is_ignored_over_the_real_wire(self, fakes, tmp_path):
+    def test_a_tool_written_rating_is_ignored_over_the_real_wire(self, fakes):
         """The Kometa case, end to end: a fractional value arrives on the XML exactly as it does on a
         real server, and must not act. Proves the guard survives the parse, not just in isolation."""
         state, pms_url, _ = fakes
         state.rate(201, self.DISLIKED, 1.6)
-        ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=2.0)
+        ctx, plextv = _rating_ctx(state, pms_url, dislike_threshold=2.0)
 
         report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
         assert self.DISLIKED_TITLE in _seed_titles(report, "sarah")
 
-    def test_the_run_trace_says_why_the_title_dropped_out(self, fakes, tmp_path):
+    def test_the_run_trace_says_why_the_title_dropped_out(self, fakes):
         """The owner-facing half. A seed silently absent is the hardest thing to explain about a run,
         so the trace has to name the reason."""
         state, pms_url, _ = fakes
         state.rate(201, self.DISLIKED, 2.0)
-        ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=2.0)
+        ctx, plextv = _rating_ctx(state, pms_url, dislike_threshold=2.0)
 
         report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
@@ -2325,12 +2229,12 @@ class TestPlexRatingsEndToEnd:
         kept = next(w for w in recent if w["title"] == movie_title(4))
         assert kept["rating"] is None and kept["rating_blocked"] is False
 
-    def test_the_trace_records_the_policy_the_run_actually_used(self, fakes, tmp_path):
+    def test_the_trace_records_the_policy_the_run_actually_used(self, fakes):
         """Not just which titles dropped — the settings behind the drop, so a run read weeks later
         explains itself without anyone inferring it from Settings as they read today."""
         state, pms_url, _ = fakes
         state.rate(201, self.DISLIKED, 2.0)
-        ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=2.0)
+        ctx, plextv = _rating_ctx(state, pms_url, dislike_threshold=2.0)
 
         report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
@@ -2344,7 +2248,7 @@ class TestPlexRatingsEndToEnd:
             "rated_human": 1,
         }
 
-    def test_the_trace_reports_a_tool_managed_account_rather_than_a_clean_run(self, fakes, tmp_path):
+    def test_the_trace_reports_a_tool_managed_account_rather_than_a_clean_run(self, fakes):
         """The silent no-op this summary exists for. Kometa-style fractional ratings mean NOTHING is
         dropped all run — outwardly identical to a healthy run, including the 1-star that would
         otherwise have acted. Without `trusted` on the trace, nobody could tell the two apart."""
@@ -2352,7 +2256,7 @@ class TestPlexRatingsEndToEnd:
         for movie_id in range(101, 107):  # sarah's watched movies, scored by a tool
             state.rate(201, movie_id, 7.3)
         state.rate(201, 107, 2.0)  # ...and one real 1-star among them
-        ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=2.0)
+        ctx, plextv = _rating_ctx(state, pms_url, dislike_threshold=2.0)
 
         report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
@@ -2363,11 +2267,11 @@ class TestPlexRatingsEndToEnd:
         assert ratings["rated"] == 7
         assert ratings["rated_human"] == 1, "only the real 1-star could have been typed by a person"
 
-    def test_the_trace_says_the_feature_was_off_rather_than_staying_silent(self, fakes, tmp_path):
+    def test_the_trace_says_the_feature_was_off_rather_than_staying_silent(self, fakes):
         """Third indistinguishable silence: off. Same low rating, same empty drop list, different cause."""
         state, pms_url, _ = fakes
         state.rate(201, self.DISLIKED, 2.0)
-        ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=None)
+        ctx, plextv = _rating_ctx(state, pms_url, dislike_threshold=None)
 
         report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
@@ -2387,11 +2291,11 @@ class TestPlexRatingsCannotReachSharedRows:
 
     SHARED_SHOW = 301  # sarah already watched it; `_watch` below gives it a second watcher
 
-    def test_a_low_rating_acts_on_her_own_row_and_not_on_the_shared_one(self, fakes, tmp_path):
+    def test_a_low_rating_acts_on_her_own_row_and_not_on_the_shared_one(self, fakes):
         state, pms_url, _ = fakes
         _watch(state, 202, self.SHARED_SHOW)  # mike too, clearing the 2-watcher floor
         state.rate(201, self.SHARED_SHOW, 2.0)  # ...and sarah rates it one star
-        ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=2.0)
+        ctx, plextv = _rating_ctx(state, pms_url, dislike_threshold=2.0)
         ctx.config.rows = [
             RowSpec(slug="picked", name_template="", size=12),
             RowSpec(slug="popular", name_template="Popular on this server", size=6, shared=True),
@@ -2420,7 +2324,7 @@ class TestTrustIsJudgedPerPersonNotPerRow:
     rates in another is the ordinary shape of this, not a corner case.
     """
 
-    def test_a_tv_only_row_inherits_the_accounts_verdict(self, fakes, tmp_path):
+    def test_a_tv_only_row_inherits_the_accounts_verdict(self, fakes):
         state, pms_url, _ = fakes
         # Tool-written values on her MOVIES (fractional — no person can enter these) …
         for offset, value in enumerate([7.9, 8.8, 6.2, 5.4, 9.1]):
@@ -2432,7 +2336,6 @@ class TestTrustIsJudgedPerPersonNotPerRow:
             state,
             plex,
             plextv,
-            tmp_path,
             EngineConfig(
                 row_size=12,
                 min_history=5,
@@ -2453,14 +2356,14 @@ class TestTrustIsJudgedPerPersonNotPerRow:
             "verdict rejects — the row and the person disagree about whose ratings are real"
         )
 
-    def test_the_trace_agrees_with_what_the_row_actually_did(self, fakes, tmp_path):
+    def test_the_trace_agrees_with_what_the_row_actually_did(self, fakes):
         """The trace reads the full history and the rows read slices, so a recomputed verdict could
         make the explanation contradict the run in either direction."""
         state, pms_url, _ = fakes
         for offset, value in enumerate([7.9, 8.8, 6.2, 5.4, 9.1]):
             state.rate(201, 101 + offset, value)
         state.rate(201, 301, 2.0)
-        ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=2.0)
+        ctx, plextv = _rating_ctx(state, pms_url, dislike_threshold=2.0)
 
         report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
@@ -2598,7 +2501,7 @@ class TestLabelReadsAgainstTheRealServerShape:
         assert "recommended" not in row and row["label"] == "Shortlist_mike"
 
 
-def test_an_account_left_alone_keeps_its_own_filter_and_everyone_else_still_hides_from_it(fakes, tmp_path):
+def test_an_account_left_alone_keeps_its_own_filter_and_everyone_else_still_hides_from_it(fakes):
     """ "Don't change this person's Plex sharing settings" (discussion #92), end to end.
 
     The reporter's shape: a managed account whose own "allow only" label list is what keeps Shortlist
@@ -2616,7 +2519,6 @@ def test_an_account_left_alone_keeps_its_own_filter_and_everyone_else_still_hide
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
 
@@ -2647,7 +2549,7 @@ def test_an_account_left_alone_keeps_its_own_filter_and_everyone_else_still_hide
     assert report.filter_writes[203]["fields"]["filterMovies"][1] == "label=Kids%20Safe"
 
 
-def test_leaving_an_account_alone_is_a_no_op_on_the_second_run(fakes, tmp_path):
+def test_leaving_an_account_alone_is_a_no_op_on_the_second_run(fakes):
     """Steady state writes nothing. Without this the nightly run would re-write the same filter for
     ever, and every run's audit would claim a change that never happened."""
     state, pms_url, _tmdb_app = fakes
@@ -2656,7 +2558,6 @@ def test_leaving_an_account_alone_is_a_no_op_on_the_second_run(fakes, tmp_path):
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
     state.users[203].filters["filterMovies"] = "label=Kids%20Safe|label!=Shortlist_sarah"
@@ -2670,7 +2571,7 @@ def test_leaving_an_account_alone_is_a_no_op_on_the_second_run(fakes, tmp_path):
     assert state.users[203].filters["filterMovies"] == "label=Kids%20Safe"
 
 
-def test_leaving_an_account_alone_does_not_make_that_persons_own_row_public(fakes, tmp_path):
+def test_leaving_an_account_alone_does_not_make_that_persons_own_row_public(fakes):
     """The leak direction, and the one that would be worst to get wrong.
 
     "Leave this account's sharing alone" is about what THEY can see. It must not touch what everyone
@@ -2685,7 +2586,6 @@ def test_leaving_an_account_alone_does_not_make_that_persons_own_row_public(fake
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
     # mike is left alone AND still gets a row of his own.
@@ -2714,7 +2614,7 @@ def test_leaving_an_account_alone_does_not_make_that_persons_own_row_public(fake
         assert not (mike_rows & visible), f"account {account_id} sees mike's row on their Home"
 
 
-def test_an_account_that_is_both_switched_off_and_left_alone_keeps_the_shared_row_hidden(fakes, tmp_path):
+def test_an_account_that_is_both_switched_off_and_left_alone_keeps_the_shared_row_hidden(fakes):
     """The fourth cell of the `enabled` / `manage_sharing` matrix — the only one where they interact.
 
     Switching someone off normally hides even the PUBLIC shared rows from them
@@ -2733,7 +2633,6 @@ def test_an_account_that_is_both_switched_off_and_left_alone_keeps_the_shared_ro
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
     # 203 is switched off in Shortlist AND left alone, and already carries both kinds of exclude.
@@ -2753,7 +2652,7 @@ def test_an_account_that_is_both_switched_off_and_left_alone_keeps_the_shared_ro
     assert "label=Kids" in after
 
 
-def test_a_filter_plex_stores_but_ignores_is_caught_and_reported(fakes, tmp_path, monkeypatch):
+def test_a_filter_plex_stores_but_ignores_is_caught_and_reported(fakes, monkeypatch):
     """Discussion #88's shape, which nothing could see before.
 
     Six Plex Home accounts, restriction profile None on every one, each seeing all six per-person
@@ -2773,7 +2672,6 @@ def test_a_filter_plex_stores_but_ignores_is_caught_and_reported(fakes, tmp_path
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
         token_for_user=lambda profile: f"server-{profile.plex_account_id}",
     )
@@ -2791,10 +2689,10 @@ def test_a_filter_plex_stores_but_ignores_is_caught_and_reported(fakes, tmp_path
 
     # Both account KINDS must be represented: the check samples one per type, and the managed
     # (Plex Home) arm is the exact shape #88 reported. Asserting only "something was reported" would
-    # stay green if the jess/managed path broke entirely.
-    assert sorted(report.filters_not_enforced) == ["jess", "sarah"]
+    # stay green if jess/managed path broke entirely.
+    assert sorted(f["username"] for f in report.filters_not_enforced.values()) == ["jess", "sarah"]
     assert report.filters_enforcement_measured is True, "a filter that is stored but ignored has to be reported"
-    exposed = next(iter(report.filters_not_enforced.values()))
+    exposed = next(iter(report.filters_not_enforced.values()))["found"]
     assert exposed, "the finding names the rows the account can actually see"
     # And it stays a REPORT: the removed write gate is not coming back, so the run still completes
     # and still promotes.
@@ -2802,20 +2700,19 @@ def test_a_filter_plex_stores_but_ignores_is_caught_and_reported(fakes, tmp_path
     assert not report.promotion_blockers
 
 
-def _privacy_ctx(state, pms_url, tmp_path):
+def _privacy_ctx(state, pms_url):
     plex, plextv = clients(state, pms_url)
     ctx = engine_ctx(
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
         token_for_user=lambda profile: f"server-{profile.plex_account_id}",
     )
     return ctx, plex
 
 
-def test_an_account_with_its_own_plex_restriction_still_sees_no_one_elses_row(fakes, tmp_path):
+def test_an_account_with_its_own_plex_restriction_still_sees_no_one_elses_row(fakes):
     """#116, end to end. The owner set ONE restriction on Sarah in Plex (a rating exclude). The old
     merge appended our excludes with `|`, which a real PMS reads as OR — she saw every row, the owner's
     rating exclude stopped applying, and every check said healthy because plex.tv stored it perfectly.
@@ -2823,7 +2720,7 @@ def test_an_account_with_its_own_plex_restriction_still_sees_no_one_elses_row(fa
     state, pms_url, _tmdb_app = fakes
     for fieldname in ("filterMovies", "filterTelevision"):
         state.users[201].filters[fieldname] = "contentRating!=R"
-    ctx, plex = _privacy_ctx(state, pms_url, tmp_path)
+    ctx, plex = _privacy_ctx(state, pms_url)
     sarah = UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED)
     mike = UserProfile(username="mike", plex_account_id=202, user_type=UserType.SHARED)
 
@@ -2836,12 +2733,12 @@ def test_an_account_with_its_own_plex_restriction_still_sees_no_one_elses_row(fa
     assert report.restrictions_restored == {}, "a first merge restores nothing — nothing was voided yet"
 
 
-def test_an_account_the_old_merge_broke_is_repaired_and_reported_once(fakes, tmp_path):
+def test_an_account_the_old_merge_broke_is_repaired_and_reported_once(fakes):
     """Every affected server holds this today, and the old merge never touched it again: nothing was
     MISSING from the filter, only unenforced. The repair moves our excludes to where Plex applies them,
     which also brings the owner's own restriction back — so the run says so, once."""
     state, pms_url, _tmdb_app = fakes
-    ctx, plex = _privacy_ctx(state, pms_url, tmp_path)
+    ctx, plex = _privacy_ctx(state, pms_url)
     sarah = UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED)
     mike = UserProfile(username="mike", plex_account_id=202, user_type=UserType.SHARED)
     engine_run(ctx, [sarah, mike])
@@ -2859,7 +2756,7 @@ def test_an_account_the_old_merge_broke_is_repaired_and_reported_once(fakes, tmp
     assert engine_run(ctx, [sarah, mike]).restrictions_restored == {}
 
 
-def test_a_server_that_enforces_its_filters_reports_nothing(fakes, tmp_path):
+def test_a_server_that_enforces_its_filters_reports_nothing(fakes):
     """The other half: on a healthy server this check must be silent, or it is noise that gets
     ignored on the one night it matters."""
     state, pms_url, _tmdb_app = fakes
@@ -2868,7 +2765,6 @@ def test_a_server_that_enforces_its_filters_reports_nothing(fakes, tmp_path):
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
         token_for_user=lambda profile: f"server-{profile.plex_account_id}",
     )
@@ -2882,7 +2778,7 @@ def test_a_server_that_enforces_its_filters_reports_nothing(fakes, tmp_path):
     assert report.filters_not_enforced == {}
 
 
-def test_a_run_leaves_a_scheduled_off_row_hidden_and_intact(fakes, tmp_path):
+def test_a_run_leaves_a_scheduled_off_row_hidden_and_intact(fakes):
     """A row on a day off must survive a full run: hidden, but not rebuilt and not deleted.
 
     This is the probe that shaped "When it appears" (issue #102). A row demoted BEHIND the engine's
@@ -2897,7 +2793,7 @@ def test_a_run_leaves_a_scheduled_off_row_hidden_and_intact(fakes, tmp_path):
     state, pms_url, _tmdb_app = fakes
     plex, plextv = clients(state, pms_url)
     rows = [RowSpec(slug="picked", name_template="Picked for You", size=8)]
-    ctx, users, report = _run(state, plex, plextv, tmp_path, rows)
+    ctx, users, report = _run(state, plex, plextv, rows)
     assert report.ok
 
     target = next(u for u in users if any(r.slug == u.slug and r.status == "ok" and r.picks for r in report.users))
@@ -2932,7 +2828,7 @@ def test_a_run_leaves_a_scheduled_off_row_hidden_and_intact(fakes, tmp_path):
         assert state.collections[key].item_keys == titles_before[key], "coming back must not rebuild it either"
 
 
-def test_a_scoped_run_does_not_resurrect_a_scheduled_off_seeded_row(fakes, tmp_path):
+def test_a_scoped_run_does_not_resurrect_a_scheduled_off_seeded_row(fakes):
     """The `{top_seed}` cell of "a run must not undo the midnight schedule" (issue #102).
 
     A `{top_seed}` title is different every run, so it cannot be re-rendered without picks — and a run
@@ -2949,7 +2845,7 @@ def test_a_scoped_run_does_not_resurrect_a_scheduled_off_seeded_row(fakes, tmp_p
         RowSpec(slug="picked", name_template="Picked for You", size=6),
         RowSpec(slug="seeded", name_template="Because you watched {top_seed}", size=6),
     ]
-    ctx, users, report = _run(state, plex, plextv, tmp_path, rows)
+    ctx, users, report = _run(state, plex, plextv, rows)
     assert report.ok
 
     target = next(u for u in users if any(r.slug == u.slug and r.status == "ok" and r.picks for r in report.users))
@@ -3045,13 +2941,12 @@ def test_two_labels_go_on_in_one_write_and_do_not_disturb_a_foreign_label(fakes)
             collection.delete()
 
 
-def _placement_ctx(state, pms_url, tmp_path, rows):
+def _placement_ctx(state, pms_url, rows):
     plex, plextv = clients(state, pms_url)
     ctx = engine_ctx(
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(
             row_size=12,
             min_history=5,
@@ -3066,7 +2961,7 @@ def _placement_ctx(state, pms_url, tmp_path, rows):
     return plex, ctx, users
 
 
-def test_the_default_placement_puts_our_rows_above_plex_own_hubs(fakes, tmp_path):
+def test_the_default_placement_puts_our_rows_above_plex_own_hubs(fakes):
     """The SHIPPED default (no placement set = top of the shelf), through the whole stack, on a shelf
     whose first hub is one of Plex's own.
 
@@ -3079,14 +2974,13 @@ def test_the_default_placement_puts_our_rows_above_plex_own_hubs(fakes, tmp_path
     plex, ctx, users = _placement_ctx(
         state,
         pms_url,
-        tmp_path,
         lambda _plex: [RowSpec(slug="picked", name_template="✨ {library_name} Picked for You", size=12)],
     )
 
     report = engine_run(ctx, users)
 
     assert not report.error, report.error
-    failures = [e for e in report.hub_orderings if e.get("placed") is False]
+    failures = [e for e in report.hub_orderings if not e.placed]
     assert not failures, f"the default placement must not fail against a built-in: {failures}"
     for section in plex.sections():
         titles = [getattr(h, "title", "") for h in section.managedHubs()]
@@ -3096,7 +2990,7 @@ def test_the_default_placement_puts_our_rows_above_plex_own_hubs(fakes, tmp_path
         assert max(ours) < titles.index("Recently Added"), f"our rows must sit ABOVE Plex's own hub, got {titles}"
 
 
-def test_a_row_renamed_in_place_does_not_make_the_next_pass_rebuild_the_shelf(fakes, tmp_path):
+def test_a_row_renamed_in_place_does_not_make_the_next_pass_rebuild_the_shelf(fakes):
     """A rename leaves the shelf as it was, and the ordering pass must see that.
 
     Plex's manage listing keeps the title a collection had when it was promoted, and the fake now does
@@ -3130,10 +3024,10 @@ def test_a_row_renamed_in_place_does_not_make_the_next_pass_rebuild_the_shelf(fa
 
         return build
 
-    plex, ctx, users = _placement_ctx(state, pms_url, tmp_path, rows("Hidden Gems {library_name}"))
+    plex, ctx, users = _placement_ctx(state, pms_url, rows("Hidden Gems {library_name}"))
     first = engine_run(ctx, users)
     assert not first.error, first.error
-    assert any(e.get("repositioned") for e in first.hub_orderings), "precondition: the first pass placed the rows"
+    assert any(e.repositioned for e in first.hub_orderings), "precondition: the first pass placed the rows"
 
     ledger = {}
     prefixes = (("Hidden Gems", "gems"), ("Classics", "classics"))
@@ -3145,7 +3039,7 @@ def test_a_row_renamed_in_place_does_not_make_the_next_pass_rebuild_the_shelf(fa
                 ledger[(user.slug, slug, str(section.key))] = c.ratingKey
     shelf_before = {s.key: [h.identifier for h in s.managedHubs()] for s in plex.sections()}
 
-    plex, ctx, users = _placement_ctx(state, pms_url, tmp_path, rows("Buried Treasure {library_name}"))
+    plex, ctx, users = _placement_ctx(state, pms_url, rows("Buried Treasure {library_name}"))
     ctx.delivered_keys = ledger
     second = engine_run(ctx, users)
 
@@ -3158,7 +3052,7 @@ def test_a_row_renamed_in_place_does_not_make_the_next_pass_rebuild_the_shelf(fa
     assert {s.key: [h.identifier for h in s.managedHubs()] for s in plex.sections()} == shelf_before
 
 
-def test_an_anchor_the_owner_switched_off_in_plex_is_reported_not_silently_skipped(fakes, tmp_path):
+def test_an_anchor_the_owner_switched_off_in_plex_is_reported_not_silently_skipped(fakes):
     """The other half: a row anchored to one of Plex's own hubs that the owner has switched OFF.
 
     It occupies no position a viewer can see, so there is nothing to sit beside — and it must be said
@@ -3168,7 +3062,6 @@ def test_an_anchor_the_owner_switched_off_in_plex_is_reported_not_silently_skipp
     plex, ctx, users = _placement_ctx(
         state,
         pms_url,
-        tmp_path,
         lambda p: [
             RowSpec(
                 slug="picked",
@@ -3182,15 +3075,15 @@ def test_an_anchor_the_owner_switched_off_in_plex_is_reported_not_silently_skipp
     report = engine_run(ctx, users)
 
     assert not report.error, report.error
-    refused = [e for e in report.hub_orderings if e.get("placed") is False]
+    refused = [e for e in report.hub_orderings if not e.placed]
     assert refused, f"anchoring to a switched-off built-in must be reported: {report.hub_orderings}"
-    assert all(e["reason"] == "anchor not found" for e in refused), refused
+    assert all(e.reason == "anchor not found" for e in refused), refused
     # And the shelf really carries Plex's own hubs, so this was not asserted against a shelf of ours.
     titles = [getattr(h, "title", "") for h in plex.sections()[0].managedHubs()]
     assert "Recently Added" in titles and "By Genre" in titles, titles
 
 
-def test_an_allow_list_account_gets_a_full_row_it_can_see_and_nobody_elses(fakes, tmp_path):
+def test_an_allow_list_account_gets_a_full_row_it_can_see_and_nobody_elses(fakes):
     """#115 end to end. sarah's owner restricted her to G-rated movies and TV-Y shows. Before, Shortlist
     picked from the whole library, so Plex hid most of her row — and her row itself, which carries no
     rating. Now her picks come only from what she can see, and her own row label joins her allow list,
@@ -3207,7 +3100,6 @@ def test_an_allow_list_account_gets_a_full_row_it_can_see_and_nobody_elses(fakes
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
         token_for_user=lambda profile: f"server-{profile.plex_account_id}",
     )
@@ -3238,7 +3130,7 @@ def test_an_allow_list_account_gets_a_full_row_it_can_see_and_nobody_elses(fakes
     assert dict(state.users[201].filters) == settled[201], "a second night rewrote her filter"
 
 
-def test_a_cold_start_allow_list_account_gets_only_titles_it_can_see(fakes, tmp_path):
+def test_a_cold_start_allow_list_account_gets_only_titles_it_can_see(fakes):
     """The cold path builds from the library's top-rated titles and returns before the warm path's checks.
     jess has no history, and her owner restricted her to G-rated movies and TV-Y shows."""
     state, pms_url, _tmdb_app = fakes
@@ -3253,7 +3145,6 @@ def test_a_cold_start_allow_list_account_gets_only_titles_it_can_see(fakes, tmp_
         state,
         plex,
         plextv,
-        tmp_path,
         EngineConfig(row_size=6, min_history=5, candidates_pre_rank=40, max_seeds=12, cold_start="popular"),
         token_for_user=lambda profile: f"server-{profile.plex_account_id}",
     )

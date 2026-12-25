@@ -7,11 +7,9 @@ from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import event
+from sqlalchemy import event, inspect
 
 from shortlist.server.db.models import Event, PickRow, Run, RunLogLine, RunSharedRow, RunUser, User
-
-pytestmark = pytest.mark.integration
 
 
 def _run(client: TestClient, *, dry_run: bool = False) -> tuple[int, int]:
@@ -174,6 +172,19 @@ class TestTraceFlags:
 
         selected = " ".join(statements).replace("json_remove(run_users.trace", "")
         assert "run_users.trace" not in selected
+
+    @pytest.mark.parametrize("model", [RunUser, RunSharedRow])
+    def test_loading_a_run_record_leaves_its_trace_unread_until_asked(self, client: TestClient, model):
+        """Every reader gets this, not only the routes that remember to ask for it."""
+        run_id, user_id = _run(client)
+        _add(client, RunUser(run_id=run_id, user_id=user_id, status="ok", trace={"seeds": []}))
+        _add(client, _shared(run_id, trace={"gathers": []}))
+
+        with client.app.state.sessions() as session:
+            record = session.query(model).filter_by(run_id=run_id).one()
+
+            assert "trace" in inspect(record).unloaded
+            assert record.trace  # still there for the trace views, read on first use
 
 
 class TestStoredPicks:

@@ -20,11 +20,9 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.clients.plex_pms import PlexClient, ShelfWriteError
 from tests.plex_doubles import placement, plex_client
 from tests.unit.plex_fakes import FakeColl
-
-_UNSET = "UNSET"  # sentinel: move() was never called on this hub
 
 
 class FakeHub:
@@ -46,7 +44,6 @@ class FakeHub:
         self.promotedToSharedHome = promoted
         self.promotedToOwnHome = False
         self.promotedToRecommended = False
-        self.moved_after = _UNSET
         self.moves = 0  # how many times we asked Plex to move THIS hub
         self.shelf = None
 
@@ -58,7 +55,6 @@ class FakeHub:
         return self
 
     def move(self, after=None):
-        self.moved_after = after
         self.moves += 1
         if self.shelf is not None:
             self.shelf.apply(self, after)
@@ -106,6 +102,26 @@ def _client(colls: list[FakeColl]) -> PlexClient:
     client = plex_client()
     client._section_collections = lambda section: colls
     return client
+
+
+def test_a_write_that_fails_after_a_move_reports_how_many_hubs_had_moved():
+    """The shelf is half-written at that point, and the audit has to say how far it got (rule 10)."""
+    first, second, foreign = FakeHub("Ours A", 11), FakeHub("Ours B", 12), FakeHub("Foreign", 99)
+    section = FakeSection([foreign, first, second])
+    applied = section.apply
+
+    def apply_once_then_fail(hub, after):
+        section.apply = lambda *a: (_ for _ in ()).throw(RuntimeError("plex 500"))
+        applied(hub, after)
+
+    section.apply = apply_once_then_fail
+    client = _client([FakeColl("Ours A", ["shortlist_sarah"], 11), FakeColl("Ours B", ["shortlist_mike"], 12)])
+
+    with pytest.raises(ShelfWriteError) as failed:
+        client.place_rows(section, sequence=[("top", ""), ("rows", {11, 12})], dry_run=False)
+
+    assert failed.value.repositioned == 1
+    assert str(failed.value.__cause__) == "plex 500"
 
 
 def test_the_guard_against_the_real_manage_endpoint_capture():
@@ -1070,10 +1086,10 @@ class TestRetryAudit:
         _apply_placement(ctx, report, SimpleNamespace(title="Movies", key=1), [("anchor", "New Series")])
 
         assert len(report.hub_orderings) == 2, report.hub_orderings
-        refused = next(e for e in report.hub_orderings if e.get("placed") is False)
-        assert refused["anchor"] == "New Series", "the owner must be told WHICH anchor was unusable"
-        wrote = next(e for e in report.hub_orderings if e.get("placed") is not False)
-        assert wrote["repositioned"] == 4, "and the writes must not vanish from the audit"
+        refused = next(e for e in report.hub_orderings if not e.placed)
+        assert refused.anchor == "New Series", "the owner must be told WHICH anchor was unusable"
+        wrote = next(e for e in report.hub_orderings if e.placed)
+        assert wrote.repositioned == 4, "and the writes must not vanish from the audit"
 
 
 class TestTopIsNotInheritedFromAnEarlierAnchor:
@@ -1347,7 +1363,7 @@ class TestOneBadAnchorDoesNotBlockTheLibrary:
 
         _apply_placement(ctx, report, SimpleNamespace(title="Movies", key=1), [("rows", {10})])
 
-        refused = [e for e in report.hub_orderings if e.get("placed") is False]
-        assert [e["anchor"] for e in refused] == ["By Genre", "Archive 2019"]
-        wrote = [e for e in report.hub_orderings if e.get("placed") is not False]
-        assert len(wrote) == 1 and wrote[0]["repositioned"] == 3, "the successful writes are still audited"
+        refused = [e for e in report.hub_orderings if not e.placed]
+        assert [e.anchor for e in refused] == ["By Genre", "Archive 2019"]
+        wrote = [e for e in report.hub_orderings if e.placed]
+        assert len(wrote) == 1 and wrote[0].repositioned == 3, "the successful writes are still audited"

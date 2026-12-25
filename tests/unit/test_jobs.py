@@ -19,9 +19,9 @@ from unittest.mock import MagicMock
 import pytest
 
 from shortlist.engine.delivery import row_marker
-from shortlist.engine.models import EngineConfig, RowSpec, RunReport
+from shortlist.engine.models import EngineConfig, RowSpec, RunReport, ShelfRecord
 from shortlist.server.db.models import Event, Job
-from shortlist.server.services import jobs
+from shortlist.server.services import jobs, run_persistence
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore
 from tests.plex_doubles import placement
@@ -615,7 +615,6 @@ class TestHandlers:
             # Assistant work requires its saved exact operation, target scopes and spend contract.
             "assistant.converge",
             "assistant.run",
-            "assistant.generate_theme",
             "assistant.request_send",
         ):
             assert targeted not in jobs.KINDS, targeted
@@ -701,7 +700,6 @@ class TestHandlers:
             "themes.rotate",
             # RunService owns the run's Plex lock; the other two never write Plex.
             "assistant.run",
-            "assistant.generate_theme",
             "assistant.request_send",
         }
         writers = {e.kind for e in jobs.CATALOG if e.writes_plex}
@@ -783,7 +781,7 @@ class TestRestoreAfterUnpause:
         )
         ctx = SimpleNamespace(plex=plex, config=config, write_lock=None, delivered_seasons={}, previous_recipes={})
 
-        def fake_engine_run(_ctx, users):
+        def fake_engine_run(_ctx, users, **_):
             merged.append(users)
             # Shaped like the REAL return. `pipeline.run` never raises on a privacy failure — it
             # reports one on the returned report — and this stub used to raise, which is the same
@@ -857,7 +855,7 @@ class TestRestoreAfterUnpause:
         merged: list = []
         self._add_user(app_sessions)
         state = self._state(app_sessions, promoted=promoted, merged=merged)
-        self._engine_run(lambda ctx, users: _report(promotion_blockers=["dave (plex account 300): plex.tv 503"]))
+        self._engine_run(lambda ctx, users, **_: _report(promotion_blockers=["dave (plex account 300): plex.tv 503"]))
 
         with pytest.raises(RuntimeError, match="dave"):
             jobs._HANDLERS["user.restore"](state, {"slug": "sarah"})
@@ -875,7 +873,7 @@ class TestRestoreAfterUnpause:
         seen: list[bool] = []
         state = self._state(app_sessions, promoted=[], merged=[])
 
-        def fake_run(ctx, users):
+        def fake_run(ctx, users, **_):
             seen.append(ctx.config.manage_shelf_order)
             return _report()
 
@@ -890,9 +888,11 @@ class TestRestoreAfterUnpause:
         the only place the owner is told an account's own Plex restriction applies again."""
         state = self._state(app_sessions, promoted=[], merged=[])
         self._engine_run(
-            lambda ctx, users: _report(
+            lambda ctx, users, **_: _report(
                 restrictions_restored={201: "sarah"},
-                unreadable_filters={"mike": "their Plex restriction uses the label 'Kids & Family'"},
+                unreadable_filters={
+                    3: {"username": "mike", "found": "their Plex restriction uses the label 'Kids & Family'"}
+                },
             )
         )
 
@@ -919,7 +919,7 @@ class TestRestoreAfterUnpause:
         self._add_user(app_sessions)
         state = self._state(app_sessions, promoted=[], merged=[])
 
-        def fake_run(ctx, users):
+        def fake_run(ctx, users, **_):
             seen.append(ctx.config.manage_shelf_order)
             return _report()
 
@@ -934,7 +934,7 @@ class TestRestoreAfterUnpause:
         named blocker — the account the owner actually has to go and fix."""
         state = self._state(app_sessions, promoted=[], merged=[])
         self._engine_run(
-            lambda ctx, users: _report(
+            lambda ctx, users, **_: _report(
                 error="could not verify filters: RuntimeError",
                 promotion_blockers=["kid (plex account 500): plex.tv 422"],
             )
@@ -951,7 +951,7 @@ class TestRestoreAfterUnpause:
         job `done` — "Share filters merged for every account" — and retired an owed HIDE from the
         durable queue. Nothing retried it, and the Jobs page said it had worked."""
         state = self._state(app_sessions, promoted=[], merged=[])
-        self._engine_run(lambda ctx, users: _report(error=PLEXTV_DOWN))
+        self._engine_run(lambda ctx, users, **_: _report(error=PLEXTV_DOWN))
 
         with pytest.raises(RuntimeError, match=re.escape("plex.tv 503")):
             jobs._HANDLERS["privacy.sync"](state, {"reason": "someone left a shared row"})
@@ -1237,7 +1237,7 @@ class TestSafeMode:
         monkeypatch.setattr(
             pipeline_mod,
             "run",
-            lambda ctx, users: _report(),
+            lambda ctx, users, **_: _report(),
         )
 
         result = jobs._HANDLERS["user.restore"](self._state(app_sessions, self._ctx(wrote=wrote)), {"slug": "sarah"})
@@ -1651,7 +1651,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         assert result["orphans"] == ["shortlist_ghost"]
         # Worded as a warning about the future, not a record of a deletion that happened.
         assert "1 orphaned collection(s) to remove" in result["detail"]
-        # "Press Check now and it tells you what it would change without touching anything" — the
+        # "Press Run and it tells you what it would change without touching anything" — the
         # shelf pass is inside that promise too, so it must be asked for as a DRY RUN and worded so.
         ctx = state.contexts[0]
         assert ctx.plex.place_rows.call_args.kwargs["dry_run"] is True
@@ -1707,7 +1707,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
 
         state.run_service.build_context = build
         written: list = []
-        monkeypatch.setattr(jobs, "write_audit", lambda st, scope, level, **kw: written.append((scope, kw)))
+        monkeypatch.setattr(run_persistence, "add_audit", lambda s, scope, level, **kw: written.append((scope, kw)))
 
         jobs._HANDLERS["sync.check"](state, {"confirmed": True})
 
@@ -1723,7 +1723,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         """
         self._converge_spy(monkeypatch)
         audits: list[tuple] = []
-        monkeypatch.setattr(jobs, "write_audit", lambda st, scope, level, **f: audits.append((scope, level, f)))
+        monkeypatch.setattr(run_persistence, "add_audit", lambda s, scope, level, **f: audits.append((scope, level, f)))
         state = self._state(sections=[MagicMock(type="movie", key="1", title="Movies")])
 
         jobs._HANDLERS["sync.check"](state, {"confirmed": True})
@@ -1737,7 +1737,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         """A shelf we asked for and did not get has to reach the operator, not just the log."""
         self._converge_spy(monkeypatch)
         audits: list[tuple] = []
-        monkeypatch.setattr(jobs, "write_audit", lambda st, scope, level, **f: audits.append((scope, level, f)))
+        monkeypatch.setattr(run_persistence, "add_audit", lambda s, scope, level, **f: audits.append((scope, level, f)))
         state = self._state(sections=[MagicMock(type="movie", key="1", title="Movies")])
 
         original = state.run_service.build_context
@@ -1765,7 +1765,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         """
         self._converge_spy(monkeypatch)
         audits: list[tuple] = []
-        monkeypatch.setattr(jobs, "write_audit", lambda st, scope, level, **f: audits.append((scope, level, f)))
+        monkeypatch.setattr(run_persistence, "add_audit", lambda s, scope, level, **f: audits.append((scope, level, f)))
         state = self._state(sections=[MagicMock(type="movie", key="1", title="Movies")])
         original = state.run_service.build_context
 
@@ -1774,7 +1774,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
             # The real shape: `place_rows` NAMES the anchors it refused, so the audit can report each
             # one on its own. It used to return for the whole library on the first bad anchor.
             ctx.plex.place_rows.return_value = placement(
-                anchor="Archive 2019",
+                anchor="top",
                 moved=[],
                 repositioned=0,
                 skipped=True,
@@ -1798,7 +1798,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
 
     def test_a_dry_run_never_files_an_unplaceable_row_as_a_warning(self, monkeypatch):
         """A dry run asked Plex for nothing, so it is a preview either way — the rule
-        `run_persistence._emit_hub_ordering_events` already states for `verified`.
+        `run_persistence.audit_hub_orderings` already states for `verified`.
 
         Driven through `_audit_hub_orderings` directly: `sync.check` without `confirmed` previews
         DELETES but still writes, so it is not a dry run and cannot exercise this branch.
@@ -1806,17 +1806,22 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         from types import SimpleNamespace
 
         audits: list[tuple] = []
-        monkeypatch.setattr(jobs, "write_audit", lambda st, scope, level, **f: audits.append((scope, level, f)))
+        monkeypatch.setattr(run_persistence, "add_audit", lambda s, scope, level, **f: audits.append((scope, level, f)))
         report = SimpleNamespace(
             hub_orderings=[
-                {"library": "Movies", "placed": False, "moved": [], "reason": "anchor not found"},
-                {"library": "TV", "moved": ["row"], "verified": False},
+                ShelfRecord("Movies", 0, placed=False, reason="anchor not found"),
+                ShelfRecord("TV", 1, moved=["row"], verified=False),
             ]
         )
 
-        jobs._audit_hub_orderings(None, report, dry_run=True)
+        jobs._audit_hub_orderings(SimpleNamespace(sessions=MagicMock()), report, dry_run=True, job="sync.check")
 
         assert [(a[0], a[1]) for a in audits] == [("shelf.unplaced", "info"), ("shelf.order", "info")]
+
+    def test_a_row_with_nothing_built_yet_is_not_reported_as_a_failed_placement(self):
+        report = SimpleNamespace(hub_orderings=[ShelfRecord("TV", 0, placed=False, nothing_built=True)] * 2)
+
+        assert jobs._shelf_detail(report, False) == "; no row built yet to place in TV"
 
     def test_the_unattended_nightly_pass_still_has_no_delete_authority(self, monkeypatch):
         """The scheduled pass sends neither flag. It must demote and report, never destroy — upgrading
@@ -1927,7 +1932,7 @@ class TestWatchReconcileTellsTheDashboard:
 
         result = jobs._HANDLERS["watch.reconcile"](state, {})
 
-        assert result == {"users_credited": 1}
+        assert result == {"users_credited": 1, "detail": "Credited 1 person"}
         assert published == [("sync.finished", {"kind": "credited", "ok": True, "count": 1})], (
             "its own kind — sent as 'watched' it made the Jobs page announce a sync that never ran"
         )
@@ -1947,7 +1952,7 @@ class TestWatchReconcileTellsTheDashboard:
         published.clear()
         second = jobs._HANDLERS["watch.reconcile"](state, {})
 
-        assert second == {"users_credited": 0}
+        assert second == {"users_credited": 0, "detail": "Nothing new to credit"}
         assert published == []
 
 
@@ -2035,7 +2040,7 @@ class TestScheduledRowVisibility:
             plex=plex, config=config, write_lock=None, delivered_seasons=delivered_seasons or {}, previous_recipes={}
         )
 
-        def fake_engine_run(_ctx, users):
+        def fake_engine_run(_ctx, users, **_):
             calls.append(("merge", users))
             return _report(error=PLEXTV_DOWN if merge_fails else None)
 
@@ -2595,7 +2600,7 @@ class TestAPrivacySyncSaysWhenItWasQuiet:
         report = RunReport(started_at=datetime.now(UTC))
         for name, value in report_fields.items():
             setattr(report, name, value)
-        monkeypatch.setattr(pipeline, "run", lambda ctx, users: report)
+        monkeypatch.setattr(pipeline, "run", lambda ctx, users, **_: report)
         ctx = SimpleNamespace(config=SimpleNamespace(dry_run=False, manage_shelf_order=True))
         state = SimpleNamespace(run_service=SimpleNamespace(build_context=lambda dry_run: ctx), sessions=app_sessions)
         return jobs._privacy_sync(state, payload)
@@ -2627,9 +2632,9 @@ class TestAPrivacySyncSaysWhenItWasQuiet:
             {"converged": ["sarah's row taken off your Home"]},
             {"left_alone_failures": {300: "mike: plex.tv refused the write"}},
             {"restrictions_restored": {201: "sarah"}},
-            {"unreadable_filters": {"sarah": "Movies: a&b"}},
-            {"filters_not_enforced": {"sarah": [5001]}},
-            {"unhideable_rows": {"kid": [5001]}},
+            {"unreadable_filters": {100: {"username": "sarah", "found": "Movies: a&b"}}},
+            {"filters_not_enforced": {100: {"username": "sarah", "found": [5001]}}},
+            {"unhideable_rows": {200: {"username": "kid", "found": [5001]}}},
         ],
         ids=[
             "caused by a change",
@@ -2666,20 +2671,32 @@ class TestAPrivacySyncSaysWhenItWasQuiet:
     def test_a_warning_the_last_pass_already_gave_is_not_news_again(self, monkeypatch, app_sessions):
         """A kid profile Plex will not take a hide-list for is reported by EVERY pass. Counting it as news each
         time would put all 48 passes a day in Recent on exactly the server that has one."""
-        first = self._run(monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={"kid": [5001]})
+        first = self._run(
+            monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={200: {"username": "kid", "found": [5001]}}
+        )
         self._previous_pass(app_sessions, first)
 
-        again = self._run(monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={"kid": [5001]})
+        again = self._run(
+            monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={200: {"username": "kid", "found": [5001]}}
+        )
 
         assert first["quiet"] is False
         assert again["quiet"] is True
 
     def test_a_warning_about_someone_new_is_news(self, monkeypatch, app_sessions):
         self._previous_pass(
-            app_sessions, self._run(monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={"kid": [5001]})
+            app_sessions,
+            self._run(
+                monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={200: {"username": "kid", "found": [5001]}}
+            ),
         )
 
-        later = self._run(monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={"kid": [5001], "teen": [5002]})
+        later = self._run(
+            monkeypatch,
+            app_sessions,
+            self.SCHEDULED,
+            unhideable_rows={200: {"username": "kid", "found": [5001]}, 201: {"username": "teen", "found": [5002]}},
+        )
 
         assert later["quiet"] is False
 
@@ -2709,7 +2726,9 @@ class TestAPrivacySyncSaysWhenItWasQuiet:
             session.add(Job(kind="privacy.sync", status="failed", payload={}, result={"standing": []}, finished_at=now))
             session.commit()
 
-        again = self._run(monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={"kid": [5001]})
+        again = self._run(
+            monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={200: {"username": "kid", "found": [5001]}}
+        )
 
         assert again["quiet"] is True
 
@@ -2735,7 +2754,7 @@ class TestRunlessPrivacyPassesAuditFilterWrites:
         import shortlist.engine.pipeline as pipeline_mod
         from shortlist.server.db.models import Collection, User
 
-        def fake_engine_run(ctx, users):
+        def fake_engine_run(ctx, users, **_):
             report = RunReport(started_at=datetime.now(UTC), dry_run=ctx.config.dry_run)
             report.filter_writes = filter_writes
             report.swept_rows = swept_rows or {}
@@ -2786,6 +2805,28 @@ class TestRunlessPrivacyPassesAuditFilterWrites:
             },
             "job": kind,
         }
+
+    @pytest.mark.parametrize("kind", list(KINDS))
+    def test_a_sweep_is_audited_when_the_pass_then_raises(self, app_sessions, monkeypatch, kind):
+        """The row is gone from Plex and the retry's sweep finds nothing, so this is the only chance to record it."""
+        import shortlist.engine.pipeline as pipeline_mod
+
+        state = self._state(app_sessions, monkeypatch, filter_writes={})
+
+        def sweep_then_fail(ctx, users, *, report):
+            report.dry_run = ctx.config.dry_run
+            report.swept_rows = {"mike": ["Picked for mike"]}
+            raise ConnectionError("plex went away")
+
+        monkeypatch.setattr(pipeline_mod, "run", sweep_then_fail)
+
+        with pytest.raises(ConnectionError):
+            jobs._HANDLERS[kind](state, self.KINDS[kind])
+
+        with app_sessions() as session:
+            [event] = session.query(Event).filter_by(scope="run.sweep")
+            assert event.message["job"] == kind
+            assert "Picked for mike" in str(event.message)
 
     @pytest.mark.parametrize("kind", list(KINDS))
     def test_each_filter_write_is_audited_with_its_diff(self, app_sessions, monkeypatch, kind):
@@ -2924,7 +2965,7 @@ class TestRunlessPrivacyPassesAuditTheirDemotions:
         )
         stub = pipeline_mod.run
 
-        def engine_run_that_demoted(ctx, users):
+        def engine_run_that_demoted(ctx, users, **_):
             report = stub(ctx, users)
             report.converge_demotions = [dict(entry) for entry in demoted]
             report.converged = sorted(entry["label"] for entry in demoted)

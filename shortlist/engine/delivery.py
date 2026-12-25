@@ -46,6 +46,7 @@ from shortlist.engine.models import (
 from shortlist.engine.placeholders import (
     fill_season,
     fill_theme,
+    names_a_person,
     names_a_seed,
     needs_a_run,
     season_renderings,
@@ -311,6 +312,7 @@ def _rebuild_under_name(
     dead = set(vanished)
     diff = CollectionDiff(
         added=[p.title for p in row.picks if p.rating_key not in dead],
+        added_keys=[p.rating_key for p in row.picks if p.rating_key not in dead],
         removed=list(removed or []),
         collection_title=row.display,
         created=True,
@@ -451,10 +453,13 @@ def season_poster(spec: RowSpec) -> PosterSpec | None:
     """The row's poster with its season filled into the text lines; None when the row has no poster."""
     if spec.poster is None or (spec.season is None and spec.theme is None):
         return spec.poster
+    # An Explore theme is written from one person's watching.
+    own_theme = any(spec.theme == theme for _slug, theme in spec.person_themes)
     return replace(
         spec.poster,
         title=fill_theme(fill_season(spec.poster.title, spec.season), spec.theme),
         subtitle=fill_theme(fill_season(spec.poster.subtitle, spec.season), spec.theme),
+        personal=own_theme and (uses_theme(spec.poster.title) or uses_theme(spec.poster.subtitle)),
     )
 
 
@@ -476,6 +481,83 @@ def render_poster_text(field_value: str, profile: UserProfile, picks: list[Pick]
 # Poster modes that produce an image from text (vs "upload", which carries its own bytes). Each is also
 # the name of the render engine the injected artist is asked for.
 _POSTER_TEXT_MODES = ("text", "ai")
+
+
+def _poster_request(poster: PosterSpec, profile: UserProfile, picks: list[Pick], library_name: str) -> dict:
+    """What the artist is asked to draw for one person's row in one library: `PosterArtist.render`'s arguments."""
+    request: dict = {
+        "title": render_poster_text(poster.title, profile, picks, library_name),
+        "subtitle": render_poster_text(poster.subtitle, profile, picks, library_name),
+        "style": poster.style,
+        "engine": poster.mode,
+    }
+    # Asked of the template: the filled text no longer says where a name or a title came from.
+    if request["engine"] == "ai" and (
+        poster.personal or names_a_person(poster.title) or names_a_person(poster.subtitle)
+    ):
+        request["personal"] = True
+    return request
+
+
+class _DrawnPosters:
+    """The posters one row's delivery uploads, drawn beforehand: `render` only looks one up."""
+
+    def __init__(self) -> None:
+        self.images: dict[tuple[str, str, str, str, bool], bytes | None] = {}
+
+    def render(self, *, title: str, subtitle: str, style: str, engine: str, personal: bool = False) -> bytes | None:
+        return self.images.get((title, subtitle, style, engine, personal))
+
+
+def draw_posters(
+    profile: UserProfile,
+    picks: list[Pick],
+    config: EngineConfig,
+    spec: RowSpec,
+    *,
+    sections: list,
+    section_index: dict[str, dict[int, int]],
+    section_picks: dict[str, list[Pick]],
+    artist: PosterArtist | None,
+) -> PosterArtist | None:
+    """Draw a row's posters before its Plex writes, and return the artist `deliver_rows` should be given.
+
+    Drawing can take minutes on an image model and delivery holds the run's one Plex write lock, so every
+    other row would wait on it, and so would the exclude that hides a person's first row. Takes the arguments
+    `deliver_rows` takes, so it asks for what each library's upload will. A poster that fails to draw leaves
+    that row with Plex's own artwork, and a dry run draws nothing.
+
+    Returns:
+        ``artist`` itself when there is nothing to draw, else one that only hands back what was drawn.
+    """
+    poster = season_poster(spec)
+    if artist is None or config.dry_run or poster is None or poster.mode not in _POSTER_TEXT_MODES:
+        return artist
+    drawn = _DrawnPosters()
+    template = resolve_row_template(spec, profile, config)
+    for section in target_sections(sections, spec):
+        own = _library_picks(section, section_picks, section_index)
+        library_name = getattr(section, "title", "") or ""
+        if not own or not render_row_name(
+            template, profile, seed_source(own, picks), library_name=library_name, fallback_name=spec.fallback_name
+        ):
+            continue  # delivery writes no row here
+        request = _poster_request(poster, profile, own, library_name)
+        key = (
+            request["title"],
+            request["subtitle"],
+            request["style"],
+            request["engine"],
+            request.get("personal", False),
+        )
+        if key in drawn.images:
+            continue
+        try:
+            drawn.images[key] = artist.render(**request)
+        except Exception as exc:  # cosmetic: a poster must never break delivery
+            # Only the exception TYPE, not its message: a provider auth error can carry a key fragment.
+            logger.warning("{}: couldn't draw the poster ({})", profile.username, type(exc).__name__)
+    return drawn
 
 
 def apply_poster(
@@ -508,12 +590,7 @@ def apply_poster(
             if artist is None:
                 logger.debug("{}: no poster artist available — skipping poster in '{}'", profile.username, library_name)
                 return
-            image = artist.render(
-                title=render_poster_text(poster.title, profile, picks, library_name),
-                subtitle=render_poster_text(poster.subtitle, profile, picks, library_name),
-                style=poster.style,
-                engine=poster.mode,
-            )
+            image = artist.render(**_poster_request(poster, profile, picks, library_name))
         else:
             return
         if not image:
@@ -766,6 +843,20 @@ def titles_other_rows_build(
     return claimed
 
 
+def titles_only_others_build(
+    sections: list, profile: UserProfile, config: EngineConfig, rows: list[RowSpec], spec: RowSpec
+) -> set[tuple[str, str]]:
+    """`titles_other_rows_build`, less the names ``spec`` builds under itself.
+
+    A collection wearing one of these is some other row's by name, so a ledger key of ``spec``'s that points at it
+    is not believed: ratingKeys are rowids that Plex reuses.
+    """
+    claimed = titles_other_rows_build(sections, profile, config, rows, spec.slug)
+    if not claimed:
+        return claimed  # nothing to take names from, so ``spec``'s own are not rendered
+    return claimed - titles_other_rows_build(sections, profile, config, [spec], slug="")
+
+
 @dataclass
 class RowDeliveryRetry:
     """Evidence owned by one person's single row-retry chain, never reused by another delivery."""
@@ -814,6 +905,7 @@ def deliver_rows(
     sole_row: bool = True,
     delivered_keys: dict[str, int] | None = None,
     other_rows_keys: dict[str, frozenset[int]] | None = None,
+    other_rows_names: set[tuple[str, str]] | None = None,
     dry_run: bool = False,
     stored_labels: dict[str, str] | None = None,
     diff: CollectionDiff | None = None,
@@ -840,6 +932,10 @@ def deliver_rows(
     `other_rows_keys` is {section key -> ratingKeys} the ledger gives this user's OTHER rows. Duplicate cleanup
     never deletes one, so two rows that render one title cannot delete each other's collection. Empty is safe
     only when the person has no colliding rows; the caller passes what the ledger holds.
+
+    `other_rows_names` is {(section key, display title)} of this user's other rows that the ledger records no
+    collection for in that library (`titles_only_others_build`): only the name says which collection is theirs, so
+    `delivered_keys` never retitles one wearing it.
 
     `on_write` receives each library's pending change (``{"row", "library"}`` plus ``"creating"`` or
     ``"adding"``/``"removing"`` counts) just before its membership writes start, so a run can show what
@@ -927,6 +1023,7 @@ def deliver_rows(
             # DIFFERENT library must never be allowed to match here.
             delivered_key=(delivered_keys or {}).get(str(section.key)),
             claimed_keys=(other_rows_keys or {}).get(str(section.key), frozenset()),
+            claimed_names=frozenset(name for key, name in other_rows_names or () if key == str(section.key)),
             dry_run=dry_run,
             # Filled as each delete lands rather than merged from `one` below: if this library's own write then
             # raises, `one` never comes back and a delete that happened would reach no events row (rule 10).
@@ -950,6 +1047,7 @@ def deliver_rows(
             time.monotonic() - _one_start,
         )
         combined.added += one.added
+        combined.added_keys += one.added_keys
         combined.removed += one.removed
         combined.kept += one.kept
         combined.deleted += one.deleted
@@ -976,6 +1074,7 @@ def deliver_rows(
                 "library_key": str(section.key),
                 "library_title": getattr(section, "title", str(section.key)),
                 "added": list(one.added),
+                "added_keys": list(one.added_keys),
                 "removed": list(one.removed),
                 "kept": list(one.kept),
                 "deleted": list(one.deleted),
@@ -1099,6 +1198,9 @@ def remove_row(
     ``wanted_label``, so identity narrows the search and never widens ownership. Without it an
     unrenderable row is left for a later sweep — which has to mean left ALONE.
 
+    A key that points at a collection wearing a name only another row builds under is not believed
+    (`titles_only_others_build`).
+
     It is used ONLY for an unrenderable title, never as a second matcher for a row that titles fine —
     with one narrower exception: a title another of this person's rows builds under in that library
     (``other_rows``) needs the key AS WELL as the title, so there it only ever removes less.
@@ -1126,6 +1228,7 @@ def remove_row(
     # Look in every library, not just the row's current targets: if its library_keys changed, an
     # earlier copy may linger in a library it no longer targets, and a muted row must leave them all.
     claimed = titles_other_rows_build(sections, profile, config, other_rows or [], spec.slug)
+    only_others = titles_only_others_build(sections, profile, config, other_rows or [], spec)
     for section in sections:
         # Render the title with THIS library's name so a {library_name} row matches its own per-library
         # collection (delivery wrote "✨ Movies Picked for You" in Movies, "✨ TV Shows …" in TV).
@@ -1177,6 +1280,8 @@ def remove_row(
             # any key two rows hold, which is exactly the key a same-titled sibling would share.
             if unrenderable:
                 if _rating_key(collection) != ledger_key:
+                    continue
+                if (str(section.key), strip_marker(collection.title)) in only_others:
                     continue
             elif collection.title != title:
                 continue
@@ -1293,9 +1398,13 @@ def _row_collections(
             continue
         for collection in plex.find_owned_collections(section, label):
             display = strip_marker(collection.title)
-            by_key = bool(rating_keys) and _rating_key(collection) in (rating_keys or set())
-            by_title = displays is None or (
-                display in displays and (str(section.key), display) not in (claimed_titles or set())
+            claimed = (str(section.key), display) in (claimed_titles or set())
+            by_title = displays is None or (display in displays and not claimed)
+            # A key pointing at a name that is another row's and not this one's is a reused ratingKey.
+            by_key = (
+                bool(rating_keys)
+                and _rating_key(collection) in (rating_keys or set())
+                and not (claimed and display not in (displays or set()))
             )
             if by_title or by_key:
                 yield section, collection, display
@@ -1845,7 +1954,12 @@ def _switch_who_sorts(row: _RowWrite, old) -> tuple[CollectionDiff, str, object 
     """
     plex, section, profile, picks, display = row.plex, row.section, row.profile, row.picks, row.display
     sorter = "Plex" if row.plex_sort is not None else "Shortlist"
-    diff = CollectionDiff(added=[p.title for p in picks], collection_title=display, created=True)
+    diff = CollectionDiff(
+        added=[p.title for p in picks],
+        added_keys=[p.rating_key for p in picks],
+        collection_title=display,
+        created=True,
+    )
     if row.dry_run:
         logger.info(
             "[dry-run] {}: would rebuild '{}' in '{}' so {} sorts it", profile.username, display, section.title, sorter
@@ -1894,7 +2008,12 @@ def _create_row(row: _RowWrite) -> tuple[CollectionDiff, str, object | None]:
     """Create this row's collection in a library that has none of its own, labelled and in pick order."""
     plex, section, profile, picks = row.plex, row.section, row.profile, row.picks
     wanted_titles = [p.title for p in picks]
-    diff = CollectionDiff(added=wanted_titles, collection_title=row.display, created=True)
+    diff = CollectionDiff(
+        added=wanted_titles,
+        added_keys=[p.rating_key for p in picks],
+        collection_title=row.display,
+        created=True,
+    )
     if row.dry_run:
         logger.info(
             "[dry-run] {}: would create '{}' in '{}' with {} items",
@@ -1916,6 +2035,7 @@ def _create_row(row: _RowWrite) -> tuple[CollectionDiff, str, object | None]:
         # delivered a title the row does not contain (plex-safety rule 10).
         dead = set(vanished)
         diff.added = [p.title for p in picks if p.rating_key not in dead]
+        diff.added_keys = [p.rating_key for p in picks if p.rating_key not in dead]
     return diff, stored, collection
 
 
@@ -1933,6 +2053,7 @@ def _deliver_one(
     fallback_name: str = "",
     delivered_key: int | None = None,
     claimed_keys: frozenset[int] = frozenset(),
+    claimed_names: frozenset[str] = frozenset(),
     dry_run: bool,
     duplicates_audit: list[str],
     poster: PosterSpec | None = None,
@@ -1948,7 +2069,8 @@ def _deliver_one(
     kind is rebuilt once, new row first (`_rebuild_under_name`). `claimed_keys` are the ratingKeys this person's
     other rows hold in this library: none of those is ever this row's to write, rebuild or delete. When this row
     has no collection of its own and one of them still wears its name, the library is left for a later run and
-    this returns None: creating a second would share the other's Plex tag.
+    this returns None: creating a second would share the other's Plex tag. `claimed_names` are names other rows
+    build under here with no key to say which collection is theirs: `delivered_key` never retitles one of those.
 
     Finds this row's existing collection via `_find_this_rows_collection` (title match, then the
     ledger's ratingKey, then the sole-row fallback — see its docstring for why, in that order), then
@@ -2007,6 +2129,17 @@ def _deliver_one(
     label = wanted_label
     labelled = plex.find_owned_collections(section, label)
     owned = [c for c in labelled if _rating_key(c) not in claimed_keys]
+    if any(
+        _rating_key(c) == delivered_key and c.title != title and strip_marker(c.title) in claimed_names for c in owned
+    ):
+        logger.warning(
+            "{}: the ledger names ratingKey {} in '{}' for this row, but it wears another of their rows' names — "
+            "leaving it alone",
+            profile.username,
+            delivered_key,
+            section.title,
+        )
+        delivered_key = None
     collection = _find_this_rows_collection(
         plex, section, owned, title, marker, delivered_key, sole_row, profile.username
     )
@@ -2071,6 +2204,7 @@ def _deliver_one(
     title_by_key = {p.rating_key: p.title for p in picks}
     diff = CollectionDiff(
         added=[title_by_key.get(k, str(k)) for k in wanted_keys if k not in current_keys],
+        added_keys=[k for k in wanted_keys if k not in current_keys],
         removed=[i.title for i in existing_items if i.ratingKey not in wanted_set],
         kept=[title_by_key.get(k, str(k)) for k in wanted_keys if k in current_keys],
         collection_title=display,  # the human title: the marker is Plex's business, not the owner's
@@ -2165,6 +2299,7 @@ def _deliver_one(
         # edition under one name — which is the same "the audit disagrees with the row" fault this
         # block exists to prevent, in the other direction (release review 2026-08-18).
         diff.added = [title_by_key.get(k, str(k)) for k in to_add_keys if k not in dead]
+        diff.added_keys = [k for k in to_add_keys if k not in dead]
         wanted_keys = [k for k in wanted_keys if k not in dead]
         logger.warning(
             "{}: {} pick(s) vanished from Plex before delivery of '{}': {}",
@@ -2228,6 +2363,7 @@ def _deliver_one(
         if vanished:
             dead = set(vanished)
             diff.added = [p.title for p in picks if p.rating_key not in dead]
+            diff.added_keys = [p.rating_key for p in picks if p.rating_key not in dead]
         return diff, stored, collection
     if order_work is not None and plex_sort is None:
         order_work.append((collection, wanted_keys))
@@ -2318,7 +2454,7 @@ def sweep_broken_rows(
     user we are not processing (or a run where `paused_all` means we process nobody) must still be
     cleaned up. Scoping this to `users` would make one click of "pause" turn a leak permanent.
 
-    It runs BEFORE anything that can fail. Recommendations depend on TMDB, Tautulli and the PMS,
+    It runs BEFORE anything that can fail. Recommendations depend on TMDB, plex.tv and the PMS,
     any of which can raise — and a leaking row must not survive the night because a rate limit
     stopped us from computing what to put in the row that replaces it.
     """

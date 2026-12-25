@@ -60,7 +60,7 @@ You see everyone's rows in the library's **Collections** tab, and on its **Recom
 leave _Everyone else → Recommended shelf_ on for a row. Rows are hidden through the share each person has
 with your server, and you have no share with yourself, so there is nothing to hide them behind.
 
-Under **Users → You see everyone's rows** you can take the rows off the library shelf, leave it alone, or
+Under **Users → You see everyone's rows** you can take the rows off the Recommended shelf, leave it alone, or
 move your own watching to a separate Plex Home account. The last option copies your watch history across,
 including rewatch counts and anything you are part-way through. See
 [the reference](reference/concepts.md#why-you-see-everyones-rows-and-the-watching-account).
@@ -105,8 +105,9 @@ It depends on the AI features you use:
 - [AI rows](guides/ai.md#an-ai-row): your description and instructions, the current theme (name, genres,
   tags, rules and titles), the names of recent themes, and recent titles when the theme is written for
   one person.
-- AI image posters: the poster's text and art style. The text includes the person's name if it uses
-  `{user}`.
+- AI image posters: the art style, and the poster's text when nothing in it is about one person. Text
+  using `{user}`, `{top_seed}` or a person's own theme is not sent: the AI draws the artwork and
+  Shortlist adds the words itself.
 
 Account IDs, email addresses and the dates or times something was watched are not sent.
 

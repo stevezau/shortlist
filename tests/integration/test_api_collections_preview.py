@@ -6,12 +6,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import DEFAULT_SLUG, User
-from shortlist.server.services.season_catalogue import load_catalogue
-from shortlist.server.settings_store import SettingsStore
+from tests.integration.api_collections_context_support import engine_config, row_spec
 from tests.integration.api_collections_support import _plex_jobs
 from tests.integration.api_plex_support import MOVIES, TV, fake_collection_plex
-
-pytestmark = pytest.mark.integration
 
 
 class TestDryRunPreview:
@@ -68,9 +65,9 @@ class TestDryRunPreview:
     ):
         """The landmine the obvious implementation walks into.
 
-        `SettingsStore.set` commits INSIDE itself (settings_store.py), so "apply the edit then
-        `session.rollback()`" would leave this permanently applied — a preview of one row's rename
-        that silently retitles every row on the server for every user.
+        The default row's title is the global template. A preview resolves the new title and must write
+        it only after the dry-run return, or previewing one row's rename retitles every row on the
+        server for every user.
         """
         fake_collection_plex(monkeypatch, client, libraries=(MOVIES, TV), collections=[])
         default = next(c for c in client.get("/api/collections").json() if c["slug"] == DEFAULT_SLUG)
@@ -179,9 +176,8 @@ class TestDryRunPreview:
         assert len(deleted) == 1, "only the dropped person's copy goes"
 
     def test_a_preview_says_it_could_not_find_out_when_plex_is_unreadable(self, client: TestClient, monkeypatch):
-        """The third state. `_stranded_sections` answers an unreachable Plex with an EMPTY set —
-        the right answer for a live edit ("not knowing which libraries exist must mean delete
-        nothing") and a lie in a preview, where it is indistinguishable from "this edit is safe".
+        """The third state. A preview of a narrowing with Plex unreadable plans no removal, which is
+        indistinguishable from "this edit is safe".
 
         A preview that under-reports a deletion is worse than no preview, so the two cases must not
         share one answer.
@@ -212,17 +208,15 @@ class TestDryRunPreview:
     def test_a_refused_edit_leaves_the_global_template_alone(self, client: TestClient):
         """A 422 must not have written half the edit — and this one could.
 
-        `SettingsStore.set` commits inside itself, and the default row's rename used to run BEFORE
-        `_validate_pairing`. So a save that renamed the default row and was then refused for an
-        unrelated contradiction had already retitled every row on the server, permanently, while
-        answering "422, nothing happened". Splitting the handler into validate-then-write for the
-        preview fixed that for the live path too, and this pins it.
+        The new global title is resolved early and written only after the last validation. A save that
+        renames the default row and is refused for an unrelated contradiction must not retitle every
+        row on the server while answering "422, nothing happened".
         """
         default = next(c for c in client.get("/api/collections").json() if c["slug"] == DEFAULT_SLUG)
         # Narrow it to movies FIRST, so the contradiction below is only visible on the MERGED row:
         # `_validate` judges the request body, where `media` is absent and defaults to "both", and
         # only the handler's second `_validate_pairing` sees the stored "movie". That is the one
-        # 422 that used to arrive after the rename had already been committed.
+        # 422 that the title write must come after.
         client.patch(f"/api/collections/{default['id']}", json={"name": default["name"], "media": "movie"})
         before = client.get("/api/settings").json()["row.name_template"]
 
@@ -235,10 +229,10 @@ class TestDryRunPreview:
         assert client.get("/api/settings").json()["row.name_template"] == before
 
     def test_an_unknown_audience_id_is_refused_before_the_rename_is_written(self, client: TestClient):
-        """The second 422 that used to land after `SettingsStore.set` had already committed.
+        """The second 422 that must come before the title write.
 
-        `_set_audience` raises this from inside the apply half, so a default-row rename carrying a
-        bad user id answered "422, no such user" with every row on the server already retitled.
+        The audience ids are checked with the rest of the validation, so a default-row rename carrying
+        a bad user id answers "422, no such user" and leaves every row's title alone.
         """
         default = next(c for c in client.get("/api/collections").json() if c["slug"] == DEFAULT_SLUG)
         before = client.get("/api/settings").json()["row.name_template"]
@@ -569,18 +563,6 @@ class TestPreviewTitles:
 class TestAiInstructions:
     """A row's instructions for AI web search (#138), kept in the formerly dead `Collection.prompt` column."""
 
-    @staticmethod
-    def _spec(client: TestClient, slug: str):
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
-
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            store = SettingsStore(session, client.app.state.secrets)
-            specs = builder._build_rows(session, store, catalogue=load_catalogue(session))
-            config = builder.engine_config(session, store)
-        return next(s for s in specs if s.slug == slug), config
-
     def test_ai_instructions_round_trip_and_reach_the_spec(self, client: TestClient):
         from shortlist.engine.web_guidance import AiInstructions
 
@@ -594,7 +576,7 @@ class TestAiInstructions:
             json={"name": "Guided Row", "ai_instructions": {"mode": "own", "text": "Any decade."}},
         )
         assert patched.json()["ai_instructions"] == {"mode": "own", "text": "Any decade."}
-        spec, _ = self._spec(client, "guided_row")
+        spec = row_spec(client, "guided_row")
         assert spec.ai_instructions == AiInstructions("own", "Any decade.")
 
     def test_the_server_text_reaches_the_engine_config(self, client: TestClient):
@@ -603,9 +585,8 @@ class TestAiInstructions:
             client.put("/api/settings", json={"values": {"llm_web.instructions": "Favour classics."}}).status_code
             == 200
         )
-        spec, config = self._spec(client, "plain_row")
-        assert config.web_instructions == "Favour classics."
-        assert spec.ai_instructions is None
+        assert engine_config(client).web_instructions == "Favour classics."
+        assert row_spec(client, "plain_row").ai_instructions is None
 
     def test_ai_instructions_need_words_unless_they_use_the_default(self, client: TestClient):
         def post(instructions: dict):

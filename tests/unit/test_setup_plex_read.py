@@ -45,7 +45,8 @@ def test_the_refusal_names_what_actually_went_wrong(linked, monkeypatch, section
     monkeypatch.setattr(setup_workflow, "logger", warnings)
 
     with linked() as session, pytest.raises(ChangeError) as refused:
-        setup_workflow.require_completion_ready_in_session(session, _secrets())
+        libraries = setup_workflow.read_setup_libraries(session, _secrets())
+        setup_workflow.require_completion_ready_in_session(session, _secrets(), libraries)
 
     assert message in str(refused.value)
     assert warnings.warning.called is ("side_effect" in sections)

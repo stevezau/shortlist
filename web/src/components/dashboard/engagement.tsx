@@ -4,6 +4,7 @@ import { panelRowClass, ReportPanel } from "@/components/dashboard/report-panel"
 import { Why } from "@/components/why";
 import { cn } from "@/lib/utils";
 import type { EffectivenessReport } from "@/lib/types";
+import { people } from "@/lib/format";
 
 /** What is NOT working: a short list of problems the owner can act on. With none, the card is gone. */
 
@@ -39,7 +40,7 @@ function idlePeople(coverage: EffectivenessReport["coverage"]): Problem | null {
     text: (
       <>
         <strong className="font-medium text-foreground">{idle}</strong> of the{" "}
-        {coverage.users_with_picks} people who got picks watched none of them
+        {people(coverage.users_with_picks)} who got picks watched none of them
       </>
     ),
     hint:
@@ -92,12 +93,13 @@ function deadRows(rows: EffectivenessReport["per_row"]): Problem[] {
 function unwatchedRequests(
   requests: EffectivenessReport["requests"],
 ): Problem | null {
-  if (requests.sent < MIN_SENT_REQUESTS || requests.watched_after_sent > 0) return null;
+  // Only titles sent long enough ago to have been watched: one sent this morning says nothing yet.
+  if (requests.old_unwatched < MIN_SENT_REQUESTS || requests.watched_after_sent > 0) return null;
   return {
     key: "requests",
     text: (
       <>
-        <strong className="font-medium text-foreground">{requests.sent}</strong>{" "}
+        <strong className="font-medium text-foreground">{requests.old_unwatched}</strong>{" "}
         requested titles haven’t been watched
       </>
     ),

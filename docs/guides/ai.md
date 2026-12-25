@@ -181,6 +181,7 @@ rows are never shared rows, so two people on the same row can be on different th
   what to change (you see what would be added and removed first) and **Pick another** asks for a
   different one. Both need AI not to be paused, and neither touches Plex. The row picks up the new
   theme the next time it builds.
+- Someone who muted the row stays listed, marked **Muted**. No theme is written for them.
 - The last six themes for each person are listed, and Shortlist won't pick those again soon.
 
 The **Pick new row themes** job does the switching and writing. It runs once a day by default. Change
@@ -215,8 +216,9 @@ cheapest first:
 1. **Turn AI web search off, or limit which rows use it.** A row can override the global sources
    (Rows → Edit). Keep AI web search on the rows that benefit and let the rest use the free TMDB and
    Trakt sources.
-2. **Search fewer recent watches.** The source runs one web search per recent watch, so lowering how
-   many it looks at (Settings → Defaults → Refresh & variety) cuts searches.
+2. **Search fewer recent watches.** With Exa, SearXNG or Keenable, the source runs one web search per
+   recent watch, so lowering how many it looks at (Settings → Defaults → Refresh & variety) cuts
+   searches. With your AI provider's own search this number has no effect: use the other steps here.
 3. **Use a small model.** A fast or mini model such as Claude Haiku, GPT-6 Luna or Gemini Flash is
    enough to read a few search results.
 4. **Run less often.** A longer schedule means fewer searches.

@@ -115,7 +115,7 @@ function finishedRun(overrides: Partial<Run> = {}): Run {
   } as Run;
 }
 
-function account(user: string, state: string, overrides: Partial<AccountPrivacy> = {}): AccountPrivacy {
+function account(user: string, state: AccountPrivacy["state"], overrides: Partial<AccountPrivacy> = {}): AccountPrivacy {
   return {
     account_id: user.length,
     display_name: user,
@@ -172,7 +172,7 @@ function schedule(rowsNext: string | null, jobNext: string | null = null): Sched
     jobs: [
       {
         type: "job",
-        kind: "privacy_sync",
+        kind: "privacy.sync",
         label: "Privacy sync",
         description: "",
         setting: "privacy.sync_cron",
@@ -324,6 +324,16 @@ describe("the dashboard's Last run", () => {
     expect(await within(cell).findByText(/, 2 failed/)).toBeInTheDocument();
     const dot = cell.querySelector("span[class*='rounded-full']");
     expect(dot?.className).toMatch(/warning/);
+  });
+
+  it("names a failed shared row as a row, not as a person", async () => {
+    getRuns.mockResolvedValue([
+      finishedRun({ status: "error", privacy: null, stats: { users_ok: 3, users_error: 0, shared_error: 1 } }),
+    ]);
+    renderDashboard();
+
+    const cell = await within(await strip()).findByTestId("status-last-run");
+    expect(await within(cell).findByText(/, 1 shared row failed/)).toBeInTheDocument();
   });
 
   it("keeps a failed run red even when people had already failed on the way down", async () => {

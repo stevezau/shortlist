@@ -23,8 +23,8 @@ If someone can see a row or watch history that isn't theirs, don't open a public
 - The last section opens a pre-filled GitHub issue and gives you the full diagnostic to attach, as a
   paste or as a file when a chat app would truncate it.
 
-Masked in the report and in every log file: passwords, Plex tokens, API keys, IP addresses and your
-server's machine id. A URL keeps only its scheme and port (`https://<host>:32400`).
+Masked in the report, in every log file and in a run's **Copy for GitHub issue**: passwords, Plex
+tokens, API keys, IP addresses and your server's machine id. A URL keeps only its scheme and port (`https://<host>:32400`).
 
 Kept: library, row and title names, error messages, counts, timings, settings values, migration
 state and Plex usernames. Replace usernames yourself before posting if you'd rather not publish them.
@@ -110,6 +110,9 @@ where they should be.
 A row set to **Only on these days** is hidden on the other days. Check its **Hidden today** badge on the
 Rows page. See [Show a row only on some days](rows/placement.md#show-a-row-only-on-some-days).
 
+A new row is also skipped for a person while another of their rows still has its name in that library. The log
+names both. Give one of the two rows a different name.
+
 ### Rows sit at the bottom of the Recommended shelf and never move
 
 Open the row's **Placement** and check what it is anchored to. A collection you anchor to must be on one
@@ -122,8 +125,8 @@ To see the library and anchor, search **Activity → Log** for `hub order`. The 
 `/api/events/log?scope=run.hub_unplaced` after a nightly run, or `?scope=shelf.unplaced` after **Check and
 fix rows on Plex**.
 
-A row that hasn't been built in that library yet looks the same, but there is nothing to position until
-it exists. Run it once. See [Row placement](rows/placement.md#row-placement-recommended-shelf).
+A row that hasn't been built in that library yet sits there too, and the log says there is nothing to
+place yet. Run it once. See [Row placement](rows/placement.md#row-placement-recommended-shelf).
 
 ### Rows keep drifting to the bottom of the Recommended shelf
 
@@ -172,6 +175,13 @@ Shortlist ignores a watch date more than a day ahead of the clock on the machine
 history, until Shortlist restarts. A title with such a date still counts as watched but has no watch date, and a
 play-history entry with one is skipped. Check that this machine's clock matches the Plex server's, then run
 **Activity → Jobs → Sync watch history**.
+
+### A run is cut off when the container stops
+
+When Shortlist is asked to stop, it tells any run to stop too. The run finishes the people it is working on, updates
+share filters and then ends, which usually takes longer than the 10 seconds Docker waits before it kills a container.
+Give it more time with `stop_grace_period: 2m` under the service in your compose file, or `--stop-timeout 120` on
+`docker run`. A scheduled run that was cut short is finished after the next start.
 
 ### Everything broke, get me out
 

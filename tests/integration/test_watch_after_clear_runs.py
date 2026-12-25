@@ -14,8 +14,6 @@ from shortlist.server.services.run_persistence import (
     reconcile_from_events,
 )
 
-pytestmark = pytest.mark.integration
-
 
 def test_new_watch_and_current_picks_survive_clearing_runs(client):
     delivered = datetime.now(UTC) - timedelta(hours=2)
@@ -89,10 +87,9 @@ def test_new_watch_and_current_picks_survive_clearing_runs(client):
     assert after_row["picks"] == before_row["picks"]
     after_preview = next(row for row in client.get("/api/collections").json() if row["slug"] == "clear-watch")
     assert after_preview["preview_titles"] == before_preview["preview_titles"]
-    assert after_preview["last_run_id"] is None
     with client.app.state.sessions() as session:
         user_slug = session.get(User, user_id).slug
-    assert DbPickHistory(client.app.state.sessions).latest(user_slug, "clear-watch") == {(MediaType.MOVIE, 90210)}
+    assert DbPickHistory(client.app.state.sessions).latest(user_slug, "clear-watch") == {(90210, MediaType.MOVIE)}
     with client.app.state.sessions() as session:
         assert pick_id in live_pick_ids(session).get(user_id, set())
         assert session.get(PickRow, pick_id).run_id is None

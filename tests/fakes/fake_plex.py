@@ -30,6 +30,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 from xml.etree.ElementTree import Element, SubElement, tostring
 
+import pytest
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
@@ -829,7 +830,8 @@ def _leaf_xml(parent: Element, item: FakeMovie, view_count: int, view_offset: in
     absent-vs-zero distinction is load-bearing: 72 films on a live account carried an offset and no
     `viewCount` at all, and reading that as "watched once" would mark every one of them finished.
     A part-watched row still carries `lastViewedAt`. A test that writes `leaf_state` by hand gives no
-    watch time (`watched_at` 0), and the row is then dated by when the item was added.
+    watch time (`watched_at` 0) and the row carries no date: one that reads the date records it in
+    `leaf_watched_at`.
     """
     element = SubElement(parent, "Video")
     element.set("ratingKey", str(item.rating_key))
@@ -847,8 +849,8 @@ def _leaf_xml(parent: Element, item: FakeMovie, view_count: int, view_offset: in
         element.set("viewCount", str(view_count))
     if view_offset:
         element.set("viewOffset", str(view_offset))
-    if view_count or view_offset:
-        element.set("lastViewedAt", str(watched_at or item.added_at))
+    if (view_count or view_offset) and watched_at:
+        element.set("lastViewedAt", str(watched_at))
     return element
 
 
@@ -1776,6 +1778,11 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         return _xml(root)
 
     return app
+
+
+def redirect_plextv(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    """Send every call Shortlist makes to plex.tv to ``url``: the app and the engine read the one constant."""
+    monkeypatch.setattr("shortlist.engine.clients.plextv.PLEXTV", url)
 
 
 def make_fake_plextv(state: FakePlexState) -> FastAPI:

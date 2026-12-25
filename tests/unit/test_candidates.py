@@ -22,13 +22,14 @@ from shortlist.engine.candidates import (
     genre_coherence,
     web_recommendations,
 )
-from shortlist.engine.clients.search import SearchResult, TitleCandidate
+from shortlist.engine.clients.search import SearchAnswerUnreadable, SearchResult, TitleCandidate
 from shortlist.engine.curator import NullCurator
 from shortlist.engine.curator.anthropic import AnthropicCurator
 from shortlist.engine.curator.base import parse_web_titles, try_parse_web_titles
 from shortlist.engine.models import MAX_ROW_SIZE, MediaType, Seed
 from shortlist.engine.web_guidance import Guidance
 from tests.conftest import make_candidate
+from tests.log_support import captured_messages
 from tests.unit.candidates_support import (
     DictCache,
     FakeCurator,
@@ -42,11 +43,6 @@ from tests.unit.candidates_support import (
     seed,
     web_profile,
 )
-from tests.unit.log_support import captured_messages
-
-# test_web_search_outage.py imports these two from here under these names.
-_DictCache = DictCache
-_NonNativeCurator = TextCurator
 
 
 class _FakeTrakt:
@@ -687,7 +683,7 @@ class TestWebSearchWithoutAnLlm:
         class _GarbageBody(FakeExtractingSearch):
             def search_detailed(self, query, *, num_results=8):
                 self.queries.append(query)
-                raise ValueError("Expecting value: line 1 column 1 (char 0)")
+                raise SearchAnswerUnreadable("Exa returned a non-JSON body")
 
         cache = DictCache()
         stats = GatherStats()
@@ -774,7 +770,7 @@ class TestWebSearchWithoutAnLlm:
                 if "Dune" in query:
                     raise TimeoutError("Exa took too long")
                 if "Arrival" in query:
-                    raise ValueError("Expecting value: line 1 column 1 (char 0)")
+                    raise SearchAnswerUnreadable("Exa returned a non-JSON body")
                 return super().search_detailed(query, num_results=num_results)
 
         stats = GatherStats()
@@ -823,7 +819,7 @@ class TestWebSearchWithoutAnLlm:
     def test_an_exa_unusable_answer_is_cached_only_briefly_and_still_reported_as_failed(self):
         class _GarbageBody(FakeExtractingSearch):
             def search_detailed(self, query, *, num_results=8):
-                raise ValueError("Expecting value: line 1 column 1 (char 0)")
+                raise SearchAnswerUnreadable("Exa returned a non-JSON body")
 
         cache = DictCache()
         profile = web_profile()
@@ -938,7 +934,7 @@ class TestPerTitleWebSearchCache:
 
     def test_a_changed_search_depth_does_not_reuse_what_the_old_depth_found(self, mock_tmdb):
         mock_tmdb.genre_names.return_value = {}
-        cache = _DictCache()
+        cache = DictCache()
         instant = FakeExtractingSearch(titles=extracted("Old"), name="exa")
         instant.cache_identity = "exa-instant"
         deep = FakeExtractingSearch(titles=extracted("New"), name="exa")

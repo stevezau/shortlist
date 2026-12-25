@@ -13,14 +13,14 @@ from sqlalchemy import select, text
 from shortlist.engine.clients.mdblist import API as MDBLIST_API
 from shortlist.engine.clients.tmdb import API as TMDB_API
 from shortlist.engine.clients.trakt import TRAKT_API
+from shortlist.server.assistant.contracts import StrictModel, ToolResult
+from shortlist.server.assistant.discovery import revision_token
 from shortlist.server.assistant_auth import AuthorizationDenied, Capability, ResourceSelection, require_authorized
 from shortlist.server.assistant_auth.repository import require_current_grant_in_session
-from shortlist.server.db.models import CacheRow, Server, Setting
+from shortlist.server.db.models import CacheRow, Setting
 from shortlist.server.services.connection_checks import READ_ONLY_PROBES, probe_read_only_connection
+from shortlist.server.services.linked_server import linked_server
 from shortlist.server.settings_store import SettingsStore
-
-from .contracts import StrictModel, ToolResult
-from .discovery import revision_token
 
 ConnectionKind = Literal[
     "plex",
@@ -130,7 +130,7 @@ class ConnectionService:
                     value={**self._identity(principal), "service": service, "initial_revision": revision},
                 )
             )
-            server = session.scalar(select(Server).limit(1))
+            server = linked_server(session)
             incomplete_owner_setup = bool(
                 service == "tmdb"
                 and server is not None
@@ -217,7 +217,8 @@ class ConnectionService:
             )
         with self.state.sessions() as session:
             session.execute(text("BEGIN"))
-            owner = session.scalar(select(Server.owner_account_id).limit(1))
+            server = linked_server(session)
+            owner = server.owner_account_id if server else None
             if owner is None:
                 raise AuthorizationDenied("The verified owner is no longer available.")
             principal = require_current_grant_in_session(session, principal, current_owner_account_id=owner)

@@ -11,7 +11,7 @@ import {
 import { Link } from "react-router";
 
 import { OverflowMenu } from "@/components/rows/overflow-menu";
-import { builtAt, mediaLabel, rowKindTitle, rowReach } from "@/components/rows/row-facts";
+import { builtAt, mediaLabel, rowKindTitle, rowReach, savedTheme } from "@/components/rows/row-facts";
 import { RowRunAction } from "@/components/rows/row-run-action";
 import { RowEnableToggle } from "@/components/rows/row-enable-toggle";
 import { RowName } from "@/components/rows/row-name";
@@ -23,9 +23,10 @@ import { api } from "@/lib/api";
 import { audienceSummary, rowOverrides, themedName } from "@/lib/collections";
 import { DEFAULT_ROW_SLUG } from "@/lib/constants";
 import { describeCron } from "@/lib/cron";
+import { posterImageVersion } from "@/lib/poster-version";
 import { renderRowName, sampleLibraryName, settingNumber, people } from "@/lib/format";
 import { seasonStatusLine } from "@/lib/seasons";
-import { useCollectionEffectiveness, useLibraries, useSettings } from "@/lib/queries";
+import { useLibraries, useSettings } from "@/lib/queries";
 import type { Collection, PlexLibrary, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -49,14 +50,12 @@ function RowCollage({ collection, libraries = [] }: { collection: Collection; li
   const picks = collection.preview_titles;
   const poster = collection.poster;
   const version = poster
-    ? [poster.mode, poster.title, poster.subtitle, poster.style].join("|")
+    ? [poster.mode, poster.title, poster.subtitle, poster.style, posterImageVersion(poster)].join("|")
     : "";
   const [imageFailedFor, setImageFailedFor] = useState<string | null>(null);
   const libraryName = representativeLibraryName(collection, libraries);
   const season = collection.season_status?.showing ?? collection.season_status?.next ?? undefined;
-  const theme = collection.theme_name
-    ? { name: collection.theme_name, emoji: collection.theme_emoji ?? "" }
-    : undefined;
+  const theme = savedTheme(collection);
 
   if (poster?.mode === "text") {
     const rowName = renderRowName(
@@ -74,7 +73,6 @@ function RowCollage({ collection, libraries = [] }: { collection: Collection; li
         <PosterWords
           title={title || rowName || "Picked for You"}
           subtitle={subtitle}
-          posterStyle={poster.style}
         />
       </div>
     );
@@ -83,7 +81,7 @@ function RowCollage({ collection, libraries = [] }: { collection: Collection; li
     return (
       <img
         // The API only serves existing upload/AI bytes here. It never triggers image generation.
-        src={`${api.posterImageUrl(collection.id)}?v=${encodeURIComponent(version)}`}
+        src={api.posterImageUrl(collection.id, version)}
         alt=""
         aria-hidden="true"
         className={cn(slot, "object-cover")}
@@ -131,8 +129,7 @@ function scheduleWords(schedule: string | null): string {
 function builtLine(
   collection: Collection,
   reach: number | null,
-  /** undefined while the row's history is loading or failed to load: then nothing is claimed about it. */
-  lastBuilt: string | null | undefined,
+  lastBuilt: string | null,
 ): { text: string; tone: "ok" | "off" | "none" } {
   const last = lastBuilt ? builtAt(lastBuilt) : null;
   if (!collection.enabled) {
@@ -140,7 +137,7 @@ function builtLine(
   }
   const reached =
     reach === null ? null : collection.build === "shared" ? `one row for ${people(reach)}` : people(reach);
-  const built = last ? `Last built ${last}` : lastBuilt === null ? "Not built yet" : null;
+  const built = last ? `Last built ${last}` : "Not built yet";
   const parts = [built, reached].filter(Boolean);
   return { text: parts.join(", "), tone: last ? "ok" : "none" };
 }
@@ -149,9 +146,9 @@ function builtLine(
  * One row in the Rows list: what it is, who it reaches, when it last built, and the two things done
  * to a row most often (switch it, run it). Everything else is in the "⋯" menu.
  *
- * The menu holds the way out too. A red "Remove or delete" on every card put red text on the page
- * before anyone had decided to remove anything, and the editor's Danger zone is where the difference
- * between the two is written down — so the menu item goes there rather than acting itself.
+ * The menu holds the way out too: a red "Remove or delete" on every card would put red text on the
+ * page before anyone had decided to remove anything. The editor's Danger zone is where the difference
+ * between the two is written down, so the menu item goes there rather than acting itself.
  */
 export function RowCard({
   collection,
@@ -164,7 +161,6 @@ export function RowCard({
 }) {
   const settings = useSettings();
   const libraries = useLibraries();
-  const history = useCollectionEffectiveness(collection.id);
   const isDefault = collection.slug === DEFAULT_ROW_SLUG;
   // null until the library list actually arrives — a half-loaded card must not label a row's
   // libraries with raw Plex section keys, which mean nothing to the owner.
@@ -174,7 +170,7 @@ export function RowCard({
   // backend ignores). Show the effective value so the card can't advertise a size no user gets.
   const effectiveSize = isDefault ? settingNumber(settings.data ?? {}, "row.size", collection.size) : collection.size;
   const kindTitle = rowKindTitle(collection, settings.data);
-  const built = builtLine(collection, rowReach(collection, users), history.data?.last_delivered_at);
+  const built = builtLine(collection, rowReach(collection, users), collection.last_delivered_at);
 
   return (
     <Card>

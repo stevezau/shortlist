@@ -6,7 +6,7 @@
  * `pnpm -C web gen:api` from `openapi.snapshot.json`, itself guarded against drift by
  * `tests/unit/test_openapi_snapshot.py`). That includes the SSE event payloads (`RunFinishedEvent`,
  * `UninstallProgressEvent`, `SyncProgressEvent`, `SyncFinishedEvent`) and the
- * `/api/setup` shapes (`ProbeResult`, `LibrarySection`, `ProbeCheck`, `PlexServer`), even though
+ * `/api/setup` shapes (`ProbeResult`, `ProbeCheck`, `PlexServer`), even though
  * `text/event-stream` itself has no OpenAPI content type.
  *
  * What is left hand-written is under "Hand-written", or beside its page's other types, and is of two kinds:
@@ -15,9 +15,7 @@
  *     user's `diff`/`breakdown`, the whole trace). Their keys vary by DATA, not by branch, they have
  *     changed repeatedly, and they are thinner on legacy rows — so a model would either invent the
  *     absent keys or go stale, and the UI's own account of them is the more useful one.
- *   - Acquisition claims, assistant status, sign-in, credentials and change review, and the support
- *     checks. Their routes declare response models; alias them here once the generated schema carries
- *     those models, because until then nothing catches these drifting from the server.
+ *   - `SupportResult`, the one shape every support check shares: the panel that shows it is generic.
  *
  *   `RunUserStageEvent` sits among them but isn't really an exception: it's `RunLogEntry`
  *   (already generated) under its SSE-facing name, not a second declaration of it.
@@ -126,16 +124,24 @@ export type CollectionBody = Partial<CollectionInput> & {
  *
  *  `hub_anchor` needs no override: its dynamic keys are Plex section keys, which the schema already
  *  expresses as an index signature, and its VALUES are modelled (`HubAnchorOut`). */
-export type Collection = Schemas["CollectionOut"];
+// The two fields named here are as the server declares them, until the generated schema is rebuilt.
+export type Collection = {
+  last_delivered_at: string | null;
+  req_auto_user_tag: boolean | null;
+} & Schemas["CollectionOut"];
 /** What AI web search should look for on a row (#138): the default, added to, or replaced. */
 export type AiInstructions = Collection["ai_instructions"];
 /** POST /api/ai/web-prompt-preview: a row's instructions and/or unsaved server-wide text to preview. */
-// `recency` is named here until the generated schema carries it.
-export type WebPromptPreviewInput = Schemas["WebPromptPreviewIn"] & { recency?: number | null };
+// The history fields and `wide` below are named here until the generated schema carries them.
+export type WebPromptPreviewInput = Schemas["WebPromptPreviewIn"] & {
+  favourite_count?: number | null;
+  older_count?: number | null;
+  max_seeds?: number | null;
+};
 /** The system prompt AI web search would send, the built-in wording, and whether instructions apply. */
-export type WebPromptPreview = Schemas["WebPromptPreviewOut"];
+export type WebPromptPreview = { wide?: boolean } & Schemas["WebPromptPreviewOut"];
 /** A season a row can follow (GET /api/seasons): a built-in, or one of the owner's own (#137). */
-export type Season = Schemas["SeasonOut"];
+export type Season = Schemas["SeasonOut"] & { today: string };
 /** Where a seasonal row is today. */
 export type SeasonStatus = Schemas["SeasonStatusOut"];
 /** A ready-made season not added yet (GET /api/seasons/presets). */
@@ -182,7 +188,8 @@ export type ThemeSaveInput = Partial<Schemas["ThemeSaveIn"]> & { draft: Schemas[
 
 /** GET /api/collections/{id}/theme-rotation: each person's current theme, the one queued next, and what came before. */
 export type ThemeRotation = Schemas["ThemeRotationOut"];
-export type RotationTarget = Schemas["RotationTargetOut"];
+// `muted` is named here until the generated schema carries it.
+export type RotationTarget = Schemas["RotationTargetOut"] & { muted?: boolean };
 /** A theme as one person's rotation holds it: which one, when it started, and when it hands over. */
 export type ThemeRef = Schemas["ThemeRefOut"];
 
@@ -272,6 +279,8 @@ export type RequestsRejected = Schemas["RejectedOut"];
 export type RequestsRestored = Schemas["RestoredOut"];
 export type RequestsDeleted = Schemas["DeletedOut"];
 export type RequestsCleared = Schemas["ClearedOut"];
+export type RequestSentAgain = Schemas["RequestAgainOut"];
+export type ClaimReleased = Schemas["ReleasedClaimOut"];
 export type BackupCreated = Schemas["BackupCreatedOut"];
 export type BackupRestored = Schemas["BackupRestoredOut"];
 export type AssistantGrantRevoked = Schemas["GrantRevokedOut"];
@@ -346,6 +355,8 @@ export type RunUserResult = {
   diff: RunDiff;
   breakdown: RunLibraryBreakdown[];
   cost: RunUserCost | null;
+  // Named here until the generated schema carries it.
+  shareable_error: string | null;
 } & Schemas["RunUserOut"];
 
 /** One SHARED row's slice of GET /api/runs/{id}.
@@ -355,6 +366,8 @@ export type RunUserResult = {
 export type RunSharedRowResult = {
   diff: RunDiff;
   breakdown: RunLibraryBreakdown[];
+  // Named here until the generated schema carries it.
+  shareable_error: string | null;
 } & Schemas["RunSharedRowOut"];
 
 /** GET /api/runs/{id} — the run, its per-user results, and every shared row it built. */
@@ -368,7 +381,11 @@ export type RunDetail = {
 export type RunCreated = Schemas["RunCreatedOut"];
 
 /** GET /api/runs/summary — totals for the Runs page header. */
-export type RunsSummary = Schemas["RunsSummaryOut"];
+export type RunsSummary = {
+  // Named here until the generated schema carries them.
+  warned: number;
+  newest_warned: { id: number; privacy: Schemas["RunPrivacyOut"] } | null;
+} & Schemas["RunsSummaryOut"];
 
 /** GET /api/users/{id}/runs — one of this user's recent run results. */
 export type UserRunSummary = { diff: RunDiff } & Schemas["UserRunOut"];
@@ -401,10 +418,14 @@ export type RunUserTraceResponse = {
 // --- Requests inbox (Sonarr/Radarr) ---
 
 /** GET /api/requests — one wanted-but-missing title in the Sonarr/Radarr approval inbox. */
-export type RequestCandidate = Schemas["RequestCandidateOut"];
+export type RequestCandidate = {
+  // Named here until the generated schema carries them.
+  held_by: string;
+  sent_via: "radarr" | "sonarr" | "overseerr" | null;
+} & Schemas["RequestCandidateOut"];
 
 /** GET /api/requests: one page of one tab, plus the counts the filter controls need. */
-export type RequestPage = Schemas["RequestPageOut"];
+export type RequestPage = { items: RequestCandidate[] } & Schemas["RequestPageOut"];
 
 /** GET /api/requests and /api/requests/ids query parameters, as the server names them. */
 export type RequestListParams = NonNullable<
@@ -443,16 +464,11 @@ export type ProbeRequest = Schemas["ProbeRequest"];
  *  about it. */
 export type ProbeCheck = Schemas["ProbeCheckOut"];
 
-/** One movie/show library the probe found (`ProbeResult.libraries`). `key` is a genuine number —
- *  plexapi casts a Plex section's key to an int, and the probe passes it through unstringified,
- *  unlike {@link PlexLibrary} (`/api/system/libraries`), which calls `str()` on its own. */
-export type LibrarySection = Schemas["LibrarySectionOut"];
-
 /** POST /api/setup/probe response. */
 export type ProbeResult = Schemas["ProbeResultOut"];
 
-/** POST /api/setup/link body. */
-export type LinkRequest = Schemas["LinkRequest"];
+/** POST /api/setup/link body. `Omit` because the committed schema may still list the two removed fields. */
+export type LinkRequest = Omit<Schemas["LinkRequest"], "version" | "plex_pass">;
 
 /** GET/PUT /api/setup/state — wizard progress, persisted per step change. */
 export type SetupState = Schemas["WizardState"];
@@ -513,9 +529,14 @@ export type AssistantGrantUpdate = {
 
 export type AssistantCredentialCreated = Schemas["CredentialOut"];
 
-export type AssistantConsentFlow = Schemas["ConsentFlowOut"];
+export type AssistantConsentFlow = Schemas["ConsentFlowOut"] & { manage_scopes: Schemas["Capability"][] };
 
-export type AssistantChangeReview = Schemas["ChangeReviewOut"];
+export type AssistantChangeReview = Schemas["ChangeReviewOut"] & {
+  // Named here until the generated schema carries it.
+  lines: { change: string[]; access: string[]; after: string[] };
+};
+
+export type AssistantChangeApproved = Schemas["ApprovedChangeOut"];
 
 // --- Dashboard / report ---
 
@@ -543,7 +564,10 @@ export type ReportWindow = Schemas["EffectivenessReportOut"]["window"];
  * denominator describe the same picks. `per_user` carries counts and no rate — at these sample sizes
  * a percentage is noise dressed as precision, and sorting by it put 1/31 above 3/103.
  */
-export type EffectivenessReport = Schemas["EffectivenessReportOut"];
+export type EffectivenessReport = Schemas["EffectivenessReportOut"] & {
+  // Named here until the generated schema carries it.
+  requests: { old_unwatched: number };
+};
 
 /** GET /api/report/deleted-rows — pick history left behind by a row that no longer exists. */
 export type DeletedRowHistory = Schemas["DeletedRowOut"];
@@ -598,6 +622,7 @@ export type UninstallResult = Schemas["UninstallOut"];
 /** Event `run.finished` — a run reached a terminal state. `aborted` is a cancel that still completed
  *  its privacy merge and promotion, so it is an outcome, not a failure — a consumer that folds it
  *  into "failed" (as `status !== "ok"`) is telling the owner their cancelled run broke. */
+export type RunProgressEvent = Schemas["RunProgressEvent"];
 export type RunFinishedEvent = Schemas["RunFinishedEvent"];
 
 /** One live step streamed while a real uninstall runs (SSE `uninstall.progress`). */
@@ -617,10 +642,17 @@ export type SyncFinishedEvent = Schemas["SyncFinishedEvent"];
 export type UserPickOutcome = Schemas["UserPickOutcomeOut"];
 
 /** GET /api/privacy/status — every account's share filter as plex.tv reports it right now. */
-export type PrivacyStatus = Schemas["PrivacyStatusOut"];
+export type PrivacyStatus = {
+  accounts: AccountPrivacy[];
+  // Named here until the generated schema carries it.
+  enforcement: { unchecked: string[] | null };
+} & Schemas["PrivacyStatusOut"];
 
 /** One account on that screen. `state` is decided server-side so the copy lives in one place. */
-export type AccountPrivacy = Schemas["AccountPrivacyOut"];
+export type AccountPrivacy = {
+  // Narrowed here until the generated schema carries the list.
+  state: "hiding" | "missing" | "unreadable_filter" | "left_alone" | "refused_by_plex" | "owner" | "unknown";
+} & Schemas["AccountPrivacyOut"];
 
 /** GET /api/events/log — one audit row. `message` is the writer's own diff; its keys depend on `scope`. */
 export type AuditEvent = Schemas["EventOut"];
@@ -638,10 +670,16 @@ export type AuditEvent = Schemas["EventOut"];
  *  web search ran) and by AGE (legacy runs predate the token totals), so a model would either
  *  invent the absent ones or go stale. */
 export interface RunStats {
+  /** What the run was asked to cover, null meaning everything. Absent on older and assistant runs. */
+  requested?: { user_ids: number[] | null; collection_ids: number[] | null; dry_run: boolean };
   users_ok: number;
   users_error: number;
   /** Built nothing, but nothing went wrong (no row was due for them). Absent on legacy runs. */
   users_skipped?: number;
+  /** Shared rows, which the three counts of people leave out. Absent on legacy runs. */
+  shared_ok?: number;
+  shared_error?: number;
+  shared_skipped?: number;
   /** Titles added to rows across all users this run. */
   titles_added?: number;
   /** Titles rotated out of rows across all users this run. */
@@ -688,6 +726,9 @@ export interface RunStats {
   llm_output_tokens?: number;
   /** That total split by where it went: { curate, llm_web, llm_library }. */
   llm_tokens_by_step?: Record<string, number>;
+  /** AI poster images drawn this run, and asked for and not got. */
+  ai_posters_made?: number;
+  ai_posters_failed?: number;
   /** External web searches run this run, whichever backend ran them (Exa or SearXNG). Counted per
    *  REQUEST rather than per token — that is what Exa bills and what SearXNG rate-limits — so it is
    *  shown separately. The key keeps its original `exa_` name so historic runs stay readable. */
@@ -918,6 +959,8 @@ export interface TraceWeb {
   failed_seeds?: string[];
   /** Why the AI's reply was unusable, when the likely cause is known (a local model's too-small context window). */
   hint?: string;
+  /** Set when the model chose nothing and `proposed` is the web search's own titles, saying why. */
+  unpicked?: string;
 }
 
 /** One candidate pool a user's rows gathered (usually one, shared across rows). */
@@ -961,7 +1004,8 @@ export interface TraceSelection {
    *  `refreshed` (kept the strongest two-thirds, swapped the rest) · `settings_changed` (rebuilt
    *  early because a setting that decides contents was edited) · `seed_moved` (a row named after a
    *  watch, rebuilt because that watch changed) · `held_idle` (it WAS its refresh night, but the
-   *  person has watched nothing since the row was built) · `cold_start`. */
+   *  person has watched nothing since the row was built) · `cold_start` · `requests` · `watchlist` ·
+   *  `sources_unreadable` (a requests row left alone because a request source could not be read). */
   decision:
     | "rebuilt"
     | "carried_forward"
@@ -971,7 +1015,8 @@ export interface TraceSelection {
     | "held_idle"
     | "cold_start"
     | "requests"
-    | "watchlist";
+    | "watchlist"
+    | "sources_unreadable";
   size: number;
   delivered: number;
   candidates?: number;
@@ -1000,6 +1045,17 @@ export interface TraceSelection {
   requests?: TraceRequest[];
   /** `requests` rows only: the row's `requests_window_days` on the night, behind any `too_old`. */
   requests_window_days?: number;
+  /** `watchlist` rows only: every saved title the run looked at for this library. */
+  watchlist?: TraceWatchlistTitle[];
+}
+
+/** One saved title a watchlist row considered (`engine/watchlist_row.py`). */
+export interface TraceWatchlistTitle {
+  tmdb_id: number;
+  media_type: "movie" | "show";
+  title: string;
+  /** A requests row's vocabulary (`TraceRequest.result`). */
+  result: string;
 }
 
 /** One request a Your requests row considered (`engine/requests_row.py`). */
@@ -1100,7 +1156,7 @@ export type SupportRows = Schemas["SupportRowSettingsOut"];
  * Every check returns its own fields PLUS `text` — the fixed-width block the copy button puts on
  * the clipboard, rendered server-side. The page reads them all through one generic panel and only
  * ever touches `text` and a handful of per-check flags (`flagged`, `never_read`, `problems`, …),
- * which `verdictFor()` looks up by id. Declaring nineteen near-identical interfaces would add no
+ * which `verdictFor()` looks up by id. Declaring a near-identical interface per check would add no
  * safety over that, since the panel is generic by design.
  */
 export interface SupportResult {

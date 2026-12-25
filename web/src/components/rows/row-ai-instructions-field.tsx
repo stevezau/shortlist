@@ -1,20 +1,18 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 
 import { ErrorState } from "@/components/query-boundary";
 import { AiModePicker, AiTextFields, PROMPT_CLASS } from "@/components/rows/ai-text-fields";
+import { GLOBAL_SOURCES_HREF } from "@/components/rows/row-sources-field";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api } from "@/lib/api";
 import { joinList, settingString } from "@/lib/format";
-import { queryKeys, useSettings } from "@/lib/queries";
+import { useBuiltinWebPrompt, useRowWebPrompt, useSettings } from "@/lib/queries";
 import { recencySeed } from "@/lib/row-globals";
 import type { AiInstructionsInert } from "@/lib/sources";
 import type { AiInstructions } from "@/lib/types";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 
 const PREVIEW_DEBOUNCE_MS = 400;
-const DEFAULTS_HREF = "/settings/defaults#sources";
 const LINK_CLASS = "underline underline-offset-2 hover:text-foreground";
 
 const PLACEHOLDERS_HINT = "You can use {count}, {year} and {last_year}.";
@@ -23,6 +21,11 @@ const PLACEHOLDERS_HINT = "You can use {count}, {year} and {last_year}.";
  *  searches for itself. */
 const NATIVE_FOOTNOTE = "Then the person's 20 most recent watches are added, and the AI searches the web itself.";
 const RESULTS_FOOTNOTE = "Then the person's 20 most recent watches and what the search found are added.";
+/** The same for a row that also searches favourites or older watches: the whole history is described. */
+const WIDE_NATIVE_FOOTNOTE =
+  "Then the person's recent watches, favourites, older watches and ratings are added, and the AI searches the web itself.";
+const WIDE_RESULTS_FOOTNOTE =
+  "Then the person's recent watches, favourites, older watches and ratings are added, with what the search found.";
 
 /** Native search also ends its user message by asking for release years, unless guidance replaces the default. */
 const NEWER_LINE = " It ends by asking for titles released in the last two years.";
@@ -31,6 +34,22 @@ const OLDER_LINE = " It ends by asking for titles released before last year.";
 /** The row's own setting for the preview request; omitted when it inherits, which the server reads itself. */
 function rowRecency(recency: number | null): { recency?: number } {
   return recency === null ? {} : { recency };
+}
+
+/** The row's history counts and watch budget; a count it inherits is left to the server. */
+export interface RowHistory {
+  favourite_count: number | null;
+  older_count: number | null;
+  max_seeds: number | null;
+}
+
+function rowHistory(history: RowHistory): Partial<RowHistory> {
+  return Object.fromEntries(Object.entries(history).filter(([, value]) => value !== null));
+}
+
+function footnote(backend: string, wide: boolean): string {
+  if (backend === "native") return wide ? WIDE_NATIVE_FOOTNOTE : NATIVE_FOOTNOTE;
+  return wide ? WIDE_RESULTS_FOOTNOTE : RESULTS_FOOTNOTE;
 }
 
 /** What that closing request says for a row's Recent releases; at 0 it asks for no years. */
@@ -70,6 +89,7 @@ export function RowAiInstructionsField({
   backend,
   inert,
   recency,
+  history,
 }: {
   value: AiInstructions;
   onChange: (next: AiInstructions) => void;
@@ -81,6 +101,7 @@ export function RowAiInstructionsField({
   inert: AiInstructionsInert;
   /** The row's Recent releases; null inherits the server's setting. */
   recency: number | null;
+  history: RowHistory;
 }) {
   const [previewOpen, setPreviewOpen] = useState(false);
   const note = backendNote(backend, inert);
@@ -93,7 +114,7 @@ export function RowAiInstructionsField({
       </p>
       <AiModePicker value={value} onChange={onChange} ariaLabel="AI instructions" />
 
-      {value.mode === "default" && <DefaultInstructions backend={backend} recency={recency} />}
+      {value.mode === "default" && <DefaultInstructions backend={backend} recency={recency} history={history} />}
 
       <AiTextFields
         value={value}
@@ -133,7 +154,7 @@ export function RowAiInstructionsField({
         </summary>
         {previewOpen && (
           <div className="mt-3">
-            <PromptPreview value={value} backend={backend} recency={recency} />
+            <PromptPreview value={value} backend={backend} recency={recency} history={history} />
           </div>
         )}
       </details>
@@ -142,17 +163,22 @@ export function RowAiInstructionsField({
 }
 
 /** The instructions a row on the default gets: the owner's server-wide text, else the built-in wording. */
-function DefaultInstructions({ backend, recency }: { backend: string; recency: number | null }) {
+function DefaultInstructions({
+  backend,
+  recency,
+  history,
+}: {
+  backend: string;
+  recency: number | null;
+  history: RowHistory;
+}) {
   const settings = useSettings();
   const effective = recency ?? (settings.data ? recencySeed(settings.data) : null);
   const serverText = settings.data ? settingString(settings.data, "llm_web.instructions").trim() : "";
   // The server reads blank server-wide text as "use the built-in wording" (`resolve_guidance`).
   const needsBuiltin = settings.isSuccess && serverText === "";
-  const builtin = useQuery({
-    queryKey: queryKeys.webPromptPreviewBuiltin(backend, effective),
-    queryFn: () => api.previewWebPrompt(rowRecency(recency)),
-    enabled: needsBuiltin,
-  });
+  const asked = { ...rowRecency(recency), ...rowHistory(history) };
+  const builtin = useBuiltinWebPrompt(backend, effective, asked, needsBuiltin);
 
   let body;
   if (settings.isError || (needsBuiltin && builtin.isError)) {
@@ -175,7 +201,7 @@ function DefaultInstructions({ backend, recency }: { backend: string; recency: n
       {body}
       <p className="text-sm text-muted-foreground">
         Change the default in{" "}
-        <Link to={DEFAULTS_HREF} className={LINK_CLASS}>
+        <Link to={GLOBAL_SOURCES_HREF} className={LINK_CLASS}>
           Settings → Defaults → Title sources
         </Link>
         .
@@ -189,22 +215,24 @@ function PromptPreview({
   value,
   backend,
   recency,
+  history,
 }: {
   value: AiInstructions;
   backend: string;
   recency: number | null;
+  history: RowHistory;
 }) {
   const settings = useSettings();
   const text = useDebouncedValue(value.text, PREVIEW_DEBOUNCE_MS);
   const effective = recency ?? (settings.data ? recencySeed(settings.data) : null);
-  const preview = useQuery({
-    queryKey: queryKeys.webPromptPreview(backend, value.mode, text, effective),
-    queryFn: () => api.previewWebPrompt({ ai_instructions: { mode: value.mode, text }, ...rowRecency(recency) }),
-    // The key carries the server's Recent releases, so asking before settings load would ask twice.
-    enabled: !settings.isPending,
-    // Keeps the last prompt on screen while the next one loads, rather than a skeleton per pause in typing.
-    placeholderData: keepPreviousData,
-  });
+  // The key carries the server's Recent releases, so asking before settings load would ask twice.
+  const preview = useRowWebPrompt(
+    backend,
+    { mode: value.mode, text },
+    effective,
+    { ...rowRecency(recency), ...rowHistory(history) },
+    !settings.isPending,
+  );
 
   if (preview.isError) {
     return (
@@ -225,7 +253,7 @@ function PromptPreview({
     <div className="space-y-2">
       <pre className={PROMPT_CLASS}>{preview.data.system}</pre>
       <p className="text-sm text-muted-foreground">
-        {preview.data.backend === "native" ? NATIVE_FOOTNOTE : RESULTS_FOOTNOTE}
+        {footnote(preview.data.backend, preview.data.wide === true)}
         {sendsRecency && effective !== null && <span>{recencyLine(effective)}</span>}
       </p>
     </div>

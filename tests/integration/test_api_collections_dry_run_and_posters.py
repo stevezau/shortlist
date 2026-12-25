@@ -1,7 +1,7 @@
 """Regressions for shortlist/server/api/collections.py: rename previews, safe-mode cleanup, title checks on the
 default row, when a save reads Plex, which poster is served and how theme authoring reports errors."""
 
-# ruff: noqa: F811 -- a test requests the imported `client` fixture by name, which reads as a redefinition
+# ruff: noqa: F811 -- a test requests an imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 import asyncio
@@ -13,11 +13,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import DEFAULT_SLUG, Collection
-from shortlist.server.services import jobs, theme_rotation
-from tests.integration.conftest import client  # noqa: F401
-from tests.integration.test_api_collections_ai_row import add_people, ai_row, author, explore  # noqa: F401
-
-pytestmark = pytest.mark.integration
+from shortlist.server.services import jobs, poster_service, theme_rotation
+from tests.integration.api_collections_support import add_people, ai_row, author, explore  # noqa: F401
 
 
 def _default(client: TestClient) -> dict:
@@ -147,3 +144,22 @@ def test_a_bug_while_authoring_a_theme_is_not_reported_as_a_missing_person(
 
     assert r.status_code == 500, r.text
     assert "no longer on the server" not in r.text
+
+
+@pytest.mark.parametrize(("status", "named"), [(404, True), (500, False)])
+def test_a_preview_names_the_image_model_the_provider_does_not_have(client: TestClient, monkeypatch, status, named):
+    class ProviderError(Exception):
+        status_code = status
+
+    def refuse(*args, **kwargs):
+        raise ProviderError("secret provider text")
+
+    monkeypatch.setattr(poster_service, "preview_poster", refuse)
+    client.put("/api/settings", json={"values": {"curator.provider": "openai", "curator.api_key": "k"}})
+    row = client.post("/api/collections", json={"name": "Gems"}).json()
+
+    r = client.post(f"/api/collections/{row['id']}/poster/preview", json={"mode": "ai", "title": "Gems"})
+
+    assert r.status_code == 502
+    assert (poster_service.OPENAI_IMAGE_MODEL in r.json()["detail"]) is named
+    assert "secret provider text" not in r.text

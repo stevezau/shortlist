@@ -13,9 +13,8 @@ from shortlist.engine.group_labels import backfill_group_labels, claim_codes, re
 from shortlist.engine.models import EngineConfig, RunReport, UserProfile, UserType
 from shortlist.engine.privacy import complete_code, row_group_labels
 from tests.fakes.fake_plex import FakeCollection, FakePlexState, FakeUser, make_fake_plex
+from tests.log_support import captured_messages
 from tests.uvicorn_thread import UvicornThread
-
-pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
@@ -139,7 +138,7 @@ class TestBackfill:
                 raise RuntimeError("boom")
             real(section_key, keys, label, remove=remove)
 
-        ctx.plex.edit_labels_batch = flaky  # type: ignore[method-assign]
+        ctx.plex.edit_labels_batch = flaky
         report = _report()
 
         backfill_group_labels(ctx, report)
@@ -151,14 +150,16 @@ class TestBackfill:
         # With an add missing, nothing is taken off: the row keeps the labels it has.
         assert "shortlistgroup_6_1" in _labels(state, 1)
 
-    def test_a_code_another_owners_rows_carry_is_logged_as_a_conflict(self, pms, capsys):
+    def test_a_code_another_owners_rows_carry_is_logged_as_a_conflict(self, pms):
         state, url = pms
         _add(state, 1, 1, ["Shortlist_sarah", *_codes(9)])
         _add(state, 2, 1, ["Shortlist_mike", *_codes(9)])
         report = _report()
 
-        backfill_group_labels(_ctx(state, url, codes={201: 9, 202: 10}), report)
+        with captured_messages("ERROR") as errors:
+            backfill_group_labels(_ctx(state, url, codes={201: 9, 202: 10}), report)
 
+        assert errors == ["Group code 9 is carried by the rows of 2 different people: ['mike', 'sarah']"]
         conflicts = [w for w in report.group_label_writes if w["action"] == "conflict"]
         assert conflicts == [{"action": "conflict", "code": 9, "slugs": ["mike", "sarah"], "applied": False}]
         assert complete_code(_labels(state, 2)) == 10

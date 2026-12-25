@@ -1,19 +1,15 @@
-"""The assistant's declared effects, provider budgets, generation dispatch and runtime configuration."""
+"""The assistant's declared effects, provider budgets and runtime configuration."""
 
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 
+from shortlist.server.assistant import run_effects
 from shortlist.server.assistant.budgets import AssistantBudget, reserve_provider_calls
-from shortlist.server.assistant.generation import dispatch_generation
-from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
 from shortlist.server.assistant.policy import ChangeError
 from shortlist.server.assistant.row_effects import (
     convergence_effect,
@@ -30,7 +26,6 @@ from shortlist.server.assistant.runtime import settings_from_environment
 from shortlist.server.assistant_auth.destinations import provider_destination
 from shortlist.server.db.models import Collection, Job
 from shortlist.server.services import collection_reconcile, jobs, user_sync
-from tests.db_helpers import create_schema, disposing_engine
 
 
 def _contract(settings: dict, *, max_provider_calls: int = 5):
@@ -72,6 +67,15 @@ class TestKeenableEffects:
     def test_a_run_needs_an_explicit_provider_call_budget(self):
         with pytest.raises(ChangeError):
             _contract({**_OPENAI, "llm_web.search_provider": "keenable"}, max_provider_calls=0)
+
+
+def test_a_search_backend_the_preview_does_not_know_is_refused_not_called_searxng():
+    with (
+        pytest.raises(ChangeError, match="cannot be previewed for the newthing search"),
+        pytest.MonkeyPatch.context() as m,
+    ):
+        m.setattr(run_effects, "EXTERNAL_SEARCH_MODES", (*run_effects.EXTERNAL_SEARCH_MODES, "newthing"))
+        _contract({**_OPENAI, "llm_web.search_provider": "newthing"})
 
 
 def test_convergence_steps_are_a_closed_discriminated_union():
@@ -145,87 +149,6 @@ def test_local_provider_destination_is_explicit_and_credential_free():
     )
     with pytest.raises(ValueError):
         provider_destination(bad)
-
-
-@pytest.mark.parametrize(
-    ("prior_stage", "expected_status"),
-    [(None, "cancelled"), ("external_started", "outcome_unknown"), ("provider_returned", "outcome_unknown")],
-)
-def test_historical_queued_generation_never_replays_or_forgets_dispatch_evidence(
-    tmp_path, monkeypatch, prior_stage, expected_status
-):
-
-    # A saved operation may have crossed the paid-call checkpoint before an upgrade.
-    # The retired worker must preserve that uncertainty and the historical reservation.
-    with disposing_engine(create_engine(f"sqlite:///{tmp_path / 'retired-generation.db'}")) as engine:
-        create_schema(engine)
-        sessions = sessionmaker(engine, expire_on_commit=False)
-        state = SimpleNamespace(sessions=sessions)
-        now = datetime.now(UTC)
-        with sessions() as session:
-            session.add(
-                AssistantChange(
-                    id="change",
-                    grant_id="grant",
-                    owner_account_id=1,
-                    client_id="client",
-                    grant_revision=1,
-                    kind="generation",
-                    intent={},
-                    dependencies={},
-                    requirements={},
-                    effects=[],
-                    summary={},
-                    content_hash="hash",
-                    expires_at=now + timedelta(days=1),
-                )
-            )
-            session.add(
-                AssistantOperation(
-                    id="operation",
-                    grant_id="grant",
-                    owner_account_id=1,
-                    client_id="client",
-                    change_id="change",
-                    idempotency_key="key",
-                    request_hash="hash",
-                    status="queued",
-                    authorization_basis="standing",
-                    result={"generation_stage": prior_stage} if prior_stage else {},
-                )
-            )
-            session.add(AssistantBudget(grant_id="grant", provider_calls_reserved=1))
-            job = Job(kind="assistant.generate_theme", operation_id="operation", payload={}, status="queued")
-            session.add(job)
-            session.commit()
-            job_id = job.id
-
-        first = dispatch_generation(state, {}, job_id=job_id)
-        second = dispatch_generation(state, {}, job_id=job_id)
-        assert first["status"] == second["status"] == expected_status
-        with sessions() as session:
-            operation = session.get(AssistantOperation, "operation")
-            assert operation.status == expected_status
-            assert operation.finished_at is not None
-            assert session.get(AssistantBudget, "grant").provider_calls_reserved == 1
-            if prior_stage:
-                assert operation.result["generation_stage"] == prior_stage
-                assert operation.result["generation_retired"] is True
-            else:
-                assert operation.result["generation_stage"] == "cancelled_before_dispatch"
-
-
-def test_retired_dispatch_rejects_an_uncorrelated_job(tmp_path):
-    with disposing_engine(create_engine(f"sqlite:///{tmp_path / 'no-operation.db'}")) as engine:
-        create_schema(engine)
-        sessions = sessionmaker(engine)
-        with sessions() as session:
-            job = Job(kind="assistant.generate_theme", payload={})
-            session.add(job)
-            session.commit()
-            job_id = job.id
-        with pytest.raises(RuntimeError, match="correlated approved operation"):
-            dispatch_generation(SimpleNamespace(sessions=sessions), {}, job_id=job_id)
 
 
 def test_lifetime_quota_is_reserved_and_rollback_is_atomic(app_sessions):

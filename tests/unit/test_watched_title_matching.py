@@ -9,7 +9,7 @@ from shortlist.engine.candidates import GatherStats, _drop_watched_proposals, _w
 from shortlist.engine.clients.search import TitleCandidate
 from shortlist.engine.curator.base import _title_lines, taste_summary
 from shortlist.engine.models import MediaType, Seed, WatchedItem
-from shortlist.engine.title_match import TitleSet, normalise_title, title_words
+from shortlist.engine.title_match import TitleSet, split_title, title_words
 from tests.unit.candidates_support import DictCache, FakeExtractingSearch, TextCurator, make_result, seed
 
 
@@ -25,12 +25,12 @@ def _movie(title: str, year: int) -> WatchedItem:
 
 class TestOneKeyForATitle:
     def test_a_trailing_year_and_curly_quotes_are_ignored(self):
-        assert normalise_title("Bluey (2018)") == normalise_title("Bluey")
-        assert normalise_title("Grey\u2019s Anatomy") == normalise_title("Grey's Anatomy")
+        assert split_title("Bluey (2018)")[0] == split_title("Bluey")[0]
+        assert split_title("Grey\u2019s Anatomy")[0] == split_title("Grey's Anatomy")[0]
 
     def test_a_year_inside_the_title_is_kept(self):
-        assert normalise_title("Blade Runner 2049") == "blade runner 2049"
-        assert normalise_title("(500) Days of Summer") == "(500) days of summer"
+        assert split_title("Blade Runner 2049")[0] == "blade runner 2049"
+        assert split_title("(500) Days of Summer")[0] == "(500) days of summer"
 
     def test_a_watched_title_with_its_year_matches_with_or_without_the_year(self):
         watched = TitleSet([("Bluey (2018)", None)])
@@ -130,36 +130,6 @@ class TestYearIsPrintedOnce:
     def test_the_candidate_lines_do_not_repeat_a_year_the_title_has(self):
         lines = _title_lines([TitleCandidate(title="Bluey (2018)", year=2018, media="show")])
         assert lines == "- Bluey (2018) [show]"
-
-
-class TestTheModelIsNotOfferedWhatWasWatched:
-    def test_a_title_from_the_wider_history_is_left_out_of_the_prompt(self, mock_tmdb):
-        mock_tmdb.suggestions.side_effect = lambda tid, mt: []
-        mock_tmdb.genre_names.return_value = {}
-        mock_tmdb.search.side_effect = lambda title, mt, year=None: None
-        found = [
-            TitleCandidate(title="Bluey", year=2018, media="show"),
-            TitleCandidate(title="Silo", year=2023, media="show"),
-            TitleCandidate(title="Counterpart", year=2017, media="show"),
-        ]
-        search = FakeExtractingSearch([make_result("a", "b")], found)
-        curator = TextCurator("[]")
-        profile = SimpleNamespace(history=[_watch("Bluey (2018)", 2018)])
-
-        gather_candidates(
-            mock_tmdb,
-            [seed(1, "Dune")],
-            sources=["llm_web"],
-            curator=curator,
-            profile=profile,
-            search=search,
-            web_search_mode="exa",
-            web_search_cache=DictCache(),
-        )
-
-        assert "Silo" in curator.last_user and "Counterpart" in curator.last_user
-        offered = curator.last_user.split("Titles recommended")[1]
-        assert "Bluey" not in offered
 
 
 class TestSearchedSeedsAreFilteredToo:

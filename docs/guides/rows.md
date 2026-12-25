@@ -86,7 +86,7 @@ row differently, and the settings below it change to match.
 - **Because you watched**: more like one thing they watched recently, named after it, like "Because
   you watched Dune".
 - **Watch it again**: favourites they've already finished, ready to rewatch.
-- **Your requests**: what they asked for in Overseerr, once it's on Plex. Each title leaves once
+- **Your requests**: what they asked for, once it's on Plex. Each title leaves once
   they've watched it. See [Your requests rows](requests.md#your-requests-rows).
 - **From your watchlist**: what's on their own Plex watchlist and is now in your library, in watchlist
   order. Each title leaves once they've watched it. It needs Overseerr connected (**Settings →
@@ -187,7 +187,8 @@ each means for the name.
 watches every discovery source searches from. A row can override it in its own kind settings (for
 Picked for You, under **How picks are chosen**; for Watch it again, under **When their finished titles
 run out**). The global setting stops at 5, and a row can go down to 1. **Recent watches for AI web
-search** takes a slice off the front of that list and caps the AI web-search source alone. **History
+search** takes a slice off the front of that list and caps the AI web-search source alone, when it searches
+with Exa, SearXNG or Keenable. With your AI provider's own search it has no effect. **History
 for AI web search** adds long-time favourites and older watches to the recent
 ones (Recent only, A little older, Balanced, Deep or Custom). It defaults to Recent only, and a row,
 or one person on a row, can set their own.

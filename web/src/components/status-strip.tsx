@@ -44,7 +44,7 @@ export function StatusStrip({
  * One line of cells inside a {@link StatusStrip}. Pass the grid columns in `className` as full class
  * strings — Tailwind cannot see an interpolated one.
  *
- * An odd cell left alone on the last line of the two-column phone grid spans both columns, rather
+ * An odd cell left alone on the last line of the two-column grid (`sm` and up) spans both columns, rather
  * than leaving a slot of bare divider colour beside it. Callers whose wider grid fits every cell
  * reset that with `sm:`/`lg:` `[&>*:last-child:nth-child(odd)]:col-span-1`.
  */

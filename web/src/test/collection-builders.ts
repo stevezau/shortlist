@@ -6,7 +6,10 @@ export function fullCollection(patch: Partial<Collection> = {}): Collection {
     id: 1,
     slug: "hidden-gems",
     name: "Hidden Gems",
-    last_run_id: null,
+    last_delivered_at: null,
+    // TODO: delete once api-schema.d.ts is rebuilt without this field. A spread type-checks either side of that.
+    ...{ last_run_id: null },
+    req_auto_user_tag: null,
     preview_titles: [],
     build: "per_person",
     audience: "everyone",

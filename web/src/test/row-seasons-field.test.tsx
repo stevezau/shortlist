@@ -1,7 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RowSeasonsField } from "@/components/rows/row-seasons-field";
@@ -23,6 +21,7 @@ import {
   VALENTINES,
   preview,
 } from "./season-fixtures";
+import { renderWithProviders } from "@/test/render-app";
 
 const mocks = vi.hoisted(() => ({
   getSeasons: vi.fn(),
@@ -57,22 +56,19 @@ function renderField(
   } = {},
 ) {
   const onChange = vi.fn();
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <MemoryRouter>
-      <QueryClientProvider client={client}>
-        <RowSeasonsField
-          value={value}
-          onChange={onChange}
-          schedule={schedule}
-          name={name}
-          status={status}
-          row={row}
-          savedRow={null}
-        />
-        {withRowsList && <RowsList />}
-      </QueryClientProvider>
-    </MemoryRouter>,
+  renderWithProviders(
+    <>
+      <RowSeasonsField
+        value={value}
+        onChange={onChange}
+        schedule={schedule}
+        name={name}
+        status={status}
+        row={row}
+        savedRow={null}
+      />
+      {withRowsList && <RowsList />}
+    </>,
   );
   return onChange;
 }
@@ -104,6 +100,12 @@ describe("RowSeasonsField", () => {
     await screen.findByRole("checkbox", { name: /Halloween/ });
     expect(screen.queryByRole("switch")).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("marks today on the year strip by the server's date, not the browser's", async () => {
+    mocks.getSeasons.mockResolvedValue(CATALOGUE.map((season) => ({ ...season, today: "2027-03-05" })));
+    renderField(ON);
+    expect(await screen.findByRole("img", { name: new RegExp(`Today is ${seasonDate("2027-03-05")}`) })).toBeInTheDocument();
   });
 
   it("lists each season with its date, next day and when it would show", async () => {
@@ -488,7 +490,7 @@ describe("RowSeasonsField", () => {
   });
 
   it("gives the server's reason when a count fails, and Settings rather than Try again for a missing TMDB key", async () => {
-    mocks.previewSeason.mockRejectedValue(new ApiError(503, "Add a TMDB API key in Settings first."));
+    mocks.previewSeason.mockRejectedValue(new ApiError(503, "Add a TMDB API key in Settings first.", { code: "tmdb_key_missing" }));
     renderField(ON);
     const item = (await screen.findByRole("checkbox", { name: /Thanksgiving/ })).closest("[data-season]") as HTMLElement;
     expect(await within(item).findByText(/Add a TMDB API key in Settings first\./)).toBeInTheDocument();

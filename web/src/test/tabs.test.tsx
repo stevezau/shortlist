@@ -29,3 +29,18 @@ describe("Tabs", () => {
     expect(rows).toHaveFocus();
   });
 });
+
+it("reads an option's own accessible name and hint, and shows its count", () => {
+  render(
+    <Tabs
+      id="lists"
+      ariaLabel="Lists"
+      value="sent"
+      onChange={() => {}}
+      options={[{ value: "sent", label: "Sent", ariaLabel: "Sent (23)", title: "Already asked for", count: "23" }]}
+    />,
+  );
+  const tab = screen.getByRole("tab", { name: "Sent (23)" });
+  expect(tab).toHaveAttribute("title", "Already asked for");
+  expect(tab).toHaveTextContent("Sent23");
+});

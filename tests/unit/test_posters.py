@@ -4,24 +4,35 @@ service (provider capability, the text/AI studio, image storage, generation cach
 from __future__ import annotations
 
 import io
+from dataclasses import replace
+from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 from PIL import Image
 
-from shortlist.engine.delivery import apply_poster, render_poster_text
-from shortlist.engine.models import LABEL_PREFIX, PosterSpec, UserProfile, UserType
+from shortlist.engine.delivery import apply_poster, render_poster_text, season_poster
+from shortlist.engine.models import LABEL_PREFIX, PosterSpec, RowSpec, UserProfile, UserType
+from shortlist.server.db.models import PosterAsset, utcnow
 from shortlist.server.services.poster_service import (
     PosterStudio,
+    ai_image_prompt,
     clear_assets,
     has_preview,
     has_upload,
     image_provider_status,
     load_generated,
+    load_preview,
     load_upload,
+    poster_font,
     poster_seed,
+    preview_poster,
+    prune_generated,
     store_upload,
 )
+from tests.conftest import make_profile
+from tests.unit.delivery_support import _labelling_plex_mock, _section, picks
 
 
 def _profile(name: str = "Alex") -> UserProfile:
@@ -538,3 +549,292 @@ class TestWhetherAPosterExists:
             assert has_preview(session, "text", "Title", "", "") is False
 
         assert statements and not any("poster_assets.image" in statement for statement in statements)
+
+
+class TestPostersAreDrawnOutsideTheWriteLock:
+    """An image model can take minutes, and every row on the run queues for the one Plex write lock."""
+
+    def test_a_delivered_row_uploads_a_poster_drawn_before_the_lock_was_taken(self):
+        from threading import Lock
+        from types import SimpleNamespace
+
+        from shortlist.engine import rows
+        from shortlist.engine.clients.plex_pms import PlexClient
+        from shortlist.engine.models import EngineConfig, PosterSpec, RowSpec, UserRunReport
+
+        movies = _section("Movies", "movie", 1)
+        plex = MagicMock(spec=PlexClient)
+        plex.find_owned_collections.return_value = []
+        _labelling_plex_mock(plex)
+        plex.fetch_items.side_effect = lambda keys: ([MagicMock(ratingKey=k) for k in keys], [])
+        plex.create_collection.return_value = MagicMock(ratingKey=9, labels=[])
+        lock = Lock()
+        held_while_drawing: list[bool] = []
+
+        class Artist:
+            def render(self, **request):
+                held_while_drawing.append(lock.locked())
+                return f"image of {request['title']}".encode()
+
+        ctx = SimpleNamespace(
+            plex=plex,
+            write_lock=lock,
+            cancelled=lambda: False,
+            progress=None,
+            delivered_keys={},
+            delivered_details={},
+            delivery_sections=[movies],
+            section_index={str(movies.key): {1: 1001, 2: 1002}},
+            poster_artist=Artist(),
+        )
+        policy = SimpleNamespace(
+            ctx=ctx, user=make_profile(), cfg=EngineConfig(), report=UserRunReport(username="sarah", slug="sarah")
+        )
+        spec = RowSpec(slug="gems", name_template="Gems", size=5, poster=PosterSpec(mode="ai", title="For {user}"))
+
+        rows._deliver_row(
+            policy, spec, picks(), {str(movies.key): picks()}, sole_row=True, stored_labels={}, order_work=None
+        )
+
+        assert held_while_drawing == [False]
+        collection = plex.create_collection.return_value
+        plex.upload_poster.assert_called_once_with(collection, b"image of For sarah")
+
+    def test_a_dry_run_draws_nothing(self):
+        from shortlist.engine.delivery import draw_posters
+        from shortlist.engine.models import EngineConfig, PosterSpec, RowSpec
+
+        movies = _section("Movies", "movie", 1)
+        artist = MagicMock()
+        spec = RowSpec(slug="gems", name_template="Gems", size=5, poster=PosterSpec(mode="ai", title="Gems"))
+
+        draw_posters(
+            make_profile(),
+            picks(),
+            EngineConfig(dry_run=True),
+            spec,
+            sections=[movies],
+            section_index={movies.key: {1: 1001}},
+            section_picks={movies.key: picks()},
+            artist=artist,
+        )
+
+        artist.render.assert_not_called()
+
+    def test_people_drawing_the_same_poster_at_once_pay_for_one_image(self, app_sessions):
+        import threading
+
+        from shortlist.server.services.poster_service import PosterStudio
+
+        drawing, release = threading.Event(), threading.Event()
+
+        def draw(**_):
+            drawing.set()
+            release.wait(5)
+            return b"image"
+
+        ai = MagicMock()
+        ai.render.side_effect = draw
+        studio = PosterStudio(app_sessions, ai)
+        results: list = []
+        threads = [
+            threading.Thread(
+                target=lambda: results.append(studio.render(title="Gems", subtitle="", style="", engine="ai"))
+            )
+            for _ in range(2)
+        ]
+        threads[0].start()
+        assert drawing.wait(5)
+        threads[1].start()
+        release.set()
+        for thread in threads:
+            thread.join(5)
+
+        assert results == [b"image", b"image"]
+        assert ai.render.call_count == 1
+
+
+class TestOpenAIImageRetries:
+    def test_a_stalled_image_request_is_retried_as_often_as_the_curators(self, monkeypatch):
+        import sys
+
+        from shortlist.engine.provider_calls import PROVIDER_MAX_RETRIES
+        from shortlist.server.services.poster_service import _OpenAIArtist
+
+        fake_openai = MagicMock()
+        fake_openai.OpenAI.return_value.images.generate.return_value = MagicMock(data=[])
+        monkeypatch.setitem(sys.modules, "openai", fake_openai)
+
+        _OpenAIArtist("sk-test").render(title="T", subtitle="", style="", engine="ai")
+
+        assert fake_openai.OpenAI.call_args.kwargs["max_retries"] == PROVIDER_MAX_RETRIES
+
+
+class TestCachedPosterRetention:
+    """Cached renders are pruned once unused; an upload is the owner's and is never deleted."""
+
+    @staticmethod
+    def _age(sessions, days: int) -> None:
+        with sessions() as session:
+            session.query(PosterAsset).update({PosterAsset.updated_at: utcnow() - timedelta(days=days)})
+            session.commit()
+
+    @staticmethod
+    def _stored(sessions) -> set[str]:
+        with sessions() as session:
+            return {bytes(image).decode() for (image,) in session.query(PosterAsset.image)}
+
+    def _studio_with_one_of_each(self, sessions, monkeypatch) -> PosterStudio:
+        import shortlist.server.services.poster_service as svc
+
+        monkeypatch.setattr(svc, "render_text_poster", lambda *args: b"TEXT")
+        artist = MagicMock()
+        artist.render.return_value = b"AI"
+        studio = PosterStudio(sessions, artist)
+        studio.render(title="Hi", subtitle="", style="", engine="text")
+        studio.render(title="Hi", subtitle="", style="", engine="ai")
+        with sessions() as session:
+            store_upload(session, 1, b"UPLOAD", "image/png")
+            session.commit()
+        return studio
+
+    @pytest.mark.parametrize(
+        ("days", "kept"),
+        [(29, {"TEXT", "AI", "UPLOAD"}), (31, {"AI", "UPLOAD"}), (399, {"AI", "UPLOAD"}), (401, {"UPLOAD"})],
+    )
+    def test_each_kind_has_its_own_window(self, sessions, monkeypatch, days, kept):
+        self._studio_with_one_of_each(sessions, monkeypatch)
+        self._age(sessions, days)
+
+        with sessions() as session:
+            prune_generated(session)
+            session.commit()
+
+        assert self._stored(sessions) == kept
+
+    def test_a_cache_hit_counts_as_use(self, sessions, monkeypatch):
+        studio = self._studio_with_one_of_each(sessions, monkeypatch)
+        self._age(sessions, 401)
+
+        studio.render(title="Hi", subtitle="", style="", engine="text")
+        studio.render(title="Hi", subtitle="", style="", engine="ai")
+        with sessions() as session:
+            assert prune_generated(session) == 0
+
+        assert self._stored(sessions) == {"TEXT", "AI", "UPLOAD"}
+
+
+class TestAiImageCounts:
+    def test_drawn_and_failed_images_are_counted_and_cache_hits_are_not(self, sessions):
+        artist = MagicMock()
+        artist.render.side_effect = [b"AI", None, RuntimeError("quota")]
+        studio = PosterStudio(sessions, artist)
+
+        studio.render(title="One", subtitle="", style="", engine="ai")
+        studio.render(title="One", subtitle="", style="", engine="ai")
+        studio.render(title="Two", subtitle="", style="", engine="ai")
+        with pytest.raises(RuntimeError):
+            studio.render(title="Three", subtitle="", style="", engine="ai")
+
+        assert (studio.images_generated, studio.images_failed) == (1, 2)
+
+
+def _png(colour: str = "red") -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (1024, 1536), colour).save(out, format="PNG")
+    return out.getvalue()
+
+
+class TestPersonalTextIsNeverSentToTheImageProvider:
+    """A poster whose text is about one person is drawn here; the provider only makes the artwork."""
+
+    @staticmethod
+    def _studio(sessions) -> tuple[PosterStudio, MagicMock]:
+        artist = MagicMock()
+        artist.render.return_value = _png()
+        return PosterStudio(sessions, artist), artist
+
+    @staticmethod
+    def _apply(studio: PosterStudio, poster: PosterSpec, name: str, seeded: list | None = None) -> bytes:
+        plex = MagicMock()
+        apply_poster(
+            plex, "COLL", poster, _profile(name), seeded or [], library_name="Movies", artist=studio, dry_run=False
+        )
+        return plex.upload_poster.call_args.args[1]
+
+    @pytest.mark.parametrize(
+        "poster",
+        [
+            PosterSpec(mode="ai", title="{user}'s picks", style="noir"),
+            PosterSpec(mode="ai", title="Hi", subtitle="Because you watched {top_seed}", style="noir"),
+        ],
+    )
+    def test_only_the_style_is_sent_and_one_artwork_serves_everyone(self, sessions, poster):
+        studio, artist = self._studio(sessions)
+        watched = [replace(pick, seed_title="Heat") for pick in picks(1)]
+
+        drawn = [self._apply(studio, poster, name, watched) for name in ("Priya", "Tobias")]
+
+        assert [c.kwargs for c in artist.render.call_args_list] == [
+            {"title": "", "subtitle": "", "style": "noir", "engine": "ai"}
+        ]
+        assert all(image != _png() for image in drawn), "the words are drawn onto the artwork"
+
+    def test_each_person_still_gets_their_own_words(self, sessions):
+        studio, _ = self._studio(sessions)
+        poster = PosterSpec(mode="ai", title="{user}'s picks")
+
+        assert self._apply(studio, poster, "Priya") != self._apply(studio, poster, "Tobias")
+
+    def test_text_about_nobody_is_sent_as_it_always_was(self, sessions):
+        studio, artist = self._studio(sessions)
+
+        self._apply(studio, PosterSpec(mode="ai", title="New in {library_name}", style="noir"), "Priya")
+
+        assert artist.render.call_args.kwargs == {
+            "title": "New in Movies",
+            "subtitle": "",
+            "style": "noir",
+            "engine": "ai",
+        }
+
+    @pytest.mark.parametrize(("own", "sent"), [(True, ""), (False, "Heists")])
+    def test_a_persons_own_theme_is_personal_and_the_rows_theme_is_not(self, sessions, own, sent):
+        theme = SimpleNamespace(name="Heists", emoji="")
+        row_theme = SimpleNamespace(name="Westerns", emoji="")
+        spec = RowSpec(
+            slug="explore",
+            name_template="{theme}",
+            size=10,
+            poster=PosterSpec(mode="ai", title="{theme}"),
+            theme=theme,
+            person_themes=(("priya", theme if own else row_theme),),
+        )
+        studio, artist = self._studio(sessions)
+
+        self._apply(studio, season_poster(spec), "Priya")
+
+        assert artist.render.call_args.kwargs["title"] == sent
+
+    def test_the_editor_preview_asks_for_artwork_only_and_is_then_cached(self, sessions):
+        studio, artist = self._studio(sessions)
+
+        image = preview_poster(studio, "ai", "{user}'s picks", "", "noir")
+
+        assert artist.render.call_args.kwargs["title"] == ""
+        with sessions() as session:
+            assert has_preview(session, "ai", "{user}'s picks", "", "noir")
+            assert load_preview(session, "ai", "{user}'s picks", "", "noir") == image
+
+    def test_a_prompt_with_no_words_asks_for_none(self):
+        assert "No text" in ai_image_prompt("", "", "noir")
+        assert "No text" not in ai_image_prompt("Hi", "", "noir")
+
+
+class TestTextPosterFont:
+    @pytest.mark.parametrize("char", ["é", "ñ", "Ł", "ğ", "Ж", "Ω", "\u2013", "\u2014"])
+    def test_accented_greek_cyrillic_and_dashes_have_their_own_glyph(self, char):
+        font = poster_font(96)
+        missing = bytes(font.getmask("\ue000"))
+
+        assert bytes(font.getmask(char)) != missing

@@ -6,15 +6,15 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
+from shortlist.server.assistant.changes import ChangeError
+from shortlist.server.assistant.operation_models import AssistantChange
+from shortlist.server.assistant.review_wording import review_lines
 from shortlist.server.assistant_auth import Capability, GrantPreset, capabilities_for_preset
 from shortlist.server.auth import BrowserOwner, require_browser_owner
 from shortlist.server.catalogs.responses import RowTemplateDefinitionOut, SettingDefinitionOut
 from shortlist.server.catalogs.settings import get_settings_catalog
 from shortlist.server.catalogs.templates import get_template_catalog
 from shortlist.server.schema_base import PassthroughModel
-
-from .changes import ChangeError
-from .operation_models import AssistantChange
 
 router = APIRouter(prefix="/assistant", tags=["assistant"], dependencies=[Depends(require_browser_owner)])
 catalog_router = APIRouter(prefix="/catalogs", tags=["catalogs"], dependencies=[Depends(require_browser_owner)])
@@ -30,6 +30,14 @@ class AssistantStatusOut(PassthroughModel):
     setting_groups: list[str]
 
 
+class ReviewLinesOut(PassthroughModel):
+    """The plan in everyday words: what changes, what it may touch, and what happens next."""
+
+    change: list[str]
+    access: list[str]
+    after: list[str]
+
+
 class ChangeReviewOut(PassthroughModel):
     """The stored plan the owner is asked to approve."""
 
@@ -40,6 +48,7 @@ class ChangeReviewOut(PassthroughModel):
     summary: dict[str, Any]
     requirements: dict[str, Any]
     effects: list[dict[str, Any]]
+    lines: ReviewLinesOut
     content_hash: str
     expires_at: str
     approved: bool
@@ -109,6 +118,7 @@ def review_change(
             "summary": change.summary,
             "requirements": change.requirements,
             "effects": change.effects,
+            "lines": review_lines(session, change.summary, change.requirements, change.effects),
             "content_hash": change.content_hash,
             "expires_at": iso_utc(change.expires_at),
             "approved": change.approved_by is not None,
@@ -122,7 +132,7 @@ def approve_change(
 ) -> dict:
     service = getattr(request.app.state, "assistant_changes", None)
     if service is None:
-        raise HTTPException(status_code=503, detail="assistant access is disabled")
+        raise HTTPException(status_code=404, detail="assistant access is disabled")
     try:
         return service.approve(change_id, owner_account_id=owner.account_id)
     except ChangeError as error:

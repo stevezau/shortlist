@@ -47,11 +47,14 @@ from shortlist.server.api import (
 )
 from shortlist.server.api import settings as settings_api
 from shortlist.server.base_path import BasePathMiddleware, base_path_from_env, render_shell
-from shortlist.server.db.models import Job, Run, Server
+from shortlist.server.body_limit import BodyLimitMiddleware
+from shortlist.server.coded_error import CodedError, coded_error_response
+from shortlist.server.db.models import Job, Run
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.scheduler import build_scheduler
 from shortlist.server.services import backup as backups
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.linked_server import linked_server
 from shortlist.server.services.run_service import RunService, missed_by_restart
 from shortlist.server.services.secrets import SecretBox, write_secret_file
 from shortlist.server.services.sse import EventBus, close_on_stop_signals
@@ -198,7 +201,7 @@ def _open_database_and_wire_state(app: FastAPI, config_dir: Path) -> tuple[dict 
 
     def owner_account_id() -> int | None:
         with sessions() as session:
-            server = session.query(Server).first()
+            server = linked_server(session)
             return server.owner_account_id if server else None
 
     def holds_secrets() -> bool:
@@ -214,7 +217,7 @@ def _open_database_and_wire_state(app: FastAPI, config_dir: Path) -> tuple[dict 
         to guard against, not a hand-picked subset that drifts).
         """
         with sessions() as session:
-            if session.query(Server).first() is not None:
+            if linked_server(session) is not None:
                 return True
             store = SettingsStore(session, secret_box)
             # Not `get`: a credential this secret.key cannot decrypt is still one to protect.
@@ -358,9 +361,9 @@ def _recover_from_previous_process(sessions: sessionmaker[Session], stale: list[
     from shortlist.server.services.jobs import recover_stale
     from shortlist.server.services.request_actions import recover_abandoned_request_dispatches
 
-    recover_abandoned_request_dispatches(sessions)
-    recover_assistant_run_calls(sessions)
     recover_stale(sessions, boot=True)
+    recover_abandoned_request_dispatches(sessions)  # after `recover_stale`: it reads which jobs are still open
+    recover_assistant_run_calls(sessions)
 
     # A run the previous process died inside can leave rows delivered but not yet promoted, and a first row can
     # show in the Collections tab until its exclude lands. This pass settles share filters at boot (before any
@@ -471,10 +474,12 @@ async def _shutdown_services(
     engine: Engine,
 ) -> None:
     """Stop everything `lifespan` started, in dependency order; the awaited teardown steps each run even if one
-    before them raises (the first three synchronous stops are not guarded, as before)."""
+    before them raises (the synchronous stops are not guarded)."""
     from shortlist.server.services import jobs
 
     app.state.shutting_down = True  # a timer refused new work from here on is not a fault to report
+    # First: what follows can wait on a long job, and a run not yet told to stop would keep delivering meanwhile.
+    app.state.run_service.request_stop()
     bus.close()
     if resume_task is not None:
         # A pass already running is the job queue's, which `shutdown_background` waits for below.
@@ -603,12 +608,15 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
     )
     app.state.config_dir = config_dir
     app.state.background = background
+    # Added before the headers, which therefore go on its 413 too.
+    app.add_middleware(BodyLimitMiddleware)
     app.add_middleware(_SecurityHeaders)
 
     async def unreadable_secret(_request: Request, exc: UnreadableSecret) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
     app.add_exception_handler(UnreadableSecret, unreadable_secret)
+    app.add_exception_handler(CodedError, coded_error_response)
 
     # Added last so it runs first, before routing.
     app_base_path = base_path_from_env()

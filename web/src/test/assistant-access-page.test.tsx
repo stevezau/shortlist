@@ -117,7 +117,7 @@ describe("simple assistant owner access", () => {
     const user = userEvent.setup();
     getAssistantGrants.mockResolvedValue([grant({ access_role: "manage", capabilities: ["instance.read"], full_management: false })]);
     renderPage();
-    expect(await screen.findByText(/Manage Shortlist · limited by client permissions/)).toBeVisible();
+    expect(await screen.findByText(/Manage Shortlist, limited to what the app asked for/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Change access" }));
     expect(screen.getByRole("button", { name: "Save access" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Save access" }));
@@ -217,6 +217,22 @@ describe("simple assistant owner access", () => {
     await waitFor(() => expect(revokeAssistantGrant).toHaveBeenCalledExactlyOnceWith("second-grant"));
   });
 
+  it("disconnects an expired connection, saying it has no access left, so it can then be removed", async () => {
+    const user = userEvent.setup();
+    revokeAssistantGrant.mockResolvedValue(undefined);
+    getAssistantGrants.mockResolvedValue([grant({ expires_at: "2026-01-01T00:00:00Z" })]);
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "Disconnect" }));
+    const dialog = await screen.findByRole("dialog", { name: "Disconnect Earlier assistant?" });
+    expect(dialog).toHaveTextContent("It has expired, so it has no access now.");
+    getAssistantGrants.mockResolvedValue([grant({ expires_at: "2026-01-01T00:00:00Z", revoked_at: "2026-12-01T00:00:00Z" })]);
+
+    await user.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+
+    expect(await screen.findByRole("button", { name: "Remove" })).toBeVisible();
+    expect(revokeAssistantGrant).toHaveBeenCalledExactlyOnceWith("old-grant");
+  });
+
   it("asks for a reload when the connection changed elsewhere, and reads it again", async () => {
     const user = userEvent.setup();
     updateAssistantGrant.mockRejectedValue(new ApiError(409, "revision conflict"));
@@ -233,7 +249,7 @@ describe("simple assistant owner access", () => {
   });
 
   it.each([
-    ["Expired", { expires_at: "2026-01-01T00:00:00Z" }, [] as string[]],
+    ["Expired", { expires_at: "2026-01-01T00:00:00Z" }, ["Disconnect"]],
     ["Approval required", { requires_access_approval: true }, ["Change access", "Disconnect"]],
   ])("labels a connection %s and offers only what still works", async (label, patch, buttons) => {
     getAssistantGrants.mockResolvedValue([grant(patch)]);

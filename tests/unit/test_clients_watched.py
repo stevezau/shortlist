@@ -18,6 +18,7 @@ from shortlist.engine.clients.plex_pms import (
 )
 from shortlist.engine.models import MediaType
 from tests.db_helpers import disposing_engine
+from tests.log_support import captured_messages
 from tests.unit.clients_support import FIXTURES
 
 
@@ -340,6 +341,7 @@ class TestWatchedWindowCoverage:
         """
         from shortlist.server.db.models import User, WatchedTitle, WatchSyncState
         from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
+        from shortlist.server.services.on_server import OnServer
         from shortlist.server.services.watch_cache import WatchCache
 
         run_migrations(tmp_path)
@@ -366,6 +368,10 @@ class TestWatchedWindowCoverage:
                         MediaType.MOVIE,
                         lambda: mock_plex.watched_titles("1", MediaType.MOVIE, "TOK"),
                         now=now,
+                        # Deleting is asked for and both titles are on the server, so only the missing
+                        # proof of coverage can stop it.
+                        reconcile=True,
+                        on_server=OnServer(frozenset({1, 2}), frozenset()),
                     )
                     session.commit()
 
@@ -444,11 +450,11 @@ class TestWatchedWindowCoverage:
         read = mock_plex.watched_titles("2", MediaType.SHOW, "TOK")
 
         assert [i.tmdb_id for i in read.items] == [111]
-        assert read.dropped_no_guid == 1, "the unmatched title was dropped without being counted"
+        assert read.dropped_keys == {"2"}, "the unmatched title was dropped without being named"
 
     @respx.mock
     def test_a_dropped_title_is_named_by_its_ratingKey(self, mock_plex):
-        """The count says how many; a run's summary has to know WHICH, to count one title once across
+        """A run's summary has to know WHICH titles, to count one title once across
         everyone it was dropped for.
         """
         legacy = (
@@ -480,7 +486,7 @@ class TestWatchedWindowCoverage:
             return_value=httpx.Response(200, text=f'<MediaContainer size="1" totalSize="1">{row}</MediaContainer>')
         )
 
-        assert mock_plex.watched_titles("2", MediaType.SHOW, "TOK").dropped_no_guid == 0
+        assert mock_plex.watched_titles("2", MediaType.SHOW, "TOK").dropped_keys == frozenset()
 
     @respx.mock
     def test_the_show_read_asks_for_watched_episodes_OR_a_played_show(self, mock_plex):
@@ -1408,25 +1414,14 @@ class TestAFutureWatchDateIsReported:
         body = f'<MediaContainer size="{len(rows)}" totalSize="{len(rows)}">{"".join(rows)}</MediaContainer>'
         respx.get(url).mock(return_value=httpx.Response(200, text=body))
 
-    @staticmethod
-    def _capture():
-        from shortlist.engine.clients import plex_pms
-
-        lines: list[str] = []
-        sink = plex_pms.logger.add(lines.append, level="WARNING", format="{message}")
-        return lines, lambda: plex_pms.logger.remove(sink)
-
     @respx.mock
     def test_future_stamps_give_one_warning_with_the_count_and_the_newest(self, mock_plex: PlexClient):
         url = "http://pms:32400/library/sections/1/all"
         mock_plex._server.url.return_value = url
         newest = self._AHEAD + 86400
         self._serve(url, self._movie(1, self._AHEAD), self._movie(2, newest), self._movie(3, self._REAL))
-        lines, stop = self._capture()
-        try:
+        with captured_messages() as lines:
             items = mock_plex.watched_titles("1", MediaType.MOVIE, "TOK").items
-        finally:
-            stop()
 
         assert len(lines) == 1
         assert "2 watch date(s)" in lines[0]
@@ -1439,11 +1434,8 @@ class TestAFutureWatchDateIsReported:
         url = "http://pms:32400/library/sections/1/all"
         mock_plex._server.url.return_value = url
         self._serve(url, self._movie(1, self._REAL))
-        lines, stop = self._capture()
-        try:
+        with captured_messages() as lines:
             mock_plex.watched_titles("1", MediaType.MOVIE, "TOK")
-        finally:
-            stop()
 
         assert lines == []
 
@@ -1464,11 +1456,8 @@ class TestAFutureWatchDateIsReported:
             return httpx.Response(200, text=f'<MediaContainer size="{n}" totalSize="1">{rows}</MediaContainer>')
 
         respx.get("http://pms:32400/library/sections/2/all").mock(side_effect=answer)
-        lines, stop = self._capture()
-        try:
+        with captured_messages() as lines:
             mock_plex.watched_titles("2", MediaType.SHOW, "TOK")
-        finally:
-            stop()
 
         assert len(lines) == 1
         assert "2 watch date(s)" in lines[0]
@@ -1481,11 +1470,8 @@ class TestAFutureWatchDateIsReported:
                 f"http://pms:32400/library/metadata/{key}/allLeaves",
                 f'<Video ratingKey="{key}0" viewCount="1" lastViewedAt="{self._AHEAD}"/>',
             )
-        lines, stop = self._capture()
-        try:
+        with captured_messages() as lines:
             mock_plex.newest_episode_dates("2", "TOK", {7, 8})
-        finally:
-            stop()
 
         assert len(lines) == 1
         assert "2 watch date(s)" in lines[0]
@@ -1501,11 +1487,8 @@ class TestAFutureWatchDateIsReported:
             for n, key in enumerate(sorted(wanted))
         ]
         self._serve(url, *rows)
-        lines, stop = self._capture()
-        try:
+        with captured_messages() as lines:
             mock_plex.newest_episode_dates("2", "TOK", wanted)
-        finally:
-            stop()
 
         assert len(lines) == 1
         assert "1 watch date(s)" in lines[0]
@@ -1515,13 +1498,10 @@ class TestAFutureWatchDateIsReported:
         mock_plex._server.url.side_effect = lambda path, **k: f"http://pms:32400{path}"
         for section in ("1", "3"):
             self._serve(f"http://pms:32400/library/sections/{section}/all", self._movie(1, self._AHEAD))
-        lines, stop = self._capture()
-        try:
+        with captured_messages() as lines:
             mock_plex.watched_titles("1", MediaType.MOVIE, "TOK")
             mock_plex.watched_titles("1", MediaType.MOVIE, "OTHER-TOK")
             assert len(lines) == 1
             mock_plex.watched_titles("3", MediaType.MOVIE, "TOK")
-        finally:
-            stop()
 
         assert len(lines) == 2

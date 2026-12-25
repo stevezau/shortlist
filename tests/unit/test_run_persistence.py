@@ -11,6 +11,7 @@ from shortlist.engine.models import (
     RequestOutcome,
     RequestReport,
     RunReport,
+    ShelfRecord,
     SlowSmartCollection,
     UserRunReport,
 )
@@ -111,10 +112,10 @@ def _persist(sessions, report: RunReport, *, scope: str | None = None) -> tuple[
 
 
 class TestTheShelfEventsANightlyRunEmits:
-    """`_emit_hub_ordering_events` — the RUN path, which `jobs._audit_hub_orderings` mirrors for the
+    """`audit_hub_orderings` for a persisted RUN; `jobs._audit_hub_orderings` calls it without one for the
     on-demand handlers.
 
-    Tested separately from the jobs path because they are separate emitters with separate scope
+    Tested separately from the jobs path because the two write under separate scope
     names, and `docs/guides.md` tells owners to read THIS one back after a nightly run
     (`/api/events/log?scope=run.hub_unplaced` — the change log has no screen yet). The jobs-path
     tests in `test_jobs.py` cannot see a regression here.
@@ -128,30 +129,36 @@ class TestTheShelfEventsANightlyRunEmits:
         from shortlist.server.services import run_persistence as rp
 
         seen: list[tuple] = []
-        report = SimpleNamespace(hub_orderings=entries, dry_run=dry_run)
+        report = SimpleNamespace(hub_orderings=entries)
         with patch.object(rp, "add_audit", lambda session, scope, level, **f: seen.append((scope, level, f))):
-            rp._emit_hub_ordering_events(None, 7, report)
+            rp.audit_hub_orderings(None, report, dry_run=dry_run, run_id=7)
         return seen
 
     def test_a_placement_that_could_not_be_applied_gets_its_own_scope_and_no_verified(self):
         """`verified` answers "we asked Plex and it stuck". Nothing was asked here, so answering it
         would be a fabrication — and the separate scope is what keeps `_shelf_contention`'s bounded
         window holding only the repeated moves it counts."""
-        seen = self._emit([{"library": "Movies", "placed": False, "moved": [], "reason": "anchor not found"}])
+        seen = self._emit([ShelfRecord("Movies", 0, placed=False, reason="anchor not found")])
 
         assert [(a[0], a[1]) for a in seen] == [("run.hub_unplaced", "warning")]
         fields = seen[0][2]
         assert fields["reason"] == "anchor not found" and fields["verified"] is None
         assert fields["library"] == "Movies" and fields["run_id"] == 7
 
+    def test_a_row_with_nothing_built_in_a_library_is_recorded_without_a_warning(self):
+        seen = self._emit([ShelfRecord("TV", 0, placed=False, nothing_built=True)])
+
+        assert [(a[0], a[1]) for a in seen] == [("run.hub_unplaced", "info")]
+        assert seen[0][2]["nothing_built"] is True
+
     def test_a_move_still_uses_the_ordinary_scope(self):
-        seen = self._emit([{"library": "Movies", "moved": ["Picked for You"], "verified": True}])
+        seen = self._emit([ShelfRecord("Movies", 1, moved=["Picked for You"], verified=True)])
 
         assert [(a[0], a[1]) for a in seen] == [("run.hub_order", "info")]
 
     def test_an_unverified_move_is_a_warning(self):
         """A shelf we asked for and did not get — the large-server case the whole audit was rebuilt around."""
-        seen = self._emit([{"library": "Movies", "moved": ["Picked for You"], "verified": False}])
+        seen = self._emit([ShelfRecord("Movies", 1, moved=["Picked for You"], verified=False)])
 
         assert [(a[0], a[1]) for a in seen] == [("run.hub_order", "warning")]
 
@@ -159,8 +166,8 @@ class TestTheShelfEventsANightlyRunEmits:
         """A preview asked Plex for nothing, so neither kind is an alarm."""
         seen = self._emit(
             [
-                {"library": "Movies", "placed": False, "moved": [], "reason": "anchor not found"},
-                {"library": "TV", "moved": ["row"], "verified": False},
+                ShelfRecord("Movies", 0, placed=False, reason="anchor not found"),
+                ShelfRecord("TV", 1, moved=["row"], verified=False),
             ],
             dry_run=True,
         )
@@ -816,9 +823,17 @@ class TestFinalizeKeepsTheRunScope:
             status="running",
             stats={"scope": scope, "expected_users": [{"slug": "u0"}], "expected_rows": [{"slug": "reqs"}]},
         )
-        _finalize_run(run, RunReport(started_at=datetime.now(UTC)), "ok", None, ok=1, errors=0)
+        _finalize_run(run, RunReport(started_at=datetime.now(UTC)), "ok", ok=1, errors=0)
         assert run.stats["scope"] == scope
         assert "expected_users" not in run.stats and "expected_rows" not in run.stats
+
+    def test_what_the_run_was_asked_for_survives_finalize(self):
+        requested = {"user_ids": None, "collection_ids": [3], "dry_run": True}
+        run = Run(trigger="manual", status="running", stats={"requested": requested})
+
+        _finalize_run(run, RunReport(started_at=datetime.now(UTC)), "ok", ok=1, errors=0)
+
+        assert run.stats["requested"] == requested
 
 
 class TestSlowSmartCollectionsAreStored:
@@ -826,7 +841,7 @@ class TestSlowSmartCollectionsAreStored:
         report = RunReport(started_at=datetime.now(UTC))
         report.slow_smart_collections = found
         run = Run(trigger="schedule", status="running")
-        _finalize_run(run, report, None, None, ok=1, errors=0)
+        _finalize_run(run, report, None, ok=1, errors=0)
         return run.stats
 
     def test_slow_smart_collections_are_stored_when_measured(self):
@@ -855,16 +870,16 @@ class TestPrivacyFindingsKeepARunOk:
             run_id = run.id
         report = RunReport(started_at=datetime.now(UTC), dry_run=False)
         report.unhideable_measured = True
-        report.unhideable_rows = {"kid": [1]}
-        report.unreadable_filters = {"lisa": "label contains &"}
+        report.unhideable_rows = {5: {"username": "kid", "found": [1]}}
+        report.unreadable_filters = {6: {"username": "lisa", "found": "label contains &"}}
         report.filters_enforcement_measured = True
-        report.filters_not_enforced = {"mike": [5]}
+        report.filters_not_enforced = {7: {"username": "mike", "found": [5]}}
 
         persist_report(sessions, run_id, report)
 
         with sessions() as session:
             stored = session.get(Run, run_id)
             assert stored.status == "ok"
-            assert stored.stats["unhideable_rows"] == {"kid": [1]}
-            assert stored.stats["unreadable_filters"] == {"lisa": "label contains &"}
-            assert stored.stats["filters_not_enforced"] == {"mike": [5]}
+            assert stored.stats["unhideable_rows"] == {"5": {"username": "kid", "found": [1]}}
+            assert stored.stats["unreadable_filters"] == {"6": {"username": "lisa", "found": "label contains &"}}
+            assert stored.stats["filters_not_enforced"] == {"7": {"username": "mike", "found": [5]}}

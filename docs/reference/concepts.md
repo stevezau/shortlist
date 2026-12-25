@@ -41,7 +41,8 @@ them when it has fewer than three. That way a series someone is deep into doesn'
 a 200-episode run don't count as finished. If a row at 0% is too strict, set the cap above 0.
 
 To lead a row with rewatches, turn on **Watch it again** on the row. That row is built from the
-person's own finished titles, not from the similar-titles search, and skips anything they finished
+person's own finished titles, not from the similar-titles search. A series counts as finished there once
+80% of its episodes are watched. The row skips anything they finished
 within its cooldown (30 days by default). **Only series they haven't started** matters only on a row
 whose cap is above 0%, since a 0% row already drops started series.
 
@@ -53,12 +54,13 @@ episode watched. A series counts as watched from its first episode, so a TV row 
 row on Watched alone. Read Watched together with Finished. Lists sort by Watched, because ranking on Finished would
 bury every TV row under every movie row.
 
-Shortlist uses three thresholds for a series:
+Shortlist uses four thresholds for a series:
 
 | Where | Bar for a series | Question it answers |
 | --- | --- | --- |
 | Dashboard `watched` | 1 episode (Plex's own) | Did they start it? |
 | Recommendation engine | `max(3, 15%)` episodes, or all of them | Are they engaged enough not to re-recommend it? |
+| Watch it again row | 80% of its episodes | May it be shown to them again? |
 | Dashboard `finished` | every episode | Did they see it out? |
 
 Plex has no show-level finished flag, so Finished is Shortlist's own: every episode watched.
@@ -72,10 +74,10 @@ nobody else's row lands there.
 
 **Users → You see everyone's rows** (`/watching-account`) offers three ways to deal with it:
 
-1. **Take the rows off the library shelf.** Everyone still gets their row on their Home screen, and
+1. **Take the rows off the Recommended shelf.** Everyone still gets their row on their Home screen, and
    nobody, including you, sees anyone else's. You lose the row inside Movies and TV Shows. One click.
 2. **Leave it.** Dismissing stops Shortlist mentioning it.
-3. **Move your watching to a separate account.** You keep the library shelf and stop seeing everyone
+3. **Move your watching to a separate account.** You keep the Recommended shelf and stop seeing everyone
    else's rows. Create a Plex Home user (Plex → Settings → Home → Add user), share the same libraries
    with it, and Shortlist copies your watch history across so its picks are right from the first run.
    The copy reads your account straight from Plex, so it works during the setup wizard before anything
@@ -142,7 +144,7 @@ so a well-rated but distant title doesn't beat an obviously similar one. Four
 
 - Release date (`recommendations.recency`, on by default at 0.5): older titles score lower, or higher
   with a negative value.
-- Genre variety (`recommendations.genre_avoidance`, off by default): lowers, by up to half, a title in
+- Avoid genres they skip (`recommendations.genre_avoidance`, off by default): lowers, by up to half, a title in
   genres the person watches less often than your libraries offer them.
 - Franchise (`recommendations.franchise`, off by default): lifts, by up to half, a film in the same TMDB
   collection as one they watched.

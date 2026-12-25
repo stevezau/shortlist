@@ -14,15 +14,22 @@ from enum import Enum
 from pydantic import ConfigDict, Field
 from sqlalchemy import select
 
+from shortlist.server.assistant.changes import (
+    AccessRequirements,
+    ChangeError,
+    DomainPlan,
+    DomainResult,
+    EffectIntent,
+    fingerprint,
+)
+from shortlist.server.assistant.contracts import StrictModel
+from shortlist.server.assistant.policy import AuthGrantPolicy, owns
+from shortlist.server.assistant.snapshots import configuration_dependencies, snapshot, table_snapshot
 from shortlist.server.assistant_auth import Capability, StoredGrantIdentity, require_authorized
 from shortlist.server.db.models import Collection, Run, Server, Theme, User
 from shortlist.server.safe_mode import force_dry_run
+from shortlist.server.services.linked_server import linked_server
 from shortlist.server.settings_store import SettingsStore
-
-from .changes import AccessRequirements, ChangeError, DomainPlan, DomainResult, EffectIntent, fingerprint
-from .contracts import StrictModel
-from .policy import AuthGrantPolicy, owns
-from .snapshots import configuration_dependencies, snapshot, table_snapshot
 
 
 class RunLimits(StrictModel):
@@ -151,7 +158,7 @@ class RunAdapter:
         config = service.engine_config(
             session, SettingsStore(session, self.state.secrets), dry_run=effective_dry, collection_ids=body.row_ids
         )
-        from .run_effects import paid_effect_contract
+        from shortlist.server.assistant.run_effects import paid_effect_contract
 
         spend = paid_effect_contract(
             config,
@@ -208,7 +215,7 @@ class RunAdapter:
             requirements=requirements,
             effects=(EffectIntent("assistant.run", {"run_id": {"$ref": "run_id"}}, "run", max_attempts=1),),
             summary={
-                "description": "Queue one bounded run; validate its saved scope again before network access.",
+                "description": "Queue one run with limits. What it covers is checked again before it starts.",
                 "row_ids": body.row_ids,
                 "person_ids": body.person_ids,
                 "dry_run": contract["effective_dry_run"],
@@ -305,7 +312,8 @@ def validate_execution_in_session(session, state, run: Run):
     )
     from shortlist.server.assistant_auth.repository import require_current_grant_in_session
 
-    owner_id = session.scalar(select(Server.owner_account_id).limit(1))
+    server = linked_server(session)
+    owner_id = server.owner_account_id if server else None
     if owner_id is None:
         raise ChangeError("missing_permission", "The installation has no verified owner.")
     # Standing authority is rechecked against the exact saved effects. An exact
@@ -346,28 +354,15 @@ async def dispatch_assistant_run(state, payload: dict) -> dict:
     return await state.run_service.dispatch_queued_assistant_run(payload["run_id"])
 
 
-def cancel_assistant_run(state, principal, run_id: int) -> dict:
-    """Cancel only this connection's bounded run; committed privacy work still settles."""
-    settled = record_assistant_cancellation(state, principal, run_id)
-    return settled or signal_assistant_cancellation(state, run_id)
-
-
-def signal_assistant_cancellation(state, run_id: int) -> dict:
-    """Stop the run if it is executing here. Publishes on the event bus, so call it on the loop's thread."""
-    # After the commit; the run service checks persisted cancellation again before it starts.
-    signalled = state.run_service.cancel_run(run_id)
-    return {"run_id": run_id, "status": "stopping" if signalled else "cancelled", "cancel_requested": True}
-
-
-def record_assistant_cancellation(state, principal, run_id: int) -> dict | None:
-    """Authorize and save a cancellation.
+def authorize_assistant_cancellation(state, principal, run_id: int) -> tuple[str, dict | None]:
+    """Check that this connection may cancel this run.
 
     Returns:
-        The finished run's state when there is nothing to stop, or None when the run still has to be signalled.
+        The connection's grant id, and the finished run's state when there is nothing to stop, or None when
+        the run still has to be cancelled.
     """
     policy = AuthGrantPolicy()
     with state.sessions() as session:
-        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
         grant = policy.current_grant(session, principal, datetime.now(UTC))
         run = session.get(Run, run_id)
         actor = (run.stats or {}).get("assistant_actor") if run else None
@@ -375,26 +370,38 @@ def record_assistant_cancellation(state, principal, run_id: int) -> dict | None:
             raise ChangeError("invalid_selection", "The run is not available to this connection.")
         original = AccessRequirements(**actor["requirements"])
         policy.authorize(grant, dataclasses.replace(original, capabilities=("jobs.cancel",), requires_approval=False))
+        finished = None
         if run.status not in {"queued", "running"}:
-            return {"run_id": run_id, "status": run.status, "cancel_requested": False}
-        if run.began_at is None:
-            run.status = "aborted"
-            run.finished_at = datetime.now(UTC)
-        run.stats = {**run.stats, "cancel_requested": True}
-        from shortlist.server.services.audit import add_audit
+            finished = {"run_id": run_id, "status": run.status, "cancel_requested": False}
+        return grant.grant_id, finished
 
-        add_audit(session, "assistant.run_cancelled", "info", grant_id=grant.grant_id, run_id=run_id)
+
+def stop_assistant_run(state, run_id: int) -> dict:
+    """Cancel an authorized run; committed privacy work still settles. Publishes on the event bus, so call it
+    on the loop's thread."""
+    accepted = state.run_service.cancel_run(run_id)
+    with state.sessions() as session:
+        status = session.get(Run, run_id).status
+    if status == "aborted":
+        return {"run_id": run_id, "status": "cancelled", "cancel_requested": True}
+    # Not accepted: the run finished between the check and here.
+    return {"run_id": run_id, "status": "stopping" if accepted else status, "cancel_requested": accepted}
+
+
+def audit_assistant_cancellation(state, grant_id: str, run_id: int) -> None:
+    from shortlist.server.services.audit import add_audit
+
+    with state.sessions() as session:
+        add_audit(session, "assistant.run_cancelled", "info", grant_id=grant_id, run_id=run_id)
         session.commit()
-    return None
 
 
 def get_assistant_run_report(state, principal, run_id: int) -> dict:
     """Project aggregate progress for one owned run, without traces, titles or watch history."""
     from collections import Counter
 
+    from shortlist.server.assistant.monitoring import shared_outcome_view
     from shortlist.server.db.models import RunSharedRow, RunUser, iso_utc
-
-    from .monitoring import shared_outcome_view
 
     policy = AuthGrantPolicy()
     with state.sessions() as session:
@@ -410,7 +417,7 @@ def get_assistant_run_report(state, principal, run_id: int) -> dict:
         if not set(actor["effective_capabilities"]).issubset(grant.capabilities):
             raise ChangeError("missing_permission", "This token has fewer permissions than the run's original token.")
         results = list(session.scalars(select(RunUser).where(RunUser.run_id == run_id)))
-        from .run_spend import run_outcome_status, run_usage
+        from shortlist.server.assistant.run_spend import run_outcome_status, run_usage
 
         usage = run_usage(session, run_id, actor["operation_id"])
         contract = (run.stats or {}).get("assistant_contract") or {}

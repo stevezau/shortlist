@@ -92,6 +92,19 @@ class TestLastRunProblem:
         plural = notif._last_run_problem(session)
         assert "2 people failed" in plural["title"]
 
+    def test_a_failed_shared_row_is_named_as_a_row_and_not_as_a_person(self, session):
+        stats = {"users_ok": 3, "users_error": 0, "shared_error": 1}
+        session.add(Run(trigger="manual", status="error", stats=stats))
+        session.commit()
+
+        alert = notif._last_run_problem(session)
+
+        assert alert["title"] == "1 shared row failed in the last run"
+
+    def test_a_run_where_only_a_shared_row_succeeded_did_not_fail_outright(self):
+        assert notif.run_outcome("error", {"users_error": 1, "shared_ok": 1}) == "partial"
+        assert notif.run_outcome("error", {"shared_error": 1}) == "failed"
+
     def test_no_completed_runs_at_all_reports_nothing(self, session):
         assert notif._last_run_problem(session) is None
 
@@ -767,7 +780,7 @@ class TestRowsWeCannotHide:
             finished_at=datetime.now(UTC) + timedelta(minutes=1),
         )
         session.add(run2)
-        _finalize_run(run2, died_early, None, "plex unreachable", ok=0, errors=1)
+        _finalize_run(run2, died_early, None, ok=0, errors=1)
         session.commit()
 
         assert "unhideable_rows" not in (run2.stats or {}), "a run that never measured must not publish a finding"
@@ -791,7 +804,7 @@ class TestRowsWeCannotHide:
             finished_at=datetime.now(UTC) + timedelta(minutes=1),
         )
         session.add(run2)
-        _finalize_run(run2, measured, None, None, ok=1, errors=0)
+        _finalize_run(run2, measured, None, ok=1, errors=0)
         session.commit()
 
         assert (run2.stats or {}).get("unhideable_rows") == {}
@@ -1033,7 +1046,7 @@ class TestShelfContention:
                     level="info",
                     ts=datetime.now(UTC),
                     # Explicit `verified`, because the production writers always set it
-                    # (`run_persistence._emit_hub_ordering_events`) and only a landed move is
+                    # (`run_persistence.audit_hub_orderings`) and only a landed move is
                     # evidence of contention. This test is about the two SCOPES being one fact.
                     message={"library": "Movies", "moved": ["Picked for You"], "verified": True},
                 )
@@ -1104,7 +1117,7 @@ class TestRowsWithNoNameForNewcomers:
         assert "nothing watched yet" in got["title"]
         assert got["dismissable"] is True
         # Says what to DO, and what happens if they do nothing.
-        assert "Name for people with nothing watched yet" in got["body"]
+        assert "Name for new people" in got["body"]
         assert "Without it" in got["body"]
 
     def test_the_title_names_the_row_without_its_placeholder_braces(self, session):
@@ -1273,7 +1286,7 @@ class TestRestrictionsRestoredNotice:
         assert card["dismissable"] is True
         assert str(latest.id) in card["id"], "a later repair must not hide behind an earlier dismissal"
         assert "mike and sarah" in card["body"]
-        assert card["action_url"] == "/sharing"
+        assert card["action_url"] == "/privacy"
 
     def test_the_copy_says_an_allow_listed_persons_row_can_be_short(self, session):
         """An allow-list still lets the person's own row through, but it only holds titles the list allows."""
@@ -1328,7 +1341,7 @@ class TestScheduledJobMissed:
         assert "busy" in card["body"]
         assert "next scheduled time" in card["body"]
         assert "watch-sync" not in card["body"], "never show the owner a raw job id"
-        assert (card["action_url"], card["action_label"]) == ("/jobs", "Open Jobs")
+        assert (card["action_url"], card["action_label"]) == ("/activity?tab=jobs", "Open Jobs")
 
     def test_several_missed_jobs_make_one_item_keyed_to_the_newest(self, session):
         self._missed(session, "watch-sync", at=datetime.now(UTC) - timedelta(hours=3), name="Sync watch history")
@@ -1577,11 +1590,14 @@ class TestEveryNotificationIsRenderable:
                 "filters_not_enforced": {"sarah": [22]},
                 "unreadable_filters": {"avery": "a label with an ampersand"},
                 "slow_smart_collections": [TestSlowSmartCollections._entry()],
+                "failed_sources": {"trakt": 1},
             },
         )
         session.add(run)
         session.add(Job(kind="user.cleanup", status="failed"))
         session.add(Event(scope="requests.rate_limited", level="warning", ts=now))
+        session.add(Event(scope="requests.ratings_unavailable", level="warning", ts=now))
+        session.add(Event(scope=notif.SCHEDULE_FAILED_SCOPE, level="warning", ts=now, message={}))
         session.add(Event(scope="settings.save", level="error", ts=now))
         session.add_all(
             [
@@ -1598,11 +1614,15 @@ class TestEveryNotificationIsRenderable:
     def test_every_alert_is_one_the_api_can_serve(self, session, tmp_path: Path, monkeypatch):
         store = self._seed_every_alert(session, tmp_path, monkeypatch)
 
-        alerts = notif.build_notifications(session, store, "1.0.0")
+        candidates = notif._candidates(session, store, "1.0.0", set())
 
-        # One per builder. A builder this seed does not reach is not checked, so seed every new one.
-        assert len({alert["id"] for alert in alerts}) == 19, sorted(alert["id"] for alert in alerts)
+        # A builder this seed does not reach is not checked, so seed every new one.
+        assert all(candidates), [i for i, alert in enumerate(candidates) if alert is None]
+        alerts = notif.build_notifications(session, store, "1.0.0")
+        assert len(alerts) == len(candidates)
         for alert in alerts:
             assert set(alert) <= set(NotificationOut.model_fields), f"{alert['id']} carries keys nothing renders"
             NotificationOut.model_validate(alert)
+            # Retired pages, which only the web app's redirects still serve.
+            assert not alert["action_url"].startswith(("/jobs", "/logs", "/sharing")), alert["id"]
         assert [alert["id"] for alert in alerts if alert.get("call_to_action")] == ["star-on-github"]

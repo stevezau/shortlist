@@ -7,8 +7,10 @@ neither would send a test down a path its provider never takes.
 
 from types import SimpleNamespace
 
+from shortlist.engine.candidates import gather_candidates
 from shortlist.engine.clients.search import SearchResult, TitleCandidate
 from shortlist.engine.models import MediaType, Seed
+from shortlist.engine.taste import TastePrompt
 
 
 def make_result(title: str, text: str = "") -> SearchResult:
@@ -24,8 +26,8 @@ def web_profile() -> SimpleNamespace:
     return SimpleNamespace(history=[])
 
 
-def seed(tmdb_id: int, title: str = "Seed", media: MediaType = MediaType.MOVIE) -> Seed:
-    return Seed(tmdb_id=tmdb_id, title=title, media_type=media, weight=1.0)
+def seed(tmdb_id: int, title: str = "Seed", media: MediaType = MediaType.MOVIE, weight: float = 1.0) -> Seed:
+    return Seed(tmdb_id=tmdb_id, title=title, media_type=media, weight=weight)
 
 
 def quiet_tmdb(mock_tmdb, resolved: dict[str, dict] | None = None):
@@ -142,10 +144,30 @@ class NativeCurator(TextCurator):
         self.recs = recs or []
         self.recommend_calls = 0
         self.seeds: list[Seed] = []
-        self.kwargs: dict = {}
+        self.kwargs: dict = {}  # the last call's
+        self.calls: list[dict] = []
 
     def recommend_web(self, profile, seeds, k, **kwargs):
         self.recommend_calls += 1
         self.seeds = list(seeds)
         self.kwargs = kwargs
+        self.calls.append(kwargs)
         return [dict(rec) for rec in self.recs]
+
+
+TASTE = TastePrompt("What this person has watched. TASTE-MARKER", True)
+
+
+def _gather(mock_tmdb, search, curator, seeds, stats, *, cache=None, **kwargs):
+    return gather_candidates(
+        quiet_tmdb(mock_tmdb),
+        seeds,
+        sources=["llm_web"],
+        curator=curator,
+        profile=SimpleNamespace(history=[]),
+        search=search,
+        web_search_mode="exa",
+        web_search_cache=cache or DictCache(),
+        stats=stats,
+        **kwargs,
+    )

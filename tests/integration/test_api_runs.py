@@ -11,8 +11,6 @@ from fastapi.testclient import TestClient
 from shortlist.server.db.models import User
 from tests.integration.api_runs_support import add_run, pick_row, wait_for_run
 
-pytestmark = pytest.mark.integration
-
 # The exact key set each response carries, spelled out. Every response model allows extra keys
 # (server/schema_base.py), so these prove that each required key is present and that no undeclared one was
 # added. A model default fills a key the handler forgot, so the tests that care assert the value too.
@@ -40,6 +38,7 @@ RUN_USER_KEYS = {
     "slug",
     "status",
     "error",
+    "shareable_error",
     "reason",
     "duration_ms",
     "llm_tokens",
@@ -77,7 +76,7 @@ PICK_KEYS = {
 TRACE_KEYS = {"username", "display_name", "status", "error", "reason", "trace", "breakdown", "requests"}
 TRACE_REQUEST_KEYS = {"status", "detail", "arr_slug", "excluded"}
 RUN_LOG_KEYS = {"seq", "ts", "run_id", "user", "stage", "counts", "reason", "level"}
-RUNS_SUMMARY_KEYS = {"total", "ok", "error", "last_finished", "last_status"}
+RUNS_SUMMARY_KEYS = {"total", "ok", "error", "last_finished", "last_status", "warned", "newest_warned"}
 
 
 class TestRunsApi:
@@ -122,6 +121,32 @@ class TestRunsApi:
         assert result["status"] == "skipped"
         assert result["reason"] == "There are no per-person rows to build."
         assert result["error"] is None
+
+    def test_a_failure_also_comes_with_its_addresses_masked_for_a_public_report(self, client: TestClient):
+        """The run page copies an error into a public GitHub issue; Plex errors carry the request URL."""
+        from shortlist.server.db.models import RunSharedRow, RunUser
+
+        error = (
+            "BadRequest: (400) http://192.168.1.50:32400/library/sections?X-Plex-Token=abc123def "
+            "HTTPConnectionPool(host='pms.example.lan', port=32400) "
+            "https://192-168-1-50.0123456789abcdef0123456789abcdef.plex.direct:32400"
+        )
+        with client.app.state.sessions() as session:
+            user_id = session.query(User).first().id
+            run = add_run(session)
+            session.add(RunUser(run_id=run.id, user_id=user_id, status="error", error=error))
+            session.add(RunSharedRow(run_id=run.id, collection_slug="popular", status="error", error=error))
+            session.commit()
+            run_id = run.id
+
+        body = client.get(f"/api/runs/{run_id}").json()
+
+        for result in (body["users"][0], body["shared_rows"][0]):
+            assert result["error"] == error, "the owner's own screen keeps the whole message"
+            masked = result["shareable_error"]
+            for private in ("192.168.1.50", "192-168-1-50", "pms.example.lan", "0123456789abcdef", "abc123def"):
+                assert private not in masked
+            assert masked.startswith("BadRequest: (400) ")
 
     def _run_with_a_shared_row(self, client: TestClient, **overrides) -> int:
         """A finished run whose only work was a shared row — the exact shape of live run #37."""
@@ -594,6 +619,37 @@ class TestRunsApi:
         assert summary["ok"] == 2
         assert summary["error"] == 1
         assert summary["last_status"] == "error"  # the newest run
+        assert summary["warned"] == 0
+        assert summary["newest_warned"] is None
+
+    def test_runs_summary_counts_every_run_that_finished_with_a_privacy_warning(self, client: TestClient):
+        from shortlist.server.db.models import Run
+
+        flagged = {"unhideable_rows": {"kid": [5]}}
+        with client.app.state.sessions() as session:
+            session.add_all(
+                [
+                    Run(id=1, trigger="manual", status="ok", stats=flagged),
+                    Run(
+                        id=2,
+                        trigger="manual",
+                        status="ok",
+                        stats={"unhideable_rows": {}, "privacy_write_failed": ["mo"]},
+                    ),
+                    Run(
+                        id=3, trigger="manual", status="ok", stats={"unhideable_rows": {}, "privacy_left_alone": ["al"]}
+                    ),
+                    Run(id=4, trigger="manual", status="ok", dry_run=True, stats=flagged),
+                    Run(id=5, trigger="manual", status="error", stats=flagged),
+                ]
+            )
+            session.commit()
+
+        summary = client.get("/api/runs/summary").json()
+
+        assert summary["warned"] == 2
+        assert summary["newest_warned"]["id"] == 2
+        assert summary["newest_warned"]["privacy"]["write_failed"] == ["mo"]
 
     def test_a_dry_runs_picks_are_served_from_the_trace_and_never_stored_as_picks(self, client: TestClient):
         """ "Try it" on an AI row is a dry run, which writes no PickRow (carry-forward reads those) and so

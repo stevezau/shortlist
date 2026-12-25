@@ -23,7 +23,7 @@ function verdictTitle(data: CheckData): Verdict | null {
   return detail.length
     ? {
         bad: true,
-        text: `Given even though the row is set to show nothing they've watched: ${detail.join(", ")}.${capped}`,
+        text: `Watched before it was delivered to a row set to show nothing they've watched: ${detail.join(", ")}.${capped}`,
       }
     : {
         bad: false,
@@ -36,6 +36,10 @@ const UNSHARED_OR_FAILING = "That is expected if it isn't shared with them. If i
 
 function verdictPerson(data: CheckData): Verdict | null {
   const { list, count } = readers(data);
+  // The library list comes from Plex, so without it "never read" can only under-report.
+  if (data.error) {
+    return { bad: true, text: `Couldn't read your libraries from Plex, so some may be missing here. ${String(data.error)}` };
+  }
   const never = list("never_read").length;
   if (never === 0) return { bad: false, text: "Every library is readable for this person." };
   if (never === count("libraries")) {
@@ -51,24 +55,26 @@ function verdictPerson(data: CheckData): Verdict | null {
 }
 
 function verdictConnection(data: CheckData): Verdict | null {
-  // Without the roster from plex.tv nobody has a token to find, so `problems` names everyone.
+  // `error` is a failed read from plex.tv or from Plex, and either one leaves this check half done.
   if (data.error) {
-    return { bad: true, text: `Couldn't read plex.tv, so nobody's access could be checked. ${String(data.error)}` };
+    return { bad: true, text: `Couldn't check everyone's access. ${String(data.error)}` };
   }
+  const { list } = readers(data);
   const users = (Array.isArray(data.users) ? data.users : []) as {
-    user?: string;
-    has_token?: boolean;
+    user: string;
     libraries_read?: unknown[];
     never_read?: unknown[];
   }[];
-  const unread = users.filter((u) => u.never_read?.length);
-  const broken = users.filter((u) => !u.has_token || (u.never_read?.length && !u.libraries_read?.length));
-  if (broken.length) return { bad: true, text: `Not fully readable: ${broken.map((u) => u.user).join(", ")}.` };
+  // `problems` is who has no share token. Someone with no library ever read is just as unreadable.
+  const noToken = list("problems");
+  const nothingRead = users
+    .filter((u) => u.never_read?.length && !u.libraries_read?.length && !noToken.includes(u.user))
+    .map((u) => u.user);
+  const broken = [...noToken, ...nothingRead];
+  if (broken.length) return { bad: true, text: `Not fully readable: ${broken.join(", ")}.` };
+  const unread = list("unread");
   return unread.length
-    ? {
-        bad: false,
-        text: `A library has never been read for: ${unread.map((u) => u.user).join(", ")}. ${UNSHARED_OR_FAILING}`,
-      }
+    ? { bad: false, text: `A library has never been read for: ${unread.join(", ")}. ${UNSHARED_OR_FAILING}` }
     : { bad: false, text: "Everyone's history is readable." };
 }
 
@@ -130,7 +136,7 @@ function verdictDatabase(data: CheckData): Verdict | null {
 }
 
 function verdictMissing(data: CheckData): Verdict | null {
-  return data.verdict ? { bad: true, text: String(data.verdict) } : null;
+  return data.verdict ? { bad: !data.in_row, text: String(data.verdict) } : null;
 }
 
 function verdictSharing(data: CheckData): Verdict | null {
@@ -208,7 +214,7 @@ function verdictSurfaces(data: CheckData): Verdict | null {
   if (unread) {
     return {
       bad: true,
-      text: `${unread} of ${rows.length} rows could not be read from Plex, so this cannot say where they are showing. Fix the connection and check again.`,
+      text: `${unread} of ${plural(rows.length, "row")} could not be read from Plex, so this cannot say where they are showing. Fix the connection and check again.`,
     };
   }
   if (home) {
@@ -260,7 +266,7 @@ function verdictRows(data: CheckData): Verdict | null {
     : on === 0
       ? {
           bad: true,
-          text: `All ${rows.length} rows are switched off, so no run will build anything.`,
+          text: `${rows.length === 1 ? "Your only row is" : `All ${rows.length} rows are`} switched off, so no run will build anything.`,
         }
       : {
           bad: false,
@@ -306,7 +312,7 @@ function verdictRowSchedule(data: CheckData): Verdict | null {
   return waiting.length
     ? {
         bad: false,
-        text: `${waiting.length} ${waiting.length === 1 ? "row is" : "rows are"} not due to refresh yet, and a changed setting does not reach a row until it is. The table below says when.${held}`,
+        text: `${waiting.length} ${waiting.length === 1 ? "row is" : "rows are"} not due to refresh yet. A change to which titles a row holds still rebuilds it on its next run; anything else waits. The table below gives each row’s next refresh.${held}`,
       }
     : {
         bad: false,
@@ -318,6 +324,7 @@ function verdictFunnel(data: CheckData): Verdict | null {
   const stages = (Array.isArray(data.stages) ? data.stages : []) as {
     pool?: string;
     pooled?: number;
+    partial?: boolean;
   }[];
   const delivered = Number(data.delivered ?? 0);
   if (!data.run_id) {
@@ -332,13 +339,15 @@ function verdictFunnel(data: CheckData): Verdict | null {
       text: `Their last run recorded no candidates, so the row could only be empty. ${plural(delivered, "title")} ${delivered === 1 ? "was" : "were"} delivered.`,
     };
   }
-  const pooled = stages.reduce((n, s) => n + Number(s.pooled ?? 0), 0);
+  // `pooled` counts the titles the run's trace kept, and `partial` says a source returned more than that.
+  const recorded = plural(stages.reduce((n, s) => n + Number(s.pooled ?? 0), 0), "candidate");
+  const sample = stages.some((s) => s.partial) ? " Only a sample is recorded, so sources returned more." : "";
   return {
     bad: delivered === 0,
     text:
       delivered === 0
-        ? `${plural(pooled, "candidate")} gathered, none reached the row. The counts below show where they dropped out.`
-        : `${plural(pooled, "candidate")} gathered, ${delivered} delivered.`,
+        ? `${recorded} recorded, none reached the row. The counts below show where they dropped out.${sample}`
+        : `${recorded} recorded, ${delivered} delivered.${sample}`,
   };
 }
 
@@ -372,11 +381,17 @@ function verdictAi(data: CheckData): Verdict | null {
 function verdictPick(data: CheckData): Verdict | null {
   const { count } = readers(data);
   const picks = count("picks");
-  return picks
-    ? {
-        bad: false,
-        text: `Found in ${picks} ${picks === 1 ? "row" : "rows"} for this person. The title it came from and the source are below.`,
-      }
+  if (picks) {
+    return {
+      bad: false,
+      text: `Found in ${picks} ${picks === 1 ? "row" : "rows"} for this person. The title it came from and the source are below.`,
+    };
+  }
+  // Deliveries that have since left their row, newest first.
+  const past = (Array.isArray(data.past) ? data.past : []) as { title: string; row: string; until: string }[];
+  const last = past[0];
+  return last
+    ? { bad: false, text: `${last.title} was in ${last.row} until ${last.until}. It isn't in their rows now.` }
     : {
         bad: true,
         text: "This person was never given that title. Use “Why a title is not in a row” instead.",
@@ -427,7 +442,7 @@ function verdictRuns(data: CheckData): Verdict | null {
   if (broken.length) {
     return {
       bad: true,
-      text: `${broken.length} of the last ${runs.length} runs failed outright.`,
+      text: `${broken.length} of the last ${plural(runs.length, "run")} failed outright.`,
     };
   }
   return people
@@ -454,7 +469,7 @@ function verdictClocks(data: CheckData): Verdict | null {
   return fires
     ? {
         bad: false,
-        text: `This server runs on ${where}, and ${fires} scheduled ${fires === 1 ? "job is" : "jobs are"} due at the times below. The database stores UTC, so a log line and a database timestamp for the same event are ${offset} hours apart.`,
+        text: `This server runs on ${where}, and ${fires} scheduled ${fires === 1 ? "job is" : "jobs are"} due at the times below. The database stores UTC, so a log line and a database timestamp for the same event are ${plural(Math.abs(offset), "hour")} apart.`,
       }
     : {
         bad: true,

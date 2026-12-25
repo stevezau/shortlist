@@ -10,6 +10,9 @@ from typing import Literal
 from pydantic import ConfigDict, Field, model_validator
 from sqlalchemy import select
 
+from shortlist.server.assistant.changes import AccessRequirements, DomainPlan, DomainResult
+from shortlist.server.assistant.contracts import StrictModel
+from shortlist.server.assistant.snapshots import audience_ids, column_values, snapshot, table_snapshot
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.db.models import CacheRow, Collection, Theme, ThemeHistory
 from shortlist.server.services import theme_store
@@ -22,10 +25,6 @@ from shortlist.server.services.theme_models import (
     ThemeSaveIn,
     refuse_unusable,
 )
-
-from .changes import AccessRequirements, DomainPlan, DomainResult
-from .contracts import StrictModel
-from .snapshots import audience_ids, column_values, snapshot, table_snapshot
 
 
 class AssistantRules(RulesIO):

@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import Run, RunUser, User
-
-pytestmark = pytest.mark.integration
 
 
 def _pick(title: str, sources: list[str]) -> dict:

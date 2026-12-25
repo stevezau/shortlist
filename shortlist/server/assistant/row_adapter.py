@@ -11,6 +11,17 @@ from pydantic import Field, JsonValue, model_validator
 from sqlalchemy import select
 
 from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.server.assistant.changes import AccessRequirements, DomainPlan, DomainResult, fingerprint
+from shortlist.server.assistant.contracts import StrictModel
+from shortlist.server.assistant.generation import paid_generation_access
+from shortlist.server.assistant.row_effects import (
+    convergence_effect,
+    privacy_sync_step,
+    reconcile_step,
+    schedule_rebuild_step,
+)
+from shortlist.server.assistant.snapshots import audience_ids as saved_audience_ids
+from shortlist.server.assistant.snapshots import settings_revision, snapshot, table_snapshot
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.catalogs.templates import ROW_INPUT_DEFAULTS, get_template_definition
 from shortlist.server.db.models import Collection, Theme, User
@@ -22,19 +33,7 @@ from shortlist.server.services.row_mutations import (
     update_row_in_session,
     validate_create_row_in_session,
 )
-from shortlist.server.settings_store import SettingsStore
-
-from .changes import AccessRequirements, DomainPlan, DomainResult, fingerprint
-from .contracts import StrictModel
-from .generation import paid_generation_access
-from .row_effects import (
-    convergence_effect,
-    privacy_sync_step,
-    reconcile_step,
-    schedule_rebuild_step,
-)
-from .snapshots import audience_ids as saved_audience_ids
-from .snapshots import settings_revision, snapshot, table_snapshot
+from shortlist.server.settings_store import DEFAULTS, SettingsStore
 
 _SECTIONS = "assistant_library_sections"
 # Fields that only change how a row is named, described, drawn or ordered. Every other field is taken to change what
@@ -402,7 +401,7 @@ class RowAdapter:
             media = draft.final_values.get("media", "both")
             services = (
                 ("overseerr",)
-                if (store.get("requests.target") or "arr") == "overseerr"
+                if (store.get("requests.target") or DEFAULTS["requests.target"]) == "overseerr"
                 else tuple(
                     service for service, kind in (("radarr", "movie"), ("sonarr", "show")) if media in (kind, "both")
                 )

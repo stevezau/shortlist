@@ -6,12 +6,14 @@ import dataclasses
 from typing import TYPE_CHECKING
 
 from fastapi import HTTPException
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
+from sqlalchemy.sql import ColumnElement
 
-from shortlist.engine.models import MediaType, RowLimits, slugify
+from shortlist.engine.models import MediaType, RowLimits, TitleKey, dedupe_slug, slugify
 from shortlist.engine.placeholders import uses_theme
-from shortlist.engine.themes import ThemeCollection, ThemePick, ThemeSpec, theme_content_hash
+from shortlist.engine.seasons import CollectionRef
+from shortlist.engine.themes import ThemePick, ThemeSpec, theme_content_hash
 from shortlist.server.db.models import Collection, Theme, ThemeHistory, User
 from shortlist.server.services.audit import add_audit
 
@@ -21,23 +23,31 @@ if TYPE_CHECKING:
 
 __all__ = [
     "PAUSED",
+    "THEMES_REMEMBERED",
     "RowPaused",
     "ThemeStoreError",
     "TitleClash",
     "add_row_tokens",
     "audit_theme_build",
     "charge_tokens",
+    "delete_themes",
     "pick_titles",
+    "prune_rotated_themes",
     "reject_person_title_clash",
     "reject_title_clashes",
     "save_theme",
     "spec_from_row",
+    "themes_only_in",
     "unique_slug",
     "write_theme",
 ]
 
 PAUSED = "AI is paused for this row. Resume it from the row's menu to write or refine its theme."
 _STATS_KEYS = ("named", "resolved", "in_library", "after_rules", "ai_kept")
+
+#: How many of a person's past themes on a row anything reads: the rotation page shows them, and the AI is
+#: told not to repeat their names. Older rotated themes are deleted.
+THEMES_REMEMBERED = 6
 
 
 class ThemeStoreError(Exception):
@@ -59,6 +69,49 @@ class TitleClash(ThemeStoreError):
         self.theme_name = theme_name
 
 
+def themes_only_in(session: Session, history: ColumnElement[bool]) -> list[int]:
+    """The ids of the AI themes that no history row outside ``history`` uses, and no row follows.
+
+    These are the themes written for one person's rotation. A hand-built theme is the owner's own and is never
+    listed, and neither is a theme with no history at all: that is a saved draft.
+
+    Args:
+        session: A database session.
+        history: Which `ThemeHistory` rows are going away.
+    """
+    used = select(ThemeHistory.theme_id).where(ThemeHistory.theme_id.is_not(None))
+    followed = select(Collection.theme_id).where(Collection.theme_id.is_not(None))
+    query = select(Theme.id).where(
+        Theme.origin == "ai",
+        Theme.id.in_(used.where(history)),
+        Theme.id.not_in(used.where(~history)),
+        Theme.id.not_in(followed),
+    )
+    return list(session.scalars(query))
+
+
+def delete_themes(session: Session, theme_ids: list[int]) -> int:
+    """Delete these themes with their history, returning how many went. The caller owns the commit.
+
+    Never the history alone: it is what marks a theme as written for one person (`assistant.discovery`).
+    """
+    if not theme_ids:
+        return 0
+    session.query(ThemeHistory).filter(ThemeHistory.theme_id.in_(theme_ids)).delete(synchronize_session=False)
+    return session.query(Theme).filter(Theme.id.in_(theme_ids)).delete(synchronize_session=False)
+
+
+def prune_rotated_themes(session: Session) -> int:
+    """Delete the themes everyone moved on from longer ago than `THEMES_REMEMBERED` themes."""
+    age = func.row_number().over(
+        partition_by=(ThemeHistory.collection_id, ThemeHistory.user_id),
+        order_by=(ThemeHistory.started_at.desc(), ThemeHistory.id.desc()),
+    )
+    past = select(ThemeHistory.id, age.label("age")).where(ThemeHistory.state == "past").subquery()
+    forgotten = ThemeHistory.id.in_(select(past.c.id).where(past.c.age > THEMES_REMEMBERED))
+    return delete_themes(session, themes_only_in(session, forgotten))
+
+
 def spec_from_row(row: Theme) -> ThemeSpec:
     """The theme as the engine reads it. Collections keep the real library section key they were saved with."""
     rules = row.rules or {}
@@ -72,7 +125,7 @@ def spec_from_row(row: Theme) -> ThemeSpec:
         genres=tuple(row.genres or []),
         excluded_genres=tuple(row.excluded_genres or []),
         collections=tuple(
-            ThemeCollection(section_key=str(c["section_key"]), title=str(c["title"])) for c in row.collections or []
+            CollectionRef(section_key=str(c["section_key"]), title=str(c["title"])) for c in row.collections or []
         ),
         picks=tuple(
             ThemePick(
@@ -94,20 +147,16 @@ def spec_from_row(row: Theme) -> ThemeSpec:
     )
 
 
-def pick_titles(row: Theme) -> dict[tuple[MediaType, int], str]:
-    """The titles a theme stored beside its picks, by (media, id). A pick saved without one is left out."""
-    return {(MediaType(p["media"]), int(p["tmdb_id"])): p["title"] for p in row.picks or [] if p.get("title")}
+def pick_titles(row: Theme) -> dict[TitleKey, str]:
+    """The titles a theme stored beside its picks, by title. A pick saved without one is left out."""
+    return {TitleKey(int(p["tmdb_id"]), MediaType(p["media"])): p["title"] for p in row.picks or [] if p.get("title")}
 
 
 def unique_slug(session: Session, name: str) -> str:
     """A slug made from ``name``, or ``…-2``, ``…-3`` — the first no stored theme has."""
     base = slugify(name).replace("_", "-") or "theme"
     taken = set(session.scalars(select(Theme.slug)))
-    slug, n = base, 2
-    while slug in taken:
-        slug = f"{base}-{n}"
-        n += 1
-    return slug
+    return dedupe_slug(base, taken.__contains__, "-")
 
 
 def _unique[T](items: list[T], key) -> list[T]:

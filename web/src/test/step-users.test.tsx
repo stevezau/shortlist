@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,11 +7,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import type { User } from "@/lib/types";
+import type { StepProps } from "@/pages/setup/step-props";
 import { StepUsers } from "@/pages/setup/step-users";
 import { makeUser } from "@/test/user-fixtures";
 
-const { getUsers, syncUsers, patchUser, setAllUsersEnabled } = vi.hoisted(
+const { getUsers, syncUsers, patchUser, setAllUsersEnabled, listHomeUsers } = vi.hoisted(
   () => ({
+    listHomeUsers: vi.fn(() => Promise.resolve([] as unknown[])),
     getUsers: vi.fn(),
     syncUsers: vi.fn(() => Promise.resolve({})),
     patchUser: vi.fn((_id: number, _patch: unknown) => Promise.resolve()),
@@ -27,6 +29,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     api: {
       getUsers: () => getUsers(),
+      listHomeUsers: () => listHomeUsers(),
       syncUsers: () => syncUsers(),
       patchUser: (id: number, patch: unknown) => patchUser(id, patch),
       setAllUsersEnabled: (enabled: boolean) => setAllUsersEnabled(enabled),
@@ -36,14 +39,16 @@ vi.mock("@/lib/api", async (importOriginal) => {
 
 const SARAH: User = makeUser({ id: 4, history_depth: 120 });
 
-function renderStep() {
+const update = vi.fn();
+
+function renderStep(data: StepProps["data"] = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <StepUsers />
+        <StepUsers data={data} update={update} next={vi.fn()} complete={vi.fn()} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -142,6 +147,30 @@ describe("StepUsers — the owner's own line", () => {
   });
 });
 
+describe("StepUsers — moving to a watching account", () => {
+  const ADULT: User = { ...SARAH, user_type: "managed", plex_account_id: 77, username: "steve-tv", slug: "steve-tv" };
+  const OWNER: User = { ...SARAH, id: 9, username: "steve", slug: "steve", user_type: "owner", restricted: false };
+
+  beforeEach(() => {
+    getUsers.mockReset().mockResolvedValue([{ ...ADULT, enabled: true }, OWNER]);
+    patchUser.mockReset().mockResolvedValue(undefined);
+    listHomeUsers.mockReset().mockResolvedValue([
+      { plex_account_id: 77, title: "Steve TV", protected: false, already_a_shortlist_user: false },
+    ]);
+  });
+
+  it("can pick an account the first sync switched on, and re-reads the list when someone is switched", async () => {
+    renderStep();
+    await userEvent.click(await screen.findByRole("button", { name: /set that up now/i }));
+
+    expect(await screen.findByRole("radio", { name: /steve tv/i }, { timeout: 3000 })).toBeEnabled();
+    const before = listHomeUsers.mock.calls.length;
+    await userEvent.click(screen.getByRole("switch", { name: /steve-tv/i }));
+
+    await waitFor(() => expect(listHomeUsers.mock.calls.length).toBeGreaterThan(before));
+  });
+});
+
 describe("StepUsers — reasons and the quiet header", () => {
   beforeEach(() => {
     getUsers.mockReset();
@@ -152,7 +181,7 @@ describe("StepUsers — reasons and the quiet header", () => {
   it("gives every switched-off person a reason and drops the empty History column", async () => {
     getUsers.mockResolvedValue([
       { ...SARAH, enabled: true },
-      { ...SARAH, id: 5, username: "kid", slug: "kid", restricted: true, enabled: false },
+      { ...SARAH, id: 5, username: "kid", slug: "kid", restricted: true, restriction_profile: "teen", enabled: false },
       { ...SARAH, id: 6, username: "steve", slug: "steve", user_type: "owner", enabled: false },
       { ...SARAH, id: 7, username: "jess", slug: "jess", enabled: false },
     ]);
@@ -162,7 +191,14 @@ describe("StepUsers — reasons and the quiet header", () => {
     expect(screen.getByText(/Has a Plex restriction profile/)).toBeInTheDocument();
     expect(screen.getByText(/Off: no row/)).toBeInTheDocument();
     expect(screen.queryByText("History")).not.toBeInTheDocument();
-    expect(screen.queryByText("unknown yet")).not.toBeInTheDocument();
+  });
+
+  it("does not blame a restriction profile the account does not have", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, restricted: true, restriction_profile: "", enabled: false }]);
+    renderStep();
+
+    expect(await screen.findByText("Off: no row.")).toBeInTheDocument();
+    expect(screen.queryByText(/Has a Plex restriction profile/)).not.toBeInTheDocument();
   });
 });
 
@@ -193,5 +229,52 @@ describe("StepUsers when the people could not be read", () => {
     renderStep();
 
     expect(await screen.findByText("No users found")).toBeInTheDocument();
+  });
+});
+
+// The wizard mounts the step afresh on Back and on a refresh, so "done once" has to be saved.
+describe("StepUsers — everyone is pre-selected once per setup", () => {
+  beforeEach(() => {
+    update.mockReset();
+    getUsers.mockReset();
+    syncUsers.mockReset().mockResolvedValue({});
+    setAllUsersEnabled.mockReset().mockResolvedValue({ updated: 1, cleaned: 0, enabled: true });
+  });
+
+  it("switches everyone on at the first visit and records it", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, enabled: false }]);
+    renderStep();
+
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ users_preselected: true }));
+    expect(setAllUsersEnabled).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it("changes nobody when someone is already on, and records it", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, enabled: true }]);
+    renderStep();
+
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ users_preselected: true }));
+    expect(setAllUsersEnabled).not.toHaveBeenCalled();
+  });
+
+  it("leaves everyone off on a return after Select none", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, enabled: false }]);
+    renderStep({ users_preselected: true });
+
+    // Select all is live only once the list is on screen, so the effect has had its chance.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Select all" })).toBeEnabled());
+    await waitFor(() => expect(syncUsers).toHaveBeenCalled());
+    await act(() => Promise.resolve());
+
+    expect(setAllUsersEnabled).not.toHaveBeenCalled();
+  });
+
+  it("does not record a pre-selection that was refused", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, enabled: false }]);
+    setAllUsersEnabled.mockRejectedValue(new ApiError(500, "no"));
+    renderStep();
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(update).not.toHaveBeenCalled();
   });
 });

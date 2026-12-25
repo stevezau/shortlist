@@ -1,4 +1,4 @@
-import { joinList } from "@/lib/format";
+import { joinList, plural } from "@/lib/format";
 import { SEASON_TOKENS, TOP_SEED, usesSeason } from "@/lib/placeholders";
 import {
   FILL_META,
@@ -48,7 +48,7 @@ export interface RowKindContext {
   /** The built-in seasons' slugs — what a row turned Seasonal starts with. A season the owner made is
    *  ticked row by row, never by default (#137). */
   builtinSeasons: readonly string[];
-  /** Settings › Danger zone's `paused_all`: no run or Plex pass happens until it is lifted. */
+  /** The pause-all switch (`paused_all`): no run or Plex pass happens until it is lifted. */
   pausedAll?: boolean;
 }
 
@@ -135,15 +135,15 @@ export function rowKindOf(input: CollectionInput, ctx: KindGlobals): RowKindChoi
 export const SEED_NAME_IN_SETTINGS =
   "This row's name (set in Settings) follows one watch. Change it in Settings first.";
 
-/** Where the default row's name is changed: Settings › Row defaults. */
+/** Where the default row's name is changed: Settings → Row defaults. */
 export const DEFAULT_ROW_NAME_SETTINGS = "/settings#defaults";
 
-/** Where the Overseerr, Radarr and Sonarr connections are made: Settings › Connections. */
+/** Where the Overseerr, Radarr and Sonarr connections are made: Settings → Connections. */
 export const CONNECTIONS_SETTINGS = "/settings#connections";
 
 /** The one sentence, in the gallery and the editor, for a server with no request source at all. */
 export const NO_REQUEST_SOURCE =
-  "Needs Overseerr or Jellyseerr, or Radarr/Sonarr with request tags.";
+  "Needs Overseerr, or Radarr/Sonarr with request tags.";
 
 /**
  * Whether nothing on the server can say who asked for what, from the setup check's own states —
@@ -518,7 +518,7 @@ export const FIELD_SETTING: { readonly [K in keyof CollectionInput]-?: RowSettin
   season_lead_days: "seasons",
   season_after_days: "seasons",
   hub_anchor: "hub_anchor",
-  pin_top: "hub_anchor", // legacy pin, consumed by the shelf-position control
+  pin_top: "hub_anchor", // legacy flag with no control: it places nothing
   request_tag: "requests",
   req_min_rating: "requests",
   req_min_demand: "requests",
@@ -569,6 +569,8 @@ export function needsPlexOrder(input: Pick<CollectionInput, "sorted_by" | "pick_
 export const PICK_ORDER_LABELS: Record<CollectionInput["pick_order"], string> = {
   best: "Best match",
   rating: "Highest rated",
+  // "Newest released", not "Newest": it sits two chips from "Just added", and the two mean different
+  // things (when a film came out, against when it joined this row).
   newest: "Newest released",
   shuffle: "Shuffled",
   new_first: "Just added",
@@ -579,6 +581,14 @@ export const SORTED_BY_LABELS: Record<CollectionInput["sorted_by"], string> = {
   shortlist: "Shortlist",
   plex: "Plex",
 };
+
+/** The two controls' options, in the order of the maps above. */
+export const PICK_ORDER_OPTIONS = choicesOf(PICK_ORDER_LABELS);
+export const SORTED_BY_OPTIONS = choicesOf(SORTED_BY_LABELS);
+
+function choicesOf<V extends string>(labels: Record<V, string>): { value: V; label: string }[] {
+  return (Object.entries(labels) as [V, string][]).map(([value, label]) => ({ value, label }));
+}
 
 const ALWAYS_VISIBLE: readonly RowSettingKey[] = [
   "kind",
@@ -887,10 +897,6 @@ export function kindTitle(choice: RowKindChoice): string {
     : KIND_META[choice.kind].title;
 }
 
-function watches(count: number): string {
-  return `${count} watch${count === 1 ? "" : "es"}`;
-}
-
 /** "Based on …", in the words of the Based on choices. */
 export function basedOn(maxSeeds: number, media: string): string {
   if (media === "both") {
@@ -905,10 +911,10 @@ export function basedOn(maxSeeds: number, media: string): string {
 function maxSeedsLine(after: CollectionInput, fill: RowFill, ctx: RowKindContext): string {
   if (fill === "byw" && after.max_seeds !== null) return `Based on ${basedOn(after.max_seeds, after.media)}.`;
   if (after.max_seeds === null) {
-    return `Matches picks to their last ${watches(ctx.globalMaxSeeds)} (the global default).`;
+    return `Matches picks to their last ${plural(ctx.globalMaxSeeds, "watch", "watches")} (the global default).`;
   }
   const edge = fill === "picked" && isNarrowGlobal(ctx);
-  return `Matches picks to their last ${watches(after.max_seeds)}.${
+  return `Matches picks to their last ${plural(after.max_seeds, "watch", "watches")}.${
     edge ? ` The global default (${ctx.globalMaxSeeds}) would make it a Because you watched row.` : ""
   }`;
 }
@@ -925,7 +931,7 @@ function changeLines(
 
   if (changed("seasons")) {
     const count = after.seasons.length;
-    const all = count === ctx.seasonCatalogue.length ? `all ${count} seasons` : `${count} season${count === 1 ? "" : "s"}`;
+    const all = count === ctx.seasonCatalogue.length ? `all ${count} seasons` : plural(count, "season");
     lines.push(
       count === 0
         ? "Stops following the calendar, so the row can show all year."
@@ -966,8 +972,8 @@ function changeLines(
   if (changed("seed_window")) {
     lines.push(
       after.seed_window <= 1
-        ? `Stops taking turns between their last ${watches(before.seed_window)}.`
-        : `Takes turns between their last ${watches(after.seed_window)}${
+        ? `Stops taking turns between their last ${plural(before.seed_window, "watch", "watches")}.`
+        : `Takes turns between their last ${plural(after.seed_window, "watch", "watches")}${
             before.seed_window > 1 ? `, not ${before.seed_window}` : ""
           }.`,
     );

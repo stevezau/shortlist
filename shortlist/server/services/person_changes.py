@@ -113,7 +113,8 @@ def prepare_person_in_session(
             chosen again; ignored when the choice is cleared or absent. A change to an account needs it.
 
     Raises:
-        HTTPException: 404 for an unknown person, 409 when the account changes with no identity supplied.
+        HTTPException: 404 for an unknown person, 409 when the account changes with no identity supplied, or
+            when someone who has left the server or been removed is being switched on.
     """
     from shortlist.server.assistant.row_effects import (
         cleanup_step,
@@ -130,6 +131,12 @@ def prepare_person_in_session(
     steps = []
     released: list[User] = []
     privacy = False
+    # Asked even when they are already on: a departed person can be, after the sync refused a mass switch-off.
+    if patch.enabled and (user.departed_at is not None or user.removed_at is not None):
+        raise HTTPException(
+            status_code=409,
+            detail=f"{user.display_name} is no longer on this Plex server, so they can't be switched on.",
+        )
     if patch.enabled is not None and patch.enabled != user.enabled:
         values["enabled"] = patch.enabled
         if not patch.enabled:
@@ -179,8 +186,11 @@ def prepare_person_in_session(
     )
 
 
-def apply_person_in_session(session: Session, mutation: PersonMutation) -> User:
-    """Apply under the caller's transaction; the caller also saves all owed effects."""
+def apply_person_in_session(session: Session, mutation: PersonMutation, *, actor: dict | None = None) -> User:
+    """Apply under the caller's transaction; the caller also saves all owed effects.
+
+    ``actor`` is what `actor_of` says about the person making the change, for the audit rows.
+    """
     user = session.get(User, mutation.user_id)
     if user is None:
         raise HTTPException(status_code=404, detail="user not found")
@@ -198,16 +208,16 @@ def apply_person_in_session(session: Session, mutation: PersonMutation) -> User:
         user.group_verified_code = None
     if mutation.identity_changed:
         user.seerr_identity = mutation.seerr_identity
-    _log_person_changes(session, mutation)
+    _log_person_changes(session, mutation, actor)
     return user
 
 
-def _log_person_changes(session: Session, mutation: PersonMutation) -> None:
+def _log_person_changes(session: Session, mutation: PersonMutation, actor: dict | None) -> None:
     """One ``users.update`` event per changed field, and one per account released from a departed person."""
 
     def log(user_id: int, slug: str, field: str, before, after, **extra) -> None:
         message = {"user_id": user_id, "slug": slug, "field": field, "before": before, "after": after, **extra}
-        add_audit(session, "users.update", "info", **message)
+        add_audit(session, "users.update", "info", actor=actor, **message)
 
     for user_id, slug, account_id in mutation.released:
         log(user_id, slug, "seerr_user_id", account_id, 0, released_for=mutation.slug)

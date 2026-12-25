@@ -9,8 +9,8 @@
   kept everything, so it becomes 0, which says so.
 - A pick made before rows had slugs has a blank `collection_slug`; it belongs to the default row.
 
-Revision ID: 0124
-Revises: 0123
+Revision ID: 0129
+Revises: 0128
 """
 
 from __future__ import annotations
@@ -21,8 +21,8 @@ from datetime import UTC, datetime
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0124"
-down_revision = "0123"
+revision = "0129"
+down_revision = "0128"
 branch_labels = None
 depends_on = None
 

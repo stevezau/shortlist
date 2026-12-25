@@ -74,7 +74,7 @@ export function RunLogPanel({
   runId: number;
   entries: RunLogEntry[];
   running: boolean;
-  /** Slugs seen in this run, for the person filter. */
+  /** The run's people, for the person filter and the Per-person view. */
   people: string[];
   /** Slug to the name the owner knows them by. A subject it lacks (a shared row) prints as sent. */
   names?: ReadonlyMap<string, string>;
@@ -90,9 +90,10 @@ export function RunLogPanel({
   const options = [...people].sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
 
   const visible = useMemo(() => {
+    const roster = new Set(people);
     const needle = search.trim().toLowerCase();
     return entries.filter((entry) => {
-      if (!matchesLogFilter(filter, entry.stage, entry.user)) return false;
+      if (!matchesLogFilter(filter, entry.stage, entry.user, roster)) return false;
       if (person && entry.user !== person) return false;
       if (!needle) return true;
       const label = STAGE_LABELS[entry.stage] ?? entry.stage;
@@ -100,7 +101,7 @@ export function RunLogPanel({
         .toLowerCase()
         .includes(needle);
     });
-  }, [entries, filter, person, search, nameOf]);
+  }, [entries, filter, person, search, people, nameOf]);
 
   useEffect(() => {
     if (!follow) return;

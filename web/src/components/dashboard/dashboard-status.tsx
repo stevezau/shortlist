@@ -7,9 +7,9 @@ import { StatusCell, StatusRow, StatusStrip } from "@/components/status-strip";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { describeCron } from "@/lib/cron";
-import { runStatusLabel, timeAgo, timeUntil, plural } from "@/lib/format";
+import { runStatusLabel, sharedRows, timeAgo, timeUntil, plural } from "@/lib/format";
 import { latestRunChain, nextRowRun } from "@/lib/dashboard-status";
-import { cannotHide, privacyGlance, rowsNotHidden, rowsNotTheirs } from "@/lib/privacy-attention";
+import { cannotHide, exposureSentence, privacyGlance, rowsNotHidden } from "@/lib/privacy-attention";
 import type {
   AccountPrivacy,
   EffectivenessReport,
@@ -38,14 +38,15 @@ function LastRunCell({
   if (chain) {
     const run = chain.linkRun;
     const verdict = chain.health;
-    // People the run could not build for, named in the line under the verdict.
+    // People and shared rows the run could not build for, named in the line under the verdict.
     const failed = chain.failed;
+    const sharedFailed = chain.sharedFailed;
     return (
       <StatusCell
         testId={testId}
         label="Last run"
         // An OK run that failed somebody keeps its label but goes amber.
-        tone={verdict.tone === "ok" && failed > 0 ? "warn" : verdict.tone}
+        tone={verdict.tone === "ok" && failed + sharedFailed > 0 ? "warn" : verdict.tone}
         value={
           verdict.warnings > 0 ? (
             <Badge variant="warning" className="border-warning/40">
@@ -63,6 +64,7 @@ function LastRunCell({
             {/* A dry run wrote nothing, so its "OK" is not a claim about anyone's rows. */}
             {chain.dryRun && ", dry run"}
             {failed > 0 && `, ${failed} failed`}
+            {sharedFailed > 0 && `, ${sharedRows(sharedFailed)} failed`}
           </>
         }
       />
@@ -119,8 +121,7 @@ function NextRunCell({ schedule }: { schedule: UseQueryResult<ScheduleResponse> 
  *  The same figure and words as the Users list and the Privacy page's "Hides X of Y rows". */
 function exposedPhrase(account: AccountPrivacy, status: PrivacyStatus, notEnforced: boolean): string {
   const name = account.display_name || account.user;
-  const exposed = rowsNotHidden(account, status);
-  if (exposed > 0) return `${name} ${rowsNotTheirs(exposed)}`;
+  if (rowsNotHidden(account, status) > 0) return exposureSentence(name, account, status);
   if (notEnforced) return `Plex isn’t applying ${name}’s share filter`;
   return `${name} isn’t hiding every row`;
 }

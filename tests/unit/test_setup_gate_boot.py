@@ -16,10 +16,12 @@ from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
-from loguru import logger
+import respx
 from starlette.testclient import TestClient
 
+from shortlist.engine.clients.plextv import PLEXTV
 from shortlist.server import auth
 from shortlist.server.auth import CSRF_HEADER
 from shortlist.server.db.models import Server
@@ -31,9 +33,8 @@ from shortlist.server.main import (
 from shortlist.server.rate_limit import SlidingWindow
 from shortlist.server.services import jobs
 from shortlist.server.settings_store import SettingsStore
+from tests.log_support import captured_messages
 from tests.shared_app import app_for
-
-pytestmark = pytest.mark.integration
 
 
 @contextmanager
@@ -77,6 +78,24 @@ class TestALostSecretKeyKeepsTheGateClosed:
 
             assert session.status_code == 200, session.text
             assert session.json()["login_required"] is True
+
+    def test_the_owner_can_still_sign_in_when_the_seeded_plex_token_cannot_be_read(self, tmp_path: Path):
+        """The unreadable token names nobody, so the sign-in falls back to "owns a Plex server"."""
+        with _booted(tmp_path, PLEX_TOKEN="seeded-token"):
+            pass
+        (tmp_path / "secret.key").unlink()
+        owned = [{"clientIdentifier": "m1", "provides": "server", "owned": True}]
+        with _booted(tmp_path) as client, respx.mock:
+            respx.post(f"{PLEXTV}/api/v2/pins").mock(return_value=httpx.Response(201, json={"id": 7, "code": "c"}))
+            respx.get(f"{PLEXTV}/api/v2/pins/7").mock(return_value=httpx.Response(200, json={"authToken": "mine"}))
+            respx.get(f"{PLEXTV}/api/v2/user").mock(return_value=httpx.Response(200, json={"id": 42}))
+            respx.get(f"{PLEXTV}/api/v2/resources").mock(return_value=httpx.Response(200, json=owned))
+            assert client.post("/api/auth/pin", headers={CSRF_HEADER: "1"}).status_code == 200
+
+            poll = client.get("/api/auth/pin/7")
+
+            assert poll.status_code == 200, poll.text
+            assert poll.json()["linked"] is True
 
 
 class TestATrulyEmptyInstanceOpensTheWizard:
@@ -185,12 +204,8 @@ class TestTheConsistencyPassAfterACrash:
 
         with _booted(tmp_path) as client:
             monkeypatch.setattr(jobs, "enqueue", refuse)
-            lines: list[str] = []
-            sink = logger.add(lines.append, format="{level} {message}")
-            try:
+            with captured_messages("DEBUG", format="{level} {message}") as lines:
                 _recover_from_previous_process(client.app.state.sessions, [SimpleNamespace(id=1)], restored=True)
-            finally:
-                logger.remove(sink)
 
             assert any(line.startswith("ERROR") and "was not queued" in line for line in lines), lines
             assert not any("queued a privacy sync" in line for line in lines), lines

@@ -275,7 +275,7 @@ function privacyCheckChange(message: Message, dry: boolean): ChangeDescription {
   return { who: "Privacy check", what: "Share filters", change: capitalise(parts.join("; ") || "Nothing to check") };
 }
 
-/** `run.hub_order` / `shelf.order` (run_persistence.py `_emit_hub_ordering_events`, jobs.py `_audit_hub_orderings`). */
+/** `run.hub_order` / `shelf.order` (run_persistence.py `audit_hub_orderings`). */
 function shelfOrder(message: Message, dry: boolean): ChangeDescription {
   const moved = strings(message.moved).length;
   const rows = plural(moved, "row");
@@ -297,7 +297,9 @@ function shelfUnplaced(message: Message): ChangeDescription {
   return {
     who: str(message.row) || "Recommended shelf",
     what: str(message.library),
-    change: `Not placed on the shelf: ${reason}${anchor ? ` (${anchor})` : ""}`,
+    change: message.nothing_built
+      ? "Nothing to place yet: the row hasn't been built in this library"
+      : `Not placed on the shelf: ${reason}${anchor ? ` (${anchor})` : ""}`,
   };
 }
 
@@ -510,16 +512,6 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
     case "run.hub_unplaced":
     case "shelf.unplaced":
       return shelfUnplaced(m);
-    case "requests.failed":
-      // run_persistence.py `_emit_request_events` — the whole pass failed, so no title has an outcome.
-      return { who: "Requests", what: "Request pass", change: `The request pass failed: ${str(m.detail)}` };
-    case "run.converge_incomplete":
-      // run_persistence.py `audit_converge_failures`
-      return {
-        who: "Shortlist",
-        what: "Stranded rows check",
-        change: `${plural(num(m.failed), "read or write", "reads or writes")} failed, so a row may still be showing where it should not`,
-      };
     case "run.requests":
       // run_persistence.py `_emit_request_events` — one per run that queued or sent anything.
       return { who: "Requests", what: `${plural(num(m.considered), "title")} considered`, change: requestsSentence(m, dry) };
@@ -608,9 +600,6 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
             : "Shortlist's entries taken out of the share filter";
       return { who: str(m.user), what: "Uninstall", change };
     }
-    case "runs.cleared":
-      // api/runs.py `clear_runs` — `deleted` counts the runs removed with their per-person results and logs.
-      return { who: "Whole server", what: "Run history", change: `${plural(num(m.deleted), "run")} of history deleted` };
     case "system.uninstall":
       // api/system.py `uninstall` — the whole-server summary of an uninstall.
       return { who: "Whole server", what: "Uninstall", change: uninstallSummary(m, dry) };

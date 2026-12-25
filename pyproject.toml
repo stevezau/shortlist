@@ -101,10 +101,14 @@ line-length = 120
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "TID252"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["shortlist"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+# The default bans only parent-relative imports; .claude/rules/python.md asks for absolute ones everywhere.
+ban-relative-imports = "all"
 
 # Ratchet: .basedpyright/baseline.json holds the errors that existed when this was added; only a new error
 # fails. Regenerate with `basedpyright --writebaseline` after FIXING errors, never to hide a new one.
@@ -131,8 +135,6 @@ timeout = 300
 timeout_method = "thread"
 faulthandler_timeout = 270
 markers = [
-    "integration: crosses module boundaries",
-    "slow: long-running",
     "real_migrations: needs an empty config dir, not the pre-seeded schema template",
     "background_services: the test app starts its scheduler, job worker and playback listener",
     "e2e: Playwright vs an in-process app (uvicorn + built SPA) + fake_plex",

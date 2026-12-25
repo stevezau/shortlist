@@ -28,7 +28,7 @@ Open a person for **Rows**, **Runs**, **Settings** and **Watched**.
 
 ## Keeping the list current
 
-**Sync from Plex** pulls the roster again after you invite someone new. If it finds somebody who no
+**Add people** pulls the roster again after you invite someone new. If it finds somebody who no
 longer has access to the server, Shortlist turns them off and cleans up their rows. Their history is
 kept, so you can switch them back on if they return.
 
@@ -61,7 +61,8 @@ read time, exceptions and failures.
 
 **Watching account** lets you move your own watching to a separate Plex account. Shortlist previews
 what will be copied, asks you to confirm, and can undo the copy. Copying doesn't give the account a row:
-turn it on under **Users** afterwards.
+make sure it is switched on under **Users** afterwards. An account that already has a row of its own can't
+be picked.
 
 ## Leaving someone's Plex sharing alone
 
@@ -95,9 +96,21 @@ runs unattended. An **empty** roster is ignored, and if **more than half** your 
 appear to vanish at once, nothing happens and an error is recorded. Both are more likely a truncated
 plex.tv response than a real mass departure.
 
-A departed person stays in the list. **Remove** deletes their pick history and run history and drops
-them from the list. It keeps a copy of their original Plex share settings from before Shortlist
-touched them, so uninstalling can still clean up their account.
+A departed person stays in the list until you press **Remove**, which also deletes what Shortlist
+recorded about them:
+
+- pick history, run history and the copy of their watch history
+- their row settings and theme history
+- their nickname, friendly name, avatar and Overseerr link
+- their name on the Requests page
+
+It keeps:
+
+- their account name, request tags and whether you manage their sharing, so a re-invite picks them up
+- the shared rows you chose them for
+- the copies of their share settings and watch state from before Shortlist changed them, so uninstall
+  and undo still work
+- the activity log
 
 You don't have to clean up their share filters. Once two reads agree their row is gone from the
 server, the next privacy pass drops the leftover `label!=` entry from everyone else's filters. With

@@ -34,12 +34,6 @@ def sessions(threaded_sessions):
     return threaded_sessions
 
 
-@pytest.fixture(autouse=True)
-def _live_mode(monkeypatch):
-    """`still_owed` reads safe mode from the environment, so a shell that exports it must not reach these tests."""
-    monkeypatch.delenv("SHORTLIST_DRY_RUN", raising=False)
-
-
 def seed(sessions, *, people: int = 1, **row) -> tuple[int, list[int]]:
     """An enabled requests row and ``people`` enabled users (plex id 101..). Returns (row id, user ids)."""
     with sessions() as s:
@@ -317,6 +311,16 @@ class TestStillOwed:
         with sessions() as s:
             assert still_owed(s, [item]) == []
 
+    def test_a_run_that_could_not_read_every_source_settles_nothing(self, sessions):
+        row, (u0,) = seed(sessions)
+        run_id = add_run(sessions, started=NOW - timedelta(minutes=5), verdicts={"u0": {}})
+        with sessions() as s:
+            s.get(RunUser, (run_id, u0)).trace = {"selection": [{"row": "reqs", "decision": "sources_unreadable"}]}
+            s.commit()
+        item = owed(timedelta(minutes=20), row=row, user=u0)
+        with sessions() as s:
+            assert still_owed(s, [item]) == [item]
+
     def test_season_not_landed_is_still_owed(self, sessions):
         row, (u0,) = seed(sessions)
         add_run(sessions, started=NOW - timedelta(minutes=5), verdicts={"u0": {603: "season_not_landed"}})
@@ -491,7 +495,7 @@ class TestTick:
     def test_a_request_from_someone_no_run_would_build_starts_nothing(self, sessions, seerr):
         """Paused, a parental profile, or pause all: the run would name nobody, so nothing ever settles it.
 
-        Before, each poll started an empty run once an hour for a day (release review, 2026-12-02).
+        A poll that started one anyway would start an empty run every hour.
         """
         _, ids = seed(sessions, people=2)
         seerr.completed = [request(1, 1), request(2, 2)]
@@ -591,7 +595,7 @@ class TestARunBuiltTheWayProductionBuildsIt:
             assert still_owed(s, [item]) == []
         with sessions() as s:
             run = s.get(Run, run_id)
-            _finalize_run(run, RunReport(started_at=datetime.now(UTC)), "ok", None, ok=1, errors=0)
+            _finalize_run(run, RunReport(started_at=datetime.now(UTC)), "ok", ok=1, errors=0)
             trace = {
                 "selection": [
                     {

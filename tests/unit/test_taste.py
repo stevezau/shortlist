@@ -5,9 +5,7 @@ from datetime import timedelta
 from shortlist.engine.history import RatingsPolicy
 from shortlist.engine.models import MediaType
 from shortlist.engine.taste import build_taste, history_mix
-from tests.unit.taste_support import NOW, movie, show, titles
-
-TRUSTED = RatingsPolicy(threshold=2, trusted=True)
+from tests.unit.taste_support import NOW, TRUSTED, movie, show, titles
 
 
 def test_recent_is_newest_first_and_capped():
@@ -138,7 +136,7 @@ def test_favourite_limit_caps():
     assert len(taste.favourites) == 4
 
 
-def test_search_candidates_put_rated_high_first_then_favourites_without_repeats():
+def test_search_candidates_put_rated_high_first_then_favourites():
     history = [movie("Loved", 5, rating=10.0), movie("Fav", 6, plays=3)]
     taste = build_taste(history, blocked=set(), ratings=TRUSTED, recent_limit=0)
     assert titles(taste.search_candidates()) == ["Loved", "Fav"]

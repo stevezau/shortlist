@@ -238,7 +238,7 @@ describe("useWizard", () => {
       state: { linked: true },
       completed: true,
     });
-    expect(onComplete).toHaveBeenCalledOnce();
+    expect(onComplete).toHaveBeenCalledExactlyOnceWith("/");
     // onComplete must run after the persistence attempt settled.
     expect(putSetupState.mock.invocationCallOrder[0]).toBeLessThan(
       onComplete.mock.invocationCallOrder[0] ?? Infinity,

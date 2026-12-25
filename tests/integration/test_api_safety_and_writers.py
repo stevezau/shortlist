@@ -1,14 +1,12 @@
 """API contract tests: the AI key stays with its server, safe mode covers the inbox, and every Plex write
 the rows API makes goes through the one-writer lock."""
 
-# ruff: noqa: F811 -- a test requests the imported `client` fixture by name, which reads as a redefinition
+# ruff: noqa: F811 -- a test requests an imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.engine import requests as requests_mod
-from shortlist.engine.models import ArrTarget, RequestConfig
 from shortlist.server.api import settings as settings_api
 from shortlist.server.db.models import Collection, CollectionUserOverride, Job, RequestCandidate, Theme, User
 from shortlist.server.services import collection_reconcile as rec
@@ -16,8 +14,7 @@ from shortlist.server.services import jobs
 from shortlist.server.services.connection_choices import CuratorModelChoices
 from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.conftest import client  # noqa: F401  (the shared app + owner-session fixture)
-from tests.integration.test_api_collections_ai_row import (  # noqa: F401
+from tests.integration.api_collections_support import (  # noqa: F401
     ai_row,
     author,
     explore,
@@ -25,9 +22,8 @@ from tests.integration.test_api_collections_ai_row import (  # noqa: F401
     make_theme,
     plain_row,
 )
-from tests.integration.test_requests_api import FakeArr, FakeTmdb
-
-pytestmark = pytest.mark.integration
+from tests.integration.api_writers_support import _requests_to, _wanted
+from tests.integration.requests_support import FakeTmdb
 
 _LOCAL = "http://192.168.1.50:1234"
 _ELSEWHERE = "http://192.168.1.99:1234"
@@ -110,23 +106,6 @@ class TestTheSavedAiKeyStaysWithItsServer:
         _save(client, curator__provider="openai_compatible", curator__openai_base_url=f"{_LOCAL}/", curator__model="m")
 
         assert _stored(client, "curator.api_key") == "sk-gw"
-
-
-def _wanted(client: TestClient) -> int:
-    with client.app.state.sessions() as session:
-        row = RequestCandidate(tmdb_id=10, media_type="movie", title="Wanted Film", rating=8.0, vote_count=900)
-        session.add(row)
-        session.commit()
-        return row.id
-
-
-def _requests_to(client: TestClient, monkeypatch, url: str) -> FakeArr:
-    fake = FakeArr()
-    monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: fake)
-    target = ArrTarget(url=url, api_key="k", quality_profile_id=1, root_folder="/movies")
-    cfg = RequestConfig(enabled=True, radarr=target)
-    monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: (cfg, FakeTmdb()))
-    return fake
 
 
 class TestSendingFromTheInbox:

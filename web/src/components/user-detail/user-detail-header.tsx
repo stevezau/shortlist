@@ -1,4 +1,5 @@
 import { ExternalLink, RefreshCw } from "lucide-react";
+import { useId } from "react";
 import { Link } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
@@ -17,6 +18,8 @@ import { personName } from "@/lib/user-names";
 export function UserDetailHeader({ user }: { user: User }) {
   const patchUser = usePatchUser();
   const startRun = useStartRun();
+  const activeId = useId();
+  const pausedId = useId();
   // The same state the Users list shows. `enabled` (does this person get a Shortlist row at all) and
   // `paused` (temporarily skipped on runs) are different switches; Off makes Paused moot, so an Off
   // person never shows an "Active" control that lies.
@@ -26,7 +29,11 @@ export function UserDetailHeader({ user }: { user: User }) {
   const name = personName(user);
   const profileBlocked = profileBlocksRows(user);
   // A plainly switched-off person needs no reason here: the banner says so and "Turn on" sits beside Run now.
-  const offReason = profileBlocked ? `Clear ${name}’s Restriction Profile in Plex first` : null;
+  const offReason = user.departed
+    ? "No longer on this Plex server"
+    : profileBlocked
+      ? `Clear ${name}’s Restriction Profile in Plex first`
+      : null;
 
   // Left out when unknown: an em dash in a sentence reads as a hole.
   const meta: string[] = [];
@@ -59,24 +66,27 @@ export function UserDetailHeader({ user }: { user: User }) {
         </div>
         <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
           {!off && (
-            <label className="flex items-center gap-3 text-sm">
-              <span className="font-medium">Active</span>
-              <Switch
-                checked={!paused}
-                onCheckedChange={(active) =>
-                  patchUser.mutate({
-                    id: user.id,
-                    patch: { prefs: { paused: !active } },
-                  })
-                }
-                aria-label={`Pause or resume ${name}`}
-              />
+            <div className="flex items-center gap-3 text-sm">
+              <label className="flex items-center gap-3">
+                <span id={activeId} className="font-medium">Active</span>
+                <Switch
+                  checked={!paused}
+                  onCheckedChange={(active) =>
+                    patchUser.mutate({
+                      id: user.id,
+                      patch: { prefs: { paused: !active } },
+                    })
+                  }
+                  aria-labelledby={activeId}
+                  aria-describedby={paused ? pausedId : undefined}
+                />
+              </label>
               {paused && (
-                <span className="text-muted-foreground">
+                <span id={pausedId} className="text-muted-foreground">
                   Their rows are off Home and runs skip them until you resume.
                 </span>
               )}
-            </label>
+            </div>
           )}
           <div className="text-right">
             <Button
@@ -90,12 +100,12 @@ export function UserDetailHeader({ user }: { user: User }) {
               {!startRun.isPending && <RefreshCw aria-hidden="true" />}
               Run now
             </Button>
-            {offReason && <p className="mt-1 text-xs text-muted-foreground">{offReason}</p>}
+            {off && offReason && <p className="mt-1 text-xs text-muted-foreground">{offReason}</p>}
           </div>
           {/* "Turn on" only where it changes something. A Restriction Profile keeps the person Off
               whatever `enabled` says (`userState`), so a Turn on there would save and still read Off:
               the honest action is the fix in Plex. */}
-          {off && !profileBlocked && (
+          {off && !profileBlocked && !user.departed && (
             <Button
               onClick={() => patchUser.mutate({ id: user.id, patch: { enabled: true } })}
               loading={patchUser.isPending}
@@ -103,7 +113,7 @@ export function UserDetailHeader({ user }: { user: User }) {
               Turn on
             </Button>
           )}
-          {off && profileBlocked && (
+          {off && profileBlocked && !user.departed && (
             <Button asChild>
               <a href={PLEX_USERS_URL} target="_blank" rel="noreferrer">
                 Fix in Plex

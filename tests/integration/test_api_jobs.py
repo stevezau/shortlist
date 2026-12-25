@@ -4,6 +4,7 @@ by mutations, the job kind catalogue, the schedule API, and backup/restore."""
 from __future__ import annotations
 
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 import respx
@@ -11,12 +12,11 @@ from fastapi.testclient import TestClient
 
 from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.db.models import Job, User
+from shortlist.server.services import jobs
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.api_collections_support import _plex_jobs
 from tests.integration.api_plex_support import mock_plextv_reads
 from tests.integration.conftest import sync_users
-
-pytestmark = pytest.mark.integration
 
 
 class TestJobsApi:
@@ -131,6 +131,39 @@ class TestJobsApi:
         assert "Plex is down" in (body["error"] or "")
 
 
+class TestDryRunIsRefusedWhereItWouldBeIgnored:
+    """A caller asking for a preview must never get the real thing."""
+
+    #: Every kind a button or the API can start. A new one has to be added here, saying which it is.
+    PREVIEWABLE: ClassVar[dict[str, bool]] = {
+        "sync.check": True,
+        "privacy.sync": True,
+        "rows.visibility": True,
+        "themes.rotate": True,
+        "sync.users": False,
+        "sync.history": False,
+        "backup.take": False,
+        "maintenance.prune": False,
+    }
+
+    def test_every_manual_kind_says_whether_it_can_preview(self):
+        assert {kind: jobs.BY_KIND[kind].supports_dry_run for kind in jobs.KINDS} == self.PREVIEWABLE
+
+    @pytest.mark.parametrize("kind", [kind for kind, previews in PREVIEWABLE.items() if not previews])
+    def test_a_dry_run_of_a_kind_that_cannot_preview_queues_nothing(self, client: TestClient, kind: str):
+        r = client.post("/api/system/jobs", json={"kind": kind, "payload": {"dry_run": True}})
+
+        assert r.status_code == 422
+        assert "sync.check" in r.json()["detail"], "says which kinds can"
+        with client.app.state.sessions() as session:
+            assert session.query(Job).filter(Job.kind == kind).count() == 0
+
+    def test_asking_for_a_real_run_by_name_is_not_refused(self, client: TestClient):
+        r = client.post("/api/system/jobs", json={"kind": "backup.take", "payload": {"dry_run": False}})
+
+        assert r.status_code == 200, r.text
+
+
 class TestFailedJobNotifications:
     """A job that exhausts its retries must reach the notification bell.
 
@@ -157,7 +190,7 @@ class TestFailedJobNotifications:
         assert job_note is not None
         assert job_note["severity"] == "error"
         assert "user.cleanup" in job_note["body"]
-        assert job_note["action_url"] == "/jobs"
+        assert job_note["action_url"] == "/activity?tab=jobs"
 
     def test_a_job_still_retrying_raises_nothing(self, client: TestClient):
         """`queued` after a failed attempt means the queue is still working on it — telling the
@@ -502,14 +535,12 @@ class TestBackupRestoreSaysWhatItChanges:
         note = r.json()["privacy_note"]
         # Separate from `message` so the UI can render it as a warning rather than a receipt.
         assert "see" in note.lower() and "row" in note.lower()
-        # These three endpoints declared no response content at all before, so the key sets are
-        # These three endpoints declared no response content at all before, so the key sets are spelled out: a
-        # handler that stopped returning `privacy_note` would turn the one warning the owner gets about a
-        # visibility change back into a silent restore.
+        # The key sets are spelled out: a handler that stopped returning `privacy_note` would turn the one warning
+        # the owner gets about a visibility change back into a silent restore.
         assert set(r.json()) == {"restored", "message", "privacy_note"}
         # Queued, and audited when it is APPLIED at the next start, in the database it produced: written now,
         # the audit would go into the database the restore is about to replace. The audit is pinned where a
-        # real restart happens: test_api_system.py::TestARestoreIsAppliedByTheRestartItAsksFor.
+        # real restart happens: test_api_backups.py::TestARestoreIsAppliedByTheRestartItAsksFor.
         import json
 
         queued = json.loads((client.app.state.config_dir / "restore-pending.json").read_text())
@@ -596,7 +627,7 @@ class TestScheduleApi:
     def test_every_job_reports_the_built_in_cron_it_falls_back_to(self, client: TestClient):
         """The SPA has no copy of `DEFAULT_CRONS` and must not grow one, so the only way it can offer
         "put this back on its built-in schedule" is for the server to say what that schedule is."""
-        from shortlist.server.scheduler import DEFAULT_CRONS
+        from shortlist.server.schedule_defaults import DEFAULT_CRONS
 
         jobs = {entry["kind"]: entry for entry in client.get("/api/schedule").json()["jobs"]}
         assert {entry["setting"]: entry["default_cron"] for entry in jobs.values()} == DEFAULT_CRONS
@@ -649,7 +680,7 @@ class TestScheduleApi:
         """Saving the setting is not enough — the running scheduler has to lose the job.
 
         `PUT /api/settings` rebuilt the schedule for a hardcoded four-key set that covered the
-        watch/user/backup crons only. So the one schedule the UI offers to switch OFF saved its blank
+        watch/user/backup crons only. So a schedule the UI offers to switch OFF saved its blank
         and went on firing at 05:45 until the container restarted: an owner who turned off a job that
         writes corrections to Plex got no such thing that night.
         """
@@ -712,7 +743,7 @@ class TestScheduleApi:
         Asserts the LIVE trigger, not that a next_run exists: a job left on its boot-time cron still
         reports a next run, so `next_run is not None` passes whether or not the edit was applied.
         """
-        from shortlist.server.scheduler import DEFAULT_CRONS
+        from shortlist.server.schedule_defaults import DEFAULT_CRONS
         from shortlist.server.services.jobs import CATALOG
 
         for key in DEFAULT_CRONS:

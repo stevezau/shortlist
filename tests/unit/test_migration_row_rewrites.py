@@ -15,8 +15,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 
-from tests.migration_helpers import alembic_config, db_file, upgrade_to
-from tests.unit.test_migrations import _write_setting
+from tests.migration_helpers import alembic_config, db_file, upgrade_to, write_setting
 
 STAMP = "2026-08-01 00:00:00"
 
@@ -36,8 +35,8 @@ def _settings(config_dir: Path) -> dict:
 def test_0034_moves_an_ollama_install_onto_the_openai_compatible_provider(tmp_path: Path):
     cfg = alembic_config(tmp_path)
     upgrade_to(cfg, "0033")
-    _write_setting(tmp_path, "curator.provider", "ollama")
-    _write_setting(tmp_path, "curator.ollama_url", "http://ollama.invalid:11434/")
+    write_setting(tmp_path, "curator.provider", "ollama")
+    write_setting(tmp_path, "curator.ollama_url", "http://ollama.invalid:11434/")
 
     command.upgrade(cfg, "0034")
 
@@ -81,9 +80,9 @@ def test_0054_spells_warning_events_in_full(tmp_path: Path):
 def test_0067_deletes_the_agregarr_credentials_and_nothing_else(tmp_path: Path):
     cfg = alembic_config(tmp_path)
     upgrade_to(cfg, "0066")
-    _write_setting(tmp_path, "agregarr.url", "http://agregarr.invalid")
-    _write_setting(tmp_path, "agregarr.apikey", "not-a-real-key")
-    _write_setting(tmp_path, "curator.provider", "anthropic")
+    write_setting(tmp_path, "agregarr.url", "http://agregarr.invalid")
+    write_setting(tmp_path, "agregarr.apikey", "not-a-real-key")
+    write_setting(tmp_path, "curator.provider", "anthropic")
 
     command.upgrade(cfg, "0067")
 
@@ -108,24 +107,6 @@ def test_0077_clears_a_series_percentage_and_keeps_a_films(tmp_path: Path):
     with _database(tmp_path) as conn:
         percents = dict(conn.execute("SELECT media_type, max_percent FROM picks"))
     assert percents == {"show": None, "movie": 40}
-
-
-def test_0123_drops_the_second_copy_of_the_token_and_keeps_the_link(tmp_path: Path):
-    cfg = alembic_config(tmp_path)
-    upgrade_to(cfg, "0122")
-    with _database(tmp_path) as conn:
-        conn.execute(
-            "INSERT INTO server (machine_id, name, url, token_enc, version, owner_account_id, plex_pass, capabilities) "
-            "VALUES ('m1', 'Home', 'http://pms:32400', 'ciphertext', '1.43.3', 42, 1, '{}')"
-        )
-
-    command.upgrade(cfg, "0123")
-
-    with _database(tmp_path) as conn:
-        columns = [row[1] for row in conn.execute("PRAGMA table_info(server)")]
-        stored = conn.execute("SELECT machine_id, url, owner_account_id FROM server").fetchall()
-    assert columns == ["id", "machine_id", "url", "owner_account_id"]
-    assert stored == [("m1", "http://pms:32400", 42)]
 
 
 @pytest.mark.parametrize(
@@ -167,22 +148,22 @@ def test_0123_drops_the_second_copy_of_the_token_and_keeps_the_link(tmp_path: Pa
         "nothing-saved",
     ],
 )
-def test_0124_converts_settings_older_versions_saved(tmp_path: Path, saved: dict, expected: dict):
+def test_0129_converts_settings_older_versions_saved(tmp_path: Path, saved: dict, expected: dict):
     cfg = alembic_config(tmp_path)
-    upgrade_to(cfg, "0123")
+    upgrade_to(cfg, "0128")
     with _database(tmp_path) as conn:
         conn.execute("DELETE FROM settings")
     for key, value in saved.items():
-        _write_setting(tmp_path, key, value)
+        write_setting(tmp_path, key, value)
 
-    command.upgrade(cfg, "0124")
+    command.upgrade(cfg, "0129")
 
     assert _settings(tmp_path) == expected
 
 
-def test_0124_renames_the_generate_poster_mode_and_fills_blank_pick_rows(tmp_path: Path):
+def test_0129_renames_the_generate_poster_mode_and_fills_blank_pick_rows(tmp_path: Path):
     cfg = alembic_config(tmp_path)
-    upgrade_to(cfg, "0123")
+    upgrade_to(cfg, "0128")
     with _database(tmp_path) as conn:
         conn.execute("UPDATE collections SET poster = ?", (json.dumps({"mode": "generate", "title": "Hi"}),))
         conn.executemany(
@@ -192,7 +173,7 @@ def test_0124_renames_the_generate_poster_mode_and_fills_blank_pick_rows(tmp_pat
             [(1, "", STAMP), (2, "gems", STAMP)],
         )
 
-    command.upgrade(cfg, "0124")
+    command.upgrade(cfg, "0129")
 
     with _database(tmp_path) as conn:
         posters = [json.loads(poster) for (poster,) in conn.execute("SELECT poster FROM collections")]

@@ -54,7 +54,9 @@ def test_a_search_key_that_bills_per_search_declares_spend(key: str) -> None:
 def test_an_ai_provider_setting_says_ordinary_runs_can_spend(key: str) -> None:
     spend = [e for e in get_setting_definition(key).effects if e.kind is Effect.PROVIDER_SPEND]
 
-    assert [e.description for e in spend] == ["Future runs and AI authoring can consume provider credits."]
+    assert [e.description for e in spend] == [
+        "AI web search, AI-written rows and AI poster images can consume provider credits."
+    ]
 
 
 @pytest.mark.parametrize("app", ["overseerr", "radarr", "sonarr"])
@@ -129,6 +131,12 @@ def test_a_capability_the_effects_already_imply_is_refused() -> None:
     """A `capabilities=` argument must always add something, or a reader cannot tell the ones that do."""
     with pytest.raises(ValueError, match=r"new\.key: capabilities already implied.*config\.write"):
         _setting("new.key", "Label", "Description.", SettingGroup.SYSTEM, capabilities=(Capability.CONFIG_WRITE,))
+
+
+def test_the_removed_library_cleanup_interval_is_a_local_setting_not_a_plex_write() -> None:
+    [definition] = [d for d in get_settings_catalog() if d.key == "sync.watch_full_days"]
+
+    assert definition.required_capabilities == (Capability.CONFIG_WRITE,)
 
 
 def test_every_schedule_requires_the_schedules_capability() -> None:

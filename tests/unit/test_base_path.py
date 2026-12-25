@@ -7,7 +7,6 @@ from __future__ import annotations
 import asyncio
 
 import pytest
-from loguru import logger
 
 from shortlist.server.base_path import (
     BasePathMiddleware,
@@ -15,6 +14,7 @@ from shortlist.server.base_path import (
     render_shell,
     resolve_base_path,
 )
+from tests.log_support import captured_messages
 
 SHELL = (
     "<!doctype html><html><head><title>x</title></head>"
@@ -79,10 +79,8 @@ class _Recorder:
         self.scope = scope
 
 
-def _call(middleware: BasePathMiddleware, path: str, raw_path: bytes | None = None) -> dict:
+def _call(middleware: BasePathMiddleware, path: str) -> dict:
     scope: dict = {"type": "http", "path": path, "root_path": ""}
-    if raw_path is not None:
-        scope["raw_path"] = raw_path
     asyncio.run(middleware(scope, None, None))
     return middleware.app.scope
 
@@ -161,12 +159,8 @@ def test_refusing_a_value_says_so() -> None:
     # loguru does not route through stdlib logging, so `caplog` sees nothing — sink pattern, as
     # used by the rest of the suite. The whole point of the warning is that the symptom this
     # prevents (an app serving from the root while the SPA thinks otherwise) is otherwise silent.
-    lines: list[str] = []
-    sink = logger.add(lines.append, level="WARNING", format="{message}")
-    try:
+    with captured_messages() as lines:
         assert resolve_base_path("/shortlist?x=1") == ""
-    finally:
-        logger.remove(sink)
     assert any("APP_BASE_PATH" in line and "/shortlist?x=1" in line for line in lines), lines
 
 

@@ -1,11 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RecentRuns } from "@/components/user-detail/recent-runs";
 import type * as ApiModule from "@/lib/api";
 import type { UserRunSummary } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
 
 const { getUserRuns, getUserRunsSummary } = vi.hoisted(() => ({
   getUserRuns: vi.fn(),
@@ -41,16 +40,7 @@ function run(patch: Partial<UserRunSummary> = {}): UserRunSummary {
 }
 
 function renderRuns() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <RecentRuns userId={7} userSlug="casey" />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  renderWithProviders(<RecentRuns userId={7} userSlug="casey" />);
 }
 
 describe("RecentRuns", () => {
@@ -67,6 +57,13 @@ describe("RecentRuns", () => {
     expect(
       await screen.findByRole("link", { name: /Run #42/ }),
     ).toHaveAttribute("href", "/runs/42?user=casey");
+  });
+
+  it("counts one pick as one pick", async () => {
+    getUserRuns.mockResolvedValue([run({ picks: [{}] as UserRunSummary["picks"] })]);
+    renderRuns();
+
+    expect(await screen.findByText(/1 pick$/)).toBeInTheDocument();
   });
 
   it("reads a skip as a deliberate outcome with its reason, not as a failure", async () => {

@@ -28,6 +28,7 @@ import {
   runStatusVariant,
   timeAgo,
   triggerLabel,
+  people,
 } from "@/lib/format";
 import {
   queryKeys,
@@ -38,50 +39,20 @@ import {
   useUsers,
 } from "@/lib/queries";
 import { mergeRunLog, stageBelongsToRun } from "@/lib/run-log";
-import { errorBucket } from "@/lib/run-format";
+import { bannerListsPeople, failuresByReason, type FailureGroup } from "@/lib/run-format";
 import { privacyFindings } from "@/lib/run-privacy";
 import { runHealth } from "@/lib/run-status";
+import { isStopping } from "@/lib/run-stopping";
 import { RunProgress } from "@/components/runs/run-progress";
 import { useHashScroll } from "@/lib/use-hash-scroll";
 import { useSSE } from "@/lib/sse";
 import type { RunDetail, RunLogEntry, RunUserStageEvent } from "@/lib/types";
 import { displayNameLookup, personName } from "@/lib/user-names";
 
-/** The people a run failed for, grouped by the reason — because 45 people can share one cause.
- *
- * Grouped on `errorBucket`, NOT on the raw string. The engine stores
- * `f"{type(e).__name__}: {e}"` (`_deliver_phase` in pipeline.py), and a plexapi message embeds the per-user
- * ratingKey and row title — so two people felled by one PMS outage never produce equal strings, and
- * grouping on them reported "4 people didn't get their rows, for 4 different reasons" about a
- * single 500. That is the exact opposite of what this banner exists to tell you.
- *
- * `errorBucket` returns null for anything it does not recognise, and those keep their own line:
- * claiming two unrecognised errors are "the same problem" would be the same lie in the other
- * direction.
- */
-function failuresByReason(
-  run: RunDetail,
-): { reason: string; people: string[] }[] {
-  const groups = new Map<string, { reason: string; people: string[] }>();
-  for (const user of run.users ?? []) {
-    if (!user.error) continue;
-    const bucket = errorBucket(user.error);
-    // Unrecognised errors group by their own text, so they are never merged with each other.
-    const key = bucket ?? `raw:${user.error}`;
-    const group = groups.get(key) ?? { reason: user.error, people: [] };
-    group.people.push(personName(user));
-    groups.set(key, group);
-  }
-  return [...groups.values()].sort((a, b) => b.people.length - a.people.length);
-}
-
 /** Says how many people, and whether it was one cause or several — the two facts that decide
  *  whether this is "one bad account" or "the server was down". */
-function peopleFailedHeadline(
-  groups: { reason: string; people: string[] }[],
-): string {
-  const people = groups.reduce((n, g) => n + g.people.length, 0);
-  const who = people === 1 ? "1 person" : `${people} people`;
+function peopleFailedHeadline(groups: FailureGroup[]): string {
+  const who = people(groups.reduce((n, g) => n + g.people.length, 0));
   return groups.length > 1
     ? `${who} didn’t get their rows, for ${groups.length} different reasons`
     : `${who} didn’t get their rows`;
@@ -96,7 +67,7 @@ function RunFailureBanner({ run }: { run: RunDetail }) {
   // Measured on a real server — run 4, `users_ok: 45, users_error: 1`, `stats.error` null and no
   // blockers — so this returned null and the page announced a failed run and then explained
   // nothing, leaving one bad account to be found by eye among forty-six.
-  const perUser = failuresByReason(run);
+  const perUser = failuresByReason(run.users);
   if (
     run.status !== "error" ||
     (!run.error && blockers.length === 0 && perUser.length === 0)
@@ -124,18 +95,19 @@ function RunFailureBanner({ run }: { run: RunDetail }) {
           , so rows were built but not put on the Home screen. This keeps one person’s row from showing to another.
         </p>
       )}
-      {blockers.length === 0 && !run.error ? (
+      {bannerListsPeople(run) ? (
         // Grouped by reason and NAMING the people, because the whole difficulty was finding them:
         // one failure among forty-five successes is invisible in a list of forty-six.
         perUser.map((group) => (
-          <div key={group.reason} className="space-y-1">
+          <div key={group.raw} className="space-y-1">
             <p className="text-muted-foreground">
               {group.people.length === 1
                 ? group.people[0]
                 : `${group.people.length} people: ${group.people.join(", ")}`}
             </p>
+            {group.known && <p className="text-foreground">{group.known}</p>}
             <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-background/60 p-2.5 font-mono text-xs text-destructive-text">
-              {group.reason}
+              {group.raw}
             </pre>
           </div>
         ))
@@ -167,7 +139,7 @@ export function RunDetailPage() {
     return (
       <EmptyState
         title="That run doesn’t exist"
-        hint="Run not found."
+        hint="The link may be wrong, or the run was removed."
         action={
           <Button asChild variant="outline">
             <Link to="/runs">Back to all runs</Link>
@@ -191,11 +163,6 @@ function RunDetailView({ runId }: { runId: number }) {
   // Built from the run's own people first, so names still show while the users list is loading or
   // has failed; the list adds the accounts this run built nothing for.
   const displayName = displayNameLookup([...(runQuery.data?.users ?? []), ...(usersQuery.data ?? [])]);
-  // From the RUN, not just this component's mutation state: a refresh threw that away, so the
-  // button came back looking live on a run that was already stopping — and every press after that
-  // returned "this run isn't currently running" about a run that was.
-  const stopping =
-    cancel.isSuccess || runQuery.data?.stats?.cancel_requested === true;
   // Tab and the deep-linked person both live in the URL, so a refresh, a bookmark, and the link
   // from a person's Runs tab all land exactly where they said they would.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -222,6 +189,18 @@ function RunDetailView({ runId }: { runId: number }) {
   const rowTitles = Object.fromEntries(
     (collectionsQuery.data ?? []).map((row) => [row.slug, themedName(row, row.name)]),
   );
+
+  // What "Run again" sends: the run's own request, unless a row or person it named has since gone. A list
+  // still loading cannot say, so the button waits; one that failed to load leaves the request as recorded.
+  const requested = runQuery.data?.stats.requested;
+  const gone = (ids: number[] | null, known: { id: number }[] | undefined) =>
+    known !== undefined && (ids ?? []).some((id) => !known.some((item) => item.id === id));
+  const replayGone =
+    requested !== undefined &&
+    (gone(requested.user_ids, usersQuery.data) || gone(requested.collection_ids, collectionsQuery.data));
+  const replay = replayGone ? undefined : requested;
+  const replayKnown =
+    !(requested?.user_ids && usersQuery.isPending) && !(requested?.collection_ids && collectionsQuery.isPending);
 
   // The activity log: seed from the server's in-memory buffer, then top it up live from the SSE
   // stage stream. Held in a ref+state so appends don't depend on stale closures.
@@ -255,6 +234,11 @@ function RunDetailView({ runId }: { runId: number }) {
   // drop events for another run from the LOG, and so is the refetch, or sitting on
   // finished run #12 while run #40 streamed would refetch #12 on every one of #40's events.
   useSSE({
+    onReconnect: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.run(runId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.runs });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.runLog(runId) });
+    },
     onRunUserStage: (event) => {
       appendStage(event);
       if (stageBelongsToRun(event, runId)) {
@@ -368,31 +352,45 @@ function RunDetailView({ runId }: { runId: number }) {
                           variant="outline"
                           size="sm"
                           loading={cancel.isPending}
-                          disabled={cancel.isPending || stopping}
+                          disabled={cancel.isPending || isStopping(run, cancel.isSuccess)}
                           onClick={() => cancel.mutate(run.id)}
                           title="Finishes the current person, then stops. Everyone already done stays."
                         >
-                          {stopping ? "Stopping…" : "Stop run"}
+                          {isStopping(run, cancel.isSuccess) ? "Stopping…" : "Stop run"}
                         </Button>
                       </>
                     )}
-                  {/* Outline, not amber: a past run is a record. This starts the same full run as the Runs page's
-                      button and says so: the run does not record the scope it was asked for. */}
+                  {/* Outline, not amber: a past run is a record. "Run again" sends back exactly what this run was
+                      asked for; without that, the button says it runs everything. */}
                   {run.finished_at && (
                     <Button
                       variant="outline"
                       loading={startRun.isPending}
+                      disabled={!replayKnown}
+                      title={
+                        run.stats.requested
+                          ? undefined
+                          : "This run didn’t record what it covered, so this runs every row for everyone."
+                      }
                       onClick={() =>
-                        startRun.mutate({}, { onSuccess: (created) => void navigate(`/runs/${created.run_id}`) })
+                        startRun.mutate(replay ?? {}, {
+                          onSuccess: (created) => void navigate(`/runs/${created.run_id}`),
+                        })
                       }
                     >
                       {!startRun.isPending && <Play aria-hidden="true" />}
-                      Run all rows now
+                      {!replay ? "Run all rows now" : replay.dry_run ? "Run again (dry run)" : "Run again"}
                     </Button>
                   )}
                 </>
               }
             />
+
+            {run.finished_at && replayGone && (
+              <p className="text-sm text-muted-foreground">
+                A row or person this run covered no longer exists, so it can’t be run again as it was.
+              </p>
+            )}
 
             {/* A refused start says why in plain English (PMS too old, Plex unreachable). */}
             {startRun.isError && (
@@ -400,6 +398,10 @@ function RunDetailView({ runId }: { runId: number }) {
                 error={startRun.error}
                 fallback="Couldn’t start that run. Check the server log, then try again."
               />
+            )}
+
+            {cancel.isError && (
+              <MutationAlert error={cancel.error} fallback="Couldn’t stop that run. Try again." />
             )}
 
             <RunProgress run={run} entries={liveLog} />
@@ -458,7 +460,8 @@ function RunDetailView({ runId }: { runId: number }) {
                     runId={run.id}
                     entries={liveLog}
                     running={!run.finished_at}
-                    people={[...new Set(run.users.map((u) => u.slug))].sort()}
+                    people={[...new Set(run.users.map((u) => u.slug))]}
+                    names={new Map(run.users.map((u) => [u.slug, personName(u)]))}
                   />
                 </div>
               )}</TabPanel>}

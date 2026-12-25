@@ -224,7 +224,7 @@ describe("buildLibraries", () => {
     expect(libs.find((l) => l.key === "4K Movies")?.watchedMovies).toBe(3);
   });
 
-  it("pulls llm_web out of the generic source list into its own webSource slot", () => {
+  it("pulls llm_web out of the generic source list into its own web search", () => {
     const data = trace({
       trace: {
         gathers: [
@@ -254,7 +254,7 @@ describe("buildLibraries", () => {
     });
     const lib = buildLibraries(data)[0];
     expect(lib?.sources.map((s) => s.source)).toEqual(["tmdb_similar"]);
-    expect(lib?.webSource?.source).toBe("llm_web");
+    expect(lib?.web.map((w) => w.source?.source)).toEqual(["llm_web"]);
   });
 
   it("flags sharedSearch only when >1 named library holds the same media type", () => {
@@ -421,7 +421,7 @@ describe("plain-English trace helpers", () => {
 
 describe("shortlistBreakdown — the per-title answer to 'what survived and why'", () => {
   const lib = (sources: unknown[]) =>
-    ({ sources, webSource: null }) as unknown as LibraryView;
+    ({ sources, web: [] }) as unknown as LibraryView;
 
   const src = (
     name: string,
@@ -671,11 +671,11 @@ describe("requestNote — what became of a wanted-but-missing title", () => {
     expect(
       requestNote({
         status: "pending",
-        detail: "rating below auto_min_rating (7.5)",
+        detail: "rated below 7.5, your minimum for automatic sending",
         excluded: false,
         arr_slug: null,
       }),
-    ).toBe("waiting for approval: rating below auto_min_rating (7.5)");
+    ).toBe("waiting for approval: rated below 7.5, your minimum for automatic sending");
   });
 
   it("falls back gracefully when an older run recorded no reason", () => {

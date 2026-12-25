@@ -11,6 +11,10 @@ from sqlalchemy import and_, select
 
 from shortlist.server.api.schemas_seasons import DateRuleIO, PickIO, SeasonIn
 from shortlist.server.api.schemas_users import BlockSeedBody, UserPatch, UserPrefs
+from shortlist.server.assistant.changes import AccessRequirements, DomainPlan, DomainResult, fingerprint
+from shortlist.server.assistant.contracts import StrictModel
+from shortlist.server.assistant.snapshots import audience_ids, configuration_dependencies, table_snapshot
+from shortlist.server.assistant.theme_adapter import title_refusals
 from shortlist.server.db.models import (
     Collection,
     Theme,
@@ -26,11 +30,6 @@ from shortlist.server.services.person_row_overrides import (
 from shortlist.server.services.person_up_next import apply_up_next_in_session, prepare_up_next_in_session
 from shortlist.server.services.season_changes import apply_season_in_session, prepare_season_in_session
 from shortlist.server.services.theme_models import CollectionIO, TagIO
-
-from .changes import AccessRequirements, DomainPlan, DomainResult, fingerprint
-from .contracts import StrictModel
-from .snapshots import audience_ids, configuration_dependencies, table_snapshot
-from .theme_adapter import title_refusals
 
 
 class PersonBlockedSeed(BlockSeedBody):
@@ -163,7 +162,13 @@ class PeopleAdapter:
                 with title_refusals():
                     selections.append(
                         prepare_up_next_in_session(
-                            session, override.row_id, body.person_id, override.up_next_theme_id, secrets=self.secrets
+                            session,
+                            override.row_id,
+                            body.person_id,
+                            override.up_next_theme_id,
+                            secrets=self.secrets,
+                            # One plan can unmute and queue a theme: this preview runs before the unmute is saved.
+                            muted=bool(override.muted) if "muted" in override.model_fields_set else None,
                         )
                     )
             except LookupError as error:
@@ -171,7 +176,7 @@ class PeopleAdapter:
         return selections
 
     def prepare(self, session, intent: dict) -> DomainPlan:
-        from .row_effects import convergence_effect
+        from shortlist.server.assistant.row_effects import convergence_effect
 
         body = PeopleIntent.model_validate(intent)
         person_mutation = prepare_person_in_session(session, body.person_id, body.patch)
@@ -247,7 +252,7 @@ class PeopleAdapter:
             ),
             effects=(convergence_effect(steps, domain="people"),) if steps else (),
             summary={
-                "description": "Update this person's preferences and persist required Plex follow-up work.",
+                "description": "Update this person's preferences and update Plex to match.",
                 "person_id": body.person_id,
                 "configuration_diff": diff,
                 "affected_row_ids": [row.id for row in rows],
@@ -292,7 +297,7 @@ class SeasonsAdapter:
         self.state = state
 
     def prepare(self, session, intent: dict) -> DomainPlan:
-        from .row_effects import convergence_effect
+        from shortlist.server.assistant.row_effects import convergence_effect
 
         body = SeasonsIntent.model_validate(intent)
         mutation = prepare_season_in_session(session, body.action, slug=body.slug, body=body.definition)
@@ -317,7 +322,7 @@ class SeasonsAdapter:
             ),
             effects=(convergence_effect(mutation.steps, domain="seasons"),) if mutation.steps else (),
             summary={
-                "description": f"{body.action.title()} a custom season and persist required visibility work.",
+                "description": f"{body.action.title()} a custom season and show or hide its rows to match.",
                 "slug": mutation.slug,
                 "affected_row_ids": list(mutation.following_ids),
                 "visibility_passes": len(mutation.steps),

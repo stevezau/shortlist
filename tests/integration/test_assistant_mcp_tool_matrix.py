@@ -39,7 +39,6 @@ from shortlist.server.db.models import (
 from shortlist.server.services.watch_stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
 from tests.assistant_grants import find_grant_for_client
-from tests.e2e.conftest import OWNER_ACCOUNT_ID
 from tests.fakes.fake_plex import FakeCollection, make_fake_plex
 from tests.integration.assistant_wire_support import (
     CLIENT_ID,
@@ -48,16 +47,13 @@ from tests.integration.assistant_wire_support import (
     _apply,
     _approve_owner_change,
     _idempotency,
-    _port,
     _wait_for_operation,
     _wire_app,
     replace_wire_authority,
 )
 from tests.integration.conftest import _wait_for_idle_jobs
+from tests.seeded_install import OWNER_ACCOUNT_ID
 from tests.uvicorn_thread import UvicornThread
-
-pytestmark = pytest.mark.integration
-
 
 # Every entry is invoked through ``McpWire.call`` below.  Keeping this inventory beside
 # the cases makes a newly registered tool fail the matrix rather than silently escaping it.
@@ -381,7 +377,7 @@ def test_mcp_sdk_configured_choices_read_real_loopback_service_shapes(tmp_path, 
         assert endpoint == "rootfolder"
         return [{"id": 9, "path": f"/media/{service}", "ignored_vendor_field": "not public"}]
 
-    boundary = UvicornThread(arr, _port())
+    boundary = UvicornThread(arr)
     boundary.start()
     boundary.wait_until_up("/health")
     try:
@@ -444,7 +440,7 @@ def test_mcp_sdk_curator_model_choices_use_real_saved_provider_http(tmp_path, mo
             ],
         }
 
-    boundary = UvicornThread(provider, _port())
+    boundary = UvicornThread(provider)
     boundary.start()
     boundary.wait_until_up("/v1/models")
     calls.clear()
@@ -504,7 +500,7 @@ def test_mcp_sdk_curator_models_never_follow_redirect_outside_approved_destinati
             "data": [{"id": "unapproved-model", "object": "model", "created": 1, "owned_by": "fixture"}],
         }
 
-    target = UvicornThread(remote, _port())
+    target = UvicornThread(remote)
     target.start()
     target.wait_until_up("/v1/models")
     contacted.clear()
@@ -514,7 +510,7 @@ def test_mcp_sdk_curator_models_never_follow_redirect_outside_approved_destinati
     def redirect():
         return RedirectResponse(f"http://127.0.0.1:{target.port}/v1/models", status_code=307)
 
-    boundary = UvicornThread(source, _port())
+    boundary = UvicornThread(source)
     boundary.start()
     # A redirect is itself the expected source response, not a readiness failure.
     boundary.wait_until_up("/docs")
@@ -815,7 +811,7 @@ def test_mcp_sdk_durable_monitoring_and_negative_matrix(tmp_path, monkeypatch):
         with app.state.sessions() as session:
             collection_count_before_invalid = session.query(Collection).count()
             historical = Run(
-                trigger="manual", status="ok", dry_run=True, stats={"expected_rows": [{"slug": "matrix-row"}]}
+                trigger="manual", status="ok", dry_run=True, stats={"scope": {"row_slugs": ["matrix-row"]}}
             )
             candidate = RequestCandidate(
                 tmdb_id=990002, media_type="movie", title="Monitoring request", row_slug="matrix-row", status="pending"
@@ -1481,7 +1477,7 @@ def test_mcp_sdk_seasonal_run_reports_zero_picks_and_delivers_only_qualifying_ti
     """A real seasonal worker distinguishes empty content from a qualifying Halloween delivery."""
     from fastapi.responses import Response
 
-    from tests.e2e.conftest import FAKE_TMDB_TAGS, FakeTmdbTag
+    from tests.fakes.fake_tmdb import FAKE_TMDB_TAGS, FakeTmdbTag
 
     monkeypatch.setattr(
         "shortlist.server.services.context_builder.local_now", lambda: datetime(2026, 10, 15, tzinfo=UTC)

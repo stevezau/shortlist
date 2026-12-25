@@ -1,9 +1,7 @@
 """Roster reconciliation: pull shared + Home users — and the owner — from plex.tv into `users`.
 
-Lifted out of ``api/users.py``. It was the only thing anywhere outside ``api/`` importing FROM
-``api/`` (``services/jobs.py`` reached in for ``sync_users_from_state``), so the layering ran
-backwards for the one piece of roster logic that runs UNATTENDED on the nightly job. There is no HTTP
-in any of it — it takes ``app.state``, reads plex.tv and Tautulli, and writes users.
+It lives outside ``api/`` because the nightly job runs it unattended. There is no HTTP in any of it:
+it takes ``app.state``, reads plex.tv and Tautulli, and writes users.
 
 The follow-up Plex work lives here too, because it is decided by what the sync found: rows come down
 for anyone who left the share, share filters are written for accounts that are new or back on it, and
@@ -27,9 +25,11 @@ from shortlist.engine.clients.plextv import PlexTvClient, PlexTvUser
 from shortlist.engine.clients.tautulli import TautulliClient
 from shortlist.engine.models import UserType
 from shortlist.server.db.adapters import unique_slug
-from shortlist.server.db.models import Server, User
+from shortlist.server.db.models import User
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.linked_server import linked_server
+from shortlist.server.services.plex_reachability import log_failure
 from shortlist.server.services.setup_probe import plextv_account
 from shortlist.server.settings_store import SettingsStore
 
@@ -238,28 +238,31 @@ def _mark_present(user: User) -> None:
 
 def _save_roster(
     session: Session,
+    users: dict[int, User],
     roster: list[PlexTvUser],
     friendly_names: dict[int, str],
     profiles_known: set[int],
     progress: Callable[[int], None],
     changes: _RosterChanges,
 ) -> None:
-    """Add or refresh every account plex.tv lists, recording who needs their share filter written."""
+    """Add or refresh every account plex.tv lists, recording who needs their share filter written.
+
+    ``users`` is every saved account by ``plex_account_id``; an account added here is put into it.
+    """
     for i, r in enumerate(roster, start=1):
-        user = session.query(User).filter_by(plex_account_id=r.id).one_or_none()
+        user = users.get(r.id)
         if user is None:
-            session.add(
-                User(
-                    plex_account_id=r.id,
-                    username=r.username,
-                    slug=unique_slug(session, r.username),
-                    avatar_url=r.avatar_url,
-                    user_type=r.user_type.value,
-                    restricted=r.restricted,
-                    restriction_profile=r.restriction_profile,
-                    friendly_name=friendly_names.get(r.id, ""),
-                )
+            users[r.id] = added = User(
+                plex_account_id=r.id,
+                username=r.username,
+                slug=unique_slug(session, r.username),
+                avatar_url=r.avatar_url,
+                user_type=r.user_type.value,
+                restricted=r.restricted,
+                restriction_profile=r.restriction_profile,
+                friendly_name=friendly_names.get(r.id, ""),
             )
+            session.add(added)
             changes.added += 1
             changes.refilter.append(r.username)
         else:
@@ -403,8 +406,9 @@ def _save_users(
 
     progress(0)
     with sessions() as session:
-        before = {u.id: u.display_name for u in session.query(User)}
-        _save_roster(session, roster, friendly_names, profiles_known, progress, changes)
+        users = {u.plex_account_id: u for u in session.query(User)}
+        before = {u.id: u.display_name for u in users.values()}
+        _save_roster(session, users, roster, friendly_names, profiles_known, progress, changes)
         # A Tautulli rename changes what `{user}` renders to, exactly like a nickname edit — and the
         # rows already on Plex still carry the old title. Without the same reconcile `patch_user`
         # does, a multi-row user keeps the stale copy alongside the new one forever: `remove_row`
@@ -439,9 +443,7 @@ def _save_users(
 async def sync_users_from_state(state: Any) -> dict:
     """The roster sync itself, taking `app.state` rather than a Request.
 
-    Split out so the scheduled sync can run as a durable JOB. It used to build a fake `Request` just
-    to hand this function something to read `app.state` off — which meant the only caller that runs
-    unattended was also the one going through the most contrived path.
+    Takes `app.state` so the scheduled sync can run it as a durable job, with no `Request` to hand.
 
     Streams ``sync.progress``/``sync.finished`` (``kind="users"``) over the SSE bus so the Jobs page
     can show a live bar: an indeterminate ``fetch`` phase for the one opaque plex.tv round-trip, then
@@ -466,7 +468,7 @@ async def sync_users_from_state(state: Any) -> dict:
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         token = store.get("plex.token")
-        server = session.query(Server).first()
+        server = linked_server(session)
     if not token or server is None:
         raise PlexNotConnected("Plex is not connected yet")
     machine_id = server.machine_id
@@ -490,7 +492,7 @@ async def sync_users_from_state(state: Any) -> dict:
         except Exception as e:
             # The owner is a bonus here; the shared users we already fetched are the point. Failing
             # the whole sync over it would leave the roster stale for everybody.
-            logger.warning("could not read the owner account from plex.tv ({})", type(e).__name__)
+            log_failure("could not read the owner account from plex.tv", e, "WARNING")
             account = None
         friendly: dict[int, str] = {}
         if tautulli_url:
@@ -498,7 +500,7 @@ async def sync_users_from_state(state: Any) -> dict:
                 friendly = TautulliClient(tautulli_url, tautulli_key or "").friendly_names()
             except Exception as e:
                 # Nicer row titles are a bonus too — never fail a roster sync for them.
-                logger.warning("could not read friendly names from Tautulli ({})", type(e).__name__)
+                log_failure("could not read friendly names from Tautulli", e, "WARNING")
         return users, account, friendly, profiled_known
 
     emit("sync.progress", {"phase": "fetch"})  # indeterminate: one opaque plex.tv + Tautulli round-trip

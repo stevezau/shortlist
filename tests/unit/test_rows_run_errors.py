@@ -1,6 +1,5 @@
 """What a failed row saves and logs, and which clock a run's rows read."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from dataclasses import replace
@@ -8,7 +7,6 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
-from loguru import logger
 
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine import rows as rows_mod
@@ -16,17 +14,15 @@ from shortlist.engine.context import EngineContext
 from shortlist.engine.models import RowSpec, UserRunReport
 from shortlist.engine.requests_row import RequestLedger
 from tests.conftest import make_profile, make_watched, plextv_user
-from tests.unit.pipeline_support import ctx  # noqa: F401
+from tests.log_support import captured_messages
 
 LEAKY = "GET http://plex.example:32400/library?X-Plex-Token=SECRETTOKEN failed"
 
 
 @pytest.fixture
 def logged():
-    lines: list[str] = []
-    sink = logger.add(lines.append, format="{message}", level="DEBUG", backtrace=False, diagnose=False)
-    yield lines
-    logger.remove(sink)
+    with captured_messages("DEBUG", backtrace=False, diagnose=False) as lines:
+        yield lines
 
 
 def _run_sarah(ctx: EngineContext, mock_plextv) -> UserRunReport:

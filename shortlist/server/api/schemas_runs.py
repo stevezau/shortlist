@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from shortlist.server.db.models import RunTrigger
 from shortlist.server.schema_base import PassthroughModel
 
 # --- runs -----------------------------------------------------------------------------
@@ -47,6 +48,8 @@ class RunUserOut(PassthroughModel):
     slug: str
     status: str
     error: str | None
+    #: `error` with credentials, addresses and the machine id masked, for pasting somewhere public.
+    shareable_error: str | None
     reason: str | None  # why a `skipped` result happened — an explanation, not a failure
     duration_ms: int | None  # null while the user is still pending
     llm_tokens: int
@@ -81,6 +84,7 @@ class RunSharedRowOut(PassthroughModel):
     row_title: str  # as rendered at run time — a later rename must not rewrite a past run
     status: str
     error: str | None
+    shareable_error: str | None  # `error`, masked as `RunUserOut.shareable_error` is
     reason: str | None
     duration_ms: int
     llm_tokens: int
@@ -121,10 +125,8 @@ class RunSummaryOut(PassthroughModel):
     """One run, as the Runs list shows it."""
 
     id: int
-    #: What started it. `assistant` is the durable MCP queue trigger; `schedule` is the APScheduler
-    #: tick, `manual` is POST /runs and `resume` is a run started again after a restart. `wizard` remains
-    #: for legacy rows.
-    trigger: Literal["schedule", "manual", "wizard", "resume", "assistant", "request_landed"]
+    #: What started it; `RunTrigger` says which word means what.
+    trigger: RunTrigger
     #: Not optional: `runs.started_at` is NOT NULL (migration 0001) and carries an ORM-side `utcnow`
     #: default, so every run row has one. It read `str | None` only because `iso_utc` is typed that
     #: way — the serializer's signature, not this column's.
@@ -164,6 +166,13 @@ class RunDetailOut(RunSummaryOut):
     web_share: WebShareOut | None = None
 
 
+class WarnedRunOut(PassthroughModel):
+    """A run that finished ok with a privacy warning."""
+
+    id: int
+    privacy: RunPrivacyOut
+
+
 class RunsSummaryOut(PassthroughModel):
     """Totals for the Runs page header."""
 
@@ -172,6 +181,8 @@ class RunsSummaryOut(PassthroughModel):
     error: int
     last_finished: str | None
     last_status: str | None
+    warned: int  # `ok` runs with a privacy warning, over the whole history
+    newest_warned: WarnedRunOut | None
 
 
 class TraceRequestOut(PassthroughModel):
@@ -186,8 +197,8 @@ class TraceRequestOut(PassthroughModel):
 class RunUserTraceOut(PassthroughModel):
     """The full pipeline trace for one person in one run.
 
-    It also serves a shared row's trace, which has the same stages without `history`. `username` and
-    `display_name` carry the row's title there.
+    It also serves a shared row's trace, which has `history` and no `gathers`, because a shared row is not
+    searched for. `username` and `display_name` carry the row's title there.
     """
 
     username: str
@@ -330,6 +341,8 @@ class ReportRequestsOut(PassthroughModel):
     sent: int
     pending: int
     watched_after_sent: int  # requests that paid off: asked for, then watched
+    #: Titles sent long enough ago to judge that nobody has watched since.
+    old_unwatched: int
 
 
 class TrendPointOut(PassthroughModel):

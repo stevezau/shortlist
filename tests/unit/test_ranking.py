@@ -6,7 +6,6 @@ from typing import ClassVar
 from unittest.mock import MagicMock
 
 import pytest
-from loguru import logger
 
 from shortlist.engine.models import Candidate, EngineConfig, MediaType, Pick, RowSpec, Seed, UserProfile, UserType
 from shortlist.engine.ranking import (
@@ -20,6 +19,7 @@ from shortlist.engine.ranking import (
     score,
 )
 from tests.conftest import make_candidate
+from tests.log_support import captured_messages
 
 
 def seed(tmdb_id: int, weight: float) -> Seed:
@@ -393,7 +393,7 @@ class TestWatchedTitles:
         assert (10, MediaType.SHOW) in finished  # can't tell -> count as finished, don't re-recommend
 
     def test_a_returning_show_watched_a_lot_but_far_from_the_end_still_counts(self):
-        # a large production server Gold Rush: 160 of 226 episodes = far short of the end — but 160 plays clearly
+        # Gold Rush on a large production server: 160 of 226 episodes = far short of the end — but 160 plays clearly
         # means they're watching it, so the season-worth floor counts it as watched (was recommended).
         finished = self._finished(movies=set(), plays={40: 160}, episodes={40: 226})
         assert (40, MediaType.SHOW) in finished
@@ -662,46 +662,46 @@ class TestRefreshCadence:
     """
 
     def test_zero_never_refreshes(self):
-        from shortlist.engine.rows import _is_refresh_night
+        from shortlist.engine.rows import is_refresh_night
 
         # A frozen row: once built it is never a refresh night, on any day.
-        assert not any(_is_refresh_night("row", "sarah", day, 0) for day in range(1, 60))
+        assert not any(is_refresh_night("row", "sarah", day, 0) for day in range(1, 60))
 
     def test_one_refreshes_every_night(self):
-        from shortlist.engine.rows import _is_refresh_night
+        from shortlist.engine.rows import is_refresh_night
 
-        assert all(_is_refresh_night("row", "sarah", day, 1) for day in range(1, 30))
+        assert all(is_refresh_night("row", "sarah", day, 1) for day in range(1, 30))
 
     def test_run_day_zero_always_refreshes(self):
         # Direct engine calls / tests pass no day (0) — behave like the pre-cadence engine.
-        from shortlist.engine.rows import _is_refresh_night
+        from shortlist.engine.rows import is_refresh_night
 
-        assert _is_refresh_night("row", "sarah", 0, 8)
+        assert is_refresh_night("row", "sarah", 0, 8)
 
     def test_cadence_fires_once_per_period_and_is_stable(self):
-        from shortlist.engine.rows import _is_refresh_night
+        from shortlist.engine.rows import is_refresh_night
 
         period = 8
         # Real run days start at 1 (day 0 is the tests/direct "always refresh" sentinel).
-        hits = [d for d in range(1, period * 3 + 1) if _is_refresh_night("row", "sarah", d, period)]
+        hits = [d for d in range(1, period * 3 + 1) if is_refresh_night("row", "sarah", d, period)]
         # Exactly one refresh night per period window, and the schedule is reproducible (stable crc).
         assert hits == [6, 14, 22], "the phase is crc32 of the row and owner, so a restart cannot move it"
 
     def test_a_cadence_slower_than_a_fortnight_is_now_expressible(self):
         """The old fraction bottomed out at ~14 days, so a monthly row could not be asked for."""
-        from shortlist.engine.rows import _is_refresh_night
+        from shortlist.engine.rows import is_refresh_night
 
-        hits = [d for d in range(1, 91) if _is_refresh_night("row", "sarah", d, 30)]
+        hits = [d for d in range(1, 91) if is_refresh_night("row", "sarah", d, 30)]
         assert len(hits) == 3, "a 30-day cadence should fire three times in 90 days"
 
     def test_phase_differs_across_rows_so_the_server_does_not_all_refresh_at_once(self):
-        from shortlist.engine.rows import _is_refresh_night
+        from shortlist.engine.rows import is_refresh_night
 
         period = 8
         # Different (row, owner) keys land on different phase days within the period (crc-spread), so
         # the whole roster never re-curates on the same night. Search from day 1 (0 always refreshes).
         phases = {
-            next(d for d in range(1, period + 1) if _is_refresh_night(f"row{n}", f"user{n}", d, period))
+            next(d for d in range(1, period + 1) if is_refresh_night(f"row{n}", f"user{n}", d, period))
             for n in range(8)
         }
         assert len(phases) > 1
@@ -779,12 +779,8 @@ class TestRowProvenanceLogging:
     def _captured(fn, level="DEBUG") -> str:
         """loguru does not route through stdlib logging, so `caplog` sees nothing — capture with a
         real sink, exactly as the file sink the Logs view reads would."""
-        lines: list[str] = []
-        sink_id = logger.add(lines.append, level=level, format="{message}")
-        try:
+        with captured_messages(level) as lines:
             fn()
-        finally:
-            logger.remove(sink_id)
         return "".join(lines)
 
     def test_it_records_the_seed_source_and_strength_of_every_pick(self):
@@ -1014,7 +1010,7 @@ class TestIdleHold:
     def test_the_ceiling_day_itself_rebuilds(self):
         """`>=` on CALENDAR days, so "hold for up to 28 days" means the row is never older than 28.
 
-        Counted the way `_is_refresh_night` counts, so the day the ceiling lands on is a rebuild
+        Counted the way `is_refresh_night` counts, so the day the ceiling lands on is a rebuild
         whatever time of day either run started.
         """
         from shortlist.engine.rows import _held_for_idle
@@ -1046,7 +1042,7 @@ class TestIdleHold:
 
     def test_a_run_with_no_timestamp_is_never_held(self):
         """Direct engine calls and tests pass no run time, exactly as they pass no `run_day` — and
-        `_is_refresh_night` treats that as "always refresh". This has to agree with it."""
+        `is_refresh_night` treats that as "always refresh". This has to agree with it."""
         from shortlist.engine.rows import _held_for_idle
 
         assert not _held_for_idle(self._prior(), last_watch=None, run_at=None, hold_days=28)
@@ -1060,7 +1056,7 @@ class TestIdleHold:
         assert _held_for_idle(mixed, last_watch=None, run_at=self.BUILT + timedelta(days=8), hold_days=28)
 
     def test_the_ceiling_counts_CALENDAR_days_like_the_cadence_does(self):
-        """`_is_refresh_night` counts `date.toordinal()`; measuring an exact 24-hour multiple here
+        """`is_refresh_night` counts `date.toordinal()`; measuring an exact 24-hour multiple here
         would make the two halves of one decision disagree about what a day is. A run that starts
         two minutes earlier in UTC than the one that stamped the row would not expire the ceiling
         that night — and a local-time cron springing forward does exactly that to every row on the

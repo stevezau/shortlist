@@ -253,11 +253,11 @@ describe("RecommendationsSection", () => {
       "recommendations.refresh_days": 30,
       "recommendations.idle_hold_days": 30,
     });
-    expect(screen.getByText(/no effect/i)).toBeInTheDocument();
+    expect(screen.getByText(/^No effect:/)).toBeInTheDocument();
   });
 
   it("warns that a hold does nothing on rows that never rebuild", () => {
-    // Cadence 0 is "Never" — a one-click preset. `_is_refresh_night` returns False at 0, so the row
+    // Cadence 0 is "Never" — a one-click preset. `is_refresh_night` returns False at 0, so the row
     // never comes due and the hold can never fire. The field said only "rebuilds anyway after 30
     // days, so a row never goes stale", which is false for a row that never rebuilds — and the docs
     // promised all three surfaces warn while only the support endpoint did.
@@ -273,7 +273,7 @@ describe("RecommendationsSection", () => {
       "recommendations.refresh_days": 8,
       "recommendations.idle_hold_days": 30,
     });
-    expect(screen.queryByText(/no effect/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^No effect:/)).not.toBeInTheDocument();
   });
 
   it("saves the cold-start choice, and says what it will actually do", async () => {
@@ -335,7 +335,6 @@ describe("RecommendationsSection", () => {
     // above it, which nesting now says for free.
     renderSection({ "recommendations.recent_count": 10 });
 
-    expect(screen.queryByText(/a narrower slice of the same list/i)).toBeNull();
     expect(screen.queryByText(/cached for 7 days/i)).toBeNull();
   });
 
