@@ -163,6 +163,11 @@ STREAM_DOWN_ALERT_MINUTES = 45
 #: above a handshake-then-drop, comfortably below the alert threshold.
 STABLE_AFTER_S = 60
 
+#: The wait before reconnecting a dropped socket: the first retry, then doubling up to the cap. The cap
+#: bounds how long a recovered PMS goes unnoticed.
+MIN_RECONNECT_DELAY_S = 5
+MAX_RECONNECT_DELAY_S = 120
+
 
 class WatchStream:
     """Holds the socket open, keeps live sessions in memory, and persists them as they settle."""
@@ -185,7 +190,7 @@ class WatchStream:
         self._snapshot: dict[str, dict] = {}
         self._snapshot_at: datetime | None = None
         self._stop = asyncio.Event()
-        self._delay = 5
+        self._delay = MIN_RECONNECT_DELAY_S
         #: When the database was last checked for sessions nobody is tracking.
         self._swept_at: datetime | None = None
         #: Unexpected failures already logged as errors, as (what failed, exception class).
@@ -245,7 +250,7 @@ class WatchStream:
         up_since, self._up_since = self._up_since, None
         brief = up_since is not None and (datetime.now(UTC) - up_since).total_seconds() < STABLE_AFTER_S
         if up_since is not None and not brief:
-            self._delay = 5
+            self._delay = MIN_RECONNECT_DELAY_S
         await self._in_pool(lambda: self._write_health(connected=False, resume=brief))
 
     async def _note_context_failure(self) -> bool:
@@ -416,7 +421,7 @@ class WatchStream:
                 await self._mark_dropped()  # first: it decides the delay the line below reports
                 log_failure(f"watch-stream: socket closed, reconnecting in {self._delay}s", e, "INFO")
                 await self._sleep(self._delay)
-                self._delay = min(self._delay * 2, 120)
+                self._delay = min(self._delay * 2, MAX_RECONNECT_DELAY_S)
         await self._persist(self._close_all, "stopped")
 
     def stop(self) -> None:
