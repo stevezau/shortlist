@@ -1,23 +1,18 @@
-"""The watched-title cache: read the PMS incrementally, keep the set in SQLite.
+"""The watched-title cache: read the PMS, keep each person's watched set in SQLite.
 
-**Why this exists.** The watched set drives every recommendation and the dashboard's hit rate, and it
-was read COMPLETE — per user, per library, 500 titles a page with full metadata and GUIDs — on the
-nightly sync and then again inside every run. On a 40-user server that is hundreds of large XML
-responses a night for a set that changes by a handful of items.
+The watched set drives every recommendation and the dashboard's hit rate. Every sync and every run reads each
+library in full (issue #108); the cache lets the pages that show the set answer without asking Plex.
 
-**The rule that keeps it correct.** An incremental read is a partial answer by construction: it cannot
-show a title that was un-watched, deleted, or whose timestamp never moved. So the cache is never
-treated as authoritative — ``last_full_at`` drives a periodic COMPLETE re-read that replaces the
-section outright. Incremental is an optimisation on top of a full read, not a replacement for one.
+`sync_section` also has an incremental mode (top up from a cursor, delete nothing) for `force_full=False`. No
+production caller asks for it. The PMS ignores a `lastViewedAt>=` filter, so such a read is cut off client-side.
 
 **Un-watching.** Only a complete read deletes, and only when it PROVES it covered the whole library
-(`WatchedRead.covers_window`). An incremental read tops up and deletes nothing: nothing in it points at a
-title that was un-watched, and a truncated walk looks identical to one that finished. Two more limits:
+(`WatchedRead.covers_window`): a truncated walk looks identical to one that finished. Two more limits:
 
 * a watch is dropped only while its title is still on the server as a real item (`OnServer`), or when it
   is a play of an Agregarr trailer. A film that was deleted, or that is there only as a trailer, keeps its
   real watch, or it would be recommended again (#226);
-* whole libraries removed from the server are swept by `forget_dead_sections`, which the full read
+* whole libraries removed from the server are swept by `forget_dead_sections`, which a section read
   cannot do, since it only ever replaces sections it successfully read. A watch of a title that is no
   longer a real item anywhere survives that sweep too.
 """
@@ -51,8 +46,7 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 #: so re-seeing a title is a no-op — and skipping a watch is not.
 CURSOR_OVERLAP = timedelta(minutes=5)
 
-#: How often a section is read in FULL regardless of its cursor. Weekly: an un-watch or a deleted
-#: title is rare and not urgent, and this is the only thing that can ever notice one.
+#: In incremental mode, how old the last full read may be before the next one is full again.
 DEFAULT_FULL_EVERY = timedelta(days=7)
 
 
@@ -111,12 +105,7 @@ class WatchCache:
         return utc(state.last_full_at) <= now - self._full_every
 
     def force_full_next_time(self, session: Session, user_id: int, section_key: str) -> None:
-        """Make the next read of this (person, library) a COMPLETE one.
-
-        The escape hatch for a section that cannot be topped up — most likely because the PMS refused
-        the incremental `lastViewedAt>=` filter. A full read sends no filter, so it still works; the
-        alternative is a cursor that never advances and a cache that quietly goes stale for ever.
-        """
+        """Drop the cursor, so an incremental pass reads this (person, library) in full next time."""
         state = _state(session, user_id, section_key)
         if state is not None:
             state.cursor_viewed_at = None
@@ -171,8 +160,11 @@ class WatchCache:
         since = None if full else utc(state.cursor_viewed_at) if state else None
 
         items, covers_window = _read_items(read(since))
+        # Loaded once, after the HTTP read: a query per title would hold the cache's write lock for as many
+        # round trips as the library has watched titles. Kept in step with every insert and delete below.
+        rows = _section_rows(session, user_id, section_key)
         if repair_dates is not None:
-            items = _repair_stale_show_dates(session, user_id, section_key, items, repair_dates)
+            items = _repair_stale_show_dates(rows, section_key, items, repair_dates)
 
         # THREE conditions before this section may be REPLACED — deleted, then refilled from what the
         # read returned. It is the only path here that destroys watch history, and every one of them
@@ -195,9 +187,9 @@ class WatchCache:
         replace = full and reconcile and covers_window
         refused_by_confirm = False
         if replace:
-            candidates = _unreturned(session, user_id, section_key, items)
+            candidates = _unreturned(rows, items)
             deletable = _unwatched(candidates, on_server)
-            cached = _section_count(session, user_id, section_key)
+            cached = sum(1 for row in rows.values() if _from_plex(row))
             # Judged on what would actually be deleted: a cached watch the sync keeps is not a loss.
             if len(deletable) * 2 > cached:
                 items, replace, deletable = _confirm_shrink(
@@ -206,15 +198,12 @@ class WatchCache:
                     cached,
                     user.username,
                     section_key,
-                    lambda fresh: _unwatched(_unreturned(session, user_id, section_key, fresh), on_server),
+                    lambda fresh: _unwatched(_unreturned(rows, fresh), on_server),
                 )
                 refused_by_confirm = not replace
         if replace:
-            # Delete what the read did NOT return — the un-watches — rather than deleting the section
-            # and rebuilding it. Same end state; hugely less churn now that this runs on every sync
-            # instead of weekly. Measured on a 47-user server, the blanket version rewrote ~14,700
-            # rows every pass and cost ~35s of the 65s sync; the targeted one deletes nothing on a
-            # quiet night, which is almost every night.
+            # Delete what the read did NOT return (the un-watches) rather than deleting the section and
+            # rebuilding it: a quiet night then writes nothing.
             #
             # TRANSFERRED rows are exempt (`source_viewed_at IS NOT NULL`). They did not come from
             # this read and Plex may not know them at all: a watch-history transfer that did not
@@ -231,7 +220,8 @@ class WatchCache:
                 )
             else:
                 _delete(session, deletable, user.username, section_key)
-            session.flush()
+                for row in deletable:
+                    del rows[row.rating_key]
         elif full and reconcile and not refused_by_confirm:
             # Only for genuine unproven coverage. `_confirm_shrink` has already said its piece, and
             # adding this line after it sent the operator hunting a `totalSize` problem that isn't
@@ -252,14 +242,10 @@ class WatchCache:
             )
 
         for item in items:
-            _upsert(session, user_id, section_key, media_type, item, library)
+            _upsert(session, user_id, section_key, media_type, item, library, rows=rows)
         session.flush()
 
-        total = (
-            session.query(WatchedTitle)
-            .filter(WatchedTitle.user_id == user_id, WatchedTitle.section_key == section_key)
-            .count()
-        )
+        total = len(rows)
         newest = max((item.watched_at for item in items if item.watched_at), default=None)
         if state is None:
             state = WatchSyncState(user_id=user_id, section_key=section_key)
@@ -349,43 +335,29 @@ class WatchCache:
         return dropped
 
 
-def _unreturned(session: Session, user_id: int, section_key: str, items: list[WatchedItem]) -> list[WatchedTitle]:
-    """The cached rows of this (person, library) that the read did not return: candidates for deletion."""
+def _section_rows(session: Session, user_id: int, section_key: str) -> dict[int, WatchedTitle]:
+    """Every cached row of this (person, library), by rating key."""
+    rows = session.query(WatchedTitle).filter(WatchedTitle.user_id == user_id, WatchedTitle.section_key == section_key)
+    return {row.rating_key: row for row in rows}
+
+
+def _from_plex(row: WatchedTitle) -> bool:
+    """Whether a row came from reading Plex, so that a read which omits it says something.
+
+    A TRANSFERRED row (`source_viewed_at` set) did not: Plex may never have heard of it, so it is never
+    deleted, and never counted against the size of a library either. Counting it would put the two sides of
+    the shrink comparison on different populations.
+    """
+    return row.source_viewed_at is None
+
+
+def _unreturned(rows: Mapping[int, WatchedTitle], items: list[WatchedItem]) -> list[WatchedTitle]:
+    """The cached rows the read did not return: candidates for deletion."""
     # Keyed exactly as `_upsert` WRITES them, `_cache_key`, not `item.rating_key`: an item the PMS gave
     # no `ratingKey` is stored under its negated tmdb_id, so a set built from `rating_key` alone leaves
     # every such row out and they would all be candidates on every pass.
-    keys = {key for key in (_cache_key(item) for item in items) if key is not None}
-    stale = session.query(WatchedTitle).filter(
-        WatchedTitle.user_id == user_id,
-        WatchedTitle.section_key == section_key,
-        WatchedTitle.source_viewed_at.is_(None),
-    )
-    if keys:
-        # `notin_` expands to one bound parameter per key, and the runtime image's SQLite caps host
-        # parameters at 32,766. The ceiling is the number of watched titles in one section, ~5k on the
-        # largest server measured, so it is out of reach here.
-        stale = stale.filter(WatchedTitle.rating_key.notin_(keys))
-    return stale.all()
-
-
-def _section_count(session: Session, user_id: int, section_key: str) -> int:
-    """How many DELETABLE titles are cached for this (person, library) right now.
-
-    Excludes transferred rows for the same reason the replace does (`source_viewed_at IS NOT NULL`):
-    they are exempt from deletion, so counting them puts the two sides of the shrink comparison on
-    different populations. On a watching account carrying a transfer that inflated the count
-    permanently — the guard fired on every reconcile pass for ever, bought a second full page-walk
-    each time, and told the operator that titles had vanished when nothing had.
-    """
-    return (
-        session.query(WatchedTitle)
-        .filter(
-            WatchedTitle.user_id == user_id,
-            WatchedTitle.section_key == section_key,
-            WatchedTitle.source_viewed_at.is_(None),
-        )
-        .count()
-    )
+    keys = {_cache_key(item) for item in items}
+    return [row for key, row in rows.items() if key not in keys and _from_plex(row)]
 
 
 def _confirm_shrink(
@@ -509,9 +481,7 @@ def _state(session: Session, user_id: int, section_key: str) -> WatchSyncState |
     )
 
 
-def _shows_plex_recounted_but_did_not_redate(
-    session: Session, user_id: int, section_key: str, items: list[WatchedItem]
-) -> set[int]:
+def _shows_plex_recounted_but_did_not_redate(rows: Mapping[int, WatchedTitle], items: list[WatchedItem]) -> set[int]:
     """Shows whose episode count went UP while the show's own date stood still.
 
     That combination has exactly one cause: the episodes were MARKED rather than played. Plex updates
@@ -537,16 +507,7 @@ def _shows_plex_recounted_but_did_not_redate(
     if not counted:
         return set()
     stale: set[int] = set()
-    rows = (
-        session.query(WatchedTitle)
-        .filter(
-            WatchedTitle.user_id == user_id,
-            WatchedTitle.section_key == section_key,
-            WatchedTitle.rating_key.in_(list(counted)),
-        )
-        .all()
-    )
-    for row in rows:
+    for row in (rows[key] for key in counted if key in rows):
         item = counted[row.rating_key]
         if row.viewed_leaf_count is None or item.viewed_leaf_count <= row.viewed_leaf_count:
             continue  # nothing new was watched or marked
@@ -565,7 +526,7 @@ def _shows_plex_recounted_but_did_not_redate(
 
 
 def _repair_stale_show_dates(
-    session: Session, user_id: int, section_key: str, items: list[WatchedItem], repair_dates
+    rows: Mapping[int, WatchedTitle], section_key: str, items: list[WatchedItem], repair_dates
 ) -> list[WatchedItem]:
     """Give the shows Plex re-counted but did not re-date their real date, from their episodes.
 
@@ -576,7 +537,7 @@ def _repair_stale_show_dates(
     Dates are best-effort. A failure here logs and returns the items untouched — they keep the stale
     date, which is exactly the behaviour before this existed, and no read is lost over it.
     """
-    stale = _shows_plex_recounted_but_did_not_redate(session, user_id, section_key, items)
+    stale = _shows_plex_recounted_but_did_not_redate(rows, items)
     if not stale:
         return items
     try:
@@ -634,25 +595,25 @@ def _upsert(
     media_type: MediaType,
     item: WatchedItem,
     library: str = "",
+    *,
+    rows: dict[int, WatchedTitle] | None = None,
 ) -> None:
     """Insert or refresh one title. Keyed on `rating_key`, which is Plex's own stable id within a
-    section — so an overlap re-read updates a row rather than duplicating it."""
+    section — so an overlap re-read updates a row rather than duplicating it.
+
+    ``rows`` is the section's cache by that key, loaded here when the caller holds none. A row created here
+    is added to it, because one read can list a title twice.
+    """
     rating_key = _cache_key(item)
     if rating_key is None:
         # Nothing stable to key on at all. Dropping is right: an unkeyed row could never be updated
         # or deduped, so it would accumulate a fresh copy on every single sync.
         return
-    row = (
-        session.query(WatchedTitle)
-        .filter(
-            WatchedTitle.user_id == user_id,
-            WatchedTitle.section_key == section_key,
-            WatchedTitle.rating_key == rating_key,
-        )
-        .one_or_none()
-    )
+    if rows is None:
+        rows = _section_rows(session, user_id, section_key)
+    row = rows.get(rating_key)
     if row is None:
-        row = WatchedTitle(user_id=user_id, section_key=section_key, rating_key=rating_key)
+        row = rows[rating_key] = WatchedTitle(user_id=user_id, section_key=section_key, rating_key=rating_key)
         session.add(row)
     # BEFORE the assignments below overwrite it: the date guard needs to know whether anything new
     # was watched or marked since last time, and `viewed_leaf_count` is about to be replaced.
@@ -709,7 +670,9 @@ def _upsert(
             )
         )
     )
-    if not keep_cached:
+    # Compared as UTC: SQLite hands the date back naive, so assigning the same instant with its zone would
+    # read as a change and rewrite every row on every sync.
+    if not keep_cached and cached != incoming:
         row.viewed_at = incoming
 
 
