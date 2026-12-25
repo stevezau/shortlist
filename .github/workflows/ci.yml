@@ -710,10 +710,6 @@ jobs:
       # so that editing the prose doesn't require cutting a release, and so a description failure
       # can never mark a successful image publish as failed.
 
-  # A tag published the image but never announced it: v1.0.0 through v1.2.1 all exist as tags with
-  # no GitHub Release, because the beta ones were created by hand and nothing replaced that habit.
-  # The changelog already carries the notes, so the release is cut from the section for this version
-  # rather than from the commit log — which is what a reader of the Releases page actually wants.
   owner-pushes-only:
     # A push to dev or a v* tag by anyone but the owner publishes nothing (see `docker`). Fail, so the owner
     # gets the failure email and can look at what landed.
@@ -731,6 +727,10 @@ jobs:
           echo "::error::$ACTOR pushed $REF. Only the repository owner's pushes publish an image. Check what landed."
           exit 1
 
+  # A tag published the image but never announced it: v1.0.0 through v1.2.1 all exist as tags with
+  # no GitHub Release, because the beta ones were created by hand and nothing replaced that habit.
+  # The changelog already carries the notes, so the release is cut from the section for this version
+  # rather than from the commit log — which is what a reader of the Releases page actually wants.
   release:
     name: release
     needs: [docker]
@@ -759,8 +759,8 @@ jobs:
             found && /^## \[/ { exit }
             found { print }
           ' CHANGELOG.md > notes.md
-          if [ ! -s notes.md ]; then
-            echo "::error::CHANGELOG.md has no section for $version — add one before tagging."
+          if ! grep -q '[^[:space:]]' notes.md; then
+            echo "::error::CHANGELOG.md has no notes for $version. Add them before tagging; this tag's image is already published."
             exit 1
           fi
           echo "wrote $(wc -l < notes.md) lines of notes"
@@ -769,7 +769,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # A hyphenated tag (v1.19.0-rc1) is a pre-release, as for `latest` in the docker job. Unmarked, GitHub
+          # calls it the latest release and every install offers it as an update.
+          prerelease=()
+          [[ "$GITHUB_REF_NAME" != *-* ]] || prerelease=(--prerelease)
           gh release create "$GITHUB_REF_NAME" \
             --title "$GITHUB_REF_NAME" \
             --notes-file notes.md \
-            --verify-tag
+            --verify-tag "${prerelease[@]}"
