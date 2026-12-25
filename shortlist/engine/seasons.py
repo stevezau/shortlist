@@ -73,6 +73,16 @@ def easter_sunday(year: int) -> date:
     return date(year, month, day + 1)
 
 
+def _days_in_month(year: int, month: int) -> int:
+    return monthrange(year, month)[1]
+
+
+def release_year(item: dict) -> int | None:
+    """The year a TMDB list item (a film or a show) came out, or None when TMDB has no date for it."""
+    stamp = str(item.get("release_date") or item.get("first_air_date") or "")
+    return int(stamp[:4]) if stamp[:4].isdigit() else None
+
+
 @dataclass(frozen=True)
 class DateRule:
     """A fixed day, nth/last weekday, Easter offset, or entire calendar month.
@@ -91,12 +101,12 @@ class DateRule:
         """The season's day in ``year``."""
         if self.kind == "month":
             # An upcoming day event can take over a month spotlight, which resumes afterwards.
-            return date(year, self.month, monthrange(year, self.month)[1])
+            return date(year, self.month, _days_in_month(year, self.month))
         if self.kind == "fixed":
             return date(year, self.month, self.day)
         if self.kind == "nth":
             if self.nth == -1:
-                last = date(year, self.month + 1, 1) - timedelta(days=1) if self.month < 12 else date(year, 12, 31)
+                last = date(year, self.month, _days_in_month(year, self.month))
                 return last - timedelta(days=(last.weekday() - self.weekday) % 7)
             first = date(year, self.month, 1)
             return first + timedelta(days=(self.weekday - first.weekday()) % 7 + 7 * (self.nth - 1))
@@ -144,7 +154,7 @@ class DateRule:
             if (self.month, self.day) == (2, 29):
                 raise ValueError("29 February isn't every year. Pick 28 February or 1 March.")
             # 2025 is not a leap year, so February counts 28: the 29th was refused above.
-            days = (date(2025, self.month + 1, 1) - timedelta(days=1)).day if self.month < 12 else 31
+            days = _days_in_month(2025, self.month)
             if not 1 <= self.day <= days:
                 raise ValueError(f"{_MONTHS[self.month - 1]} has {days} days.")
         if self.kind == "nth":

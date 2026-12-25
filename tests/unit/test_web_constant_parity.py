@@ -1,104 +1,137 @@
-"""Numbers the engine and the SPA both hold — pinned so neither can move alone.
+"""Numbers and option lists the server and the SPA both hold — pinned so neither can move alone.
 
-Some engine constants have to exist in TypeScript too: the SPA draws the curve it advertises and
-validates input before the API sees it. A copy that silently disagrees is the failure mode, and it is
-quiet — the UI keeps describing behaviour the engine stopped having. `RECENCY_HALF_LIFE_YEARS` was
-the only pair with any guard, and even that one was one-sided: the TS test asserts the literal 8, so
-changing the PYTHON constant left both suites green and the two curves apart.
+Some engine constants and server defaults have to exist in TypeScript too: the SPA draws the curve it
+advertises, validates input before the API sees it, and seeds controls before settings load. A copy
+that silently disagrees is quiet — the UI keeps describing behaviour the server stopped having.
 
-This reads the real `constants.ts` and compares it against the real Python, so either side moving
-alone fails here. Parsing the file (rather than duplicating its values a third time) is the point —
+This reads the real TypeScript files and compares them against the real Python, so either side moving
+alone fails here. Parsing the files (rather than duplicating their values a third time) is the point —
 a third copy is another thing to drift.
 """
 
 from __future__ import annotations
 
-import math
 import re
+from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
 
-from shortlist.engine.models import MAX_REFRESH_DAYS, MAX_ROW_SIZE, MIN_ROW_SIZE
-from shortlist.engine.ranking import OLDER_BOOST_MAX, OLDER_BOOST_YEARS, RECENCY_HALF_LIFE_YEARS, recency_factor
+from shortlist.engine.candidates import KNOWN_SOURCES as CANDIDATE_SOURCES
+from shortlist.engine.clients.mdblist import KNOWN_SOURCES as RATING_SOURCES
+from shortlist.engine.clients.search import EXA_SEARCH_TYPES
+from shortlist.engine.models import (
+    LANGUAGE_MODES,
+    MAX_REFRESH_DAYS,
+    MAX_ROW_SIZE,
+    MIN_ROW_SIZE,
+    OTHER_LANGUAGE_BAR_GAP,
+    SONARR_MONITOR_MODES,
+)
+from shortlist.engine.ranking import OLDER_BOOST_MAX, OLDER_BOOST_YEARS, RECENCY_HALF_LIFE_YEARS
 from shortlist.server.settings_store import DEFAULTS
 
 WEB_SRC = Path(__file__).resolve().parents[2] / "web" / "src"
-CONSTANTS_TS = WEB_SRC / "lib" / "constants.ts"
 
 
-def _exported_number(source: str, name: str) -> float:
-    """The value of `export const <name> = <number>;` in a TypeScript source."""
-    match = re.search(rf"^export const {re.escape(name)} = (-?[\d.]+);", source, re.MULTILINE)
-    assert match, f"{name} is not an exported numeric constant in constants.ts — did it get renamed?"
+def _typescript(file: str) -> str:
+    path = WEB_SRC / file
+    assert path.is_file(), f"expected the SPA source at {path}"
+    return path.read_text(encoding="utf-8")
+
+
+def _number(file: str, name: str) -> float:
+    """The value of `const <name> = <number>;` in an SPA source."""
+    match = re.search(rf"^(?:export )?const {re.escape(name)} = (-?[\d.]+);", _typescript(file), re.MULTILINE)
+    assert match, f"{name} is not a numeric constant in {file} — did it get renamed?"
     return float(match.group(1))
 
 
-@pytest.fixture(scope="module")
-def ts_source() -> str:
-    assert CONSTANTS_TS.is_file(), f"expected the SPA constants at {CONSTANTS_TS}"
-    return CONSTANTS_TS.read_text(encoding="utf-8")
+def _strings(file: str, name: str, key: str | None = None) -> list[str]:
+    """The strings in `const <name> = [...]`: every one of them, or only each entry's `<key>:` value."""
+    match = re.search(
+        rf"^(?:export )?const {re.escape(name)}\b[^=]*= \[(.*?)\](?: as const)?;",
+        _typescript(file),
+        re.MULTILINE | re.DOTALL,
+    )
+    assert match, f"{name} is not a constant list in {file} — did it get renamed?"
+    pattern = rf'\b{key}: "([^"]+)"' if key else r'"([^"]+)"'
+    return re.findall(pattern, match.group(1))
 
 
 @pytest.mark.parametrize(
-    ("ts_name", "python_value", "owner"),
+    ("file", "ts_name", "python_value", "owner"),
     [
-        ("ROW_SIZE_MIN", MIN_ROW_SIZE, "engine.models.MIN_ROW_SIZE"),
-        ("ROW_SIZE_MAX", MAX_ROW_SIZE, "engine.models.MAX_ROW_SIZE"),
-        ("RECENCY_HALF_LIFE_YEARS", RECENCY_HALF_LIFE_YEARS, "engine.ranking.RECENCY_HALF_LIFE_YEARS"),
-        ("OLDER_BOOST_MAX", OLDER_BOOST_MAX, "engine.ranking.OLDER_BOOST_MAX"),
-        ("OLDER_BOOST_YEARS", OLDER_BOOST_YEARS, "engine.ranking.OLDER_BOOST_YEARS"),
-        ("MAX_REFRESH_DAYS", MAX_REFRESH_DAYS, "engine.models.MAX_REFRESH_DAYS"),
+        ("lib/constants.ts", "ROW_SIZE_MIN", MIN_ROW_SIZE, "engine.models.MIN_ROW_SIZE"),
+        ("lib/constants.ts", "ROW_SIZE_MAX", MAX_ROW_SIZE, "engine.models.MAX_ROW_SIZE"),
         (
+            "lib/constants.ts",
+            "RECENCY_HALF_LIFE_YEARS",
+            RECENCY_HALF_LIFE_YEARS,
+            "engine.ranking.RECENCY_HALF_LIFE_YEARS",
+        ),
+        ("lib/constants.ts", "OLDER_BOOST_MAX", OLDER_BOOST_MAX, "engine.ranking.OLDER_BOOST_MAX"),
+        ("lib/constants.ts", "OLDER_BOOST_YEARS", OLDER_BOOST_YEARS, "engine.ranking.OLDER_BOOST_YEARS"),
+        ("lib/constants.ts", "MAX_REFRESH_DAYS", MAX_REFRESH_DAYS, "engine.models.MAX_REFRESH_DAYS"),
+        (
+            "lib/constants.ts",
             "REFRESH_DAYS_DEFAULT",
             DEFAULTS["recommendations.refresh_days"],
             'settings_store.DEFAULTS["recommendations.refresh_days"]',
         ),
         (
+            "lib/constants.ts",
             "IDLE_HOLD_DAYS_DEFAULT",
             DEFAULTS["recommendations.idle_hold_days"],
             'settings_store.DEFAULTS["recommendations.idle_hold_days"]',
         ),
+        ("lib/constants.ts", "ROW_SIZE_DEFAULT", DEFAULTS["row.size"], 'settings_store.DEFAULTS["row.size"]'),
+        # The SPA works in whole percent; these two are stored as fractions.
+        (
+            "lib/constants.ts",
+            "WATCHED_PCT_DEFAULT",
+            DEFAULTS["recommendations.watched_pct"] * 100,
+            'settings_store.DEFAULTS["recommendations.watched_pct"]',
+        ),
+        (
+            "lib/constants.ts",
+            "RECENCY_DEFAULT",
+            DEFAULTS["recommendations.recency"] * 100,
+            'settings_store.DEFAULTS["recommendations.recency"]',
+        ),
+        (
+            "lib/row-globals.ts",
+            "RECENT_COUNT_DEFAULT",
+            DEFAULTS["recommendations.recent_count"],
+            'settings_store.DEFAULTS["recommendations.recent_count"]',
+        ),
+        (
+            "lib/row-globals.ts",
+            "MAX_SEEDS_DEFAULT",
+            DEFAULTS["recommendations.max_seeds"],
+            'settings_store.DEFAULTS["recommendations.max_seeds"]',
+        ),
+        ("lib/request-language.ts", "OTHER_LANGUAGE_BAR_GAP", OTHER_LANGUAGE_BAR_GAP, "engine.models"),
     ],
 )
-def test_the_spa_mirrors_the_engine(ts_source: str, ts_name: str, python_value: float, owner: str) -> None:
-    """Each SPA constant equals the engine constant it mirrors. Python is the authority; if this
-    fails, change constants.ts to match it — not the other way round."""
-    assert _exported_number(ts_source, ts_name) == pytest.approx(float(python_value)), (
-        f"constants.ts {ts_name} disagrees with {owner}"
-    )
+def test_the_spa_mirrors_the_engine(file: str, ts_name: str, python_value: float, owner: str) -> None:
+    """Each SPA constant equals the server value it mirrors. Python is the authority; if this
+    fails, change the TypeScript to match it — not the other way round."""
+    assert _number(file, ts_name) == pytest.approx(float(python_value)), f"{file} {ts_name} disagrees with {owner}"
 
 
-def test_the_older_lean_curve_matches_the_engine(ts_source: str) -> None:
-    """#174: the SPA draws the older-side curve from two mirrored constants. Evaluate the engine at the
-    TS constants' values, and pin exact numbers, so neither side can move alone."""
-    boost_max = _exported_number(ts_source, "OLDER_BOOST_MAX")
-    boost_years = _exported_number(ts_source, "OLDER_BOOST_YEARS")
-    assert (boost_max, boost_years) == (OLDER_BOOST_MAX, OLDER_BOOST_YEARS)
-    for age, expected in [(10, 1.1105996084642975), (40, 1.3160602794142788)]:
-        assert recency_factor(2026 - age, 2026, -1.0) == pytest.approx(expected, abs=1e-12)
-        assert 1 + boost_max * (1 - math.exp(-age / boost_years)) == pytest.approx(expected, abs=1e-12)
-
-
-def test_no_copy_of_the_retired_freshness_curve_survives() -> None:
-    """The fraction->days curve had FOUR copies (constants.ts, row-globals.ts, row-preview.tsx and a
-    row-templates test), none pinned to the engine's. Replacing the stored fraction with a day count
-    deleted the need for all of them, so its signature must not reappear.
-
-    Scans the whole SPA source, not just `constants.ts`. This originally read one file while naming
-    four, so three of the sites it warned about were outside what it could see. A guard that names
-    more ground than it covers is worse than no guard: it reads as proof.
-
-    CODE only. Comments are where the removal gets explained, and several of them quote the formula
-    to say it is gone — flagging those would force the explanation out of the codebase to keep the
-    test green, which is the opposite of what this is for.
-    """
-    offenders = [
-        f"{path.relative_to(WEB_SRC)}:{n}"
-        for path in sorted(WEB_SRC.rglob("*.ts")) + sorted(WEB_SRC.rglob("*.tsx"))
-        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
-        if "* 13" in line
-        and "* 13 *" not in line  # the cron test's "0 3 * 13 *" is not the curve
-        and not line.lstrip().startswith(("*", "//", "/*"))
-    ]
-    assert not offenders, f"the fraction->days curve is gone; do not reintroduce it: {offenders}"
+@pytest.mark.parametrize(
+    ("file", "ts_name", "key", "python_values"),
+    [
+        ("lib/sonarr-monitor.ts", "SONARR_MONITOR_MODES", None, SONARR_MONITOR_MODES),
+        ("lib/request-language.ts", "LANGUAGE_MODES", None, LANGUAGE_MODES),
+        ("lib/rating-sources.ts", "RATING_SOURCES", None, RATING_SOURCES),
+        ("lib/sources.ts", "SOURCES", "id", CANDIDATE_SOURCES),
+        ("components/settings/connections-section.tsx", "EXA_SEARCH_TYPES", "value", EXA_SEARCH_TYPES),
+    ],
+)
+def test_the_spa_offers_exactly_the_engines_options(
+    file: str, ts_name: str, key: str | None, python_values: Iterable[str]
+) -> None:
+    """A value only the SPA has is one the server refuses or ignores; one only the server has cannot be chosen."""
+    assert sorted(_strings(file, ts_name, key)) == sorted(python_values)

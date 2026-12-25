@@ -262,6 +262,7 @@ class TestWhatStaysOut:
         delivered = _ids(_run(engine_ctx, mock_plextv, _row(size=3)))
 
         assert 901 not in delivered
+        assert {902, 903} <= set(delivered)
 
     def test_their_excluded_genres_hold_for_rewatches_too(self, engine_ctx, mock_plextv):
         _library(engine_ctx, 901, 902, 903)
@@ -285,6 +286,7 @@ class TestWhatStaysOut:
         delivered = _ids(_run(engine_ctx, mock_plextv, _row(size=3)))
 
         assert 999 not in delivered
+        assert {901, 902} <= set(delivered)
 
     def test_a_failed_genre_lookup_keeps_the_title_out_and_stops_asking(self, engine_ctx, mock_plextv):
         """An exclusion is often a parent's. "We couldn't check" is not a reason to show it — and a TMDB
@@ -396,6 +398,7 @@ class TestIdentity:
         delivered = _ids(_run(engine_ctx, mock_plextv, _row(size=3)))
 
         assert 901 not in delivered
+        assert {902, 903} <= set(delivered)
 
     def test_ratings_do_not_order_the_row_when_plex_ratings_are_switched_off(self, engine_ctx, mock_plextv):
         _library(engine_ctx, 901, 902, 903)
@@ -425,7 +428,7 @@ class TestNaming:
         picks = _run(engine_ctx, mock_plextv, _row(size=4, name_template="Because you watched {top_seed}"))
 
         assert picks, "the row was never built"
-        assert all(p.seed_title for p in picks if p.sources == ["history"])
+        assert all(p.sources == ["history"] and p.seed_title for p in picks)
 
 
 class TestColdStart:
@@ -450,22 +453,12 @@ class TestColdStart:
 
 
 class TestPoolAndRecipe:
-    def _policy(self, engine_ctx):
-        from shortlist.engine.rows import RowPolicy
-
-        policy = object.__new__(RowPolicy)
-        policy.cfg = engine_ctx.config
-        policy.watched_titles = set()
-        policy.watched_shows = {}
-        policy.played_earlier = set()
-        return policy
-
     def test_a_rewatch_row_shares_the_unseen_pool_its_top_up_comes_from(self, engine_ctx):
         """Its finished titles come from history now, so the gather only has to find UNSEEN ones — the
         same gather a 0% row pays for. Keying it apart bought a second TMDB/AI gather per person."""
-        policy = self._policy(engine_ctx)
         rewatch = _row()
         plain = replace(rewatch, rewatch=False, watched_pct=0.0)
+        policy = self._real_policy(engine_ctx, [rewatch, plain])
 
         assert policy.excludes_watched(rewatch)
         assert policy.pool_exclusions(rewatch) == policy.pool_exclusions(plain)

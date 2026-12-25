@@ -56,7 +56,7 @@ class TestCatalogue:
 
 class TestNormaliseSlugs:
     def test_unknown_seasons_are_refused(self):
-        with pytest.raises(ValueError, match="easter"):
+        with pytest.raises(ValueError, match=r"unknown season.*easter"):
             seasons.normalise_slugs(["christmas", "easter"], catalogue=seasons.BUILTIN_SEASONS)
 
     def test_duplicates_collapse_and_the_order_follows_the_calendar(self):
@@ -270,16 +270,6 @@ class TestLoadTitles:
         # Movie 1 and show 1 are different titles: TMDB ids are unique only within a media type.
         assert (MediaType.SHOW, {"with_genres": "27", "vote_count.gte": 200}) not in tmdb.queries
 
-    def test_the_genre_query_keeps_to_well_voted_titles_and_the_keyword_query_does_not(self):
-        """Christmas TV films are exactly the season and often have a handful of votes; a whole genre has
-        tens of thousands of titles, so it takes the same floor the discover source uses."""
-        tmdb = _Tmdb({})
-        seasons.load_titles(
-            tmdb, NO_PLEX, seasons.BUILTIN_SEASONS["halloween"], {MediaType.MOVIE: {}, MediaType.SHOW: {}}
-        )
-        assert (MediaType.MOVIE, {"with_genres": "27", "vote_count.gte": 200}) in tmdb.queries
-        assert (MediaType.MOVIE, {"with_keywords": self.HALLOWEEN_KEYWORDS}) in tmdb.queries
-
     def test_a_season_with_no_genre_makes_no_genre_query(self):
         tmdb = _Tmdb({})
         seasons.load_titles(
@@ -448,6 +438,8 @@ class TestLoadTitlesFromEverySource:
             seasons.load_titles(_Down({}), NO_PLEX, _custom_season(picks=((50, MediaType.MOVIE),)), self.LIB)
 
     def test_built_in_queries_are_unchanged(self) -> None:
+        """Only the genre query takes a vote floor: Christmas TV films are exactly the season and often have a
+        handful of votes, where a whole genre has tens of thousands of titles."""
         tmdb = _Tmdb({})
         seasons.load_titles(tmdb, NO_PLEX, seasons.BUILTIN_SEASONS["halloween"], self.LIB)
         assert tmdb.queries == [
@@ -571,6 +563,7 @@ class TestDateRule:
             (seasons.DateRule("nth", month=9, nth=1, weekday=6), 2027, date(2027, 9, 5)),  # AU Father's Day
             (seasons.DateRule("nth", month=5, nth=-1, weekday=0), 2026, date(2026, 5, 25)),  # last Monday of May
             (seasons.DateRule("nth", month=6, nth=3, weekday=6), 2026, date(2026, 6, 21)),  # US Father's Day
+            (seasons.DateRule("nth", month=12, nth=-1, weekday=3), 2026, date(2026, 12, 31)),  # the year's last day
         ],
     )
     def test_nth_weekday(self, rule: seasons.DateRule, year: int, expected: date) -> None:
@@ -652,10 +645,6 @@ class TestCatalogueArgument:
             "pat",
             "christmas",
         ]
-
-    def test_unknown_slug_is_refused(self) -> None:
-        with pytest.raises(ValueError, match="unknown season"):
-            seasons.normalise_slugs(["nope"], catalogue=seasons.BUILTIN_SEASONS)
 
     def test_next_anchors(self) -> None:
         thx = _custom("thx", seasons.DateRule("nth", month=11, nth=4, weekday=3))

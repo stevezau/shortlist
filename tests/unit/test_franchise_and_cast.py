@@ -176,19 +176,6 @@ class TestEnrichCastAffinity:
 
 
 class TestScoreStaysBackwardsCompatible:
-    def test_every_new_dial_is_exactly_one_at_its_default(self):
-        c = Candidate(
-            tmdb_id=1,
-            title="x",
-            media_type=MediaType.MOVIE,
-            rating=7.0,
-            genre_penalty=-2.0,
-            in_seed_franchise=True,
-            cast_overlap=1.0,
-        )
-
-        assert ranking.score(c) == pytest.approx(ranking.score(c, genre_avoidance=0.0, franchise=0.0, cast=0.0))
-
     def test_the_signals_are_carried_but_inert_until_a_dial_moves(self):
         """The signals ride on the candidate whether or not the owner asked for them, so the DIAL has
         to be what gates them — not whether the data happens to be present."""
@@ -198,6 +185,7 @@ class TestScoreStaysBackwardsCompatible:
             title="x",
             media_type=MediaType.MOVIE,
             rating=7.0,
+            genre_penalty=-2.0,
             in_seed_franchise=True,
             cast_overlap=1.0,
         )
@@ -251,10 +239,10 @@ class TestReasonFor:
 
 
 class TestTheDialsReachTheLayerRowsActuallyCalls:
-    """`rows.py` calls `cut_for_recency`, never `score` directly.
+    """`rows.py` calls `cut_per_media_type`, never `score` directly.
 
     Every other test in this file drives `score` or the factor functions, so all of them passed while
-    `cut_for_recency` accepted `franchise` and `cast` and forwarded neither — the dials were inert at
+    `cut_per_media_type` accepted `franchise` and `cast` and forwarded neither — the dials were inert at
     every value, not just at their defaults, and the suite could not see it. That is a bug-blind
     LAYER rather than a bug-blind assertion: the tests were right about the thing they tested.
     """
@@ -268,24 +256,21 @@ class TestTheDialsReachTheLayerRowsActuallyCalls:
         return [plain, sequel, shared_cast]
 
     def _order(self, **dials) -> list[str]:
-        return [c.title for c in ranking.cut_for_recency(self._pool(), [MediaType.MOVIE], 3, 0.0, 0, **dials)]
+        return [
+            c.title
+            for c in ranking.cut_per_media_type(self._pool(), [MediaType.MOVIE], 3, recency=0.0, year_now=0, **dials)
+        ]
 
-    def test_the_franchise_dial_changes_the_order_through_cut_for_recency(self):
+    def test_the_franchise_dial_changes_the_order_through_cut_per_media_type(self):
         assert self._order(franchise=1.0)[0] == "sequel"
 
-    def test_the_cast_dial_changes_the_order_through_cut_for_recency(self):
+    def test_the_cast_dial_changes_the_order_through_cut_per_media_type(self):
         assert self._order(cast=1.0)[0] == "shares-cast"
 
     def test_both_dials_off_leaves_the_order_alone(self):
         """The backward-compatibility half: identical ratings, so nothing may reorder on the signals
         alone when the dials are down."""
-        assert self._order() == self._order(franchise=0.0, cast=0.0)
-
-    def test_a_dial_at_full_strength_is_not_identical_to_off(self):
-        """The assertion that would have caught the silent no-op: if turning a dial to 1.0 produces
-        the same order as 0.0 on a pool built to be reordered by it, it is not wired up."""
-        assert self._order(franchise=1.0) != self._order(franchise=0.0)
-        assert self._order(cast=1.0) != self._order(cast=0.0)
+        assert self._order() == ["plain", "sequel", "shares-cast"]
 
 
 class TestACarriedForwardPickKeepsItsRatingKey:
@@ -348,8 +333,8 @@ class TestACarriedForwardPickKeepsItsRatingKey:
 
 
 class TestCastEnrichmentIsIdempotentAndLossless:
-    """Both cut sites enrich the SAME shared Candidate objects — `_candidate_pool` on the pool's cut,
-    and `RowPolicy.cut_at_recency` on an overlapping subset for a row overriding recency."""
+    """Every ranking of a gather enriches the SAME shared Candidate objects, each on an overlapping subset
+    (`rows._rank_pool`)."""
 
     def _tmdb(self, casts: dict[int, list[str]], *, fail: bool = False):
         tmdb = MagicMock()

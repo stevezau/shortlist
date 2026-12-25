@@ -23,11 +23,22 @@ from shortlist.engine.delivery import (
     resolve_row_template,
     row_marker,
 )
-from shortlist.engine.models import CollectionDiff, EngineConfig, MediaType, Pick, RowSeason, RowSpec, Seed, UserType
+from shortlist.engine.models import (
+    CollectionDiff,
+    EngineConfig,
+    MediaType,
+    Pick,
+    RowSeason,
+    RowSpec,
+    Seed,
+    UserType,
+)
 from shortlist.engine.placeholders import uses_season
-from shortlist.engine.rows import effective_row_sources, row_recipe
-from shortlist.engine.seasons import BUILTIN_SEASONS
+from shortlist.engine.rows import _named_titles, _season_cold_picks, effective_row_sources, row_recipe
+from shortlist.engine.seasons import BUILTIN_SEASONS, SeasonTitles
+from shortlist.engine.themes import ThemePick
 from tests.conftest import MemorySnapshotStore, fake_media_item, make_profile, make_watched, plextv_user
+from tests.unit.test_themes_rows import theme_row, theme_spec
 
 CHRISTMAS = RowSeason(slug="christmas", name="Christmas", emoji="🎄", anchor=date(2026, 12, 25))
 HALLOWEEN = RowSeason(slug="halloween", name="Halloween", emoji="🎃", anchor=date(2026, 10, 31))
@@ -412,7 +423,6 @@ class TestASeasonalRowInARun:
         the similar search was down: the pool held only shows, the media filter emptied it, and the row went
         on as if it had had a working source."""
         from shortlist.engine.rows import _gather_pool
-        from shortlist.engine.seasons import SeasonTitles
 
         ctx.tmdb.suggestions.side_effect = RuntimeError("TMDB 503")
         christmas_show = {"id": 10, "name": "A Christmas Show", "genre_ids": []}
@@ -443,6 +453,16 @@ class TestASeasonalRowInARun:
         assert effective_row_sources(plain, ["tmdb_similar", "llm_web"]) == ("llm_web", "tmdb_similar")
 
 
+def _delivered_halloween_copy(ctx: EngineContext, row_slug: str = "seasonal") -> SimpleNamespace:
+    """The Halloween collection a run left on Sarah's shelf, recorded in the ledger as ``row_slug``'s."""
+    copy = SimpleNamespace(title="🎃 Halloween picks" + row_marker(100), ratingKey=4242, labels=[])
+    ctx.plex.find_owned_collections.side_effect = lambda section, label: (
+        [copy] if label.lower() == "shortlist_sarah" else []
+    )
+    ctx.delivered_keys = {("sarah", row_slug, "1"): 4242}
+    return copy
+
+
 class TestADormantRow:
     """Between seasons a seasonal row is kept hidden and untouched until its next season."""
 
@@ -470,11 +490,7 @@ class TestADormantRow:
     def test_its_collection_is_still_hidden_by_the_run(self, ctx):
         """Someone whose only row is out of season delivers nothing, and a person who delivers nothing was
         never promoted — so the row they had in season kept showing all year."""
-        halloween_copy = SimpleNamespace(title="🎃 Halloween picks" + row_marker(100), ratingKey=4242, labels=[])
-        ctx.plex.find_owned_collections.side_effect = lambda section, label: (
-            [halloween_copy] if label.lower() == "shortlist_sarah" else []
-        )
-        ctx.delivered_keys = {("sarah", "seasonal", "1"): 4242}
+        halloween_copy = _delivered_halloween_copy(ctx)
         ctx.config.rows = [self._dormant()]
 
         pipeline_mod.run(ctx, _people())
@@ -492,11 +508,7 @@ class TestADormantRow:
     def test_a_run_scoped_to_other_rows_leaves_it_to_its_own_runs(self, ctx):
         """Between seasons a dormant row is hidden by its own runs and the midnight pass. Counting it in every
         scoped run re-promoted each person's whole shelf for months, for a row already off."""
-        halloween_copy = SimpleNamespace(title="🎃 Halloween picks" + row_marker(100), ratingKey=4242, labels=[])
-        ctx.plex.find_owned_collections.side_effect = lambda section, label: (
-            [halloween_copy] if label.lower() == "shortlist_sarah" else []
-        )
-        ctx.delivered_keys = {("sarah", "seasonal", "1"): 4242}
+        _delivered_halloween_copy(ctx)
         ctx.config.rows = [self._dormant()]
         ctx.config.build_only = frozenset({"another-row"})
 
@@ -507,11 +519,7 @@ class TestADormantRow:
     def test_its_own_scheduled_run_hides_it(self, ctx):
         """Every row has its own cron, so every scheduled run is scoped: the row's own is one of the runs
         that must still hide it."""
-        halloween_copy = SimpleNamespace(title="🎃 Halloween picks" + row_marker(100), ratingKey=4242, labels=[])
-        ctx.plex.find_owned_collections.side_effect = lambda section, label: (
-            [halloween_copy] if label.lower() == "shortlist_sarah" else []
-        )
-        ctx.delivered_keys = {("sarah", "seasonal", "1"): 4242}
+        halloween_copy = _delivered_halloween_copy(ctx)
         ctx.config.rows = [self._dormant()]
         ctx.config.build_only = frozenset({"seasonal"})
 
@@ -520,11 +528,7 @@ class TestADormantRow:
         ctx.plex.promote.assert_any_call(halloween_copy, shared=False, home=False, recommended=False)
 
     def test_someone_whose_other_rows_all_skip_a_cold_start_still_has_it_hidden(self, ctx):
-        halloween_copy = SimpleNamespace(title="🎃 Halloween picks" + row_marker(100), ratingKey=4242, labels=[])
-        ctx.plex.find_owned_collections.side_effect = lambda section, label: (
-            [halloween_copy] if label.lower() == "shortlist_sarah" else []
-        )
-        ctx.delivered_keys = {("sarah", "seasonal", "1"): 4242}
+        halloween_copy = _delivered_halloween_copy(ctx)
         ctx.history_source.fetch.return_value = [make_watched("One Film", days_ago=1, rating_key=999)]
         ctx.config.rows = [self._dormant(), RowSpec(slug="plain", name_template="Plain", size=5, cold_start="skip")]
 
@@ -532,27 +536,11 @@ class TestADormantRow:
 
         ctx.plex.promote.assert_any_call(halloween_copy, shared=False, home=False, recommended=False)
 
-    def test_a_failed_list_keeps_any_credential_out_of_the_saved_error(self, ctx):
-        ctx.tmdb.discover_all.side_effect = RuntimeError(
-            "GET https://api.themoviedb.org/3/discover/movie?api_key=SECRETKEY failed"
-        )
-        ctx.config.rows = [seasonal_spec()]
-
-        report = pipeline_mod.run(ctx, _people())
-
-        sarah = next(u for u in report.users if u.username == "sarah")
-        assert "Christmas list could not be read" in (sarah.error or "")
-        assert "SECRETKEY" not in (sarah.error or "") and "SECRETKEY" not in ctx.season_failures["christmas"]
-
     @pytest.mark.parametrize("thin_history", [False, True], ids=["enough_history", "cold_start"])
     def test_it_is_still_hidden_when_every_row_due_tonight_has_nothing_to_build_from(self, ctx, thin_history):
         """Halloween is over and the Christmas list cannot be read. Failing the person used to take them out of
         promotion altogether, so the Halloween row stayed on their Home: hiding is what this run still owes."""
-        halloween_copy = SimpleNamespace(title="🎃 Halloween picks" + row_marker(100), ratingKey=4242, labels=[])
-        ctx.plex.find_owned_collections.side_effect = lambda section, label: (
-            [halloween_copy] if label.lower() == "shortlist_sarah" else []
-        )
-        ctx.delivered_keys = {("sarah", "halloween-row", "1"): 4242}
+        halloween_copy = _delivered_halloween_copy(ctx, "halloween-row")
         ctx.tmdb.discover_all.side_effect = RuntimeError("TMDB API error HTTP 503 for /discover/movie")
         if thin_history:
             ctx.history_source.fetch.return_value = [make_watched("One Film", days_ago=1, rating_key=999)]
@@ -579,6 +567,22 @@ class TestADormantRow:
         collection = SimpleNamespace(title="🎃 Halloween picks" + row_marker(100), ratingKey=4242, labels=[])
         pipeline_mod._promote_one(ctx, collection, seasonal_spec(season=None, placement="both"), UserType.SHARED)
         ctx.plex.promote.assert_called_once_with(collection, shared=False, home=False, recommended=False)
+
+
+class TestLoadingSeasonTitles:
+    """The run-start read of each season's list."""
+
+    def test_a_failed_list_keeps_any_credential_out_of_the_saved_error(self, ctx):
+        ctx.tmdb.discover_all.side_effect = RuntimeError(
+            "GET https://api.themoviedb.org/3/discover/movie?api_key=SECRETKEY failed"
+        )
+        ctx.config.rows = [seasonal_spec()]
+
+        report = pipeline_mod.run(ctx, _people())
+
+        sarah = next(u for u in report.users if u.username == "sarah")
+        assert "Christmas list could not be read" in (sarah.error or "")
+        assert "SECRETKEY" not in (sarah.error or "") and "SECRETKEY" not in ctx.season_failures["christmas"]
 
     def test_a_run_with_nobody_in_it_reads_no_list(self, ctx):
         ctx.config.rows = [seasonal_spec()]
@@ -656,12 +660,6 @@ class TestWhatDecidesARebuild:
             self._policy(ctx, next_year), next_year
         )
 
-    def test_a_row_that_is_not_seasonal_keeps_its_recipe_byte_for_byte(self, ctx):
-        """An unconditional part would mismatch every stored recipe and rebuild every row on the night this
-        shipped — the churn the cadence exists to prevent."""
-        plain = RowSpec(slug="plain", name_template="Plain", size=5)
-        assert "season" not in row_recipe(self._policy(ctx, plain), plain)
-
     def test_recipe_carries_the_hash_for_custom_seasons_only(self, ctx):
         """A custom season's sources are in its hash, so editing them rebuilds its rows (#137 D11). A built-in's
         recipe part stays exactly what it was before custom seasons, so no existing row rebuilds (D2)."""
@@ -738,10 +736,57 @@ class TestColdStartOnASeasonalRow:
         ]
         ctx.history_source.fetch.return_value = [make_watched("One Film", days_ago=1, rating_key=999)]
         ctx.config.rows = [seasonal_spec()]
+        listed = ctx.tmdb.discover_all.side_effect
+        # TMDB's own order must not be the answer, so hand the list over out of rating order.
+        ctx.tmdb.discover_all.side_effect = lambda media_type, params: listed(media_type, params)[::-1]
 
         report = pipeline_mod.run(ctx, _people())
 
         assert _picks(report, "sarah", "seasonal") == [20, 30, 31]
+
+    def test_an_ai_rows_named_titles_come_before_better_rated_ones(self):
+        season = SeasonTitles(
+            ids={MediaType.MOVIE: frozenset({20, 30}), MediaType.SHOW: frozenset()},
+            in_library={
+                MediaType.MOVIE: [
+                    {"id": 20, "title": "Die Hard 2", "vote_average": 9.0},
+                    {"id": 30, "title": "Elf", "vote_average": 5.0},
+                ],
+                MediaType.SHOW: [],
+            },
+        )
+        spec = theme_row(theme_spec(picks=(ThemePick(30, MediaType.MOVIE, "ai", "A festive turn"),)))
+
+        picks = _season_cold_picks(season, MediaType.MOVIE, {20: 1020, 30: 1030}, theme_named=_named_titles(spec))
+
+        assert [p.tmdb_id for p in picks] == [30, 20]
+
+    def test_a_release_year_limit_applies_to_their_seasonal_row(self, ctx):
+        dates = {20: "1990-07-20", 30: "2003-11-07", 31: "2022-12-02"}
+        listed = ctx.tmdb.discover_all.side_effect
+        ctx.tmdb.discover_all.side_effect = lambda media_type, params: [
+            {**item, "release_date": dates.get(item["id"], "")} for item in listed(media_type, params)
+        ]
+        ctx.history_source.fetch.return_value = [make_watched("One Film", days_ago=1, rating_key=999)]
+        ctx.config.rows = [seasonal_spec(max_year=2005)]
+
+        report = pipeline_mod.run(ctx, _people())
+
+        assert _picks(report, "sarah", "seasonal") == [20, 30]
+
+    def test_a_cold_seasonal_pick_carries_its_release_year_and_tmdb_rating(self):
+        """What the row's year limit and its "Newest released" and "Highest rated" orders read."""
+        season = SeasonTitles(
+            ids={MediaType.MOVIE: frozenset(), MediaType.SHOW: frozenset({20})},
+            in_library={
+                MediaType.MOVIE: [],
+                MediaType.SHOW: [{"id": 20, "name": "A Show", "vote_average": 8.4, "first_air_date": "1998-10-02"}],
+            },
+        )
+
+        (pick,) = _season_cold_picks(season, MediaType.SHOW, {20: 1020}, theme_name="Heists")
+
+        assert (pick.year, pick.rating) == (1998, 8.4)
 
     def test_a_failed_list_builds_nothing_for_them(self, ctx):
         ctx.tmdb.discover_all.side_effect = RuntimeError("TMDB API error HTTP 503 for /discover/movie")
@@ -1093,11 +1138,10 @@ def _custom(slug: str, month: int, day: int, *, lead: int, after: int = 0):
 
 
 class TestWhichCollectionIsTonightsSeason:
-    """#137 C-1, round 3: a collection is built for tonight's season only when its record names the same season
-    AND a day inside tonight's window (from the day before it opens to the day it closes). A slug-and-year
-    comparison let an earlier date of the same year through: Diwali moved from March to November showed March's
-    collection all of November. Every case resolves tonight's season with the real `row_season_on` and asks the
-    real guard, `pipeline._unless_built_for_another_season`."""
+    """#137 C-1: a collection is shown for tonight's season only when its record names the same season and a day no
+    further from the season's day, either side, than the window is wide (`RowSeason.holds`). Every case resolves
+    tonight's season with the real `row_season_on` and asks the real guard,
+    `pipeline._unless_built_for_another_season`."""
 
     @staticmethod
     def _shown(
@@ -1215,6 +1259,36 @@ class TestWhyASeasonalRowBuiltNothing:
         sarah = next(u for u in report.users if u.username == "sarah")
         assert _picks(report, "sarah", "seasonal") == []
         assert sarah.reason == "No 🎄 Christmas films are left for them. They've seen all 3."
+
+    def test_the_only_season_title_they_have_seen_says_it(self, ctx):
+        ctx.tmdb.discover_all.side_effect = lambda media_type, params: (
+            [{"id": 30, "title": "Elf", "genre_ids": [35], "vote_average": 8.0}]
+            if media_type is MediaType.MOVIE and params.get("with_keywords") == CHRISTMAS_KEYWORDS
+            else []
+        )
+        ctx.history_source.fetch.return_value = [
+            make_watched("Die Hard", days_ago=1, rating_key=999),
+            make_watched("Die Hard 2", days_ago=2, rating_key=1020, tmdb_id=20),
+            make_watched("Elf", days_ago=3, rating_key=1030, tmdb_id=30),
+        ]
+        self._row_alone(ctx)
+
+        report = pipeline_mod.run(ctx, _people())
+
+        sarah = next(u for u in report.users if u.username == "sarah")
+        assert sarah.reason == "No 🎄 Christmas films are left for them. They've seen it."
+
+    def test_unseen_season_titles_that_cannot_be_picked_are_counted(self, ctx):
+        # A rating floor no title can meet: the library holds the season, and nothing of it can be picked.
+        self._row_alone(ctx, min_rating=10.0)
+
+        report = pipeline_mod.run(ctx, _people())
+
+        sarah = next(u for u in report.users if u.username == "sarah")
+        assert _picks(report, "sarah", "seasonal") == []
+        assert sarah.reason == (
+            "None of the 3 🎄 Christmas films in this row's libraries could be picked for them tonight."
+        )
 
     def test_a_shared_row_no_season_film_was_watched_by_enough_of_says_so(self, ctx):
         elf = make_watched("Elf", days_ago=2, rating_key=1030, tmdb_id=30)
