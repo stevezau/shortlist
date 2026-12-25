@@ -220,7 +220,9 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
             >
               {showMix ? "Hide this week’s mix" : "Show this week’s mix"}
             </Button>
-            {showMix && <HistoryMixView user={user} collectionId={row.collection_id} />}
+            {showMix && (
+              <HistoryMixView user={user} collectionId={row.collection_id} sectionKey={row.section_key} />
+            )}
           </div>
         )}
 

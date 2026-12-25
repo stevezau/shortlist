@@ -123,7 +123,9 @@ def unpromoted_by_restart(session: Session, run: Run) -> list[str]:
     if run.dry_run or stats.get(_PROMOTED):
         return []
     delivered = session.query(User.slug).join(RunUser, RunUser.user_id == User.id)
-    return sorted(slug for (slug,) in delivered.filter(RunUser.run_id == run.id, RunUser.status == "ok"))
+    return sorted(
+        slug for (slug,) in delivered.filter(RunUser.run_id == run.id, RunUser.status.in_(("ok", "cold_start")))
+    )
 
 
 def _expected_users(profiles: list[UserProfile]) -> list[dict]:
@@ -283,6 +285,10 @@ class RunService:
     def profile_with_history(self, session: Session, user_id: int) -> UserProfile:
         """One person's profile with their watch history filled in, as a run reads it — for theme authoring."""
         return self._ctx.profile_with_history(session, user_id)
+
+    def libraries(self) -> list:
+        """The server's video libraries, for the history-mix preview."""
+        return self._ctx.libraries()
 
     def build_request_sources_only(self) -> tuple[RequestSources | None, list[UserProfile], dict[int, int]]:
         """Request sources + enabled roster + plex id -> DB id for the requests-row setup check."""

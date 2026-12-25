@@ -101,6 +101,7 @@ def server(client: TestClient, monkeypatch) -> tuple[Library, MagicMock]:
             config=SimpleNamespace(dry_run=dry_run, filter_flush_gap_s=0.0),
             write_lock=threading.Lock(),
             clock=lambda: 0.0,
+            on_write=lambda _event: None,
             sleep=lambda _s: None,
         ),
     )

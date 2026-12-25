@@ -1348,6 +1348,15 @@ class TestFilterCandidates:
 
         assert [c.title for c in kept] == ["Some Show"]
 
+    def test_a_show_is_not_matched_to_the_library_movie_that_shares_its_id(self):
+        show = make_candidate(10, "Not On The Server", media_type=MediaType.SHOW)
+        dropped: list = []
+
+        kept = filter_candidates([show], self._index(), watched_tmdb_ids=set(), excluded_genres=set(), dropped=dropped)
+
+        assert kept == []
+        assert [reason for _, reason in dropped] == ["not_in_your_libraries"]
+
     def test_records_drop_reasons_without_changing_the_kept_list(self):
         """The optional `dropped` out-list is pure observation: the kept list is identical whether or
         not a caller passes it, and each drop is labelled with the reason it fell out — the data the

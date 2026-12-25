@@ -23,6 +23,7 @@ from shortlist.engine.clients.seerr import SeerrError
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.server.coded_error import PLEX_NOT_CONNECTED, TMDB_KEY_MISSING, CodedError
 from shortlist.server.services.setup_messages import NO_PLEX, NO_TMDB
+from shortlist.server.settings_store import UnreadableSecret
 
 #: A title, tag or company search shorter than this answers nothing: one letter matches half of TMDB.
 MIN_SEARCH_CHARS = 2
@@ -60,7 +61,7 @@ async def off_loop[T](read: Callable[[], T], what: str) -> T:
     """
     try:
         return await asyncio.get_running_loop().run_in_executor(None, read)
-    except HTTPException:
+    except (HTTPException, UnreadableSecret):  # the app answers an unreadable secret with its own 409
         raise
     except _UPSTREAM_ERRORS as e:
         message = redact(f"{type(e).__name__}: {e}")

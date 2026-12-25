@@ -17,7 +17,7 @@ import pytest
 
 from shortlist.engine.clients.plex_pms import WatchedRead
 from shortlist.engine.models import MediaType, WatchedItem
-from shortlist.server.db.models import WatchedTitle, WatchSyncState
+from shortlist.server.db.models import User, WatchedTitle, WatchSyncState
 from shortlist.server.services.watch_cache import WatchCache
 from tests.log_support import captured_messages
 from tests.unit.watch_cache_support import SECTION, profile, server_with, sync, user_id, watched  # noqa: F401
@@ -371,6 +371,23 @@ class TestDeadLibraries:
 
         with seeded_sessions() as session:
             assert session.query(WatchedTitle).count() == 1
+
+    def test_another_persons_watches_are_not_swept_with_this_persons(self, seeded_sessions, user_id):
+        with seeded_sessions() as session:
+            mike = User(username="mike", slug="mike", plex_account_id=2, user_type="shared", enabled=True)
+            session.add(mike)
+            session.commit()
+            mike_id = mike.id
+        cache = WatchCache()
+        sync(cache, seeded_sessions, mike_id, [watched("Dune", tmdb_id=2)], section="2")
+
+        with seeded_sessions() as session:
+            cache.forget_dead_sections(session, user_id, {"1"}, {MediaType.MOVIE: server_with(2)})
+            session.commit()
+
+        with seeded_sessions() as session:
+            assert [row.user_id for row in session.query(WatchedTitle)] == [mike_id]
+            assert [state.user_id for state in session.query(WatchSyncState)] == [mike_id]
 
 
 class TestUserRatingSurvivesTheCache:

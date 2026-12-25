@@ -786,6 +786,13 @@ class ContextBuilder:
         _require_complete_read(profile)
         return profile
 
+    def libraries(self) -> list:
+        """The server's video libraries, as a run lists them.
+
+        Raises RuntimeError if Plex isn't configured yet.
+        """
+        return self._connect().plex.sections()
+
     def user_history(self, user_id: int, *, limit: int = 25) -> list[dict] | None:
         """Recent watches for one user, newest first — the same source that feeds recommendations.
 
@@ -1079,7 +1086,7 @@ class ContextBuilder:
             if not user_ids:
                 return []
             query = query.filter(User.id.in_(user_ids))
-        overrides = self._row_overrides(session)
+        overrides = self.row_overrides(session)
         profiles = []
         for user in query.all():
             # A parental PROFILE, not the `restricted` flag: plex.tv sets that for every Plex Home
@@ -1114,7 +1121,7 @@ class ContextBuilder:
         (`removed_at`) is off it. Someone here who is not in the run is harmless: the pipeline only
         asks the ledger for the people it builds for.
         """
-        overrides = self._row_overrides(session)
+        overrides = self.row_overrides(session)
         return [self._profile(user, overrides) for user in session.query(User).filter(*ON_SERVER).all()]
 
     @staticmethod
@@ -1140,7 +1147,7 @@ class ContextBuilder:
         )
 
     @staticmethod
-    def _row_overrides(session: Session) -> dict[int, dict[str, RowOverride]]:
+    def row_overrides(session: Session) -> dict[int, dict[str, RowOverride]]:
         """user id -> {collection slug -> RowOverride}, from the collection_user_overrides table."""
         slug_by_id = {c.id: c.slug for c in session.query(Collection).all()}
         out: dict[int, dict[str, RowOverride]] = {}

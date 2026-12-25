@@ -71,11 +71,14 @@ function MixGroup({
 export function HistoryMixView({
   user,
   collectionId,
+  sectionKey,
 }: {
   user: User;
   collectionId: number;
+  /** The library of the card: a row in several libraries of one type searches each one's own watches. */
+  sectionKey?: string;
 }) {
-  const query = useHistoryMix(user.id, collectionId);
+  const query = useHistoryMix(user.id, collectionId, sectionKey);
   const block = useBlockSeed(user.id);
   const unblock = useUnblockSeed(user.id);
   const [showAllRecent, setShowAllRecent] = useState(false);
