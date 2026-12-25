@@ -5,22 +5,17 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 
 from shortlist.engine.themes import theme_content_hash
 from shortlist.server.db.models import Collection, Theme
 from shortlist.server.services import theme_store
 from shortlist.server.services.theme_models import ThemeIn, ThemeSaveIn
-from tests.db_helpers import create_schema, disposing_engine
 
 
 @pytest.fixture
-def session():
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        with sessionmaker(engine)() as s:
-            yield s
+def session(sessions):
+    with sessions() as s:
+        yield s
 
 
 def body(name: str = "Twist endings", *, tokens: int = 0, collection_id: int | None = None) -> ThemeSaveIn:
@@ -63,25 +58,23 @@ class TestSaveTheme:
         assert row.ai_tokens == 50
         assert saved.ai_tokens == 40
 
-    def test_a_concurrent_charge_is_not_lost_to_a_stale_read(self, tmp_path):
-        with disposing_engine(create_engine(f"sqlite:///{tmp_path / 'tokens.db'}")) as engine:
-            create_schema(engine)
-            sessions = sessionmaker(engine, expire_on_commit=False)
-            with sessions() as setup:
-                row = add_row(setup, ai_tokens=10)
-                setup.commit()
-                row_id = row.id
-            with sessions() as slow, sessions() as other:
-                stale = slow.get(Collection, row_id)  # read before the other charge lands
-                assert stale.ai_tokens == 10
-                theme_store.add_row_tokens(other, other.get(Collection, row_id), 5)
-                other.commit()
+    def test_a_concurrent_charge_is_not_lost_to_a_stale_read(self, threaded_sessions):
+        """A file database: in memory both sessions share one connection, and the read is never stale."""
+        with threaded_sessions() as setup:
+            row = add_row(setup, ai_tokens=10)
+            setup.commit()
+            row_id = row.id
+        with threaded_sessions() as slow, threaded_sessions() as other:
+            stale = slow.get(Collection, row_id)  # read before the other charge lands
+            assert stale.ai_tokens == 10
+            theme_store.add_row_tokens(other, other.get(Collection, row_id), 5)
+            other.commit()
 
-                theme_store.add_row_tokens(slow, stale, 40)
-                slow.commit()
+            theme_store.add_row_tokens(slow, stale, 40)
+            slow.commit()
 
-            with sessions() as check:
-                assert check.get(Collection, row_id).ai_tokens == 55
+        with threaded_sessions() as check:
+            assert check.get(Collection, row_id).ai_tokens == 55
 
     def test_slug_collision_gets_a_unique_slug(self, session):
         first = theme_store.save_theme(session, SECRETS, body())
