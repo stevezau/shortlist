@@ -813,6 +813,7 @@ class TestWebSearchWithoutAnLlm:
         web_recommendations(NullCurator(), search, "exa", web_profile(), [seed(1, "Dune")], 5, stats, cache=DictCache())
 
         assert "no AI provider" in stats.trace["web"]["unpicked"]
+        assert "rag_user" not in stats.trace["web"], "no model was asked, so there is no prompt to show"
 
 
 class TestPerTitleWebSearchCache:
@@ -1870,6 +1871,8 @@ class TestAnUnparseableReplyIsDiagnosable:
 
         assert stats.trace["web"]["unparsed_reply"] == reply
         assert stats.trace["web"]["unpicked"] == "the model returned no usable titles"
+        assert "Andor" in stats.trace["web"]["rag_user"], "the prompt behind a bad reply must be readable"
+        assert stats.trace["web"]["rag_system"]
         assert out == [
             {"title": "Andor", "year": 2020, "media": "movie"},
             {"title": "Shogun", "year": 2020, "media": "movie"},

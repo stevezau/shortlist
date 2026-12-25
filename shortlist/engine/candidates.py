@@ -504,6 +504,9 @@ def _web_via_search(
     # something must still read, and native search IS the model.
     if not getattr(curator, "can_complete", True):
         return credited(_titles_as_proposals(candidates, web_trace, reason="no AI provider configured"))
+    # Recorded before the call, so a reply that was unusable still has the prompt that produced it beside it.
+    web_trace["rag_system"] = system
+    web_trace["rag_user"] = user
     _clear_last_tokens(curator)
     reply = curator.complete(system, user)
     parsed = try_parse_web_titles(reply, k)
@@ -521,8 +524,6 @@ def _web_via_search(
     # replying in prose. Degrading to Exa's own extraction beats losing the searches we just paid for.
     if not titles and candidates:
         return credited(_titles_as_proposals(candidates, web_trace, reason="the model returned no usable titles"))
-    web_trace["rag_system"] = system
-    web_trace["rag_user"] = user
     # `proposed` is recorded by the caller, once, AFTER already-watched titles are dropped — so the
     # trace shows what the run actually used rather than what the model first said.
     return credited(titles)
