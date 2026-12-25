@@ -187,6 +187,24 @@ class TestIngest:
         with sessions() as s:
             assert ingest_play_history(s, plex, store) == 1
 
+    def test_two_people_playing_one_title_in_the_same_second_both_keep_their_play(self, sessions):
+        """A play with no history key is told apart from a re-read by who played it, what and when."""
+        store = MagicMock()
+        store.get.return_value = None
+        plex = MagicMock()
+        plex.play_history.return_value = [PlayEvent(99, 10, None, "movie", NOW, None)]
+        with sessions() as s:
+            ingest_play_history(s, plex, store)
+            s.commit()
+        plex.play_history.return_value = [PlayEvent(98, 10, None, "movie", NOW, None)]
+
+        with sessions() as s:
+            assert ingest_play_history(s, plex, store) == 1
+            s.commit()
+
+        with sessions() as s:
+            assert sorted(r.plex_account_id for r in s.query(WatchEvent)) == [98, 99]
+
     def test_re_reading_the_same_window_inserts_nothing(self, sessions):
         """The cursor is deliberately rewound a minute on every read, so overlap is the normal case,
         not an edge one. `history_key` is unique, so the overlap costs nothing — which is what makes
