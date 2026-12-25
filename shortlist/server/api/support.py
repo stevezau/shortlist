@@ -30,7 +30,7 @@ from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from functools import wraps
 from types import MappingProxyType
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
@@ -64,7 +64,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import plex_reachability, privacy_status
-from shortlist.server.services.audit import add_audit
+from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.redaction import known_identifiers, redact_all
 from shortlist.server.services.run_persistence import live_pick_ids
 from shortlist.server.settings_store import SettingsStore
@@ -170,22 +170,22 @@ def status(request: Request) -> dict:
 
 
 @_mode.post("/support/enable", response_model=StatusOut)
-def enable(request: Request) -> dict:
+def enable(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Switch support mode on for 24 hours. Enabling again extends from now. It does not stack."""
     until = datetime.now(UTC) + timedelta(hours=_SUPPORT_HOURS)
     with request.app.state.sessions() as session:
         SettingsStore(session).set(ENABLED_UNTIL_KEY, until.isoformat())
-        add_audit(session, "support.enable", "warning", until=until.isoformat())
+        add_audit(session, "support.enable", "warning", until=until.isoformat(), actor=actor_of(auth, request))
         session.commit()
         return _status_payload(session)
 
 
 @_mode.post("/support/disable", response_model=StatusOut)
-def disable(request: Request) -> dict:
+def disable(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Switch support mode off immediately, without waiting for the expiry."""
     with request.app.state.sessions() as session:
         SettingsStore(session).set(ENABLED_UNTIL_KEY, "")
-        add_audit(session, "support.disable", "info")
+        add_audit(session, "support.disable", "info", actor=actor_of(auth, request))
         session.commit()
         return _status_payload(session)
 
