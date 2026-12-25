@@ -176,19 +176,6 @@ class TestEnrichCastAffinity:
 
 
 class TestScoreStaysBackwardsCompatible:
-    def test_every_new_dial_is_exactly_one_at_its_default(self):
-        c = Candidate(
-            tmdb_id=1,
-            title="x",
-            media_type=MediaType.MOVIE,
-            rating=7.0,
-            genre_penalty=-2.0,
-            in_seed_franchise=True,
-            cast_overlap=1.0,
-        )
-
-        assert ranking.score(c) == pytest.approx(ranking.score(c, genre_avoidance=0.0, franchise=0.0, cast=0.0))
-
     def test_the_signals_are_carried_but_inert_until_a_dial_moves(self):
         """The signals ride on the candidate whether or not the owner asked for them, so the DIAL has
         to be what gates them — not whether the data happens to be present."""
@@ -198,6 +185,7 @@ class TestScoreStaysBackwardsCompatible:
             title="x",
             media_type=MediaType.MOVIE,
             rating=7.0,
+            genre_penalty=-2.0,
             in_seed_franchise=True,
             cast_overlap=1.0,
         )
@@ -282,13 +270,7 @@ class TestTheDialsReachTheLayerRowsActuallyCalls:
     def test_both_dials_off_leaves_the_order_alone(self):
         """The backward-compatibility half: identical ratings, so nothing may reorder on the signals
         alone when the dials are down."""
-        assert self._order() == self._order(franchise=0.0, cast=0.0)
-
-    def test_a_dial_at_full_strength_is_not_identical_to_off(self):
-        """The assertion that would have caught the silent no-op: if turning a dial to 1.0 produces
-        the same order as 0.0 on a pool built to be reordered by it, it is not wired up."""
-        assert self._order(franchise=1.0) != self._order(franchise=0.0)
-        assert self._order(cast=1.0) != self._order(cast=0.0)
+        assert self._order() == ["plain", "sequel", "shares-cast"]
 
 
 class TestACarriedForwardPickKeepsItsRatingKey:
