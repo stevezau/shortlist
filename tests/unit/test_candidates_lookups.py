@@ -10,7 +10,7 @@ import pytest
 from shortlist.engine import candidates as candidates_mod
 from shortlist.engine.candidates import GatherStats, gather_candidates
 from shortlist.engine.models import Candidate, MediaType, Seed
-from tests.unit.test_candidates import _FakeExtractingSearch, _NonNativeCurator, make_result, seed, web_profile
+from tests.unit.candidates_support import FakeExtractingSearch, TextCurator, make_result, seed, web_profile
 
 
 def _item(tmdb_id: int) -> dict:
@@ -167,7 +167,7 @@ class _DictCache:
         self.store[key] = value
 
 
-class _SlowSearch(_FakeExtractingSearch):
+class _SlowSearch(FakeExtractingSearch):
     """Holds its one search open until the test says the second person is waiting on it."""
 
     def __init__(self, *, error: Exception | None = None):
@@ -204,7 +204,7 @@ def _two_at_once(search, cache, monkeypatch) -> list[GatherStats]:
                 tmdb,
                 [seed(1, "Arrival")],
                 sources=["llm_web"],
-                curator=_NonNativeCurator("[]"),
+                curator=TextCurator("[]"),
                 profile=web_profile(),
                 search=search,
                 web_search_mode="exa",

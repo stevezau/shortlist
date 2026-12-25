@@ -8,7 +8,7 @@ from shortlist.engine.clients.search import TitleCandidate
 from shortlist.engine.curator.base import _title_lines, taste_summary
 from shortlist.engine.models import MediaType, Seed, WatchedItem
 from shortlist.engine.title_match import TitleSet, normalise_title
-from tests.unit.test_candidates import _DictCache, _FakeExtractingSearch, _NonNativeCurator, make_result, seed
+from tests.unit.candidates_support import DictCache, FakeExtractingSearch, TextCurator, make_result, seed
 
 
 def _watch(title: str, year: int | None = None, tmdb_id: int | None = None) -> WatchedItem:
@@ -140,8 +140,8 @@ class TestTheModelIsNotOfferedWhatWasWatched:
             TitleCandidate(title="Silo", year=2023, media="show"),
             TitleCandidate(title="Counterpart", year=2017, media="show"),
         ]
-        search = _FakeExtractingSearch([make_result("a", "b")], found)
-        curator = _NonNativeCurator("[]")
+        search = FakeExtractingSearch([make_result("a", "b")], found)
+        curator = TextCurator("[]")
         profile = SimpleNamespace(history=[_watch("Bluey (2018)", 2018)])
 
         gather_candidates(
@@ -152,7 +152,7 @@ class TestTheModelIsNotOfferedWhatWasWatched:
             profile=profile,
             search=search,
             web_search_mode="exa",
-            web_search_cache=_DictCache(),
+            web_search_cache=DictCache(),
         )
 
         assert "Silo" in curator.last_user and "Counterpart" in curator.last_user
@@ -170,8 +170,8 @@ class TestSearchedSeedsAreFilteredToo:
             TitleCandidate(title="Severance", year=2022, media="show"),
             TitleCandidate(title="Silo", year=2023, media="show"),
         ]
-        search = _FakeExtractingSearch([make_result("a", "b")], found)
-        curator = _NonNativeCurator("[]")
+        search = FakeExtractingSearch([make_result("a", "b")], found)
+        curator = TextCurator("[]")
         profile = SimpleNamespace(history=[_watch("Bluey (2018)", 2018)])
         stats = GatherStats()
 
@@ -183,7 +183,7 @@ class TestSearchedSeedsAreFilteredToo:
             profile=profile,
             search=search,
             web_search_mode="exa",
-            web_search_cache=_DictCache(),
+            web_search_cache=DictCache(),
             favourite_seeds=[seed(2, "Severance")],
             favourite_count=1,
             stats=stats,

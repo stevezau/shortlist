@@ -1236,13 +1236,13 @@ def gather_candidates(
                 overview=item.get("overview") or "",
                 language=str(item.get("original_language") or "").lower(),
             )
-        # Artwork folds like the rest: Trakt (`merge()`) has no poster to give, so a title it found first would
-        # otherwise keep "" and cost a detail call in `request_missing` while a list response carrying the poster was
-        # in hand. Same rule `accumulate` uses.
+        # Artwork folds like the rest: Trakt (`merge()`) has no poster to give, so a title it found before AI web search
+        # or the season titles did would otherwise keep "" and cost a detail call in `request_missing` while a
+        # response carrying the poster was in hand. Same rule `accumulate` uses.
         pool[key].poster_path = pool[key].poster_path or (item.get("poster_path") or "")
         pool[key].overview = pool[key].overview or (item.get("overview") or "")
         # Language folds the same way: Trakt has none to give, and the unknown "" is judged as preferred when TMDB
-        # knew perfectly well it was not.
+        # knew perfectly well it was not. The TMDB sources other than these two run before Trakt.
         pool[key].language = pool[key].language or str(item.get("original_language") or "").lower()
         # A title two sources both found belongs to both — it competes in each one's share, and
         # keeps the STRONGEST claim any of them made for it. A source with nothing to claim
