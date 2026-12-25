@@ -1640,26 +1640,25 @@ def _emit_hub_ordering_events(session: Session, run_id: int, report) -> None:
         # An unplaceable entry asked Plex for nothing either, so it carries NO `verified` and gets its
         # own scope — `_shelf_contention` counts repeated moves within a bounded event budget, and a
         # stale anchor re-reported every pass has nothing to tell it.
-        verified = entry.get("verified")
-        unplaced = entry.get("placed") is False
+        unplaced = not entry.placed
         _add_event(
             session,
             "run.hub_unplaced" if unplaced else "run.hub_order",
-            "info" if report.dry_run else ("warning" if unplaced or verified is False else "info"),
+            "info" if report.dry_run else ("warning" if unplaced or entry.verified is False else "info"),
             run_id,
             dry_run=report.dry_run,
-            library=entry.get("library"),
-            anchor=entry.get("anchor"),
-            moved=entry.get("moved", []),
+            library=entry.library,
+            anchor=entry.anchor,
+            moved=entry.moved,
             # How many hubs the pass repositioned in TOTAL. A bottom-build writes to the backbone as
             # well as to our rows, and `moved` names only ours — so without this the feed understates
             # what reached Plex (plex-safety rule 10).
-            repositioned=entry.get("repositioned"),
-            verified=verified,
-            reason=entry.get("reason"),
+            repositioned=entry.repositioned,
+            verified=entry.verified,
+            reason=entry.reason,
             # The row that could not be placed, when the record is about one. Kept apart from
             # `anchor`, which everywhere else names what we anchored TO (rule 10).
-            row=entry.get("row"),
+            row=entry.row,
         )
 
 
