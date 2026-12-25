@@ -163,8 +163,9 @@ describe("RunStarted", () => {
   it("does not tick per-second once the run has finished", () => {
     // What `active` is actually for: a finished run must not hold a one-second timer. It still
     // ticks, just slowly — the next test is why "inactive" must not mean frozen.
+    // Two seconds short of 9m: a one-second clock would reach "9m ago" within the advance.
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-07-19T03:38:00Z"));
+    vi.setSystemTime(new Date("2026-07-19T03:38:58Z"));
 
     render(
       <RunStarted run={makeRun({ finished_at: "2026-07-19T03:33:00Z" })} />,
