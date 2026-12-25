@@ -304,7 +304,7 @@ class TestRequestsRow:
     ):
         """Two people typed the same tag. A run scoped to ONE of them must not credit that person with
         the other's requests: the ledger reads the full roster, so the tag stays ambiguous."""
-        real_collect = pipeline_mod.collect_requests
+        real_collect = run_inputs.collect_requests
         radarr = MagicMock()
         radarr.app_name = "Radarr"
         radarr.tags.return_value = {7: "children"}
@@ -381,7 +381,7 @@ class TestTagAmbiguityAcrossEveryEnabledRequestsRow:
         build_only: frozenset[str] | None = None,
     ) -> dict[tuple[str, str], list[int]]:
         """One night with `req-bob` on movie 10 in Radarr; ``{(username, row slug): picked tmdb ids}``."""
-        real_collect = pipeline_mod.collect_requests
+        real_collect = run_inputs.collect_requests
         radarr = MagicMock()
         radarr.app_name = "Radarr"
         radarr.tags.return_value = {7: "req-bob"}
