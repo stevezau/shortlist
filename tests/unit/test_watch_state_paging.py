@@ -46,3 +46,24 @@ def test_a_read_that_never_reaches_the_total_is_marked_partial(mock_plex: PlexCl
     state = mock_plex.read_watch_state([("1", MediaType.MOVIE)], "TOKEN")
 
     assert state.unreadable == ("1",)
+
+
+def _capped_server_without_total(total: int, cap: int):
+    """`_capped_server` with no ``totalSize``: every page is short, and only an empty one marks the end."""
+    paged = _capped_server(total, cap)
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=paged(request).text.replace(f' totalSize="{total}"', ""))
+
+    return answer
+
+
+@respx.mock
+def test_a_short_page_without_a_total_does_not_end_the_read(mock_plex: PlexClient):
+    mock_plex._server.url.return_value = MOVIES_URL
+    respx.get(MOVIES_URL).mock(side_effect=_capped_server_without_total(total=450, cap=200))
+
+    state = mock_plex.read_watch_state([("1", MediaType.MOVIE)], "TOKEN")
+
+    assert sorted(state.items) == list(range(1, 451))
+    assert state.is_complete

@@ -941,7 +941,9 @@ def _send_claims(
             # One title's failure never costs the others, or the record of what was already sent. A guard
             # that could not be entered claimed and sent nothing. Once inside, the send may have landed.
             logger.warning("request for {!r} failed ({}): {}", title.title, type(e).__name__, http_retry.redact(str(e)))
-            if entered:
+            if dry_run:
+                outcome = _outcome(title, "error", "The preview failed; nothing was sent.")
+            elif entered:
                 outcome = _outcome(
                     title,
                     "error",

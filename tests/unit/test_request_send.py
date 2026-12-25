@@ -2,7 +2,10 @@
 
 import pytest
 
+from shortlist.engine.clients.arr import RadarrClient
+from shortlist.engine.models import RequestConfig
 from shortlist.server.services import request_send
+from tests.unit.requests_support import RADARR
 
 ENTRY = {
     "candidate_id": 7,
@@ -50,3 +53,24 @@ def test_a_failed_send_is_uncertain_and_repeats_none_of_the_apps_text(calls, mon
     assert calls == [{"dry_run": False, "batch": None}]
     assert outcome.status == "error"
     assert "uncertain" in outcome.detail and "SECRETKEY" not in outcome.detail
+
+
+@pytest.mark.parametrize(
+    ("dry_run", "expected"),
+    [
+        (True, "The preview failed; nothing was sent."),
+        (False, "The acquisition outcome is uncertain; check the destination before retrying."),
+    ],
+)
+def test_a_bug_inside_the_arr_client_says_uncertain_only_for_a_real_send(monkeypatch, dry_run, expected):
+    monkeypatch.delenv("SHORTLIST_DRY_RUN", raising=False)
+
+    def broken(self, *args, **kwargs):
+        raise TypeError("unexpected apikey=SECRETKEY")
+
+    monkeypatch.setattr(RadarrClient, "add_movie", broken)
+    configs = {"picked": RequestConfig(enabled=True, radarr=RADARR)}
+
+    outcome = request_send.send_entry(configs, None, ENTRY, dry_run=dry_run, batch=None)
+
+    assert (outcome.status, outcome.detail) == ("error", expected)

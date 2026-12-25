@@ -115,7 +115,7 @@ The first real run is the slowest: it builds every enabled user's rows and merge
 filter. Later runs skip rows that haven't changed.
 
 Share filters are saved before the first change, so **Uninstall** (Settings → System → Danger zone)
-restores that copy and reports any accounts it cannot restore.
+removes Shortlist's entries from each filter, keeps everything else, and reports any accounts it cannot change.
 
 ## What the server owner sees
 

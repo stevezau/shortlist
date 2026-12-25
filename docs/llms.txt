@@ -41,8 +41,8 @@ Plex has no per-user collections. It does have label restrictions: a collection 
 every other account's share filter gets `label!=<that label>` merged into it, leaving one account able
 to see it. Rows are delivered unpromoted, the exclusions are merged into every account's share filter,
 and only then are rows promoted onto Home, so a row is never visible before the rule hiding it exists.
-Share filters are snapshotted before the first change and restored on uninstall, except for an account
-that has left the server, which uninstall lists.
+Share filters are snapshotted before the first change. Uninstall removes Shortlist's own entries from each
+current filter and keeps everything else, except on an account that has left the server, which uninstall lists.
 
 ## Key facts
 

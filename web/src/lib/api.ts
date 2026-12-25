@@ -449,7 +449,7 @@ export const api = {
 
   /** File away someone Plex no longer lists: drops their picks and run history and hides them from
    *  the list. Not a delete — the users row anchors the pre-Shortlist filter snapshot uninstall
-   *  restores from. Refused (409) for anyone still on the share. */
+   *  reads. Refused (409) for anyone still on the share. */
   removeUser: (
     id: number,
   ): Promise<UserRemoved> => request(`/api/users/${id}`, { method: "DELETE" }),

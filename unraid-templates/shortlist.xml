@@ -13,7 +13,7 @@
        unreleased template edit. Keep this file identical on dev and master. -->
   <TemplateURL>https://raw.githubusercontent.com/stevezau/shortlist/master/unraid-templates/shortlist.xml</TemplateURL>
   <Beta>false</Beta>
-  <Overview>Gives each person on your Plex server their own recommendation rows (Picked for You, Because you watched, Watch it again, seasonal picks, Your requests), built from their own watch history and hidden from everyone else. Every pick is a title in your library and has a reason. AI web search for current titles is optional. Optional Radarr/Sonarr requests for titles you are missing. Uninstall restores your share filters from a snapshot. Website: https://shortlistapp.dev/ How it works: https://shortlistapp.dev/plex-per-user-collections/</Overview>
+  <Overview>Gives each person on your Plex server their own recommendation rows (Picked for You, Because you watched, Watch it again, seasonal picks, Your requests), built from their own watch history and hidden from everyone else. Every pick is a title in your library and has a reason. AI web search for current titles is optional. Optional Radarr/Sonarr requests for titles you are missing. Uninstall removes what Shortlist added to your share filters and keeps the rest. Website: https://shortlistapp.dev/ How it works: https://shortlistapp.dev/plex-per-user-collections/</Overview>
   <Category>MediaServer:Other</Category>
   <WebUI>http://[IP]:[PORT:5959]</WebUI>
   <Icon>https://raw.githubusercontent.com/stevezau/shortlist/master/unraid-templates/shortlist-icon.png</Icon>

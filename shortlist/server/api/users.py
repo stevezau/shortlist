@@ -860,8 +860,9 @@ def remove_departed_user(user_id: int, request: Request, auth: Annotated[dict, D
     """Archive someone Plex no longer has: erase their watching and run history and hide them from the list.
 
     The person's record stays, because it anchors their saved share filter snapshot, which uninstall
-    restores from. Refused with 409 for anyone still on the share. Their share-filter excludes are not
-    touched here; once their collection is gone, the next privacy pass prunes the dead label.
+    reads to tell which allow labels were the owner's. Refused with 409 for anyone still on the share. Their
+    share-filter excludes are not touched here; once their collection is gone, the next privacy pass prunes the dead
+    label.
     """
     # restriction_snapshots is keyed to users.id with ON DELETE RESTRICT (migration 0055) and holds the only copy
     # of the account's original share filters (plex-safety rule 2). Uninstall skips any snapshot whose user row is

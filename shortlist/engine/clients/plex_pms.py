@@ -2235,7 +2235,6 @@ class PlexClient:
             f"section {section_key} is not shared with this user",
             rows.extend,
             params={"type": plex_type, **extra},
-            short_page_ends=True,
         )
         return rows, complete
 
@@ -2379,7 +2378,6 @@ class PlexClient:
             fold,
             params=params,
             page_size=self._HISTORY_PAGE,
-            short_page_ends=True,
         )
         if not finished:
             logger.warning(
@@ -2733,11 +2731,11 @@ class PlexClient:
         *,
         params: dict[str, object] | None = None,
         page_size: int | None = None,
-        short_page_ends: bool = False,
     ) -> bool:
         """GET ``url`` page by page as ``token``, handing each page's elements to ``fold_page``.
 
         Each page starts after the rows received, so a server that caps pages below ``page_size`` loses none.
+        A short page never ends the walk: with no ``totalSize`` it looks the same as a capped one.
 
         Args:
             url: The read. With ``params`` it must carry no query of its own: httpx would replace it.
@@ -2746,8 +2744,6 @@ class PlexClient:
             fold_page: Called with each page's elements. Returning True stops the walk: the caller has enough.
             params: Query parameters.
             page_size: Rows asked for per page; `_WATCHED_PAGE` when None.
-            short_page_ends: When the server reports no ``totalSize``, take a page under ``page_size`` as the
-                last one instead of asking until an empty page.
 
         Returns:
             True once the end is reached (an empty page, ``start`` reaching a reported ``totalSize``, or
@@ -2778,10 +2774,7 @@ class PlexClient:
                 return True
             start += len(page)
             reported = root.get("totalSize")
-            if reported is not None:
-                if start >= int(reported):
-                    return True
-            elif short_page_ends and len(page) < size:
+            if reported is not None and start >= int(reported):
                 return True
         return False
 

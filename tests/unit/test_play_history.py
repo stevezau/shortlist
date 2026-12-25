@@ -135,6 +135,18 @@ class TestPaging:
         assert [e.rating_key for e in events] == list(range(1, 451))
         assert [c.kwargs["headers"]["X-Plex-Container-Start"] for c in get.call_args_list] == ["0", "200", "400"]
 
+    def test_a_short_page_with_no_total_does_not_end_the_read(self, client):
+        capped = _capped_server(total=450, cap=200)
+
+        def server(url, **kwargs):
+            return _response(capped(url, **kwargs).text.replace(' totalSize="450"', ""))
+
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=server) as get:
+            events = client.play_history()
+
+        assert [e.rating_key for e in events] == list(range(1, 451))
+        assert get.call_count == 4, "only the empty page ends it"
+
     def test_the_walk_stops_once_the_limit_is_read(self, client):
         server = _capped_server(total=450, cap=100)
         with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=server) as get:
@@ -258,7 +270,7 @@ class TestAFuturePlayIsNotAPlay:
             f'<Video accountID="1" ratingKey="3" type="movie" viewedAt="{ahead + 5}"/>'
             f'<Video accountID="1" ratingKey="4" type="movie" viewedAt="{now - 60}"/>'
         )
-        body = f'<MediaContainer size="3">{rows}</MediaContainer>'
+        body = f'<MediaContainer size="3" totalSize="3">{rows}</MediaContainer>'
         with (
             captured_messages() as lines,
             patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response(body)),
