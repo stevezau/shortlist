@@ -844,7 +844,7 @@ export function UsersPage() {
               Remove {removing && personName(removing)}?
             </DialogTitle>
             <DialogDescription>
-              Deletes their pick and run history and lowers your dashboard totals. Uninstall can still take Shortlist&rsquo;s entries out of their share filters.
+              Deletes their pick and run history, watch history and row settings, and lowers your dashboard totals. Keeps their account, the shared rows you chose them for, and the copy of their share settings that uninstall needs.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

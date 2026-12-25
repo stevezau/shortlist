@@ -90,13 +90,20 @@ class User(Base):
     table, what happens to its rows.
 
     **The one sanctioned exception**, stating it as that rule requires: `DELETE /api/users/{id}`
-    ("Remove", for someone plex.tv no longer lists) deletes the four tables that record what happened and
-    KEEPS both before-state snapshots. It does not delete the users row at all — it sets `removed_at` —
-    precisely so the snapshots keep their anchor, since uninstall skips any share-filter snapshot whose user
-    has gone. The cost of what it does drop is real and deliberate: lifetime dashboard figures change
-    retroactively for the whole server, and past run pages lose a user that `runs.stats` still counts. The
-    app's engine sets `PRAGMA foreign_keys=ON` (`db/session.py`), so both halves of this policy are actually
-    enforced.
+    ("Remove", for someone plex.tv no longer lists). It does not delete the users row — it sets `removed_at`
+    — so the account, slug and group codes that rows and share filters on the server resolve through stay, as
+    do the owner's settings (`manage_sharing`, request tags) and both before-state snapshots' anchor (uninstall
+    skips any share-filter snapshot whose user has gone). `api/users.py` states which side each table is on:
+
+    * `ERASED_BY_USER_ID`: what was recorded about them, the RESTRICT history and the CASCADE caches and
+      settings alike, since with the users row kept no cascade would ever fire.
+    * `KEPT_BY_USER_ID`: the two before-state snapshots, and `collection_audience`, the owner's choice of who
+      a shared row is for.
+
+    Their plays, sessions, run log lines, name in request candidates and personal columns go too. The cost is
+    deliberate: lifetime dashboard figures change retroactively for the whole server, and past run pages lose
+    a user that `runs.stats` still counts. The app's engine sets `PRAGMA foreign_keys=ON` (`db/session.py`), so
+    the RESTRICT half of this policy is actually enforced.
 
     RESTRICT is spelled out rather than left to SQLite's default NO ACTION, which behaves the same here but
     says nothing.
