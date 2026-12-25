@@ -4,10 +4,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { CollectionInput } from "@/lib/types";
 import { changedWithoutFocus } from "@/lib/unfocused-change";
+import { oneDecimal } from "@/lib/utils";
 
 /** Round (to a whole number, or one decimal) and clamp into the API's range. */
 function clamp(n: number, min: number, max: number, whole: boolean): number {
-  const rounded = whole ? Math.round(n) : Math.round(n * 10) / 10;
+  const rounded = whole ? Math.round(n) : oneDecimal(n);
   return Math.max(min, Math.min(max, rounded));
 }
 

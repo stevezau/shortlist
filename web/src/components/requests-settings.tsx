@@ -42,7 +42,7 @@ import type { SonarrMonitor } from "@/lib/sonarr-monitor";
 import { asSeasonCount, asSonarrMonitor } from "@/lib/sonarr-monitor";
 import { hasMdblist } from "@/lib/sources";
 import type { Settings } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, oneDecimal } from "@/lib/utils";
 
 const MAX_PER_RUN = [3, 5, 10];
 
@@ -52,9 +52,6 @@ const MAX_RATING = 10;
 const MAX_DEMAND = 1000;
 const MAX_VOTES = 1_000_000;
 const MAX_YEAR = 2100;
-
-/** Ratings are kept to one decimal; stepping by 0.1 in binary would otherwise store 7.300000000000001. */
-const oneDecimal = (n: number) => Math.round(n * 10) / 10;
 
 type ArrForm = {
   qualityProfileId: number;

@@ -56,12 +56,12 @@ function renderSection(
   input: Partial<RowRequestInput> = {},
   {
     requestsEnabled = true,
-    target,
-    radarrReady,
-    sonarrReady,
-    media,
-    audienceSize,
-    libraries,
+    target = "arr",
+    radarrReady = true,
+    sonarrReady = true,
+    media = "both",
+    audienceSize = null,
+    libraries = null,
   }: {
     requestsEnabled?: boolean;
     target?: "arr" | "overseerr";
@@ -453,13 +453,6 @@ describe("RowRequestSettings", () => {
   });
 
   describe("visibility by target, readiness and media", () => {
-    it("shows every field when no readiness props are wired in yet, matching today", () => {
-      renderSection();
-      expect(radarrShown()).toBe(true);
-      expect(sonarrShown()).toBe(true);
-      expect(tagShown()).toBe(true);
-    });
-
     it("hides Radarr, Sonarr and the tag switch entirely when the target is Overseerr", () => {
       renderSection(
         {},
@@ -530,6 +523,12 @@ describe("RowRequestSettings", () => {
     it("says nothing when the lone person's row only needs their own vote", () => {
       renderSection({ req_min_demand: 1 }, { audienceSize: 1 });
       expect(screen.queryByText(/never asks for anything/)).toBeNull();
+    });
+
+    it("warns a row that inherits a server-wide demand above one", () => {
+      // SETTINGS asks for 2 people; the row sets nothing of its own.
+      renderSection({}, { audienceSize: 1 });
+      expect(screen.getByText(/never asks for anything/)).toBeInTheDocument();
     });
 
     it("says nothing once a second person could also want it", () => {
@@ -651,5 +650,36 @@ describe("RowRequestSettings", () => {
   it("fires no onChange on mount", () => {
     const set = renderSection();
     expect(set).not.toHaveBeenCalled();
+  });
+});
+
+describe("RowRequestSettings number boxes", () => {
+  it("leaves a cleared demand box alone until a number is finished", async () => {
+    // Writing each keystroke snapped an emptied box to 1, so typing 3 next gave 13.
+    const set = renderSection({ req_min_demand: 2 });
+    const box = screen.getByRole("spinbutton", { name: /how many people must want it/i });
+
+    await userEvent.clear(box);
+    await userEvent.type(box, "3");
+    expect(box).toHaveValue(3);
+    expect(set).not.toHaveBeenCalled();
+    await userEvent.tab();
+
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(set).toHaveBeenCalledWith({ req_min_demand: 3 });
+  });
+
+  it("holds a rating and a row cap to what the server accepts", async () => {
+    const set = renderSection({ req_min_rating: 6, req_max_per_row: 3 });
+
+    const rating = screen.getByRole("spinbutton", { name: /minimum rating/i });
+    await userEvent.clear(rating);
+    await userEvent.type(rating, "75{Enter}");
+    const cap = screen.getByRole("spinbutton", { name: /how many this row may ask for/i });
+    await userEvent.clear(cap);
+    await userEvent.type(cap, "500{Enter}");
+
+    expect(set).toHaveBeenCalledWith({ req_min_rating: 10 });
+    expect(set).toHaveBeenCalledWith({ req_max_per_row: 100 });
   });
 });
