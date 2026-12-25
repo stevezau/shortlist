@@ -515,12 +515,7 @@ def health(request: Request) -> dict:
         checks.append(_check("Plex server", lambda: _probe_plex(plex, plex_error, elapsed_ms, address)))
         checks.append(_check("Libraries", lambda: _probe_libraries(plex, plex_error)))
         checks.append(_check("Share tokens", lambda: _probe_tokens(session)))
-        checks.append(
-            _check(
-                "TMDB",
-                lambda: (bool(store.get("tmdb.apikey")), "configured" if store.get("tmdb.apikey") else "not set"),
-            )
-        )
+        checks.append(_check("TMDB", lambda: _probe_tmdb(store)))
         checks.append(_check("AI curator", lambda: _probe_curator(store)))
         checks.append(_check("Database", lambda: _probe_db(session)))
         checks.append(_check("Clocks", _probe_clocks))
@@ -571,9 +566,29 @@ def _probe_tokens(session) -> tuple[bool, str]:
     return good == len(enabled), f"{good} of {len(enabled)} reading"
 
 
+def _probe_tmdb(store: SettingsStore) -> tuple[bool, str]:
+    """Ask TMDB whether the saved key works: a revoked key looks the same as a good one in the settings."""
+    from shortlist.engine.clients.tmdb import TmdbClient
+
+    key = store.get("tmdb.apikey")
+    if not key:
+        return False, "not set"
+    ok = TmdbClient(key, timeout=_PROBE_TIMEOUT_S).ping()
+    return ok, "key works" if ok else "TMDB rejected the key"
+
+
+#: Providers that run on the owner's own server, where an API key is optional.
+_KEYLESS_PROVIDERS = frozenset({"openai_compatible", "ollama"})
+
+
 def _probe_curator(store: SettingsStore) -> tuple[bool, str]:
-    provider = store.get("curator.provider") or "none"
-    return provider != "none", str(provider)
+    """AI is optional, so no provider is healthy. A hosted provider with no saved key cannot be called."""
+    provider = str(store.get("curator.provider") or "none")
+    if provider == "none":
+        return True, "built-in picker, no AI"
+    if provider not in _KEYLESS_PROVIDERS and not store.get("curator.api_key"):
+        return False, f"{provider}: no API key saved"
+    return True, provider
 
 
 def _probe_db(session) -> tuple[bool, str]:

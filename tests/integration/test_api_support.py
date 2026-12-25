@@ -16,6 +16,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+import respx
 
 from shortlist.engine.candidates import GatherStats, gather_candidates
 from shortlist.engine.clients.plex_pms import PlexClient
@@ -3093,3 +3094,75 @@ class TestConfigShapesEveryAddressItLists:
         addresses = {key for key in ENV_SEEDS.values() if key.endswith(".url")}
 
         assert addresses and addresses <= support_api._LOCATION_KEYS
+
+
+def _health(client, name: str) -> dict:
+    return next(c for c in client.get("/api/support/health").json()["checks"] if c["name"] == name)
+
+
+def _save(client, **settings: str) -> None:
+    with client.app.state.sessions() as session:
+        store = SettingsStore(session, client.app.state.secrets)
+        for key, value in settings.items():
+            store.set(key.replace("__", "."), value)
+        session.commit()
+
+
+class TestHealthJudgesAiAndTmdb:
+    def test_running_with_no_ai_is_healthy(self, client):
+        _enable(client)
+
+        cell = _health(client, "AI curator")
+
+        assert (cell["ok"], cell["detail"]) == (True, "built-in picker, no AI")
+
+    def test_a_hosted_provider_with_no_key_is_a_fault(self, client):
+        _save(client, curator__provider="anthropic")
+        _enable(client)
+
+        cell = _health(client, "AI curator")
+
+        assert (cell["ok"], cell["detail"]) == (False, "anthropic: no API key saved")
+
+    @pytest.mark.parametrize(
+        ("provider", "key"), [("anthropic", "sk-test"), ("openai_compatible", ""), ("ollama", "")]
+    )
+    def test_a_usable_provider_is_healthy(self, client, provider, key):
+        _save(client, curator__provider=provider, curator__api_key=key)
+        _enable(client)
+
+        cell = _health(client, "AI curator")
+
+        assert (cell["ok"], cell["detail"]) == (True, provider)
+
+    @respx.mock
+    def test_a_tmdb_key_that_tmdb_rejects_is_a_fault_and_is_not_printed(self, client):
+        respx.get(url__startswith="https://api.themoviedb.org/3/configuration").mock(
+            return_value=httpx.Response(401, json={})
+        )
+        _save(client, tmdb__apikey="deadbeefkey")
+        _enable(client)
+
+        cell = _health(client, "TMDB")
+
+        assert cell["ok"] is False
+        assert "deadbeefkey" not in cell["detail"]
+
+    @respx.mock
+    def test_a_working_tmdb_key_is_healthy(self, client):
+        respx.get(url__startswith="https://api.themoviedb.org/3/configuration").mock(
+            return_value=httpx.Response(200, json={"images": {}})
+        )
+        _save(client, tmdb__apikey="goodkey")
+        _enable(client)
+
+        cell = _health(client, "TMDB")
+
+        assert (cell["ok"], cell["detail"]) == (True, "key works")
+
+    def test_no_tmdb_key_is_a_fault(self, client):
+        _enable(client)
+
+        cell = _health(client, "TMDB")
+
+        assert (cell["ok"], cell["detail"]) == (False, "not set")
