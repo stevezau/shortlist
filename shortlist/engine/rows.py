@@ -31,6 +31,7 @@ from shortlist.engine.clients.http_retry import describe_error, redact
 from shortlist.engine.clients.mdblist import MdbListRateLimitError, MdbListUnavailableError
 from shortlist.engine.clients.plex_pms import UNDATED, is_undated, retry_idempotent
 from shortlist.engine.clients.poster import PosterArtist
+from shortlist.engine.clients.tmdb import release_year
 from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.delivery import (
     RowDeliveryRetry,
@@ -3370,7 +3371,7 @@ def _season_cold_picks(
             ),
             media_type=kind,
             rating=float(item.get("vote_average") or 0.0),
-            year=seasons_mod.release_year(item),
+            year=release_year(item),
             sources=(
                 ["theme", *(["theme_named"] if (kind, int(item["id"])) in theme_named else [])]
                 if theme_name

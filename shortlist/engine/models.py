@@ -8,7 +8,7 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Set
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import unquote
 
 from loguru import logger
@@ -1360,6 +1360,24 @@ class MissingTitle:
         return (self.media_type, self.tmdb_id)
 
 
+#: What a send did with one title. The request claim records anything but the skips it knows as an uncertain
+#: send, so a new value needs a decision there too (``requests._REQUEUED_SKIPS``).
+RequestStatus = Literal[
+    "requested",
+    "would_request",
+    "skipped_present",
+    "skipped_claimed",
+    "skipped_no_tvdb",
+    "skipped_no_target",
+    "skipped_unsupported",
+    "skipped_no_seasons",
+    "skipped_not_sent",
+    "skipped_not_found",
+    "skipped_refused",
+    "error",
+]
+
+
 @dataclass
 class RequestOutcome:
     """What happened when a single missing title was (or would be) requested."""
@@ -1367,9 +1385,7 @@ class RequestOutcome:
     tmdb_id: int
     title: str
     media_type: MediaType
-    # requested | would_request | skipped_present | skipped_no_tvdb | skipped_no_target | skipped_unsupported
-    # | skipped_no_seasons | skipped_not_sent | skipped_not_found | skipped_refused | error
-    status: str
+    status: RequestStatus
     detail: str = ""
     # The arr's own titleSlug (Sonarr/Radarr) for the resolved title, so the inbox can deep-link
     # straight to the series/movie page: Sonarr has no id-based URL, only `/series/<slug>`. None when
@@ -1826,9 +1842,8 @@ class UserRunReport:
     # Exa web searches run for this user (the llm_web external backend). Tracked apart from tokens:
     # Exa bills per search request, not per token, so the two must never be summed together.
     exa_searches: int = 0
-    # Searches served from the shared web-search cache (`WEB_SEARCH_CACHE_TTL_S`) instead of billed. Reported
-    # alongside exa_searches so a fully-cached run reads "1 searched · N from cache", not a bare "1" that looks
-    # like nothing ran.
+    # Searches served from the shared web-search cache instead of billed. Reported alongside exa_searches
+    # so a fully-cached run reads "1 searched · N from cache", not a bare "1" that looks like nothing ran.
     exa_cache_hits: int = 0
     # The candidate sources that failed for this person tonight, including an AI that did not answer.
     failed_sources: set[str] = field(default_factory=set)

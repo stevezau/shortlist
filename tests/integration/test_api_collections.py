@@ -1147,7 +1147,7 @@ class TestNoTwoRowsShareATitle:
         assert clash.status_code == 422
         detail = clash.json()["detail"]
         assert "'Shared'" in detail, detail
-        assert "nothing watched yet" in detail, detail
+        assert "Name for new people" in detail, detail
 
     def test_a_fallback_name_cannot_itself_need_a_seed(self, client: TestClient):
         """The nastiest shape this feature could take: the operator does what the alert asks, the
@@ -1718,6 +1718,11 @@ class TestBlockedSeedsApi:
         assert [e["title"] for e in both["blocked_seeds"]] == ["The Film", "The Series"]
         assert [e["title"] for e in left["blocked_seeds"]] == ["The Series"]
         assert client.delete(f"{url}/5").json()["blocked_seeds"] == []
+
+    def test_an_unknown_media_type_is_refused(self, client: TestClient):
+        uid = self._uid(client)
+        r = client.post(f"/api/users/{uid}/blocked-seeds", json={"tmdb_id": 5, "media_type": "tv"})
+        assert r.status_code == 422
 
     def test_unknown_user_404s_rather_than_writing_nothing_silently(self, client: TestClient):
         assert client.post("/api/users/9999/blocked-seeds", json={"tmdb_id": 1}).status_code == 404

@@ -1101,7 +1101,7 @@ def reject_duplicate_name(
         session, clash, secrets, catalogue=load_catalogue(session)
     ):
         culprit = fallback_name
-        where = "\u201cName for people with nothing watched yet\u201d"
+        where = "\u201cName for new people\u201d"
     raise HTTPException(
         status_code=422,
         detail=f"{culprit!r} is already the title of {whose}, which can build in the same library. "
