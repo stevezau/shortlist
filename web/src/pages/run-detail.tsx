@@ -409,7 +409,7 @@ function RunDetailView({ runId }: { runId: number }) {
                 stays on both: the rows and the log are two views of the detail, not of the result.
                 Stats are only final once a run ends; while it is live the progress above says why
                 it is taking the time it is. */}
-            {run.finished_at && <RunStatTiles run={run} />}
+            {run.finished_at && <RunStatTiles run={run} displayName={displayName} />}
             {run.finished_at && <RunPrivacyCallout run={run} displayName={displayName} />}
             {run.finished_at && (
               <RunSlowPlexCallout found={run.stats.slow_smart_collections} />
