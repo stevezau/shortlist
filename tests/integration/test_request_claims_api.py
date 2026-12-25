@@ -1,4 +1,3 @@
-# ruff: noqa: F811
 """Real owner routes and server acquisition guards share the same durable claims."""
 
 from types import SimpleNamespace
@@ -10,7 +9,8 @@ from shortlist.engine.models import MediaType, MissingTitle, RequestConfig
 from shortlist.server.assistant.operation_models import AssistantRequestDispatch
 from shortlist.server.db.models import RequestCandidate
 from shortlist.server.services.request_actions import AutomaticRequestGuard, acquisition_review_token
-from tests.integration.test_requests_api import _RADARR, FakeArr, _fake_requests_ctx, client  # noqa: F401
+from tests.integration.requests_support import _RADARR, FakeArr, _fake_requests_ctx
+from tests.integration.requests_support import client as client
 
 pytestmark = pytest.mark.integration
 
