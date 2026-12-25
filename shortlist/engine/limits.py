@@ -14,8 +14,10 @@ from dataclasses import dataclass, field
 
 from loguru import logger
 
+from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.models import Candidate, MediaType, RowLimits
+from shortlist.engine.threads import map_in_context
 
 __all__ = [
     "LimitResult",
@@ -72,6 +74,11 @@ class LookupGuard:
         self.error: Exception | None = None  # the latest failure
 
     @property
+    def reason(self) -> str:
+        """The latest failure as ``Type: message``, safe to log."""
+        return redact(f"{type(self.error).__name__}: {self.error}")
+
+    @property
     def open(self) -> bool:
         return self._streak >= _MAX_CONSECUTIVE_FAILURES
 
@@ -89,7 +96,7 @@ class LookupGuard:
                 self.failures += 1
                 self.failed.append(label)
                 self.error = e
-            logger.debug("lookup failed for {} ({})", label, type(e).__name__)
+            logger.debug("lookup failed for {} ({})", label, self.reason)
             return None
         with self._lock:
             self._streak = 0
@@ -107,6 +114,24 @@ class _DetailsFetcher(LookupGuard):
     def get(self, c: Candidate) -> dict | None:
         got = self.call(f"{c.media_type} {c.tmdb_id}", lambda: self._tmdb.details(c.tmdb_id, c.media_type))
         return got[0] if got else None
+
+    def warn_failures(self, unknown: int) -> None:
+        """One warning for every details lookup that failed, after which ``unknown`` titles were kept."""
+        if not self.failures:
+            return
+        logger.warning(
+            "limits: {} TMDB details lookups failed{}; {} titles kept as unknown (last failure: {})",
+            self.failures,
+            f", then stopped asking after {_MAX_CONSECUTIVE_FAILURES} in a row" if self.open else "",
+            unknown,
+            self.reason,
+        )
+
+
+def _too_long(details: dict | None, media_type: str, max_runtime: int) -> bool | None:
+    """Whether a title runs over ``max_runtime`` minutes, or None when its length is unknown."""
+    minutes = runtime_minutes(details, media_type) if details is not None else None
+    return None if minutes is None else minutes > max_runtime
 
 
 def apply_limits(candidates: list[Candidate], limits: RowLimits, tmdb: TmdbClient) -> LimitResult:
@@ -142,10 +167,10 @@ def apply_limits(candidates: list[Candidate], limits: RowLimits, tmdb: TmdbClien
         if not dropped and limits.max_runtime is not None:
             if not fetched:
                 details = fetcher.get(c)
-            minutes = runtime_minutes(details, c.media_type) if details is not None else None
-            if minutes is None:
+            too_long = _too_long(details, c.media_type, limits.max_runtime)
+            if too_long is None:
                 unknown = True
-            elif minutes > limits.max_runtime:
+            elif too_long:
                 dropped = True
         if dropped:
             result.dropped += 1
@@ -153,13 +178,7 @@ def apply_limits(candidates: list[Candidate], limits: RowLimits, tmdb: TmdbClien
             continue
         result.unknown += unknown
         result.kept.append(c)
-    if fetcher.failures:
-        logger.warning(
-            "limits: {} TMDB details lookups failed{}; {} titles kept as unknown",
-            fetcher.failures,
-            f", then stopped asking after {_MAX_CONSECUTIVE_FAILURES} in a row" if fetcher.open else "",
-            result.unknown,
-        )
+    fetcher.warn_failures(result.unknown)
     return result
 
 
@@ -174,23 +193,17 @@ def apply_runtime_limit(
     """
     fetcher = _DetailsFetcher(tmdb)
     with ThreadPoolExecutor(max_workers=max(1, workers), thread_name_prefix="runtime-check") as pool:
-        fetched = list(pool.map(fetcher.get, candidates))
+        fetched = map_in_context(pool, fetcher.get, candidates)
     result = LimitResult(kept=[])
     for c, details in zip(candidates, fetched, strict=True):
-        minutes = runtime_minutes(details, c.media_type) if details is not None else None
-        if minutes is not None and minutes > max_runtime:
+        too_long = _too_long(details, c.media_type, max_runtime)
+        if too_long:
             result.dropped += 1
             result.dropped_candidates.append(c)
             continue
-        result.unknown += minutes is None
+        result.unknown += too_long is None
         result.kept.append(c)
-    if fetcher.failures:
-        logger.warning(
-            "limits: {} TMDB details lookups failed{}; {} titles kept as unknown",
-            fetcher.failures,
-            f", then stopped asking after {_MAX_CONSECUTIVE_FAILURES} in a row" if fetcher.open else "",
-            result.unknown,
-        )
+    fetcher.warn_failures(result.unknown)
     return result
 
 
@@ -203,7 +216,7 @@ def passes_year_and_rating(c: Candidate, limits: RowLimits) -> bool:
     """
     if _outside_year(c, limits):
         return False
-    if limits.rating_limited and limits.min_rating is not None and c.vote_count != 0 and c.rating is not None:
+    if limits.rating_limited and limits.min_rating is not None and c.vote_count != 0:
         return c.rating >= limits.min_rating
     return True
 
