@@ -450,7 +450,7 @@ class TestAnAiRowNeverRequests:
 
         pipeline_mod.run(ctx, _people())
 
-        wanted = {row.slug: {tmdb_id for _media, tmdb_id in row.demand} for row in captured["demand"]}
+        wanted = {row.slug: {tmdb_id for tmdb_id, _media in row.demand} for row in captured["demand"]}
         assert wanted == {"plain": {77}}
 
 
@@ -704,7 +704,7 @@ class TestOverTimeControls:
         person = [make_profile("sarah", account_id=100)]
         big_ctx.config.rows = [theme_row(size=5)]
         baseline = _ids(pipeline_mod.run(big_ctx, person), "sarah")
-        history = FakeHistory({(MediaType.MOVIE, t) for t in baseline[:2]})
+        history = FakeHistory({(t, MediaType.MOVIE) for t in baseline[:2]})
         big_ctx.pick_history = history
         big_ctx.config.rows = [theme_row(size=5, over_time=OverTime(repeat_cooldown_days=14))]
         ids = _ids(pipeline_mod.run(big_ctx, person), "sarah")
@@ -761,7 +761,7 @@ class TestOverTimeControls:
         assert not set(first) & set(second)
 
     def test_exclusions_skipped_event_field_is_set(self, ctx):
-        ctx.pick_history = FakeHistory({(MediaType.MOVIE, t) for t in (20, 30, 31)})
+        ctx.pick_history = FakeHistory({(t, MediaType.MOVIE) for t in (20, 30, 31)})
         ctx.config.rows = [theme_row(over_time=OverTime(repeat_cooldown_days=30))]
         report = pipeline_mod.run(ctx, _people())
 

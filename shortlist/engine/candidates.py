@@ -1732,7 +1732,7 @@ def filter_candidates(
             if dropped is not None:
                 dropped.append((c, "not_in_your_libraries"))
             continue
-        if (c.tmdb_id, c.media_type) in watched_tmdb_ids:
+        if c.key in watched_tmdb_ids:
             if dropped is not None:
                 dropped.append((c, "already_watched"))
             continue

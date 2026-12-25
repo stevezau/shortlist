@@ -25,7 +25,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from shortlist.engine.breaker import Breaker
-from shortlist.engine.models import MediaType, UserProfile
+from shortlist.engine.models import MediaType, TitleKey, UserProfile
 from shortlist.engine.web_guidance import AiInstructions
 from shortlist.server.db.models import (
     Collection,
@@ -939,7 +939,7 @@ def _merge_new_picks(session, secrets, collection: Collection, theme: Theme, dra
             "media": p.media.value,
             "origin": "ai",
             "reason": p.reason,
-            "title": draft.titles.get((p.media, p.tmdb_id), ""),
+            "title": draft.titles.get(TitleKey(p.tmdb_id, p.media), ""),
             "year": None,
         }
         for p in draft.spec.picks

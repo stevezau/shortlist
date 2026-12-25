@@ -406,17 +406,17 @@ def _apply_watched_cap(
     kept: list[Pick] = []
     watched_kept = 0
     for pick in picks:
-        if (pick.tmdb_id, pick.media_type) in watched:
+        if pick.key in watched:
             if watched_kept >= max_watched:
                 continue  # over the cap — drop, backfill below
             watched_kept += 1
         kept.append(pick)
     if len(kept) < k:
-        fresh = [c for c in candidates if (c.tmdb_id, c.media_type) not in watched]
+        fresh = [c for c in candidates if c.key not in watched]
         room = max_watched - watched_kept
-        spare_watched = [c for c in candidates if (c.tmdb_id, c.media_type) in watched][: max(0, room)]
+        spare_watched = [c for c in candidates if c.key in watched][: max(0, room)]
         kept = _pad_picks(kept, [*fresh, *spare_watched], k)
-    kept.sort(key=lambda p: (p.tmdb_id, p.media_type) in watched)  # stable: ranking order within each half
+    kept.sort(key=lambda p: p.key in watched)  # stable: ranking order within each half
     return [replace(p, rank=i + 1) for i, p in enumerate(kept)]
 
 
@@ -441,13 +441,13 @@ def _prefer_watched(
     delivered 1). Off only on a carry-forward night, where evicting a title nobody asked to change
     would re-write the row to Plex on a night it is meant to stay put.
     """
-    seen = [p for p in picks if (p.tmdb_id, p.media_type) in watched]
-    fresh = [p for p in picks if (p.tmdb_id, p.media_type) not in watched]
+    seen = [p for p in picks if p.key in watched]
+    fresh = [p for p in picks if p.key not in watched]
     if reselect and len(seen) < k:
-        chosen = {(p.tmdb_id, p.media_type) for p in picks}
+        chosen = {p.key for p in picks}
         seen = _pad_picks(
             seen,
-            [c for c in candidates if (c.tmdb_id, c.media_type) in watched and (c.tmdb_id, c.media_type) not in chosen],
+            [c for c in candidates if c.key in watched and c.key not in chosen],
             k,
         )
     kept = [*seen, *fresh][:k]
@@ -457,18 +457,12 @@ def _prefer_watched(
         # does NOT prefer the watched ones: rewatches tend to share a seed while fresh titles spread
         # across many, and the interleave then fills most slots with fresh titles. Exhausting the
         # watched spares in their own call is the only way the preference survives.
-        chosen = {(p.tmdb_id, p.media_type) for p in kept}
-        spare_watched = [
-            c for c in candidates if (c.tmdb_id, c.media_type) in watched and (c.tmdb_id, c.media_type) not in chosen
-        ]
+        chosen = {p.key for p in kept}
+        spare_watched = [c for c in candidates if c.key in watched and c.key not in chosen]
         kept = _pad_picks(kept, spare_watched, k)
         if len(kept) < k:
-            chosen = {(p.tmdb_id, p.media_type) for p in kept}
-            spare_fresh = [
-                c
-                for c in candidates
-                if (c.tmdb_id, c.media_type) not in watched and (c.tmdb_id, c.media_type) not in chosen
-            ]
+            chosen = {p.key for p in kept}
+            spare_fresh = [c for c in candidates if c.key not in watched and c.key not in chosen]
             kept = _pad_picks(kept, spare_fresh, k)
     return [replace(p, rank=i + 1) for i, p in enumerate(kept)]
 
@@ -655,7 +649,7 @@ def _rewatch_candidates(
     if unjudged:
         out.extend(limits_mod.apply_limits(unjudged, limits, policy.ctx.tmdb).kept)
     if limited:
-        reasons = {(c.tmdb_id, c.media_type): reasons[(c.tmdb_id, c.media_type)] for c in out}
+        reasons = {c.key: reasons[c.key] for c in out}
     return out, reasons
 
 
@@ -794,9 +788,9 @@ def _reusable_prior(
     for p in prior:
         if p.media_type is not kind or p.tmdb_id not in sec_idx:
             continue
-        if pct <= 0 and not keep_watched and (p.tmdb_id, p.media_type) in watched:
+        if pct <= 0 and not keep_watched and p.key in watched:
             continue
-        if (p.tmdb_id, p.media_type) in started or (p.tmdb_id, p.media_type) in recently_finished:
+        if p.key in started or p.key in recently_finished:
             continue
         if season is not None and not season.contains(p.tmdb_id, p.media_type):
             continue
@@ -922,7 +916,7 @@ def _rated_by_source(picks: list[Pick], ctx: EngineContext) -> dict[tuple[int, M
                 "MDBList lookup failed for {} ({}); ordering this row by TMDB score", pick.title, redact(str(e))
             )
             return None
-        overrides[(pick.tmdb_id, pick.media_type)] = found[0] if found else 0.0
+        overrides[pick.key] = found[0] if found else 0.0
     return overrides
 
 
@@ -937,7 +931,7 @@ def _apply_order(
     user_slug: str,
     run_day: int,
     ratings: dict[tuple[int, MediaType], float] | None = None,
-    new_keys: set[tuple[int, MediaType]] | None = None,
+    new_keys: set[TitleKey] | None = None,
 ) -> list[Pick]:
     """Order a row's picks for delivery. ``best`` (the default) leaves the ranking alone.
 
@@ -976,7 +970,7 @@ def _apply_order(
         # `_rated_by_source`).
         def score(pick: Pick) -> float:
             if ratings is not None:
-                return ratings.get((pick.tmdb_id, pick.media_type), 0.0)
+                return ratings.get(pick.key, 0.0)
             return pick.rating or 0.0
 
         return sorted(picks, key=lambda p: -score(p))
@@ -987,7 +981,7 @@ def _apply_order(
     if order == "new_first":
         # Stable, so both groups keep the ranking's relative order inside themselves.
         arrived = new_keys or set()
-        return sorted(picks, key=lambda p: 0 if (p.tmdb_id, p.media_type) in arrived else 1)
+        return sorted(picks, key=lambda p: 0 if p.key in arrived else 1)
     if order == "rotate":
         if not picks:
             return picks
@@ -1139,8 +1133,8 @@ def _rank_against_pool(picks: list[Pick], sub: list[Candidate]) -> list[Pick]:
     pure score and a heavily-watched title's look-alikes dominate it. The caller therefore chooses
     its `k` first and hands only those here — see the refresh branch in `_warm_section_picks`.
     """
-    order = {(c.tmdb_id, c.media_type): i for i, c in enumerate(sub)}
-    return sorted(picks, key=lambda p: order.get((p.tmdb_id, p.media_type), len(order)))
+    order = {c.key: i for i, c in enumerate(sub)}
+    return sorted(picks, key=lambda p: order.get(p.key, len(order)))
 
 
 def _reseed_survivors(kept: list[Pick], sub: list[Candidate], seeds: list[Seed]) -> list[Pick]:
@@ -1157,13 +1151,13 @@ def _reseed_survivors(kept: list[Pick], sub: list[Candidate], seeds: list[Seed])
     carry. `reason` is left alone: it says how the pick was found, which is still true.
     """
     live = {(s.tmdb_id, s.media_type) for s in seeds}
-    tonight = {(c.tmdb_id, c.media_type): c.naming_seed for c in sub}
+    tonight = {c.key: c.naming_seed for c in sub}
     out: list[Pick] = []
     for p in kept:
         if p.seed_tmdb_id is None or (p.seed_tmdb_id, p.media_type) in live:
             out.append(p)
             continue
-        seed = tonight.get((p.tmdb_id, p.media_type))
+        seed = tonight.get(p.key)
         out.append(replace(p, seed_tmdb_id=seed.tmdb_id if seed else None, seed_title=seed.title if seed else None))
     return out
 
@@ -1217,16 +1211,14 @@ def _stamp_disposition(
     A gather is filed in the trace once. A later ranking of the same gather (other limits, another
     release-date weight, a library's share of it) is stamped on a copy and folded in by ``_fold_fates``.
     """
-    ranked_ids = {(c.tmdb_id, c.media_type) for c in ranked}
-    in_library_ids = {(c.tmdb_id, c.media_type) for c in in_library}
+    ranked_ids = {c.key for c in ranked}
+    in_library_ids = {c.key for c in in_library}
     # Every candidate we know anything about, dropped ones included — a title filtered out still has
     # a year worth showing next to the reason it went.
-    known: dict[tuple[int, MediaType], Candidate] = {
-        (c.tmdb_id, c.media_type): c for c in [*(cand for cand, _ in dropped), *in_library]
-    }
+    known: dict[tuple[int, MediaType], Candidate] = {c.key: c for c in [*(cand for cand, _ in dropped), *in_library]}
     drop_reason: dict[tuple[int, MediaType], str] = {}
     for cand, reason in dropped:
-        drop_reason.setdefault((cand.tmdb_id, cand.media_type), reason)
+        drop_reason.setdefault(cand.key, reason)
 
     def fate_of(tmdb_id: int, media: MediaType) -> str:
         key = (tmdb_id, media)
@@ -1856,7 +1848,7 @@ def _record_history_trace(
     run_moment = as_utc(run_at)
 
     def days_ago(seed: Seed) -> int | None:
-        last = as_utc(last_watched.get((seed.media_type, seed.tmdb_id)))
+        last = as_utc(last_watched.get(TitleKey(seed.tmdb_id, seed.media_type)))
         if run_moment is None or last is None or is_undated(last):
             return None
         return max(0, (run_moment - last).days)
@@ -1892,8 +1884,8 @@ def _kept_and_fresh(
     kept = prior_valid[:keep_n]
     if _names_a_seed(spec, user, policy.cfg):
         kept = _reseed_survivors(kept, sub, policy.seeds_for(spec))
-    fresh_pool = [c for c in sub if (c.tmdb_id, c.media_type) not in prior_ids]
-    fresh_pool = _without_excluded(policy, spec, fresh_pool, spare={(p.media_type, p.tmdb_id) for p in kept})
+    fresh_pool = [c for c in sub if c.key not in prior_ids]
+    fresh_pool = _without_excluded(policy, spec, fresh_pool, spare={p.key for p in kept})
     return kept, fresh_pool
 
 
@@ -2139,7 +2131,7 @@ def _holds_any(ctx: EngineContext, section, titles: frozenset[TitleKey]) -> bool
     if not index:
         return True
     kind = section_kind(section)
-    return any(media == kind and tmdb_id in index for media, tmdb_id in titles)
+    return any(media == kind and tmdb_id in index for tmdb_id, media in titles)
 
 
 def _leave_uncovered_libraries(
@@ -3037,7 +3029,11 @@ def _row_log_name(spec: RowSpec) -> str:
 
 def _named_titles(spec: RowSpec) -> frozenset[TitleKey]:
     """The titles an AI row's theme names (the AI's or the owner's picks): they lead the row. Empty otherwise."""
-    return frozenset((pick.media, pick.tmdb_id) for pick in spec.theme.picks) if spec.theme is not None else frozenset()
+    return (
+        frozenset(TitleKey(pick.tmdb_id, pick.media) for pick in spec.theme.picks)
+        if spec.theme is not None
+        else frozenset()
+    )
 
 
 def _theme_reason_args(ctx: EngineContext, spec: RowSpec) -> dict:
@@ -3146,8 +3142,8 @@ def _warm_start(
         raise NothingToBuildFrom("; ".join(sorted(policy.pool_failures.values())))
     # Counts are the distinct union across pools (a title in two rows' pools is one candidate).
     pools = policy.pool_cache.values()
-    report.counts.candidates = len({(c.tmdb_id, c.media_type) for p in pools for c in p[0]})
-    report.counts.in_library = len({(c.tmdb_id, c.media_type) for p in pools for c in p[1]})
+    report.counts.candidates = len({c.key for p in pools for c in p[0]})
+    report.counts.in_library = len({c.key for p in pools for c in p[1]})
     if demand is not None:
         _record_demand(policy, demand)
     report.status = "ok"
@@ -3249,7 +3245,7 @@ def _record_demand(policy: RowPolicy, demand: requests_mod.RowDemand) -> None:
             # runtime needs a TMDB lookup per title, and a missing title is not worth one.
             missing = [c for c in missing if limits_mod.passes_year_and_rating(c, limits)]
         for c in missing:
-            key = (c.tmdb_id, c.media_type)
+            key = c.key
             row_seen.setdefault(key, c)
             tags = row_tags.setdefault(key, set())
             # The user wanted it, whatever the row's media — so their tag is not media-gated the way
@@ -3320,8 +3316,8 @@ def _within_limits(policy: RowPolicy, spec: RowSpec, picks: list[Pick]) -> list[
         )
         for p in picks
     ]
-    kept = {(c.tmdb_id, c.media_type) for c in limits_mod.apply_limits(candidates, limits, policy.ctx.tmdb).kept}
-    return [p for p in picks if (p.tmdb_id, p.media_type) in kept]
+    kept = {c.key for c in limits_mod.apply_limits(candidates, limits, policy.ctx.tmdb).kept}
+    return [p for p in picks if p.key in kept]
 
 
 def _season_cold_picks(
@@ -3339,7 +3335,7 @@ def _season_cold_picks(
     held = [item for item in season.in_library.get(kind, []) if int(item["id"]) in sec_idx]
     held.sort(
         key=lambda item: (
-            (kind, int(item["id"])) not in theme_named,
+            (int(item["id"]), kind) not in theme_named,
             -float(item.get("vote_average") or 0.0),
             item.get("title") or item.get("name") or "",
         )
@@ -3355,8 +3351,8 @@ def _season_cold_picks(
                 picker.theme_reason(
                     None,
                     theme_name,
-                    (theme_reasons or {}).get((kind, int(item["id"]))),
-                    named=(kind, int(item["id"])) in theme_named,
+                    (theme_reasons or {}).get(TitleKey(int(item["id"]), kind)),
+                    named=(int(item["id"]), kind) in theme_named,
                 )
                 if theme_name
                 else "Well rated for the season"
@@ -3365,7 +3361,7 @@ def _season_cold_picks(
             rating=float(item.get("vote_average") or 0.0),
             year=seasons_mod.release_year(item),
             sources=(
-                ["theme", *(["theme_named"] if (kind, int(item["id"])) in theme_named else [])]
+                ["theme", *(["theme_named"] if (int(item["id"]), kind) in theme_named else [])]
                 if theme_name
                 else ["season"]
             ),
@@ -3541,7 +3537,7 @@ def _cold_section_picks(
                 rating_key=c.rating_key or 0,
                 title=c.title,
                 rank=0,
-                reason=reasons[(c.tmdb_id, c.media_type)],
+                reason=reasons[c.key],
                 media_type=c.media_type,
                 sources=["history"],
                 year=c.year,
@@ -3554,7 +3550,7 @@ def _cold_section_picks(
         if led_seen is not None:
             led = [p for p in led if p.rating_key in led_seen]
         seen = policy.zero_pct_exclusions()
-        cands = [*led, *(p for p in cands if (p.tmdb_id, p.media_type) not in seen)][:k]
+        cands = [*led, *(p for p in cands if p.key not in seen)][:k]
         rewatches = len(history)
     ranked_cold = [replace(p, rank=i + 1) for i, p in enumerate(cands)]
     # Ordered like any other row: a cold-start user who set their row to Shuffled expects it
@@ -3628,9 +3624,7 @@ def _warm_section_picks(
     if theme_reasons:
         # The theme's named titles lead the pool, so every ordering below agrees with the picker's choice.
         named = theme_reasons["theme_named"]
-        sub = [c for c in sub if (c.media_type, c.tmdb_id) in named] + [
-            c for c in sub if (c.media_type, c.tmdb_id) not in named
-        ]
+        sub = [c for c in sub if c.key in named] + [c for c in sub if c.key not in named]
     # The watch this library's row is built from, for a row NAMED after one: its title falls back to
     # it when no pick carries a seed of its own, which is every pick discover and web search make.
     lead = (
@@ -3654,8 +3648,8 @@ def _warm_section_picks(
             season=policy.season_titles(spec),
             limits=spec.limits(),
         )
-        history_keys = {(c.tmdb_id, c.media_type) for c in history}
-        sub = [*history, *(c for c in sub if (c.tmdb_id, c.media_type) not in history_keys)]
+        history_keys = {c.key for c in history}
+        sub = [*history, *(c for c in sub if c.key not in history_keys)]
     # Once, before anything picks from the pool, so a build, a refresh and a top-up all refuse the same titles.
     named_titles = _named_titles(spec)
     too_loose = [c for c in sub if _too_loose(c, named_titles)]
@@ -3726,7 +3720,7 @@ def _warm_section_picks(
         recipe = was or recipe
     # Hoisted out of the refresh branch because the `new_first` order needs it on every path: a
     # pick is "new" if this row was not already carrying it, whichever branch produced it.
-    prior_ids = {(p.tmdb_id, p.media_type) for p in prior_valid}
+    prior_ids = {p.key for p in prior_valid}
 
     # Decided here, before the clearing below rewrites `prior_valid` — after it, a settings
     # change is indistinguishable from a first build.
@@ -3797,7 +3791,7 @@ def _warm_section_picks(
             keep_n = min(len(prior_valid), k - len(fresh_pool))
             kept, fresh_pool = _kept_and_fresh(policy, spec, user, prior_valid, prior_ids, sub, keep_n)
         new_picks = picker.build_picks(fresh_pool, k, **theme_reasons)
-        newcomers = [p for p in new_picks if (p.tmdb_id, p.media_type) not in prior_ids]
+        newcomers = [p for p in new_picks if p.key not in prior_ids]
         # Take only what there is ROOM for, before ordering. Handing the whole merged list to
         # `_rank_against_pool` and truncating there let pool order — pure score — decide who
         # stayed, which is the ordering `diversify_by_seed` exists to defeat: `new_picks` comes
@@ -3842,7 +3836,7 @@ def _warm_section_picks(
         # and deliver whatever order the ranking happened to produce. Spares on a refresh night
         # are the titles NOT in last run's row, so a rotated-out rewatch can't bounce straight back.
         sec_picks = _prefer_watched(sec_picks, spares, policy.watched_titles, k, reselect=reselect)
-        sec_picks = [replace(p, reason=rewatch_reasons.get((p.tmdb_id, p.media_type), p.reason)) for p in sec_picks]
+        sec_picks = [replace(p, reason=rewatch_reasons.get(p.key, p.reason)) for p in sec_picks]
     elif pct > 0:
         # Let at most `pct` of this library's row be already-finished titles; backfill the
         # rest from its fresh candidates. (At pct == 0 the pool already dropped finished ones.)
@@ -3886,11 +3880,11 @@ def _warm_section_picks(
     # Only a row actually sorting on rating pays for the lookups, and only for its own k picks. A row Plex
     # sorts is ordered by Plex's own rating, so nothing here is looked up for it.
     ratings = _ratings_for_row(ranked, spec, ctx)
-    ctx.built_this_run.setdefault((user.slug, spec.slug), set()).update((p.media_type, p.tmdb_id) for p in ranked)
+    ctx.built_this_run.setdefault((user.slug, spec.slug), set()).update(p.key for p in ranked)
     # Derived from the FINAL list rather than from the refresh branch's `new_picks`, because the
     # watched cap and the rewatch reordering above can both backfill titles from `sub` that the
     # branch never saw — those are new to the row too, and `new_first` has to lead with them.
-    new_keys = {(p.tmdb_id, p.media_type) for p in ranked if (p.tmdb_id, p.media_type) not in prior_ids}
+    new_keys = {p.key for p in ranked if p.key not in prior_ids}
     # What happened to this row tonight, and the settings that decided it. Without this the run
     # page can say what a row HOLDS but never why it holds it — and the commonest question ("I
     # changed a setting, why did nothing move?") is answered by a line that was not recorded
@@ -3944,7 +3938,7 @@ def _warm_section_picks(
         ordered = [
             replace(
                 p,
-                order_rating=ratings.get((p.tmdb_id, p.media_type), 0.0),
+                order_rating=ratings.get(p.key, 0.0),
                 order_rating_source=ctx.config.rating_source,
             )
             for p in ordered
@@ -4466,7 +4460,7 @@ def _pooled_section_picks(
         if pools is None:
             return None  # every source this row uses is down; its siblings still deliver
         gathered, _, pool_for_row = pools
-        taste = {(c.tmdb_id, c.media_type) for c in gathered} if spec.rewatch else set()
+        taste = {c.key for c in gathered} if spec.rewatch else set()
         row_label = _row_log_name(spec)
         emit(ctx, user.slug, "curating", {"candidates": len(pool_for_row), "row": row_label})
     return _build_section_picks(policy, spec, targets, k, cold=cold, pool_for_row=pool_for_row, taste=taste)
@@ -4909,7 +4903,7 @@ def _too_loose(candidate: Candidate, named: frozenset[TitleKey]) -> bool:
     return (
         candidate.affinity < MIN_FILLER_AFFINITY
         and candidate.sources <= _MEASURED_SOURCES
-        and (candidate.media_type, candidate.tmdb_id) not in named
+        and candidate.key not in named
     )
 
 
@@ -4946,8 +4940,8 @@ def _log_row_provenance(
         # The row is deliberately short: the floor kept the tail out. Say so, or it reads as a bug — a short
         # row is the floor working, not the pipeline failing. A title carried from an earlier night can be
         # below the floor and still in the row, so it is not named as rejected.
-        delivered = {(p.tmdb_id, p.media_type) for p in picks}
-        rejected = [c for c in too_loose if (c.tmdb_id, c.media_type) not in delivered]
+        delivered = {p.key for p in picks}
+        rejected = [c for c in too_loose if c.key not in delivered]
         logger.info(
             "{}: row is {} short of {} — {} candidate(s) were too loosely related to deliver{}",
             label,
@@ -4968,9 +4962,9 @@ def _pad_picks(
     theme_named: frozenset[TitleKey] = frozenset(),
 ) -> list[Pick]:
     """Top up a short row from the ranked pool (never invents titles)."""
-    have = {(p.tmdb_id, p.media_type) for p in picks}  # movie 1399 and TV 1399 are different titles
+    have = {p.key for p in picks}  # movie 1399 and TV 1399 are different titles
     fillers = picker.build_picks(
-        [c for c in ranked if (c.tmdb_id, c.media_type) not in have],
+        [c for c in ranked if c.key not in have],
         k - len(picks),
         theme_name=theme_name,
         theme_reasons=theme_reasons,

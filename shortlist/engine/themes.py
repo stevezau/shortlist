@@ -14,7 +14,7 @@ from loguru import logger
 
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.limits import apply_limits, apply_runtime_limit
-from shortlist.engine.models import Candidate, MediaType, RowLimits
+from shortlist.engine.models import Candidate, MediaType, RowLimits, TitleKey
 from shortlist.engine.seasons import (
     CollectionReader,
     CollectionRef,
@@ -103,10 +103,10 @@ class ThemeTitles:
     """A theme's titles for one run, with the reason the AI gave for each pick that carries one."""
 
     titles: SeasonTitles
-    reasons: dict[tuple[MediaType, int], str]
+    reasons: dict[TitleKey, str]
     #: The theme's OWN titles that the libraries hold and its rules allow: its picks of any origin and its
     #: collections' members, as opposed to the tag and genre matches that fill out a row.
-    own: frozenset[tuple[MediaType, int]] = frozenset()
+    own: frozenset[TitleKey] = frozenset()
     #: False when a collection the theme names was not readable tonight, so ``own`` is missing its members and
     #: cannot say which library holds none of them.
     own_complete: bool = True
@@ -224,7 +224,7 @@ def load_theme(
     candidates = [_candidate(media_type, item) for (_id, media_type), item in items.items()]
     if spec.min_votes is not None:
         # Picks are the owner's or the AI's deliberate choice, so a vote floor never drops one (as in seasons).
-        candidates = [c for c in candidates if c.vote_count >= spec.min_votes or (c.tmdb_id, c.media_type) in picked]
+        candidates = [c for c in candidates if c.vote_count >= spec.min_votes or c.key in picked]
     held = len(items)
     logger.debug("theme {}: applying rules to {} titles on the server", spec.slug, len(candidates))
     cheap = apply_limits(candidates, replace(spec.rules, max_runtime=None), tmdb)
@@ -234,13 +234,13 @@ def load_theme(
         runtime_total = runtime_checked = len(survivors)
         to_check = survivors
         if max_details is not None and len(survivors) > max_details:
-            by_priority = sorted(survivors, key=lambda c: ((c.tmdb_id, c.media_type) not in picked, -c.vote_count))
+            by_priority = sorted(survivors, key=lambda c: (c.key not in picked, -c.vote_count))
             to_check = by_priority[: max(0, max_details)]
             runtime_checked = len(to_check)
         checked = apply_runtime_limit(to_check, spec.rules.max_runtime, tmdb)
-        too_long = {(c.tmdb_id, c.media_type) for c in checked.dropped_candidates}
-        survivors = [c for c in survivors if (c.tmdb_id, c.media_type) not in too_long]
-    allowed = {(c.tmdb_id, c.media_type) for c in survivors}
+        too_long = {c.key for c in checked.dropped_candidates}
+        survivors = [c for c in survivors if c.key not in too_long]
+    allowed = {c.key for c in survivors}
 
     ids: dict[MediaType, set[int]] = {MediaType.MOVIE: set(), MediaType.SHOW: set()}
     in_library: dict[MediaType, list[dict]] = {MediaType.MOVIE: [], MediaType.SHOW: []}
@@ -251,14 +251,16 @@ def load_theme(
         in_library[media_type].append(item)
 
     reasons = {
-        (pick.media, pick.tmdb_id): pick.reason
+        TitleKey(pick.tmdb_id, pick.media): pick.reason
         for pick in spec.picks
         if pick.reason and pick.tmdb_id in ids[pick.media]
     }
     named = set(season.picks) | {
         (title.tmdb_id, title.media_type) for _ref, found in reads.collections for title in found or ()
     }
-    own = frozenset((media_type, tmdb_id) for tmdb_id, media_type in named if tmdb_id in ids.get(media_type, ()))
+    own = frozenset(
+        TitleKey(tmdb_id, media_type) for tmdb_id, media_type in named if tmdb_id in ids.get(media_type, ())
+    )
     titles = SeasonTitles(
         ids={media_type: frozenset(found) for media_type, found in ids.items()},
         in_library=in_library,

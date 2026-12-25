@@ -25,7 +25,7 @@ from loguru import logger
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.seerr import SeerrClient, int_or_none
 from shortlist.engine.ledger_rows import is_watched, ledger_picks, record_selection, section_lookup
-from shortlist.engine.models import MediaType, Pick, RowSpec, SeerrTarget, UserProfile
+from shortlist.engine.models import MediaType, Pick, RowSpec, SeerrTarget, TitleKey, UserProfile
 from shortlist.engine.requests_row import SEERR_MEDIA_TYPE, seerr_identity, verify_chosen
 
 if TYPE_CHECKING:
@@ -161,15 +161,15 @@ def distrust_an_all_empty_read(ledger: WatchlistLedger, holders: set[int]) -> bo
 
 def _read_viewer(client: SeerrClient, seerr_user_ids: list[int]) -> list[WatchlistTitle]:
     """One person's watchlist across their Seerr accounts, each title once, in Seerr's order."""
-    seen: set[tuple[MediaType, int]] = set()
+    seen: set[TitleKey] = set()
     out: list[WatchlistTitle] = []
     for uid in seerr_user_ids:
         for row in client.user_watchlist(uid):
             media_type = SEERR_MEDIA_TYPE.get(str(row.get("mediaType") or ""))
             tmdb_id = int_or_none(row.get("tmdbId"))
-            if media_type is None or tmdb_id is None or (media_type, tmdb_id) in seen:
+            if media_type is None or tmdb_id is None or (tmdb_id, media_type) in seen:
                 continue
-            seen.add((media_type, tmdb_id))
+            seen.add(TitleKey(tmdb_id, media_type))
             out.append(WatchlistTitle(tmdb_id=tmdb_id, media_type=media_type, title=str(row.get("title") or "")))
     return out
 

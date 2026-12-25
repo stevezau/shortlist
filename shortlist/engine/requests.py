@@ -1064,8 +1064,8 @@ def _apply_arr_state(
     if sonarr and want_shows:
         show_present, show_present_tmdb = _fetch_or_empty(sonarr.library_ids, (set(), set()))
         show_excluded = _fetch_or_empty(sonarr.excluded_tvdb_ids, set())
-    arr_present: set[TitleKey] = {(MediaType.MOVIE, tid) for tid in movie_present}
-    arr_present |= {(MediaType.SHOW, tid) for tid in show_present_tmdb}
+    arr_present: set[TitleKey] = {TitleKey(tid, MediaType.MOVIE) for tid in movie_present}
+    arr_present |= {TitleKey(tid, MediaType.SHOW) for tid in show_present_tmdb}
 
     kept: list[MissingTitle] = []
     dropped = 0
@@ -1123,12 +1123,13 @@ def _apply_seerr_state(
         # a shape it cannot parse must not be the one thing in this function that fails the request
         # pass — the whole point here is that a reconcile problem costs a redundant request, never a
         # run.
-        blocked = seerr.blocklisted()
+        blocklisted = seerr.blocklisted()
     except SeerrError as e:
         logger.warning("Overseerr state fetch failed, skipping that check this run: {}", e)
         return pool, 0, set()
     # The client spells the media type as `MediaType`'s own values, and no others.
-    known = {(MediaType(kind), tmdb_id) for kind, tmdb_id in state}
+    known = {TitleKey(tmdb_id, MediaType(kind)) for kind, tmdb_id in state}
+    blocked = {TitleKey(tmdb_id, MediaType(kind)) for kind, tmdb_id in blocklisted}
     kept: list[MissingTitle] = []
     for m in pool:
         if m.key in known:

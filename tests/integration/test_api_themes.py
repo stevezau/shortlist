@@ -62,7 +62,7 @@ def _draft(spec: ThemeSpec | None = None, tokens: int = 321) -> ThemeDraft:
         brief="films with a twist",
         stats=ThemeStats(named=60, resolved=2, in_library=2, after_rules=2),
         tokens=tokens,
-        titles={(MediaType.MOVIE, 1): "Se7en", (MediaType.MOVIE, 2): "The Prestige"},
+        titles={(1, MediaType.MOVIE): "Se7en", (2, MediaType.MOVIE): "The Prestige"},
     )
 
 

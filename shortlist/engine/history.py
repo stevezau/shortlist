@@ -30,6 +30,7 @@ from shortlist.engine.models import (
     BlockedSeed,
     MediaType,
     Seed,
+    TitleKey,
     UserProfile,
     UserType,
     WatchedItem,
@@ -269,7 +270,7 @@ class ShareTokenWatchSource:
 
 #: What makes two watches the same title: its media type and TMDB id, or for a watch no id is known for, its
 #: media type, title and year.
-WatchKey = tuple[MediaType, int] | tuple[MediaType, str, int | None]
+WatchKey = TitleKey | tuple[MediaType, str, int | None]
 
 
 def group_watches(
@@ -298,7 +299,7 @@ def group_watches(
             if name not in resolved:
                 resolved[name] = resolve_tmdb_id(item)
             tmdb_id = resolved[name]
-        groups.setdefault(name if tmdb_id is None else (item.media_type, tmdb_id), []).append(item)
+        groups.setdefault(name if tmdb_id is None else TitleKey(tmdb_id, item.media_type), []).append(item)
     return groups
 
 
@@ -533,7 +534,7 @@ def derive_seeds(
     for key, items in group_watches(history, resolve_tmdb_id).items():
         if len(key) != 2:
             continue  # no TMDB id, so nothing to search from
-        media_type, tmdb_id = key
+        tmdb_id, media_type = key
         title = max(items, key=lambda i: i.watched_at).title
         if blocked and is_blocked(blocked, tmdb_id, media_type):
             continue

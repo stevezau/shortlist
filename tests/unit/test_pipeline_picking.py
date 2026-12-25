@@ -1400,7 +1400,7 @@ class TestTheInboxNamesTheRowThatWanted:
         pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
 
         (row,) = captured["demand"]
-        assert [why.row for why in row.demand[(MediaType.MOVIE, 30)].why] == ["Tonight's picks"]
+        assert [why.row for why in row.demand[(30, MediaType.MOVIE)].why] == ["Tonight's picks"]
 
 
 class TestRowsDifferingOnlyByLimitsShareOneGather:
@@ -1668,7 +1668,7 @@ class TestTheLooseTitleFloor:
     def test_only_a_title_nothing_else_vouches_for_is_refused(self, sources, named, refused):
         candidate = Candidate(tmdb_id=1, title="T", media_type=MediaType.MOVIE, affinity=0.2, sources=sources)
 
-        assert _too_loose(candidate, frozenset({(MediaType.MOVIE, 1)}) if named else frozenset()) is refused
+        assert _too_loose(candidate, frozenset({(1, MediaType.MOVIE)}) if named else frozenset()) is refused
 
 
 class TestARankingFault:
