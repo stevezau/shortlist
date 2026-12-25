@@ -1484,21 +1484,17 @@ async def _sync_users(state, payload: dict) -> dict:
 
     Idempotent — it upserts from whatever plex.tv currently says.
     """
-    from fastapi import HTTPException
-
-    from shortlist.server.services.user_sync import sync_users_from_state
+    from shortlist.server.services.user_sync import PlexNotConnected, sync_users_from_state
 
     try:
         result = await sync_users_from_state(state)
-    except HTTPException as e:
+    except PlexNotConnected as e:
         # An instance whose wizard is unfinished, or whose token was revoked, has nothing to sync.
         # That is a STATE, not a failure: retrying it three times and then ringing the notification
         # bell — nightly, for ever — is how an owner learns to ignore the bell. `sync_watched` already
         # treats the same condition this way (see `WatchSync.sync_watched`); these two must not disagree.
-        if e.status_code == 409:
-            logger.info("user-sync skipped: {}", e.detail)
-            return {"skipped": True, "detail": f"Skipped. {e.detail}"}
-        raise
+        logger.info("user-sync skipped: {}", e)
+        return {"skipped": True, "detail": f"Skipped. {e}"}
     return {
         **result,
         "detail": f"Synced {result['total']} account(s): {result['added']} new, {result['updated']} updated",

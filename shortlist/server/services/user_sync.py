@@ -16,7 +16,6 @@ import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import HTTPException
 from loguru import logger
 from sqlalchemy.orm import Session
 
@@ -26,10 +25,15 @@ from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.clients.tautulli import TautulliClient
 from shortlist.engine.models import UserType
 from shortlist.server.db.adapters import unique_slug
-from shortlist.server.db.models import Event, Server, User
+from shortlist.server.db.models import Server, User
 from shortlist.server.services import jobs
+from shortlist.server.services.audit import add_audit
 from shortlist.server.services.setup_probe import plextv_account
 from shortlist.server.settings_store import SettingsStore
+
+
+class PlexNotConnected(Exception):
+    """The roster cannot be read: setup is unfinished or the Plex token is gone."""
 
 
 def _refusal_event(session: Session, half: str, slugs: list[str], population: int) -> None:
@@ -40,13 +44,7 @@ def _refusal_event(session: Session, half: str, slugs: list[str], population: in
     "disable" (take their rows down); they are guarded independently, so a run can refuse one and
     perform the other, and an event that did not say which would be unreadable.
     """
-    session.add(
-        Event(
-            scope="user.departed.refused",
-            level="error",
-            message={"half": half, "users": slugs, "population": population, "at": datetime.now(UTC).isoformat()},
-        )
-    )
+    add_audit(session, "user.departed.refused", "error", half=half, users=slugs, population=population)
 
 
 async def remove_users_rows(state: Any, user_slugs: list[str]) -> None:
@@ -97,6 +95,8 @@ async def rename_after_nickname(state: Any, was_called: dict[str, str], *, holds
     Args:
         state: The app state.
         was_called: {user slug -> the display name their collections are still titled with}.
+        holds_writer_lock: True when the caller already holds the Plex writer lock, so the rename does not wait
+            for it.
     """
     from shortlist.server.db.models import Collection
     from shortlist.server.services.collection_reconcile import row_template, run_row_rename_from_plex
@@ -236,8 +236,7 @@ async def sync_users_from_state(state: Any) -> dict:
         ``{"added": n, "updated": n, "total": n}``.
 
     Raises:
-        HTTPException: 409 when Plex is not connected yet — this is also reached from
-            ``POST /users/sync``, so the refusal stays an HTTP-shaped one.
+        PlexNotConnected: there is no Plex token or server yet.
     """
     bus = state.bus
 
@@ -250,7 +249,7 @@ async def sync_users_from_state(state: Any) -> dict:
         token = store.get("plex.token")
         server = session.query(Server).first()
     if not token or server is None:
-        raise HTTPException(status_code=409, detail="Plex is not connected yet")
+        raise PlexNotConnected("Plex is not connected yet")
     machine_id = server.machine_id
     owner_account_id = server.owner_account_id
     client_id = state.client_id
@@ -293,7 +292,7 @@ async def sync_users_from_state(state: Any) -> dict:
     total = len(roster) + 1  # + the owner's own transaction below
     emit("sync.progress", {"phase": "save", "done": 0, "total": total})
     with state.sessions() as session:
-        before = {u.id: u.nickname or u.friendly_name or u.username for u in session.query(User)}
+        before = {u.id: u.display_name for u in session.query(User)}
         for i, r in enumerate(roster, start=1):
             user = session.query(User).filter_by(plex_account_id=r.id).one_or_none()
             if user is None:
@@ -425,17 +424,7 @@ async def sync_users_from_state(state: Any) -> dict:
         # collections of an already-marked account the owner had re-enabled by hand wrote nothing at
         # all, leaving "what changed on whose share" answerable only from the jobs ledger (rule 10).
         if to_mark or departed:
-            session.add(
-                Event(
-                    scope="user.departed",
-                    level="warning",
-                    message={
-                        "users": [u.slug for u in to_mark],
-                        "rows_removed": departed,
-                        "at": datetime.now(UTC).isoformat(),
-                    },
-                )
-            )
+            add_audit(session, "user.departed", "warning", users=[u.slug for u in to_mark], rows_removed=departed)
         session.commit()
 
     # The owner gets their OWN transaction, deliberately. The roster above is the point of this
@@ -459,9 +448,6 @@ async def sync_users_from_state(state: Any) -> dict:
         display_changed = {**display_changed, **_display_names_drifted(session, before)}
     # Inside the `sync.users` job, which holds the Plex writer lock for the whole pass.
     await rename_after_nickname(state, display_changed, holds_writer_lock=True)
-    with state.sessions() as session:
-        SettingsStore(session, state.secrets).set("report.users_synced_at", datetime.now(UTC).isoformat())
-        session.commit()
     # Everyone who lost access: rows off Plex, then filters. Queued before the new-account pass so one
     # drain covers both — and so the filters are computed once, after every collection change.
     await remove_users_rows(state, departed)
