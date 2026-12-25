@@ -127,9 +127,3 @@ class TestCacheTtlIsVisibleToTheOwner:
         declared = re.search(r"const WEB_SEARCH_CACHE_DAYS = (\d+);", tsx.read_text())
         assert declared, "the UI no longer declares WEB_SEARCH_CACHE_DAYS — update this test with it"
         assert int(declared.group(1)) == WEB_SEARCH_CACHE_TTL_S // (24 * 3600)
-
-    def test_a_thin_result_is_not_held_for_the_full_ttl(self):
-        """The short TTL only means anything while it stays SHORTER than the full one."""
-        from shortlist.engine.candidates import _THIN_CACHE_TTL_S, WEB_SEARCH_CACHE_TTL_S
-
-        assert _THIN_CACHE_TTL_S < WEB_SEARCH_CACHE_TTL_S

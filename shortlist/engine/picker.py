@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 
 from shortlist.engine import ranking
-from shortlist.engine.models import Candidate, MediaType, Pick
+from shortlist.engine.models import Candidate, MediaType, Pick, Seed
 
 # Why a seedless pick is here, by the source that produced it. A seedless candidate has no "because
 # you watched X" to point at, but the reason must still be TRUE to its source — a blanket
@@ -31,21 +31,20 @@ _SEEDLESS_REASON = {
     "llm_web": "Found by web search",
     "tmdb_discover": "In genres you watch a lot",
     "cold_start": "Popular on this server",
-    "history": "You've watched this before",
 }
 # Explicit precedence for a candidate whose sources include MORE THAN ONE of the above (e.g. found by
 # both llm_web and tmdb_discover) — a plain `.items()` walk would pick whichever happened to be
 # inserted first in the dict literal, silently coupling the reason shown to the user to source order.
 # `season` before the search sources: on a seasonal row, being right for the season is why a title is there.
-_SEEDLESS_SOURCE_PRECEDENCE = ("history", "season", "theme", "llm_web", "tmdb_discover", "cold_start")
+_SEEDLESS_SOURCE_PRECEDENCE = ("season", "theme", "llm_web", "tmdb_discover", "cold_start")
 _SEEDLESS_REASON_DEFAULT = "Similar to what you watch"
 
 
 def reason_for(candidate: Candidate) -> str:
     """A one-line "why you're seeing this" built from the candidate's own data.
 
-    Names the seeding title and the genres it shares with it ("Because you watched Dune: more sci-fi
-    and action"), falls back to the bare seed title, and — for a seedless pick (discover / web /
+    Names the seeding title and the genres it shares with it ("Because you watched Dune: more science fiction
+    and adventure"), falls back to the bare seed title, and — for a seedless pick (discover / web /
     cold-start) — to a per-source line that matches how it was actually found.
 
     "Watched", never "liked": a seed is a title from their history, weighted by watch count and
@@ -58,12 +57,23 @@ def reason_for(candidate: Candidate) -> str:
             if source in candidate.sources:
                 return _SEEDLESS_REASON[source]
         return _SEEDLESS_REASON_DEFAULT
-    if candidate.genres:
-        genres = " and ".join(candidate.genres[:2]).lower()
-        base = f"Because you watched {seed.title}: more {genres}"
-    else:
-        base = f"Because you watched {seed.title}"
-    return base + _extra_causes(candidate)
+    genres = _genres_to_name(candidate, seed)
+    base = f"Because you watched {seed.title}"
+    if genres:
+        base = f"{base}: more {genres}"
+    return base + _extra_causes(candidate, named_genres=bool(genres))
+
+
+def _genres_to_name(candidate: Candidate, seed: Seed) -> str:
+    """The genres the reason may claim ``candidate`` shares with ``seed``.
+
+    `candidates.mark_shared_genres` records them for everything a gather returns. A candidate it never saw has
+    no record, and its own genres are named.
+    """
+    compared = [a for a in candidate.attributions if a.signal == "genre"]
+    if not compared:
+        return " and ".join(candidate.genres[:2]).lower()
+    return next((a.detail for a in compared if a.seed_tmdb_id == seed.tmdb_id), "")
 
 
 #: A theme pick's whole line, AI sentence included, is cut to this.
@@ -105,10 +115,12 @@ def theme_reason(candidate: Candidate | None, theme_name: str, ai_reason: str | 
 
 #: Beyond this the line stops being an explanation and becomes a list.
 _MAX_EXTRA_CAUSES = 2
-_REASON_MAX_CHARS = 180
+#: Longest franchise and cast clause added to a reason; a longer one is left off. The sentence before it is
+#: not counted.
+_EXTRA_CAUSES_MAX_CHARS = 180
 
 
-def _extra_causes(candidate: Candidate) -> str:
+def _extra_causes(candidate: Candidate, *, named_genres: bool) -> str:
     """The clause naming signals BEYOND the plain seed match, or "" when there is nothing to add.
 
     Only franchise and cast: "similarity" is what the sentence already said, and repeating it as
@@ -128,10 +140,10 @@ def _extra_causes(candidate: Candidate) -> str:
             break
     if not extras:
         return ""
-    clause = ("; " if candidate.genres else ": ") + ", and ".join(extras)
-    # A row name is rendered next to this; an unbounded sentence wraps to three lines and buries the
-    # part that mattered. Drop the extras entirely rather than truncate mid-word.
-    return clause if len(clause) <= _REASON_MAX_CHARS else ""
+    clause = ("; " if named_genres else ": ") + ", and ".join(extras)
+    # A row name is rendered next to this; a long clause buries the part that mattered. Drop the extras
+    # entirely rather than truncate mid-word.
+    return clause if len(clause) <= _EXTRA_CAUSES_MAX_CHARS else ""
 
 
 def build_picks(
