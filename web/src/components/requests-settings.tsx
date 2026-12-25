@@ -641,8 +641,8 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
     return values;
   }, { changedOnly: true });
 
-  // In Settings the page's save bar reports this section like every other one, so the card doesn't
-  // open on an empty status line.
+  // The Requests tab has no save bar, so this form shows its own readout there, and only once there
+  // is something to say: an idle card doesn't open on an empty status line.
   const inSaveBar = useSaveBarReport("requests", save);
 
   return (
