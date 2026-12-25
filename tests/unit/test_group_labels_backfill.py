@@ -139,7 +139,7 @@ class TestBackfill:
                 raise RuntimeError("boom")
             real(section_key, keys, label, remove=remove)
 
-        ctx.plex.edit_labels_batch = flaky  # type: ignore[method-assign]
+        ctx.plex.edit_labels_batch = flaky
         report = _report()
 
         backfill_group_labels(ctx, report)

@@ -19,7 +19,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from shortlist.engine.delivery import row_marker
-from shortlist.engine.models import EngineConfig, RowSpec, RunReport
+from shortlist.engine.models import EngineConfig, RowSpec, RunReport, ShelfRecord
 from shortlist.server.db.models import Event, Job
 from shortlist.server.services import jobs
 from shortlist.server.services.season_catalogue import load_catalogue
@@ -1818,8 +1818,8 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         monkeypatch.setattr(jobs, "write_audit", lambda st, scope, level, **f: audits.append((scope, level, f)))
         report = SimpleNamespace(
             hub_orderings=[
-                {"library": "Movies", "placed": False, "moved": [], "reason": "anchor not found"},
-                {"library": "TV", "moved": ["row"], "verified": False},
+                ShelfRecord("Movies", 0, placed=False, reason="anchor not found"),
+                ShelfRecord("TV", 1, moved=["row"], verified=False),
             ]
         )
 

@@ -26,18 +26,46 @@ export function usePrivacyGlance() {
 const NOT_HIDING = new Set(["missing", "unreadable_filter", "refused_by_plex"]);
 
 /**
+ * What a run found when it looked through an account Plex refuses hide rules for.
+ *
+ * "nobody" covers every reading that cannot vouch for it: no run measured, the run could not look through
+ * this account (a PIN-protected Home user, say), or it did not record whom it could not look through.
+ */
+function lookThrough(account: AccountPrivacy, status: PrivacyStatus): "saw_rows" | "saw_nothing" | "nobody" {
+  const enforcement = status.enforcement;
+  if (!enforcement?.unhideable_measured) return "nobody";
+  const user = account.user.toLowerCase();
+  const sawRows = Object.entries(enforcement.unhideable ?? {}).some(
+    ([name, keys]) => name.toLowerCase() === user && keys.length > 0,
+  );
+  if (sawRows) return "saw_rows";
+  if (!enforcement.unchecked || enforcement.unchecked.some((name) => name.toLowerCase() === user)) return "nobody";
+  return "saw_nothing";
+}
+
+/** A run looked through this refused account and saw nobody else's rows (`little_kid`). */
+export function checkedAndSawNothing(account: AccountPrivacy, status: PrivacyStatus): boolean {
+  return account.state === "refused_by_plex" && lookThrough(account, status) === "saw_nothing";
+}
+
+/** Plex refuses the hide rule for this account and no reading says what it can see. */
+export function nobodyChecked(account: AccountPrivacy, status: PrivacyStatus): boolean {
+  return account.state === "refused_by_plex" && lookThrough(account, status) === "nobody";
+}
+
+/**
  * Whether the Privacy nav item should carry its warning dot.
  *
  * Reports what the privacy endpoint already decided and adds no judgement of its own: any headline
  * but "clean" (a failed read included, since an unread filter is not a private one), or any account
  * the endpoint says is not hiding. `refused_by_plex` is checked per account because the headline only
- * escalates it once a run has measured the exposure. `left_alone` and `owner` never count: one is
- * the owner's own setting, the other a Plex fact.
+ * escalates it once a run has measured the exposure; one a run looked through and found clean does
+ * not count. `left_alone` and `owner` never count: one is the owner's own setting, the other a Plex fact.
  */
 export function privacyNeedsAttention(status: PrivacyStatus | undefined): boolean {
   if (!status) return false;
   if (status.summary !== "clean") return true;
-  return status.accounts.some((account) => NOT_HIDING.has(account.state));
+  return status.accounts.some((account) => NOT_HIDING.has(account.state) && !checkedAndSawNothing(account, status));
 }
 
 type PrivacyGlance =
@@ -58,7 +86,8 @@ type PrivacyGlance =
  * account that owns the server) and not one the owner chose to leave alone. An account is short if
  * its state is anything but `hiding`, OR a run measured Plex serving it other people's rows anyway
  * (`enforcement.not_enforced`) — every rule stored is not every rule applied, and the endpoint's
- * own headline ranks that exposure above a clean filter set.
+ * own headline ranks that exposure above a clean filter set. An account Plex refuses the rule for
+ * counts as private only when a run looked through it and saw nothing.
  */
 export function privacyGlance(status: PrivacyStatus): PrivacyGlance {
   if (status.error) return { kind: "unreadable" };
@@ -68,7 +97,10 @@ export function privacyGlance(status: PrivacyStatus): PrivacyGlance {
     (account) => account.state !== "owner" && account.state !== "left_alone",
   );
   if (expected.length === 0) return { kind: "no_accounts" };
-  const exposed = expected.filter((account) => account.state !== "hiding" || rulesNotApplied(account, status));
+  const exposed = expected.filter(
+    (account) =>
+      !checkedAndSawNothing(account, status) && (account.state !== "hiding" || rulesNotApplied(account, status)),
+  );
   return { kind: "counted", hiding: expected.length - exposed.length, total: expected.length, exposed };
 }
 
@@ -115,19 +147,19 @@ export function cannotHide(status: PrivacyStatus): AccountPrivacy[] {
  * matters if Plex then shows the rows.
  */
 export function rowsNotHidden(account: AccountPrivacy, status: PrivacyStatus): number {
-  if (!NOT_HIDING.has(account.state)) return 0;
-  const enforcement = status.enforcement;
-  if (account.state === "refused_by_plex" && enforcement?.unhideable_measured) {
-    const user = account.user.toLowerCase();
-    const seen = Object.entries(enforcement.unhideable ?? {}).some(
-      ([name, keys]) => name.toLowerCase() === user && keys.length > 0,
-    );
-    if (!seen) return 0;
-  }
+  if (!NOT_HIDING.has(account.state) || checkedAndSawNothing(account, status)) return 0;
   return account.missing.length;
 }
 
 /** "can see 3 rows that aren't theirs" — the words for {@link rowsNotHidden}, on every screen. */
 export function rowsNotTheirs(count: number): string {
   return count === 1 ? "can see 1 row that isn’t theirs" : `can see ${count} rows that aren’t theirs`;
+}
+
+/** The sentence, without its full stop, for an account with a {@link rowsNotHidden} count above zero. */
+export function exposureSentence(name: string, account: AccountPrivacy, status: PrivacyStatus): string {
+  const count = rowsNotHidden(account, status);
+  if (!nobodyChecked(account, status)) return `${name} ${rowsNotTheirs(count)}`;
+  const rows = count === 1 ? "1 row that isn’t" : `${count} rows that aren’t`;
+  return `Nobody could check whether ${name} can see ${rows} theirs`;
 }

@@ -29,7 +29,11 @@ export function UserDetailHeader({ user }: { user: User }) {
   const name = personName(user);
   const profileBlocked = profileBlocksRows(user);
   // A plainly switched-off person needs no reason here: the banner says so and "Turn on" sits beside Run now.
-  const offReason = profileBlocked ? `Clear ${name}’s Restriction Profile in Plex first` : null;
+  const offReason = user.departed
+    ? "No longer on this Plex server"
+    : profileBlocked
+      ? `Clear ${name}’s Restriction Profile in Plex first`
+      : null;
 
   // Left out when unknown: an em dash in a sentence reads as a hole.
   const meta: string[] = [];
@@ -96,12 +100,12 @@ export function UserDetailHeader({ user }: { user: User }) {
               {!startRun.isPending && <RefreshCw aria-hidden="true" />}
               Run now
             </Button>
-            {offReason && <p className="mt-1 text-xs text-muted-foreground">{offReason}</p>}
+            {off && offReason && <p className="mt-1 text-xs text-muted-foreground">{offReason}</p>}
           </div>
           {/* "Turn on" only where it changes something. A Restriction Profile keeps the person Off
               whatever `enabled` says (`userState`), so a Turn on there would save and still read Off:
               the honest action is the fix in Plex. */}
-          {off && !profileBlocked && (
+          {off && !profileBlocked && !user.departed && (
             <Button
               onClick={() => patchUser.mutate({ id: user.id, patch: { enabled: true } })}
               loading={patchUser.isPending}
@@ -109,7 +113,7 @@ export function UserDetailHeader({ user }: { user: User }) {
               Turn on
             </Button>
           )}
-          {off && profileBlocked && (
+          {off && profileBlocked && !user.departed && (
             <Button asChild>
               <a href={PLEX_USERS_URL} target="_blank" rel="noreferrer">
                 Fix in Plex

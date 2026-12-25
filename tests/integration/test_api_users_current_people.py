@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import PickRow, Run, RunUser, User
+from shortlist.server.services.user_sync import PlexNotConnected
 from tests.integration.conftest import sync_users
 
 pytestmark = pytest.mark.integration
@@ -104,6 +105,19 @@ class TestFailedSync:
         assert r.status_code == 502
         assert "plex.tv said no" in r.json()["detail"]
         assert r.json()["detail"].endswith("Shortlist will try again.")
+
+    def test_a_sync_with_no_plex_connected_is_not_reported_as_everyone_up_to_date(
+        self, client: TestClient, monkeypatch
+    ):
+        async def not_connected(_state):
+            raise PlexNotConnected("Plex is not connected yet")
+
+        monkeypatch.setattr("shortlist.server.services.user_sync.sync_users_from_state", not_connected)
+
+        r = sync_users(client)
+
+        assert r.status_code == 409
+        assert "Plex is not connected" in r.json()["detail"]
 
 
 class TestAChangeThatHasNotReachedPlex:

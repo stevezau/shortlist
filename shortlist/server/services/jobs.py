@@ -608,6 +608,48 @@ def drain_in_background(state, reason: str) -> None:
     _track_drain(lifecycle, asyncio.create_task(drain_now(state, reason)))
 
 
+@dataclass(frozen=True)
+class JobReport:
+    """A job's row as `run_now` left it.
+
+    A `queued` status with no error means it is waiting behind a run or another drain. With an error, that
+    attempt failed and the worker will try again; `failed` means it will not.
+    """
+
+    id: int
+    kind: str
+    status: str
+    detail: str
+    error: str | None
+    result: dict
+
+
+async def run_now(state, kind: str, payload: dict | None = None, *, background: bool = False) -> JobReport:
+    """Queue a job, run the queue, and report what became of that job.
+
+    Never raises for the job's own failure: what a caller's response does with `error` differs (an HTTP error
+    on one route, part of the body on another).
+
+    Args:
+        state: The application state.
+        kind: A registered job kind.
+        payload: The job's payload.
+        background: Start the drain and report at once, without waiting for the job.
+
+    Returns:
+        The job's row. Its `error` is already redacted.
+    """
+    job_id = enqueue(state.sessions, kind, payload)
+    reason = f"{kind} was asked for"
+    if background:
+        drain_in_background(state, reason)
+    else:
+        await drain_now(state, reason)
+    with state.sessions() as session:
+        job = session.get(Job, job_id)
+        return JobReport(job.id, job.kind, job.status, job.detail, job.error, dict(job.result or {}))
+
+
 async def queue_privacy_sync(state, reason: str) -> None:
     """Queue a share-filter pass because `reason` left a filter write owed, and drain it now.
 
@@ -1262,15 +1304,15 @@ def _sync_check(state, payload: dict) -> dict:
             if confirmed and not dry_run
             else f"; {len(removed)} orphaned collection(s) to remove"
         )
-    moved_in = [e for e in report.hub_orderings if e.get("placed") is not False]
+    moved_in = [e for e in report.hub_orderings if e.placed]
     if moved_in:
-        libraries = ", ".join(entry.get("library", "?") for entry in moved_in)
+        libraries = ", ".join(entry.library for entry in moved_in)
         detail += f"; {'would reposition' if dry_run else 'repositioned'} rows on the shelf in {libraries}"
     # Placements we could NOT honour (`place_rows`'s `refused`). Said out loud rather than folded into
     # the line above, which would report a burial as a reposition.
-    unplaced = [e for e in report.hub_orderings if e.get("placed") is False]
+    unplaced = [e for e in report.hub_orderings if not e.placed]
     if unplaced:
-        detail += f"; could NOT place rows in {', '.join(e.get('library', '?') for e in unplaced)}"
+        detail += f"; could NOT place rows in {', '.join(e.library for e in unplaced)}"
     return {"fixed": report.converged, "orphans": removed, "detail": detail}
 
 
@@ -1312,25 +1354,24 @@ def _audit_hub_orderings(state, report, dry_run: bool) -> None:
     contention detection actually needs.
     """
     for entry in report.hub_orderings:
-        verified = entry.get("verified")
-        unplaced = entry.get("placed") is False
+        unplaced = not entry.placed
         write_audit(
             state,
             "shelf.unplaced" if unplaced else "shelf.order",
             # A dry run asked Plex for nothing, so it is a preview either way, never a warning.
-            "info" if dry_run else ("warning" if unplaced or verified is False else "info"),
-            library=entry.get("library"),
-            anchor=entry.get("anchor"),
-            moved=entry.get("moved", []),
+            "info" if dry_run else ("warning" if unplaced or entry.verified is False else "info"),
+            library=entry.library,
+            anchor=entry.anchor,
+            moved=entry.moved,
             # How many hubs the pass repositioned in TOTAL. A bottom-build writes to the backbone as
             # well as to our rows, and `moved` names only ours — so without this the feed understates
             # what reached Plex (plex-safety rule 10).
-            repositioned=entry.get("repositioned"),
-            verified=verified,
-            reason=entry.get("reason"),
+            repositioned=entry.repositioned,
+            verified=entry.verified,
+            reason=entry.reason,
             # The row that could not be placed, when the record is about one. Kept apart from
             # `anchor`, which everywhere else names what we anchored TO (rule 10).
-            row=entry.get("row"),
+            row=entry.row,
             dry_run=dry_run,
         )
 
@@ -1431,15 +1472,15 @@ def _privacy_sync(state, payload: dict) -> dict:
     # `manage_shelf_order` is off, so this adds nothing to the detail line — and it is the one place
     # that would say so if that ever changed back. The audit event is written either way
     # (`_audit_hub_orderings`, rule 10).
-    moved_in = [e for e in report.hub_orderings if e.get("placed") is not False]
+    moved_in = [e for e in report.hub_orderings if e.placed]
     if moved_in:
-        libraries = ", ".join(entry.get("library", "?") for entry in moved_in)
+        libraries = ", ".join(entry.library for entry in moved_in)
         detail += f"; {'would reposition' if dry_run else 'repositioned'} rows on the shelf in {libraries}"
     # Placements we could NOT honour (`place_rows`'s `refused`). Said out loud rather than folded into
     # the line above, which would report a burial as a reposition.
-    unplaced = [e for e in report.hub_orderings if e.get("placed") is False]
+    unplaced = [e for e in report.hub_orderings if not e.placed]
     if unplaced:
-        detail += f"; could NOT place rows in {', '.join(e.get('library', '?') for e in unplaced)}"
+        detail += f"; could NOT place rows in {', '.join(e.library for e in unplaced)}"
     if report.converged:
         detail += f"; took {len(report.converged)} row(s) off Home that nothing should have promoted"
     if report.filters_not_enforced or report.unhideable_rows:

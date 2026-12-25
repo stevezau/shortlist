@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from shortlist.engine.models import MediaType, WatchedItem
+from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
 from shortlist.engine.rows import RowPolicy, _engaged_floor, watched_titles
 
 
@@ -177,7 +177,9 @@ class TestBreakdownAcrossLibraryCopies:
         """A RowPolicy with only what `load_watched_breakdown` and `mark_finished_titles` read."""
         return RowPolicy(
             ctx=MagicMock(),
-            user=MagicMock(history=history),
+            # A real profile: `rated_history`, which the breakdown reads, is its own property, and a
+            # mock answers it with nothing.
+            user=UserProfile(username="sarah", plex_account_id=1, user_type=UserType.SHARED, history=history),
             cfg=MagicMock(),
             specs=[],
             library_index={},
@@ -262,8 +264,6 @@ class TestAShowWhoseWatchedEpisodesWereDeleted:
     def test_the_profile_keeps_it_out_of_history_and_sets_it_aside(self):
         """`history` feeds taste, seeds, the cold-start count and the AI prompt. A recent trailer play
         must not become this person's freshest seed."""
-        from shortlist.engine.models import UserProfile, UserType
-
         watched = replace(self._gone(30), title="Watching", tmdb_id=701, viewed_leaf_count=3)
         profile = UserProfile(username="sarah", plex_account_id=1, user_type=UserType.SHARED)
 
@@ -276,9 +276,8 @@ class TestAShowWhoseWatchedEpisodesWereDeleted:
     def test_it_counts_as_started_and_never_as_finished(self, leaf_count):
         """`leaf_count=1` is the case a "one watch" stand-in would get wrong: 1 of 1 reads as finished,
         so a rewatch row would offer it, a request would read as watched, and a >0% cap would count it."""
-        profile = MagicMock(history=[], played_earlier=[self._gone(leaf_count)])
         policy = TestBreakdownAcrossLibraryCopies._policy([])
-        policy.user = profile
+        policy.user.played_earlier = [self._gone(leaf_count)]
 
         policy.load_watched_breakdown()
         policy.mark_finished_titles()
@@ -292,7 +291,6 @@ class TestAShowWhoseWatchedEpisodesWereDeleted:
         """A caller that assigns `history` directly bypasses `take_history`. The breakdown sorts it the
         same way, so the rules cannot depend on every caller remembering."""
         policy = TestBreakdownAcrossLibraryCopies._policy([self._gone(1)])
-        policy.user.played_earlier = []
 
         policy.load_watched_breakdown()
         policy.mark_finished_titles()

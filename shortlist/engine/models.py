@@ -1391,7 +1391,7 @@ class MissingTitle:
     # Why this title is not on the server yet — either a real send failure ("Sonarr GET …/lookup
     # returned HTTP 503"), so a FAILED auto-send is queued back to the inbox with the reason visible
     # instead of vanishing and silently retrying every night, OR the threshold that kept it waiting
-    # ("rating below auto_min_rating (7.5)"). Both answer the inbox's one question; a failure detail
+    # ("rated below 7.5, your minimum for automatic sending"). Both answer the inbox's one question; a failure detail
     # outranks a threshold one when merging (`run_persistence._is_failure_detail`).
     detail: str = ""
     # A show's resolved TheTVDB id, cached once (Sonarr keys on TVDB) so the arr-presence check and
@@ -1974,6 +1974,25 @@ class SlowSmartCollection:
 
 
 @dataclass
+class ShelfRecord:
+    """What one run did, or could not do, to one library's Recommended shelf. Audited per record."""
+
+    library: str
+    #: Every hub moved, ours or not. None when a write failed and the count is unknown.
+    repositioned: int | None
+    #: False when a configured placement could not be applied.
+    placed: bool = True
+    #: The row that could not be placed, when the record is about one.
+    row: str = ""
+    anchor: str = ""
+    #: Titles of our rows that were moved, or would be in a preview.
+    moved: list[str] = field(default_factory=list)
+    #: Whether a re-read found the wanted order. None when nothing was asked of Plex.
+    verified: bool | None = None
+    reason: str | None = None
+
+
+@dataclass
 class RunReport:
     """Aggregate outcome of one engine run."""
 
@@ -2044,7 +2063,7 @@ class RunReport:
     # Empty when every library was already in place, when none holds a row of ours, or when `manage_shelf_order` is
     # off — NOT when no anchor is configured, which falls back to moving every row to the top and so fills this
     # normally.
-    hub_orderings: list[dict] = field(default_factory=list)
+    hub_orderings: list[ShelfRecord] = field(default_factory=list)
     # Sonarr/Radarr requests made (or, in dry-run, that would be made) for picks the library lacks.
     # None when the feature is off — distinct from an empty report (on, but nothing qualified).
     requests: RequestReport | None = None

@@ -1,4 +1,4 @@
-import { plural } from "@/lib/format";
+import { plural, people } from "@/lib/format";
 import {
   LIBRARY_NAME,
   PLACEHOLDER_EXACT,
@@ -416,7 +416,7 @@ export function rowSummary(group: RunRowGroup): string {
   // are left.
   if (group.pending > 0) {
     const total = group.people.length;
-    return `${total - group.pending} of ${total} people done`;
+    return `${total - group.pending} of ${people(total)} done`;
   }
   const c = rowCounts(group);
   const parts = [`${c.built} of ${c.people} built`];

@@ -671,8 +671,29 @@ class TestEnforcement:
             "unhideable_measured": False,
             "unhideable_run_id": None,
             "unhideable_measured_at": None,
+            "unchecked": None,
         }
         assert enforcement["measured_at"], "an owner has to know how old the reading is"
+
+    @pytest.mark.parametrize(
+        ("stats", "unchecked"),
+        [
+            ({"unhideable_rows": {}, "privacy_unchecked": ["kid"]}, ["kid"]),
+            ({"unhideable_rows": {}, "privacy_unchecked": []}, []),
+            # A run recorded before the key existed says nothing about who it looked through.
+            ({"unhideable_rows": {}}, None),
+        ],
+        ids=["could-not-look", "looked-through-everyone", "not-recorded"],
+    )
+    def test_the_accounts_a_run_could_not_look_through_come_with_its_unhideable_reading(
+        self, client: TestClient, monkeypatch, stats, unchecked
+    ):
+        """Without them an account nobody checked reads like one a run looked through and found clean."""
+        self._run(client, stats=stats, minutes_ago=10)
+        _rows_on_plex(monkeypatch, [])
+        _roster(monkeypatch, {})
+
+        assert client.get("/api/privacy/status").json()["enforcement"]["unchecked"] == unchecked
 
 
 class TestTheEndpointContract:
