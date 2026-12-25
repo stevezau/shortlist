@@ -49,7 +49,7 @@ Engine, `shortlist/engine/`:
 - `pipeline.py`: runs the stages above for each person and owns the write order.
 - `models.py`, `context.py`: the dataclasses (seeds, candidates, picks, run reports) and the run context.
 - `history.py`, `watch_replica.py`: the watched set per person; moving one account's watch state to another.
-- `candidates.py`: pools TMDB, Trakt, MDBList and AI web-search titles and tags each with its seed.
+- `candidates.py`: pools TMDB, Trakt and AI web-search titles and tags each with its seed.
 - `ranking.py`, `picker.py`: scoring, and the pick plus its plain-English reason.
 - `rows.py`, `seasons.py`, `themes.py`, `over_time.py`: row kinds, seasonal rows, AI themes, refresh and cooldown.
 - `requests.py`, `requests_row.py`, `request_*.py`: Radarr, Sonarr and Seerr requests and the "Your requests" row.
@@ -57,6 +57,8 @@ Engine, `shortlist/engine/`:
 - `ledger_rows.py`: what those two rows share, turning a person's eligible titles into one library's picks.
 - `delivery.py`: create or update the Plex collection, its sort order, label and poster.
 - `privacy.py`: parse, merge and apply share filters; snapshots and diffs.
+- `group_labels.py`: the group labels on private rows that keep share filters short.
+- `filter_flush.py`: makes the PMS apply the share-filter writes of a pass.
 - `curator/`: LLM providers behind one interface (`anthropic.py`, `openai.py`, `openai_compatible.py`,
   `google.py`, `null.py`).
 - `clients/`: thin wrappers for the PMS, plex.tv, TMDB, Tautulli, Radarr and Sonarr, Seerr, Trakt, MDBList and search.
@@ -71,6 +73,7 @@ Server, `shortlist/server/`:
 - `scheduler.py`: APScheduler cron triggers (`DEFAULT_CRONS`, plus a cron on each row).
 - `settings_store.py`: typed access to the `settings` table.
 - `auth.py`: Login with Plex (PIN), owner-only session, API token.
+- `oidc.py`, `sso_store.py`, `api/sso.py`: single sign-on through an OpenID Connect provider.
 - `safe_mode.py`: the `SHORTLIST_DRY_RUN` switch.
 - `assistant/`, `assistant_auth/`: optional MCP assistant access, off unless `SHORTLIST_MCP_URL` is set.
 
@@ -104,8 +107,8 @@ Tests and scripts:
 - **Dry run and safe mode.** Every write path takes `dry_run` and logs the diff it would have made. Setting
   `SHORTLIST_DRY_RUN` forces this for the whole app, which is how dev and test servers stay away from real Plex.
 - **No AI key is required.** The AI only proposes titles, and each one must resolve on TMDB and exist in the
-  library, so it cannot invent picks. With no provider set, a heuristic ranker (frequency, rating, recency)
-  and templated reasons do the job. The explanation of every pick is written in code, not by the model.
+  library, so it cannot invent picks. Ranking and the reason for every pick are always code, with or without a
+  provider. A provider only adds candidate titles and writes AI-row themes.
 - **SQLite and one container.** A Plex server owner wants `docker run` and a `/config` volume. The data is small
   and relational, one process writes it, and SQLite needs no second service. Alembic migrations keep upgrades safe.
 
@@ -114,15 +117,17 @@ Tests and scripts:
 Plex has no "private collection" setting. Shortlist builds privacy from three pieces that Plex does provide.
 
 - **One collection per person per row.** Each collection carries a label, `shortlist_<person>`.
-- **Share filters.** For every other account, Shortlist adds `label!=shortlist_<person>` to that account's share
-  filter, so Plex refuses to show them the row.
+- **Share filters.** Every other account's share filter gets an exclusion that covers the row, so Plex refuses to
+  show it to them. With group labels on (the default), most accounts hold a few group exclusions and the rest hold
+  `label!=shortlist_<person>` for each person. See [Group labels](docs/reference/concepts.md#group-labels).
 - **Write order.** A row reaches the shared Home screen last. Each run delivers rows unpromoted, merges every
   exclusion into the share filters, and only then promotes. A person's first row is excluded as soon as it
   is written, because an unpromoted collection still shows in a library's Collections tab.
 
 Nothing re-checks privacy after the write, so the order is what protects people. Every restriction change is
-snapshotted first, so uninstall can put the server back as it was. The server owner cannot be restricted by
-Plex, so the owner's Home shows everyone's rows. Only labelled `shortlist_*` collections are ever changed. The
+snapshotted first, so uninstall can put the server back as it was. Plex can't hide rows from the server owner,
+so the owner sees everyone's rows in each library's Collections tab, and on its Recommended shelf when that
+placement is on. Shortlist keeps other people's rows off the owner's Home. Only labelled `shortlist_*` collections are ever changed. The
 exact rules are in [.claude/rules/plex-safety.md](.claude/rules/plex-safety.md).
 
 ## Testing and CI
