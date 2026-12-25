@@ -26,9 +26,11 @@ def test_lists_only_shortlist_labelled_collections_one_entry_each():
     client = _client(
         {
             movies: [
-                FakeColl("Picked for You", ["Shortlist_sarah"], 1),  # Plex title-cases labels
+                # A real private row carries the constant and group labels too; Plex title-cases them all.
+                FakeColl("Picked for You", ["Shortlist", "Shortlistgroup_0_1", "Shortlist_sarah"], 1),
                 FakeColl("Kometa Genre", ["kometa"], 2),  # foreign -> excluded
                 FakeColl("No labels", [], 3),  # unlabelled -> excluded
+                FakeColl("No owner", ["Shortlist", "Shortlistgroup_0_1"], 5),  # names nobody -> excluded
             ],
             tv: [FakeColl("Everyone", ["Shortlist__shared_all"], 4)],  # shared row -> included
         }
@@ -36,7 +38,7 @@ def test_lists_only_shortlist_labelled_collections_one_entry_each():
 
     out = client.list_owned_collections("shortlist")
 
-    assert {r["title"] for r in out} == {"Picked for You", "Everyone"}  # foreign + unlabelled skipped
+    assert {r["title"] for r in out} == {"Picked for You", "Everyone"}  # foreign, unlabelled and ownerless skipped
     assert next(r for r in out if r["title"] == "Picked for You") == {
         "library": "Movies",
         "title": "Picked for You",
