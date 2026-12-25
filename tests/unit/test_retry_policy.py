@@ -24,6 +24,9 @@ from shortlist.engine.clients.search import ExaClient, SearxngClient
 
 URL = "https://example.test/search"
 
+# Captured at import: an autouse fixture in conftest swaps `_backoff` for zero in every test.
+_REAL_BACKOFF = http_retry._backoff
+
 
 def _no_backoff(monkeypatch):
     """Retries really do sleep; the point here is the policy, not the wait."""
@@ -238,11 +241,16 @@ class TestEveryBackoffIsJittered:
         them — otherwise every parallel caller wakes at the same instant."""
         sleeps: list[float] = []
         monkeypatch.setattr(http_retry.time, "sleep", sleeps.append)
+        monkeypatch.setattr(http_retry, "_backoff", _REAL_BACKOFF)
         with respx.mock:
             respx.post(URL).mock(return_value=httpx.Response(503))
             http_retry.idempotent_post(URL, json={})
-        assert sleeps, "a 503 should have backed off before retrying"
-        assert all(s not in (1.0, 2.0, 4.0) for s in sleeps), sleeps
+        first, second = sleeps
+        assert 0.8 <= first <= 1.2 and 1.6 <= second <= 2.4, sleeps
+        assert first != 1.0 and second != 2.0, sleeps
+
+    def test_the_backoff_ladder_is_capped(self):
+        assert 16.0 <= _REAL_BACKOFF(10, 1.0, 20.0) <= 24.0
 
     def test_the_pms_delivery_retry_is_jittered(self, monkeypatch):
         """`_retry_idempotent` backs off 2/4/8s for EVERY parallel user identically without this."""
