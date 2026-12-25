@@ -206,6 +206,30 @@ describe("StepCurator — what is saved and what stays open", () => {
     expect(screen.queryByText("ok")).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["passes", true],
+    ["fails", false],
+  ])("opens Next only if the test %s", async (_, ok) => {
+    testConnection.mockResolvedValueOnce({ ok, message: "answered" });
+    const { update } = renderStep("openai_compatible");
+
+    await userEvent.click(await screen.findByRole("button", { name: /Save & test/i }));
+
+    await screen.findByText("answered");
+    expect(update).toHaveBeenLastCalledWith({ curator_ready: ok });
+  });
+
+  it("drops the saved key's mask when another provider is picked", async () => {
+    stored({ "curator.provider": "anthropic", "curator.api_key": "•••••" } as Settings);
+    renderStep("anthropic");
+    await waitFor(() => expect(screen.getByLabelText(/API key/i)).toHaveValue("•••••"));
+
+    await userEvent.click(screen.getByText("OpenAI", { exact: true }));
+
+    expect(screen.getByLabelText(/API key/i)).toHaveValue("");
+    expect(screen.getByRole("button", { name: /Save & test/i })).toBeDisabled();
+  });
+
   it("does not open Next on a test of values edited while it ran", async () => {
     let answer: (result: { ok: boolean; message: string }) => void = () => {};
     testConnection.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
