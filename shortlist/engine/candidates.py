@@ -1129,6 +1129,7 @@ def mark_shared_genres(
         seed = candidate.top_seed
         if seed is None:
             continue
+        candidate.attributions = [a for a in candidate.attributions if a.signal != "genre"]
         names = genres_for(seed.media_type)
         theirs = {title_words(names[gid]): names[gid] for gid in _seed_genre_ids(tmdb, seed) if gid in names}
         shared = [theirs[key] for genre in candidate.genres if (key := title_words(genre)) in theirs]
@@ -1157,6 +1158,72 @@ class _SourceGuard(LookupGuard):
         if self.skipped:
             parts.append(f"{self.skipped} not tried after repeated failures")
         return "; ".join(parts)
+
+
+def _describe(candidate: Candidate, item: dict, genre_names: dict[int, str]) -> None:
+    """Fill in a candidate from TMDB's own item for it. TMDB's genre names replace any another source gave: they
+    are what exclusions, genre avoidance and a pick's reason compare against."""
+    date = item.get("release_date") or item.get("first_air_date") or ""
+    candidate.genres = [genre_names[g] for g in item.get("genre_ids", []) if g in genre_names]
+    candidate.year = candidate.year or (int(date[:4]) if len(date) >= 4 and date[:4].isdigit() else None)
+    candidate.rating = float(item.get("vote_average") or 0.0)
+    candidate.vote_count = int(item.get("vote_count") or 0)
+    candidate.poster_path = candidate.poster_path or (item.get("poster_path") or "")
+    candidate.overview = candidate.overview or (item.get("overview") or "")
+    candidate.language = candidate.language or str(item.get("original_language") or "").lower()
+    candidate.described = True
+
+
+def describe_library_titles(
+    tmdb: TmdbClient,
+    candidates: list[Candidate],
+    library_index: dict[MediaType, dict[int, int]],
+    *,
+    excluded_genres: set[str],
+    dropped: list[tuple[Candidate, str]],
+) -> list[Candidate]:
+    """Describe from TMDB the library's titles that only a source without TMDB's data named (Trakt).
+
+    Only titles a library holds are looked up, from the cached details read: they are the ones that can reach a
+    row. One TMDB cannot describe loses the other source's genre words, and is left out when the person excludes
+    any genre: an exclusion is often a parent's, so "we couldn't check" is not a reason to show the title.
+
+    Args:
+        tmdb: The TMDB client.
+        candidates: The gathered pool; its candidates are updated in place.
+        library_index: media_type -> {tmdb_id -> ratingKey}.
+        excluded_genres: The person's genre exclusions.
+        dropped: Out-list for the run trace, as ``filter_candidates`` fills it.
+
+    Returns:
+        ``candidates`` without the ones left out.
+    """
+    guard = LookupGuard()
+    described: list[Candidate] = []
+    unchecked: set[int] = set()
+
+    def lookup(candidate: Candidate) -> tuple[dict, dict[int, str]] | None:
+        item = tmdb.list_item(candidate.tmdb_id, candidate.media_type)
+        return (item, tmdb.genre_names(candidate.media_type)) if item else None
+
+    for candidate in candidates:
+        if candidate.described or candidate.tmdb_id not in library_index.get(candidate.media_type, {}):
+            continue
+        got = guard.call(candidate.title, partial(lookup, candidate))
+        found = got[0] if got else None
+        if found:
+            _describe(candidate, *found)
+            described.append(candidate)
+            continue
+        candidate.genres = []
+        if excluded_genres:
+            unchecked.add(id(candidate))
+            dropped.append((candidate, "excluded_genre"))
+    if guard.failures:
+        logger.warning("TMDB could not describe {} title(s) another source found ({})", guard.failures, guard.reason)
+    # Their genre reason was worked out from the other source's words, so work it out again.
+    mark_shared_genres(tmdb, described, tmdb.genre_names)
+    return [c for c in candidates if id(c) not in unchecked]
 
 
 def gather_candidates(
@@ -1249,20 +1316,10 @@ def gather_candidates(
     def add(item: dict, media_type: MediaType, source: str, affinity: float | None = None) -> Candidate:
         key = (item["id"], media_type)
         if key not in pool:
-            date = item.get("release_date") or item.get("first_air_date") or ""
-            gmap = genres_for(media_type)
-            pool[key] = Candidate(
-                tmdb_id=item["id"],
-                title=item.get("title") or item.get("name") or "",
-                media_type=media_type,
-                year=int(date[:4]) if len(date) >= 4 and date[:4].isdigit() else None,
-                genres=[gmap[g] for g in item.get("genre_ids", []) if g in gmap],
-                rating=float(item.get("vote_average") or 0.0),
-                vote_count=int(item.get("vote_count") or 0),
-                poster_path=item.get("poster_path") or "",
-                overview=item.get("overview") or "",
-                language=str(item.get("original_language") or "").lower(),
-            )
+            title = item.get("title") or item.get("name") or ""
+            pool[key] = Candidate(tmdb_id=item["id"], title=title, media_type=media_type, described=False)
+        if not pool[key].described:
+            _describe(pool[key], item, genres_for(media_type))
         # Artwork folds like the rest: Trakt (`merge()`) has no poster to give, so a title it found before AI web search
         # or the season titles did would otherwise keep "" and cost a detail call in `request_missing` while a
         # response carrying the poster was in hand. Same rule `accumulate` uses.
@@ -1287,7 +1344,12 @@ def gather_candidates(
         key = (tmdb_id, media_type)
         if key not in pool:
             pool[key] = Candidate(
-                tmdb_id=tmdb_id, title=title, media_type=media_type, year=year, genres=list(genres or [])
+                tmdb_id=tmdb_id,
+                title=title,
+                media_type=media_type,
+                year=year,
+                genres=list(genres or []),
+                described=False,
             )
         pool[key].sources.add(source)
         return pool[key]

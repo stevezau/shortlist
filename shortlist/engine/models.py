@@ -227,10 +227,10 @@ class Attribution:
     the database.
     """
 
-    signal: str  # "similarity" | "franchise" | "cast"
+    signal: str  # "similarity" | "genre" | "franchise" | "cast"
     seed_title: str
     seed_tmdb_id: int
-    detail: str = ""  # the shared actor's name, or the franchise's
+    detail: str = ""  # the shared genres, the shared actor's name, or the franchise's
 
 
 TitleKey = tuple[MediaType, int]  # (media, tmdb_id)
@@ -289,6 +289,8 @@ class Candidate:
     # arrive without one. The gate treats unknown as preferred — see `is_preferred_language`
     # in engine/requests.py (and `_language_allowed`, its base-gate wrapper).
     language: str = ""
+    # False until a TMDB item has described it: a title only Trakt named carries Trakt's genre words and no rating.
+    described: bool = True
     seeds: list[Seed] = field(default_factory=list)  # every seed that suggested it
     # The seeds the AI web search was credited to this title (#152): also in `seeds`, kept apart so
     # `naming_seed` can leave them out.

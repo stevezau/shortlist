@@ -1443,8 +1443,11 @@ def _gather_pool(
         in_season = [c for c in pool if season.contains(c.tmdb_id, c.media_type)]
         dropped.extend((c, "not_in_season") for c in pool if not season.contains(c.tmdb_id, c.media_type))
         pool = in_season
+    checkable = candidates_mod.describe_library_titles(
+        ctx.tmdb, pool, library_index, excluded_genres=excluded_genres, dropped=dropped
+    )
     valid = candidates_mod.filter_candidates(
-        pool,
+        checkable,
         library_index,
         watched_tmdb_ids=watched_ids,
         excluded_genres=excluded_genres,
