@@ -54,6 +54,23 @@ class TestSavingAPlexAddress:
         assert r.status_code == 409, r.text
 
 
+class TestTheAddressProbe:
+    def test_it_refuses_redirects(self, client: TestClient, monkeypatch):
+        """The address check is worthless if the permitted host may answer 302 to one it refuses."""
+        options: list[dict] = []
+
+        class Fake:
+            def __init__(self, url, token, **kw):
+                options.append(kw)
+                self.machine_id = "some-other-server"
+
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", Fake)
+
+        client.put("/api/settings", json={"values": {"plex.url": "http://elsewhere:32400", "plex.token": "t"}})
+
+        assert options == [{"follow_redirects": False}]
+
+
 class TestAddressChecksRunOffTheEventLoop:
     def test_saving_an_address(self, client: TestClient, lookups_on_the_loop: list[bool]):
         r = client.put("/api/settings", json={"values": {"requests.radarr.url": "http://radarr.test:7878"}})

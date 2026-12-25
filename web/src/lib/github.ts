@@ -4,7 +4,7 @@ import type { RunDetail, RunUserResult } from "@/lib/types";
 /** A copy-pasteable GitHub-issue body for a row that failed in a run. */
 export function githubIssueSnippet(
   run: RunDetail,
-  result: Pick<RunUserResult, "slug" | "status" | "error">,
+  result: Pick<RunUserResult, "slug" | "status" | "shareable_error">,
   kind: FailedRowKind = "person",
 ): string {
   return [
@@ -16,7 +16,8 @@ export function githubIssueSnippet(
     `- Status: ${result.status}`,
     "",
     "```",
-    result.error ?? "(no error message)",
+    // The server's masked copy: a raw Plex error carries the server's address.
+    result.shareable_error ?? "(no error message)",
     "```",
   ].join("\n");
 }

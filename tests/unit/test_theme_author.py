@@ -16,6 +16,7 @@ from shortlist.server.services.theme_author import (
     author_theme,
     diff_themes,
 )
+from tests.log_support import captured_messages
 
 BRIEF = "mind-bending films with a twist ending"
 CATALOGUE = {
@@ -468,19 +469,13 @@ class TestCutOffReply:
 
 class TestFailures:
     def test_provider_exception_gives_plain_error_without_its_message(self):
-        from loguru import logger
 
         class _Boom(_Curator):
             def complete(self, system, user, **_):
                 raise RuntimeError("bad key sk-secret")
 
-        logs: list[str] = []
-        sink = logger.add(logs.append)
-        try:
-            with pytest.raises(ThemeAuthorError) as error:
-                _run("", curator=_Boom(""))
-        finally:
-            logger.remove(sink)
+        with captured_messages("DEBUG") as logs, pytest.raises(ThemeAuthorError) as error:
+            _run("", curator=_Boom(""))
 
         assert "sk-secret" not in str(error.value) and "sk-secret" not in "".join(logs)
         assert "RuntimeError" in "".join(logs)

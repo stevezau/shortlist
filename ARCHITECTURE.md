@@ -70,7 +70,8 @@ Server, `shortlist/server/`:
 - `services/`: the logic behind the routes. `run_service.py` adapts the engine and emits SSE events;
   `jobs.py` is the durable job queue.
 - `db/`: `models.py`, the session factory and Alembic migrations in `db/alembic/versions/`.
-- `scheduler.py`: APScheduler cron triggers (`DEFAULT_CRONS`, plus a cron on each row).
+- `scheduler.py`: APScheduler cron triggers (each job's built-in cron, plus a cron on each row).
+- `schedule_defaults.py`: those built-in crons (`DEFAULT_CRONS`), importable without loading APScheduler.
 - `settings_store.py`: typed access to the `settings` table.
 - `auth.py`: Login with Plex (PIN), owner-only session, API token.
 - `oidc.py`, `sso_store.py`, `api/sso.py`: single sign-on through an OpenID Connect provider.

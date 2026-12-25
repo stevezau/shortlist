@@ -991,7 +991,8 @@ def preview_titles(session: Session, slugs: list[str]) -> dict[str, list[dict]]:
     """
     from shortlist.server.services.delivery_snapshots import current_pick_ids, current_snapshots
 
-    ids = {pick_id for picks in current_pick_ids(session).values() for pick_id in picks}
+    snapshots = current_snapshots(session)
+    ids = {pick_id for picks in current_pick_ids(session, snapshots=snapshots).values() for pick_id in picks}
     best_rank = func.min(PickRow.rank)
     per_person = (
         session.query(PickRow.collection_slug, PickRow.rating_key, func.min(PickRow.title), best_rank)
@@ -1006,7 +1007,7 @@ def preview_titles(session: Session, slugs: list[str]) -> dict[str, list[dict]]:
         if len(titles) < PREVIEW_TITLE_COUNT:
             titles.append({"rating_key": rating_key, "title": title})
 
-    for snapshot in current_snapshots(session):
+    for snapshot in snapshots:
         if not snapshot.shared or snapshot.collection_slug not in slugs:
             continue
         titles = previews.setdefault(snapshot.collection_slug, [])
@@ -1062,14 +1063,10 @@ def serialize_row(
         if collection.theme_id is not None and (collection.theme_mode or "fixed") == "fixed"
         else None
     )
-    # The most recent run that delivered picks for THIS row — so the Rows UI can link straight to what
-    # happened (the run detail groups its results by row). None until the row has ever built.
-    last_run_id = session.query(func.max(PickRow.run_id)).filter(PickRow.collection_slug == collection.slug).scalar()
     return {
         "id": collection.id,
         "slug": collection.slug,
         "name": name,
-        "last_run_id": last_run_id,
         "preview_titles": previews.get(collection.slug, []),
         "last_delivered_at": None if last_built is None else iso_utc(last_built),
         "build": collection.build,

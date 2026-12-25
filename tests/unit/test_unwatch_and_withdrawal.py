@@ -11,7 +11,6 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from loguru import logger
 
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
 from shortlist.server.db.models import (
@@ -28,6 +27,7 @@ from shortlist.server.services.report_service import (
     resolve_outcomes,
 )
 from shortlist.server.services.run_persistence import reconcile_watched
+from tests.log_support import captured_messages
 from tests.watch_fixtures import personal_delivery, shared_delivery
 
 # The real clock, deliberately not a pinned date. Every fixture here places its data RELATIVE to
@@ -177,13 +177,8 @@ class TestTheWithdrawalLogNamesWhatItTook:
         for run_id in (1, 2, 3):
             a_credited_pick(world, run_id=run_id, tmdb=610, title="Rabbit Hole", media="show")
         other = [WatchedItem(title="Other", media_type=MediaType.MOVIE, watched_at=NOW, tmdb_id=999)]
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="INFO", format="{message}")
-
-        try:
+        with captured_messages("INFO") as lines:
             reconcile_watched(world, [profile(other)])
-        finally:
-            logger.remove(sink)
 
         [line] = [line for line in lines if "withdrew" in line]
         assert "withdrew 3 un-watched credit(s) for alex" in line, "the count is row-based: what was written"

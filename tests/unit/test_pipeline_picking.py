@@ -10,7 +10,6 @@ from typing import ClassVar
 from unittest.mock import MagicMock
 
 import pytest
-from loguru import logger
 
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.context import EngineContext
@@ -23,6 +22,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.rows import RowPolicy, _rating_key_resolver, _too_loose, row_recipe
 from tests.conftest import fake_media_item, make_profile, make_watched, plextv_user
+from tests.log_support import captured_messages
 from tests.unit.pipeline_support import (
     _ranked,
     ctx,  # noqa: F401
@@ -1567,14 +1567,9 @@ class TestRowsDifferingOnlyByLimitsShareOneGather:
         assert picks["older"] == [10, 11, 12]
 
     def test_the_limited_pool_is_labelled_and_the_log_names_the_person_and_row(self, ctx, mock_plextv):
-        from loguru import logger
 
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="INFO", format="{message}")
-        try:
+        with captured_messages("INFO") as lines:
             self._run(ctx, mock_plextv, [self._row("all"), self._row("old", max_year=2000)])
-        finally:
-            logger.remove(sink)
 
         assert any(line.startswith("sarah/old: limits: kept=6 dropped=4 unknown=0") for line in lines)
 
@@ -1733,12 +1728,8 @@ class TestTheLooseTitleFloor:
         return pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)]).users[0]
 
     def test_a_first_build_comes_up_short_and_names_a_title_it_left_out(self, ctx, mock_plextv):
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="INFO", format="{message}")
-        try:
+        with captured_messages("INFO") as lines:
             user = self._run(ctx, mock_plextv)
-        finally:
-            logger.remove(sink)
 
         assert {p.tmdb_id for p in user.picks} == {10, 11}
         assert "closest rejected: T12" in "".join(lines)
@@ -1784,7 +1775,6 @@ class TestARankingFault:
     """A bug in ranking is one row's failure, logged with its traceback, not a dead candidate source."""
 
     def test_it_is_logged_as_the_row_failing_with_a_traceback(self, ctx: EngineContext, mock_plextv, monkeypatch):
-        from loguru import logger
 
         import shortlist.engine.rows as rows_mod
 
@@ -1794,12 +1784,8 @@ class TestARankingFault:
         monkeypatch.setattr(rows_mod, "_rank_pool", broken)
         ctx.config.rows = [RowSpec(slug="picked", name_template="Picked", size=3)]
         mock_plextv.users = [plextv_user(100, "sarah")]
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="WARNING", format="{level} {message}")
-        try:
+        with captured_messages(format="{level} {message}") as lines:
             pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
-        finally:
-            logger.remove(sink)
 
         line = next(line for line in lines if "sarah: row 'picked'" in line)
         assert "could not be built" in line and "candidate source" not in line

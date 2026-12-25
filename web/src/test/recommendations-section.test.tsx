@@ -253,7 +253,7 @@ describe("RecommendationsSection", () => {
       "recommendations.refresh_days": 30,
       "recommendations.idle_hold_days": 30,
     });
-    expect(screen.getByText(/no effect/i)).toBeInTheDocument();
+    expect(screen.getByText(/^No effect:/)).toBeInTheDocument();
   });
 
   it("warns that a hold does nothing on rows that never rebuild", () => {
@@ -273,7 +273,7 @@ describe("RecommendationsSection", () => {
       "recommendations.refresh_days": 8,
       "recommendations.idle_hold_days": 30,
     });
-    expect(screen.queryByText(/no effect/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^No effect:/)).not.toBeInTheDocument();
   });
 
   it("saves the cold-start choice, and says what it will actually do", async () => {
@@ -335,7 +335,6 @@ describe("RecommendationsSection", () => {
     // above it, which nesting now says for free.
     renderSection({ "recommendations.recent_count": 10 });
 
-    expect(screen.queryByText(/a narrower slice of the same list/i)).toBeNull();
     expect(screen.queryByText(/cached for 7 days/i)).toBeNull();
   });
 

@@ -15,8 +15,8 @@ import respx
 from shortlist.engine.candidates import GatherStats, gather_candidates
 from shortlist.engine.clients.search import TitleCandidate
 from shortlist.engine.curator.openai_compatible import OpenAICompatibleCurator, ollama_context_warning
+from tests.log_support import captured_messages
 from tests.unit.candidates_support import FakeExtractingSearch, TextCurator, make_result, seed, web_profile
-from tests.unit.log_support import captured_messages
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 ROOT = "http://ollama.test:11434"

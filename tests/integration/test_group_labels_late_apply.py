@@ -7,12 +7,11 @@ believes it.
 
 from __future__ import annotations
 
-from loguru import logger
-
 from shortlist.engine import group_labels
 from shortlist.engine.privacy import row_groups_of
 from tests.fakes.fake_plex import FakeUser
 from tests.integration import test_group_labels_trim as trim
+from tests.log_support import captured_messages
 
 LAG_S = 8.0
 
@@ -69,15 +68,10 @@ def test_a_trim_that_exposes_a_row_is_caught_and_undone_although_the_filter_appl
     # flush's own wait does not cover the apply lag.
     world.state.last_filter_write_at = world.clock[0]
     roster = {u.id: u for u in ctx.plextv.list_users()}
-    errors: list[str] = []
-    sink = logger.add(lambda m: errors.append(m.record["message"]), level="ERROR")
-
-    try:
+    with captured_messages("ERROR") as errors:
         ok = group_labels.verify_and_trim(
             ctx, [world.profile(201)], roster, owned, row_groups_of(owned.values()), report
         )
-    finally:
-        logger.remove(sink)
 
     assert ok is False
     assert report.filter_trims[201]["verified"] is False

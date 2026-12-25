@@ -22,8 +22,8 @@ from unittest.mock import MagicMock
 import pytest
 from plexapi.exceptions import BadRequest, NotFound
 
-from shortlist.engine.clients import plex_pms
 from shortlist.engine.clients.plex_pms import PlexClient
+from tests.log_support import captured_messages
 from tests.plex_doubles import plex_client
 
 
@@ -88,11 +88,7 @@ class TestFetchItemsToleratesVanishedTitles:
         server = MagicMock()
         server.fetchItems.return_value = [_item(1)]
 
-        lines: list[str] = []
-        sink = plex_pms.logger.add(lines.append, level="WARNING", format="{message}")
-        try:
+        with captured_messages() as lines:
             _client(server).fetch_items([1, 99])
-        finally:
-            plex_pms.logger.remove(sink)
 
         assert any("99" in line and "no longer exist" in line for line in lines), lines

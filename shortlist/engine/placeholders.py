@@ -40,6 +40,11 @@ def names_a_seed(text: str) -> bool:
     return TOP_SEED in text
 
 
+def names_a_person(text: str) -> bool:
+    """Whether the text, once filled, says something about one person: their name, or a title they watched."""
+    return USER in text or names_a_seed(text)
+
+
 def uses_season(text: str) -> bool:
     """Whether a name, description or poster line depends on the row's season."""
     return any(placeholder in text for placeholder in SEASON_PLACEHOLDERS)

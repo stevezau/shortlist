@@ -6,6 +6,8 @@ about the per-person row settings that hang off ``/users/{id}/rows``.
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from shortlist.server.api.serializers import UserPickOut, pick_dict
@@ -148,24 +150,29 @@ async def set_user_row_override(user_id: int, collection_id: int, patch: RowOver
     from shortlist.server.services import jobs
 
     state = request.app.state
-    with request.app.state.sessions() as session:
-        try:
-            mutation = prepare_person_row_override_in_session(
-                session,
-                user_id,
-                collection_id,
-                patch,
-                allow_legacy_shared=True,
-            )
-        except RowOverrideNotFound as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from None
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from None
-        override = apply_person_row_override_in_session(session, mutation)
-        if mutation.steps:
-            queue_convergence_in_session(session, mutation.steps, domain="people")
-        session.commit()
-        result = {"collection_id": collection_id, **stored_override_values(override)}
-    if mutation.steps:
+
+    def save() -> tuple[dict, bool]:
+        with state.sessions() as session:
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # the override is read, then written
+            try:
+                mutation = prepare_person_row_override_in_session(
+                    session,
+                    user_id,
+                    collection_id,
+                    patch,
+                    allow_legacy_shared=True,
+                )
+            except RowOverrideNotFound as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from None
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from None
+            override = apply_person_row_override_in_session(session, mutation)
+            if mutation.steps:
+                queue_convergence_in_session(session, mutation.steps, domain="people")
+            session.commit()
+            return {"collection_id": collection_id, **stored_override_values(override)}, bool(mutation.steps)
+
+    result, owes_plex = await asyncio.to_thread(save)
+    if owes_plex:
         await jobs.drain_now(state, "person row override changed")
     return result

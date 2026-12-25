@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import { ExploreSection } from "@/components/rows/explore-section";
 import type * as ApiModule from "@/lib/api";
 import { blankInput } from "@/lib/collections";
-import type { Collection } from "@/lib/types";
+import { fullCollection } from "@/test/collection-builders";
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
@@ -25,7 +25,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 });
 
 it("says why no other theme can be picked without an AI provider", async () => {
-  const saved = { id: 9, theme_mode: "explore", ai_paused: false } as unknown as Collection;
+  const saved = fullCollection({ id: 9, theme_mode: "explore" });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <ExploreSection input={{ ...blankInput(), theme_mode: "explore" }} collection={saved} onChange={() => {}} />

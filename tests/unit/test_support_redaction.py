@@ -9,21 +9,16 @@ always DEBUG, so a plexapi error (which embeds `X-Plex-Token` in its message —
 
 from __future__ import annotations
 
-from loguru import logger
-
 from shortlist.server.api import support
+from tests.log_support import captured_messages
 
 _TOKEN = "sxABC123secretplextoken"
 
 
 class TestProbeFailuresAreScrubbedBeforeLogging:
     def _capture(self, fn) -> tuple[dict, str]:
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="DEBUG", format="{message}")
-        try:
+        with captured_messages("DEBUG") as lines:
             result = support._check("plex", fn)
-        finally:
-            logger.remove(sink)
         return result, "\n".join(lines)
 
     def test_a_token_in_the_exception_never_reaches_the_log(self):

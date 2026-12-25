@@ -178,10 +178,19 @@ def current_snapshots(session: Session, *, user_id: int | None = None) -> list[R
     return current
 
 
-def current_pick_ids(session: Session, *, user_id: int | None = None) -> dict[int, set[int]]:
-    """Personal picks in currently delivered snapshots, validated against their exact identity."""
+def current_pick_ids(
+    session: Session, *, user_id: int | None = None, snapshots: list[RowDeliverySnapshot] | None = None
+) -> dict[int, set[int]]:
+    """Personal picks in currently delivered snapshots, validated against their exact identity.
+
+    Args:
+        session: An open database session.
+        user_id: One person, or everyone.
+        snapshots: `current_snapshots` already read by the caller, so they are not read twice; `user_id` is
+            then not applied.
+    """
     wanted: dict[int, tuple[int, str, str, int, str]] = {}
-    for row in current_snapshots(session, user_id=user_id):
+    for row in current_snapshots(session, user_id=user_id) if snapshots is None else snapshots:
         if row.shared:
             continue
         for item in row.picks:

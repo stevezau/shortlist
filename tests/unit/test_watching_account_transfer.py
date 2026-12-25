@@ -197,7 +197,7 @@ class TestUndoChecksWhatItRestored:
         report = undo(session, self.IgnoresWrites(plex.state), transfer.snapshot_id)
 
         assert report.verify_mismatched == 1
-        assert report.errors[0] == "the restore did not complete, so this transfer can still be undone"
+        assert report.errors[0] == "The restore did not complete, so this transfer can still be undone."
         assert session.get(WatchStateSnapshot, transfer.snapshot_id).restored_at is None
         assert session.query(WatchEvent).count() == 1
 
@@ -213,7 +213,7 @@ class TestUndoChecksWhatItRestored:
         report = undo(session, CheckFails(plex.state), transfer.snapshot_id)
 
         assert report.applied == 1
-        assert report.errors[0] == "the restore did not complete, so this transfer can still be undone"
+        assert report.errors[0] == "The restore did not complete, so this transfer can still be undone."
         assert session.get(WatchStateSnapshot, transfer.snapshot_id).restored_at is None
 
 

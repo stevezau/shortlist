@@ -29,6 +29,7 @@ from shortlist.engine.models import (
 from shortlist.engine.rows import RowPolicy
 from shortlist.server.settings_store import DEFAULTS
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
+from tests.log_support import captured_logs, captured_messages
 from tests.unit.pipeline_support import (
     _ranked,
     ctx,  # noqa: F401
@@ -890,23 +891,16 @@ class TestTheRunSummaryLine:
     under `shared_<slug>`), so a night of 46 people and one shared row read "47 ok"."""
 
     def test_people_and_shared_rows_are_counted_apart(self, ctx: EngineContext, mock_plextv):
-        from loguru import logger
 
         ctx.config.rows = [
             RowSpec(slug="picked", name_template="Picked for You", size=5),
             RowSpec(slug="popular", name_template="Popular", size=5, shared=True, min_watchers=2),
         ]
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
-        lines: list[str] = []
-        handler = logger.add(
-            lines.append, level="INFO", format="{message}", filter=lambda r: r["message"].startswith("run complete")
-        )
-        try:
+        with captured_messages("INFO", filter=lambda r: r["message"].startswith("run complete")) as lines:
             report = pipeline_mod.run(
                 ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)]
             )
-        finally:
-            logger.remove(handler)
 
         assert [u.status for u in report.users if u.slug == "shared_popular"] == ["ok"], "no shared row to count"
         assert [line.split(": ", 1)[1].strip() for line in lines] == [
@@ -958,7 +952,6 @@ class TestParallelRuns:
         ctx.concurrency = 3
         history = ctx.history_source.fetch.return_value
         threads: set[int] = set()
-        tagged: list[object] = []
 
         def fetch(user, **kwargs):
             threads.add(threading.get_ident())
@@ -966,16 +959,9 @@ class TestParallelRuns:
             return history
 
         ctx.history_source.fetch.side_effect = fetch
-        handler = logger.add(
-            lambda message: tagged.append(message.record["extra"].get("probe_run")),
-            level="WARNING",
-            filter=lambda record: record["message"].startswith("probe from"),
-        )
-        try:
-            with logger.contextualize(probe_run=7):
-                pipeline_mod.run(ctx, users)
-        finally:
-            logger.remove(handler)
+        with captured_logs("WARNING") as records, logger.contextualize(probe_run=7):
+            pipeline_mod.run(ctx, users)
+        tagged = [r["extra"].get("probe_run") for r in records if r["message"].startswith("probe from")]
 
         assert threads and threading.get_ident() not in threads, "the reads never ran on the pool"
         assert tagged and set(tagged) == {7}

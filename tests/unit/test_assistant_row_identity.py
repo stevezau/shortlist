@@ -49,9 +49,7 @@ def row_identity_world(tmp_path):
             library_keys=["1"],
         )
         with sessions() as session:
-            session.add(
-                Server(machine_id="identity-test", url="http://unused.invalid", token_enc="unused", owner_account_id=42)
-            )
+            session.add(Server(machine_id="identity-test", url="http://unused.invalid", owner_account_id=42))
             original = create_row_in_session(session, state.secrets, body)
             original_id = original.id
             session.commit()

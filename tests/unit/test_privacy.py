@@ -10,7 +10,6 @@ from typing import ClassVar
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
-from loguru import logger
 
 from shortlist.engine import privacy
 from shortlist.engine.clients.plex_pms import PlexClient
@@ -31,6 +30,7 @@ from shortlist.engine.privacy import (
     unhidden_rows_visible_to,
 )
 from tests.conftest import MemorySnapshotStore, make_profile, plextv_user
+from tests.log_support import captured_messages
 from tests.strategies import filter_string
 from tests.unit.privacy_support import filter_snapshot, managed_account
 
@@ -684,15 +684,10 @@ class TestAFilterEditedAfterTheRosterWasRead:
         """It has left, or plex.tv answered with a partial list. Writing nothing is safe either way, but the
         excludes may still be on its filter, so it is said."""
         mock_plextv.current_user.side_effect = lambda _id: None
-        warnings: list[str] = []
-        sink = logger.add(lambda m: warnings.append(m.record["message"]), level="WARNING")
-
-        try:
+        with captured_messages() as warnings:
             written = privacy.clear_our_excludes(
                 mock_plextv, make_profile("sarah", account_id=100), self._sarah("label!=Shortlist_mike")
             )
-        finally:
-            logger.remove(sink)
 
         assert written is None
         mock_plextv.update_user_filters.assert_not_called()

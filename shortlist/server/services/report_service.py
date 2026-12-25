@@ -1346,7 +1346,7 @@ def effectiveness(session: Session, window: str) -> dict:
     }
 
 
-def _shared_delivery_filters(slugs: list[str]) -> tuple:
+def shared_delivery_filters_for(slugs: list[str]) -> tuple:
     """The `RunSharedRow` records that prove a shared row reached Plex: its own successful, real deliveries.
 
     The parent run may later report an error for a different row, so the shared row's own outcome is decisive.
@@ -1377,7 +1377,7 @@ def _delivery_span(session: Session, slugs: list[str]) -> dict[str, tuple[dateti
             func.max(RunSharedRow.delivered_at),
         )
         .join(Run, Run.id == RunSharedRow.run_id)
-        .filter(*_shared_delivery_filters(slugs))
+        .filter(*shared_delivery_filters_for(slugs))
         .group_by(RunSharedRow.collection_slug),
         session.query(
             RowDeliverySnapshot.collection_slug,
@@ -1480,7 +1480,7 @@ def row_effectiveness(session: Session, slug: str, now: datetime | None = None) 
         _SHARED_PERSON_TITLE,
         [SharedRowWatch.finished_at.isnot(None), *shared_watch],
     )
-    shared_delivery_filters = _shared_delivery_filters([slug])
+    shared_delivery_filters = shared_delivery_filters_for([slug])
     # How many titles the shared copy holds right now: the newest real delivery's picks, which span every
     # library the row builds. None when no shared delivery is on record (a per-person row, or one never built).
     latest_picks = (

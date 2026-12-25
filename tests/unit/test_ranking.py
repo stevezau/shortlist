@@ -6,7 +6,6 @@ from typing import ClassVar
 from unittest.mock import MagicMock
 
 import pytest
-from loguru import logger
 
 from shortlist.engine.models import Candidate, EngineConfig, MediaType, Pick, RowSpec, Seed, UserProfile, UserType
 from shortlist.engine.ranking import (
@@ -20,6 +19,7 @@ from shortlist.engine.ranking import (
     score,
 )
 from tests.conftest import make_candidate
+from tests.log_support import captured_messages
 
 
 def seed(tmdb_id: int, weight: float) -> Seed:
@@ -779,12 +779,8 @@ class TestRowProvenanceLogging:
     def _captured(fn, level="DEBUG") -> str:
         """loguru does not route through stdlib logging, so `caplog` sees nothing — capture with a
         real sink, exactly as the file sink the Logs view reads would."""
-        lines: list[str] = []
-        sink_id = logger.add(lines.append, level=level, format="{message}")
-        try:
+        with captured_messages(level) as lines:
             fn()
-        finally:
-            logger.remove(sink_id)
         return "".join(lines)
 
     def test_it_records_the_seed_source_and_strength_of_every_pick(self):

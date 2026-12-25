@@ -80,7 +80,7 @@ export function RowContentsFields({
     <InheritableField
       setting="recent_count"
       label={RECENT_COUNT_LABEL}
-      description="How many of their most recent watches AI web search looks up with Exa, SearXNG or Keenable. More means more searches. No effect with your AI provider's own search."
+      description="How many of their most recent watches AI web search looks up with Exa, SearXNG or Keenable. More means more searches. Your AI provider's own search doesn't use this number."
       inheriting={input.recent_count === null}
       globalValue={recentCountGlobal(settings)}
       onToggle={(on) =>

@@ -19,6 +19,7 @@ import respx
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.models import MediaType
 from shortlist.engine.watch_replica import ItemState, OpKind, WriteOp
+from tests.log_support import captured_messages
 
 MOVIES_URL = "http://pms:32400/library/sections/1/all"
 SHOWS_URL = "http://pms:32400/library/sections/2/all"
@@ -126,7 +127,7 @@ class TestReadingWatchState:
     @respx.mock
     def test_both_container_headers_are_sent(self, mock_plex: PlexClient):
         """Size alone is IGNORED by this PMS, which then returns the entire library — the same trap
-        `_history_page` documents. Start must go with it."""
+        `play_history` documents. Start must go with it."""
         mock_plex._server.url.return_value = MOVIES_URL
         route_for(MOVIES_URL, container(MOVIE_WATCHED), container())
 
@@ -353,9 +354,13 @@ class TestTheRecordedResponses:
 
     @staticmethod
     def _fixture(name: str) -> str:
+        """The recorded page as a whole answer: `totalSize` is cut to the rows kept in the file, so the
+        reader does not go on asking for the thousands that were trimmed out of it."""
+        import re
         from pathlib import Path
 
-        return (Path(__file__).resolve().parents[1] / "fixtures" / f"{name}.xml.txt").read_text()
+        text = (Path(__file__).resolve().parents[1] / "fixtures" / f"{name}.xml.txt").read_text()
+        return re.sub(r'totalSize="\d+"', f'totalSize="{text.count("<Video")}"', text)
 
     @respx.mock
     def test_a_real_episode_read_carries_the_show_key_on_every_row(self, mock_plex: PlexClient):
@@ -368,6 +373,7 @@ class TestTheRecordedResponses:
         state = mock_plex.read_watch_state([("2", MediaType.SHOW)], "TOKEN")
 
         assert state.items
+        assert state.is_complete
         assert all(item.show_rating_key for item in state.items.values())
         assert all(item.media_type == "episode" for item in state.items.values())
 
@@ -467,19 +473,14 @@ class TestTheOwnersTokenNeverReachesTheUrl:
 class TestAFutureStampInAWatchStateRead:
     @respx.mock
     def test_it_is_refused_and_warned_once_across_both_reads(self, mock_plex: PlexClient):
-        from shortlist.engine.clients import plex_pms
 
         ahead = int(datetime.now(UTC).timestamp()) + 3750 * 86400
         mock_plex._server.url.return_value = MOVIES_URL
         row = f'<Video ratingKey="5" type="movie" viewCount="1" viewOffset="9" lastViewedAt="{ahead}"/>'
         route_for(MOVIES_URL, container(row), container(row))
-        lines: list[str] = []
-        sink = plex_pms.logger.add(lines.append, level="WARNING", format="{message}")
-        try:
+        with captured_messages() as lines:
             state = mock_plex.read_watch_state([("1", MediaType.MOVIE)], "TARGET-TOKEN")
             mock_plex.read_watch_state([("1", MediaType.MOVIE)], "TARGET-TOKEN")
-        finally:
-            plex_pms.logger.remove(sink)
 
         assert state.items[5].last_viewed_at == 0
         assert len(lines) == 1

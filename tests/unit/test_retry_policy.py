@@ -21,6 +21,7 @@ import respx
 
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.search import ExaClient, SearxngClient
+from tests.log_support import captured_messages
 
 URL = "https://example.test/search"
 
@@ -73,17 +74,8 @@ class TestAFailedRequestSaysHowLongItTookAndWhichAttempt:
     and the final failure was not logged at all, so a request abandoned at the 90s ceiling could not be
     told from one that failed fast."""
 
-    @staticmethod
-    def _capture():
-        from loguru import logger
-
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="WARNING", format="{message}")
-        return lines, sink
-
     @respx.mock
     def test_every_failed_attempt_logs_its_elapsed_time_and_attempt_number(self, monkeypatch):
-        from loguru import logger
 
         sleeps: list[float] = []
         ticks = iter([0.0, 90.0, 100.0, 190.0])  # start and failure of each attempt: 90s apiece
@@ -92,12 +84,8 @@ class TestAFailedRequestSaysHowLongItTookAndWhichAttempt:
         backoff_calls: list[int] = []
         monkeypatch.setattr(http_retry, "_backoff", lambda attempt, base, cap: backoff_calls.append(attempt) or 2.5)
         route = respx.post(URL).mock(side_effect=httpx.ReadTimeout("too slow"))
-        lines, sink = self._capture()
-        try:
-            with pytest.raises(httpx.ReadTimeout, match="too slow"):
-                http_retry.idempotent_post(URL, json={"query": "secret-body"}, attempts=2)
-        finally:
-            logger.remove(sink)
+        with captured_messages() as lines, pytest.raises(httpx.ReadTimeout, match="too slow"):
+            http_retry.idempotent_post(URL, json={"query": "secret-body"}, attempts=2)
 
         assert route.call_count == 2
         assert backoff_calls == [1]
@@ -113,44 +101,31 @@ class TestAFailedRequestSaysHowLongItTookAndWhichAttempt:
 
     @respx.mock
     def test_a_failure_followed_by_success_logs_exactly_one_warning(self, monkeypatch):
-        from loguru import logger
 
         _no_backoff(monkeypatch)
         respx.post(URL).mock(side_effect=[httpx.ReadTimeout("too slow"), httpx.Response(200, json={})])
-        lines, sink = self._capture()
-        try:
+        with captured_messages() as lines:
             assert http_retry.idempotent_post(URL, json={}, attempts=2).status_code == 200
-        finally:
-            logger.remove(sink)
         assert len(lines) == 1
         assert "retry 1/2" in lines[0] and "ReadTimeout" in lines[0]
 
     @respx.mock
     def test_a_retried_status_is_logged_against_the_status_budget(self, monkeypatch):
-        from loguru import logger
 
         _no_backoff(monkeypatch)
         respx.post(URL).mock(return_value=httpx.Response(503))
-        lines, sink = self._capture()
-        try:
+        with captured_messages() as lines:
             http_retry.idempotent_post(URL, json={}, attempts=2, status_attempts=5)
-        finally:
-            logger.remove(sink)
         assert [re.search(r"retry (\S+)", line).group(1) for line in lines] == ["1/5", "2/5", "3/5", "4/5"]
 
     @respx.mock
     def test_a_timeout_after_retried_statuses_never_reads_past_its_limit(self, monkeypatch):
         """Two 429s and then a timeout is attempt 3 with a connection budget of 2: "3/2" would be nonsense."""
-        from loguru import logger
 
         _no_backoff(monkeypatch)
         respx.post(URL).mock(side_effect=[httpx.Response(429), httpx.Response(429), httpx.ReadTimeout("slow")])
-        lines, sink = self._capture()
-        try:
-            with pytest.raises(httpx.ReadTimeout):
-                http_retry.idempotent_post(URL, json={}, attempts=2, status_attempts=5)
-        finally:
-            logger.remove(sink)
+        with captured_messages() as lines, pytest.raises(httpx.ReadTimeout):
+            http_retry.idempotent_post(URL, json={}, attempts=2, status_attempts=5)
         assert ["retry 1/5" in lines[0], "retry 2/5" in lines[1]] == [True, True]
         assert "attempt 3 took" in lines[2] and "giving up" in lines[2]
         assert "3/2" not in "".join(lines)
