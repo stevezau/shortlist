@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import contextlib
 import shutil
+import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import ClassVar
@@ -1058,6 +1060,20 @@ class TestARestoreIsAppliedByTheRestartItAsksFor:
             with client.app.state.sessions() as session:
                 failed = session.query(Event).filter(Event.scope == "backup.restore_failed").all()
                 assert [e.level for e in failed] == ["error"]
+
+    def test_a_backup_from_a_newer_version_is_refused_up_front(self, tmp_path):
+        from shortlist.server.services.backup import take_backup
+
+        with self._app(tmp_path) as client:
+            backup = take_backup(tmp_path, label="manual")
+            with closing(sqlite3.connect(backup)) as con, con:
+                con.execute("UPDATE alembic_version SET version_num = '9999'")
+
+            response = client.post("/api/system/backups/restore", json={"name": backup.name})
+
+            assert response.status_code == 409
+            assert "newer Shortlist" in response.json()["detail"]
+            assert client.get("/api/system/backups/restore").json() == {"pending": None}
 
     def test_a_restore_that_names_no_backup_is_refused_up_front(self, tmp_path):
         with self._boot(tmp_path) as client:

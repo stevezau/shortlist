@@ -13,14 +13,12 @@ import pytest
 from apscheduler.events import EVENT_JOB_ERROR, JobExecutionEvent
 
 from shortlist.server import notifications
-from shortlist.server.catalogs import get_setting_definition
 from shortlist.server.db.models import Collection, Event, Job, Run, Setting
 from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE
 from shortlist.server.scheduler import (
     _OFF_ABLE,
     _SETTINGS_JOBS,
     DEFAULT_CRONS,
-    _backup_max_keep,
     _make_job,
     _queue_and_drain,
     build_scheduler,
@@ -484,9 +482,8 @@ class TestScheduledWorkIsDurable:
             # Only a scheduled pass may count as quiet and stay out of Recent.
             assert queued[0][1] == {"scheduled": True}
         if kind == "backup.take":
-            # The payload the SUT controls, not just that something was queued: the keep limit comes
-            # from settings and a dropped `max_keep` would silently prune to the built-in default.
-            assert set(queued[0][1]) == {"label", "max_keep"}
+            # The keep limit is not in the payload: the backup reads the owner's setting when it runs.
+            assert queued[0][1] == {"label": "scheduled"}
 
     def test_a_scheduled_privacy_sync_is_not_queued_behind_one_still_waiting(self, app, monkeypatch):
         """Every 30 minutes, and writer jobs wait out a run: a two-hour run used to leave four passes queued,
@@ -946,21 +943,6 @@ class TestRequestLandingsJob:
 
         assert tick.await_count == 1
         assert any("request-landings poll failed" in m for m in messages)
-
-
-class TestBackupLimit:
-    def test_the_catalog_advertises_the_range_the_scheduled_backup_honours(self, app):
-        """Outside it the scheduler falls back to the default, so an assistant must not be told it can go there."""
-        advertised = get_setting_definition("backup.max_keep").range
-
-        def honoured(value: int) -> bool:
-            with app.state.sessions() as session:
-                SettingsStore(session).set("backup.max_keep", value)
-            return _backup_max_keep(app) == value
-
-        assert advertised is not None
-        low, high = int(advertised.minimum), int(advertised.maximum)
-        assert [honoured(v) for v in (low - 1, low, high, high + 1)] == [False, True, True, False]
 
 
 class TestScheduledRunsDoNotPileUp:
