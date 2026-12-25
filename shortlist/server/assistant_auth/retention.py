@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import delete, exists, select
 from sqlalchemy.orm import Session
 
-from .models import (
+from shortlist.server.assistant_auth.models import (
     AssistantConsentFlow,
     AssistantGrant,
     AssistantOAuthClient,

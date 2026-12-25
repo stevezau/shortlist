@@ -16,11 +16,7 @@ from shortlist.engine.models import (
     SONARR_MONITOR_MODES,
 )
 from shortlist.logging_config import LOG_LEVELS
-from shortlist.server.schedule_defaults import DEFAULT_CRONS
-from shortlist.server.services.notify import EVENTS as NOTIFICATION_EVENTS
-from shortlist.server.settings_store import DEFAULTS, KNOWN_KEYS, SECRET_KEYS
-
-from .models import (
+from shortlist.server.catalogs.models import (
     EFFECT_CAPABILITIES,
     Capability,
     Effect,
@@ -34,6 +30,9 @@ from .models import (
     SettingPrerequisite,
     ValueType,
 )
+from shortlist.server.schedule_defaults import DEFAULT_CRONS
+from shortlist.server.services.notify import EVENTS as NOTIFICATION_EVENTS
+from shortlist.server.settings_store import DEFAULTS, KNOWN_KEYS, SECRET_KEYS
 
 
 def _effect(kind: Effect, timing: EffectTiming, description: str) -> EffectReference:

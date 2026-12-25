@@ -29,11 +29,10 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from shortlist.engine.timestamps import as_utc
-
-from .models import AssistantOAuthClient, AssistantOAuthCode, AssistantOAuthToken
-from .oauth import OAuthService, opaque_family_id
-from .repository import OAuthTokenIssuanceDenied
-from .types import Capability, GrantContext
+from shortlist.server.assistant_auth.models import AssistantOAuthClient, AssistantOAuthCode, AssistantOAuthToken
+from shortlist.server.assistant_auth.oauth import OAuthService, opaque_family_id
+from shortlist.server.assistant_auth.repository import OAuthTokenIssuanceDenied
+from shortlist.server.assistant_auth.types import Capability, GrantContext
 
 _MAX_FORM_BYTES = 16_384
 

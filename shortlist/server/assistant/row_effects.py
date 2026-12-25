@@ -16,11 +16,10 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from sqlalchemy.orm import Session
 
 from shortlist.logging_config import LogLevel
+from shortlist.server.assistant.changes import EffectIntent
 from shortlist.server.db.models import Collection, Job
 from shortlist.server.services import jobs
 from shortlist.server.services.local_effects import LOCAL_STEP_KINDS, apply_local_step, without_local_steps
-
-from .changes import EffectIntent
 
 
 class _StrictModel(BaseModel):

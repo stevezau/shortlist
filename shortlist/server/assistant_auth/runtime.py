@@ -7,12 +7,11 @@ from urllib.parse import urlsplit
 
 from sqlalchemy.orm import sessionmaker
 
+from shortlist.server.assistant_auth.credentials import CredentialHasher
+from shortlist.server.assistant_auth.oauth import OAuthService
+from shortlist.server.assistant_auth.repository import AssistantAuthRepository
+from shortlist.server.assistant_auth.verifier import AssistantTokenVerifier
 from shortlist.server.net_guard import is_loopback
-
-from .credentials import CredentialHasher
-from .oauth import OAuthService
-from .repository import AssistantAuthRepository
-from .verifier import AssistantTokenVerifier
 
 
 @dataclass(frozen=True, slots=True)

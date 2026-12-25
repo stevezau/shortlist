@@ -6,10 +6,9 @@ from shortlist.engine.clients.search import DEFAULT_EXA_SEARCH_TYPE, EXA_SEARCH_
 from shortlist.engine.provider_calls import ProviderCall
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.rows import effective_row_sources
+from shortlist.server.assistant.policy import ChangeError
 from shortlist.server.assistant_auth.destinations import EXA_DESTINATION, provider_destination
 from shortlist.server.services.request_actions import service_destination, target_snapshot
-
-from .policy import ChangeError
 
 
 def paid_effect_contract(config, store, intent, *, config_hash, configured: bool = False):

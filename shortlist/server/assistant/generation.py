@@ -8,11 +8,10 @@ from datetime import UTC, datetime
 from sqlalchemy import text
 
 from shortlist.engine.clients.search import KEENABLE_DESTINATION
+from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.destinations import EXA_DESTINATION, provider_destination
 from shortlist.server.db.models import Job
-
-from .operation_models import AssistantChange, AssistantOperation
 
 
 def _search_destination(settings) -> str | None:

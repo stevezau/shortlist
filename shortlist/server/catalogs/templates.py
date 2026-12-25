@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+from shortlist.server.catalogs.models import Capability, RowTemplateDefinition
 from shortlist.server.services.row_editing import CollectionIn
-
-from .models import Capability, RowTemplateDefinition
 
 # The row fields a new assistant row takes, in the order the frontend and assistants list them. Browser-only
 # transient controls such as defer_rename are deliberately absent: template values must be round-trippable.

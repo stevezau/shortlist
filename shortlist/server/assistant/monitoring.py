@@ -8,13 +8,12 @@ from collections import defaultdict
 from sqlalchemy import func, or_, select
 
 from shortlist.engine.rows import SHARED_AI_ROW_REASON
+from shortlist.server.assistant.contracts import ToolResult
+from shortlist.server.assistant.discovery import paginate, restrict_to_ids
+from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
+from shortlist.server.assistant.run_spend import run_outcome_status, run_usages
 from shortlist.server.assistant_auth import AuthorizationDenied, Capability, require_authorized
 from shortlist.server.db.models import Collection, Event, RequestCandidate, Run, RunSharedRow, RunUser, iso_utc
-
-from .contracts import ToolResult
-from .discovery import paginate, restrict_to_ids
-from .operation_models import AssistantChange, AssistantOperation
-from .run_spend import run_outcome_status, run_usages
 
 _COMMON_HISTORY_REASON = re.compile(
     r"No title has been watched by (?P<threshold>[1-9][0-9]*) or more of the "
