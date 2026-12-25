@@ -34,6 +34,7 @@ from shortlist.engine.models import EngineConfig, RequestConfig, RequestSources,
 from shortlist.engine.pipeline import run as engine_run
 from shortlist.engine.provider_calls import ProviderCallControls
 from shortlist.engine.requests import AcquisitionGuard
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import Collection, Run, RunUser, User
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services import jobs, notify, run_persistence
@@ -84,7 +85,7 @@ def missed_by_restart(session: Session, run: Run, now: datetime) -> tuple[list[i
     """
     if run.trigger != "schedule" or run.dry_run or run.started_at is None:
         return None
-    started = run.started_at if run.started_at.tzinfo else run.started_at.replace(tzinfo=UTC)
+    started = as_utc(run.started_at)
     if now - started > RESUME_WITHIN:
         return None
     stats = run.stats if isinstance(run.stats, dict) else {}
@@ -276,10 +277,8 @@ class RunService:
 
     # -- watch-cache orchestration (delegated to WatchSync) -------------------------------
 
-    def refresh_watched(
-        self, ctx: EngineContext, profile: UserProfile, *, force_full: bool = False, sweep_dead: bool = False
-    ) -> list:
-        return self._watch.refresh_watched(ctx, profile, force_full=force_full, sweep_dead=sweep_dead)
+    def refresh_watched(self, ctx: EngineContext, profile: UserProfile, *, sweep_dead: bool = False) -> list:
+        return self._watch.refresh_watched(ctx, profile, sweep_dead=sweep_dead)
 
     async def sync_watched(self) -> None:
         """Run a watch sweep owned by this service, even if its scheduler caller is cancelled."""
@@ -310,9 +309,7 @@ class RunService:
         # The sync reads everyone through the one history source it built, so that source's tally of
         # watched titles dropped for want of a tmdb:// guid covers the whole job. Said once, after it.
         for ctx in built:
-            summarise_unmatched = getattr(ctx.history_source, "log_unmatched_summary", None)
-            if summarise_unmatched is not None:
-                summarise_unmatched()
+            ctx.history_source.log_unmatched_summary()
 
     # -- execution -----------------------------------------------------------------------
 
@@ -753,7 +750,7 @@ class RunService:
         # Fill each person's history from the cache BEFORE the engine runs. The run's own
         # complete per-user read would repeat the one the nightly sync did hours earlier, and
         # was half the total cost of a night.
-        await loop.run_in_executor(None, self._watch.prefill_history, ctx, profiles, run_id)
+        await loop.run_in_executor(None, self._watch.prefill_history, ctx, profiles)
         # What is in each person's rows RIGHT NOW, before the engine rebuilds them. This is
         # the shelf they were actually looking at during the window they were watching in,
         # and it stops existing the moment the run persists tonight's picks — so it has to be
@@ -824,7 +821,8 @@ class RunService:
         run isn't currently executing here (already finished, never ran, or a stale id).
 
         Cooperative: the engine stops before the next user, so a user already being built finishes and
-        the privacy merge + promote still run for everyone delivered — the server stays consistent.
+        the privacy merge + promote still run for everyone delivered — the server stays consistent. No
+        requests are sent after the stop.
         """
         event = self._cancels.get(run_id)
         if event is None:
@@ -944,8 +942,3 @@ class RunService:
 
     def _persist_report(self, run_id: int, report, *, status: str | None = None, error: str | None = None) -> None:
         run_persistence.persist_report(self._sessions, run_id, report, status=status, error=error)
-
-    # The retention prunes are NOT aliased here: everything that runs them — the `maintenance.prune`
-    # handler and the tests — calls `run_persistence` directly. The inbox write still is, because
-    # `tests/unit/test_request_queue.py` drives it through the class.
-    _persist_request_queue = staticmethod(run_persistence.persist_request_queue)

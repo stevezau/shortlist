@@ -39,6 +39,7 @@ from shortlist.server.db.models import (
 from shortlist.server.services.request_actions import apply_request_action_in_session
 from shortlist.server.services.settings_mutations import apply_settings_in_session, prepare_settings_in_session
 from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
+from shortlist.server.services.setup_workflow import SetupReadiness
 from tests.db_helpers import create_schema, disposing_engine
 from tests.unit.assistant_fixtures import (
     candidate,
@@ -287,6 +288,22 @@ def test_cache_refresh_is_bounded_and_cannot_smuggle_a_job_payload(setup_env):
         )
 
 
+def test_an_applied_cache_refresh_needs_no_job(setup_env):
+    env = setup_env
+    applied: list[dict] = []
+    adapter = MaintenanceAdapter(SimpleNamespace(sessions=env.sessions, secrets=None))
+    service = ChangeService(env.sessions, {"maintenance": adapter}, apply_local=applied.extend)
+    plan = service.prepare(env.principal, "maintenance", {"task": "cache.refresh"})
+    service.approve(plan["change_id"], owner_account_id=env.principal.owner_account_id)
+
+    receipt = service.apply(env.principal, plan["change_id"], "cache-once")
+
+    assert receipt["status"] == "completed"
+    assert applied == [{"kind": "cache.invalidate", "payload": {}}]
+    with env.sessions() as session:
+        assert list(session.scalars(select(Job))) == []
+
+
 def test_request_intent_rejects_duplicates_and_unbounded_batches():
     with pytest.raises(ValueError):
         RequestIntent(action="send", candidate_ids=[1, 1])
@@ -317,6 +334,32 @@ def test_an_archive_plan_says_that_archiving_can_delete(app_sessions):
         )
 
     assert "deletes a waiting or rejected one" in plan.summary["description"]
+
+
+@pytest.mark.parametrize(
+    ("action", "changing"),
+    [("reject", {"1"}), ("restore", {"2"}), ("archive", {"1", "2", "3"})],
+)
+def test_a_plan_lists_only_the_titles_the_action_will_change(app_sessions, action, changing):
+    with app_sessions() as session:
+        for candidate_id, status, hidden in [
+            (1, "pending", False),
+            (2, "rejected", False),
+            (3, "sent", False),
+            (4, "sent", True),
+        ]:
+            request = candidate(candidate_id)
+            request.status, request.hidden = status, hidden
+            session.add(request)
+        session.commit()
+        plan = RequestAdapter(SimpleNamespace(secrets=None)).prepare(
+            session, {"action": action, "candidate_ids": [1, 2, 3, 4]}
+        )
+        applied = apply_request_action_in_session(session, action, [1, 2, 3, 4])
+
+    assert set(plan.summary["configuration_diff"]) == changing
+    assert f"{len(changing)} of the 4" in plan.summary["description"]
+    assert applied["changed"] == len(changing)
 
 
 def test_send_plan_freezes_destination_body_and_resource_scope(monkeypatch, app_sessions):
@@ -398,12 +441,24 @@ def test_report_filters_people_rows_and_free_text(app_sessions):
     assert "Other history" not in result.model_dump_json()
 
 
+def test_an_unreadable_plex_is_not_reported_as_unfinished_setup(setup_env, monkeypatch):
+    readiness = SetupReadiness(
+        plex_ownership=True, metadata=True, libraries=False, people=True, wizard_completion=False, plex_read_failed=True
+    )
+    monkeypatch.setattr(
+        "shortlist.server.assistant.maintenance_adapter.setup_readiness_in_session", lambda *_: readiness
+    )
+
+    with setup_env.sessions() as session, pytest.raises(ChangeError, match="could not read your Plex libraries"):
+        MaintenanceAdapter(SimpleNamespace(secrets=None)).prepare(session, {"task": "setup.complete"})
+
+
 @pytest.mark.parametrize(
     ("step", "target"),
     [("prepare", "setup_readiness_in_session"), ("apply", "complete_setup_in_session")],
 )
 def test_a_failed_setup_check_is_logged_by_type_only(setup_env, monkeypatch, step, target):
-    def broken(session, secrets):
+    def broken(session, secrets, libraries):
         raise RuntimeError("PRIVATE_DETAIL")
 
     monkeypatch.setattr(f"shortlist.server.assistant.maintenance_adapter.{target}", broken)

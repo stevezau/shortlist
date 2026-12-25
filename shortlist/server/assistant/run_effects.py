@@ -2,11 +2,17 @@
 
 from dataclasses import asdict
 
-from shortlist.engine.clients.search import DEFAULT_EXA_SEARCH_TYPE, EXA_SEARCH_TYPES, KEENABLE_DESTINATION
+from shortlist.engine.clients.search import (
+    DEFAULT_EXA_SEARCH_TYPE,
+    EXA_DESTINATION,
+    EXA_SEARCH_TYPES,
+    KEENABLE_DESTINATION,
+)
+from shortlist.engine.curator import provider_configured
 from shortlist.engine.provider_calls import ProviderCall
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.rows import effective_row_sources
-from shortlist.server.assistant_auth.destinations import EXA_DESTINATION, provider_destination
+from shortlist.server.assistant_auth.destinations import provider_destination
 from shortlist.server.services.request_actions import service_destination, target_snapshot
 
 from .policy import ChangeError
@@ -41,15 +47,15 @@ def paid_effect_contract(config, store, intent, *, config_hash, configured: bool
                 append("external_search", "exa", EXA_DESTINATION, search_type)
             elif mode == "keenable":
                 append("external_search", "keenable", KEENABLE_DESTINATION)
-                if provider in {"none", "null", ""}:
+                if not provider_configured(provider):
                     raise ChangeError("invalid_selection", "Keenable recommendations also require a configured model.")
             else:
                 append("external_search", "searxng", service_destination(str(store.get("searxng.url") or "")))
-                if provider in {"none", "null", ""}:
+                if not provider_configured(provider):
                     raise ChangeError("invalid_selection", "SearXNG recommendations also require a configured model.")
-        elif provider in {"none", "null", ""}:
+        elif not provider_configured(provider):
             raise ChangeError("invalid_selection", "Configure a native-search provider before a paid run.")
-        if provider not in {"none", "null", ""}:
+        if provider_configured(provider):
             if provider != "openai_compatible" and not store.get("curator.api_key"):
                 raise ChangeError("invalid_selection", "Configure the selected provider credential before a paid run.")
             from shortlist.engine.curator.anthropic import DEFAULT_MODEL as ANTHROPIC_MODEL
@@ -81,18 +87,13 @@ def paid_effect_contract(config, store, intent, *, config_hash, configured: bool
     if images:
         if not configured and (intent.max_provider_calls == 0 or intent.max_images == 0):
             raise ChangeError("budget_exceeded", "AI posters require explicit provider-call and image budgets.")
-        from shortlist.server.services.poster_service import GOOGLE_IMAGE_MODEL, OPENAI_IMAGE_MODEL
+        from shortlist.server.services.poster_service import image_model
 
         if provider not in {"openai", "google"}:
             raise ChangeError("invalid_selection", "The configured provider cannot generate bounded AI posters.")
         if not store.get("curator.api_key"):
             raise ChangeError("invalid_selection", "Configure the image provider credential before a paid run.")
-        append(
-            "image",
-            provider,
-            provider_destination(store),
-            OPENAI_IMAGE_MODEL if provider == "openai" else GOOGLE_IMAGE_MODEL,
-        )
+        append("image", provider, provider_destination(store), image_model(store, provider))
 
     acquisitions = []
     queue_requests = False

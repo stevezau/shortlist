@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 
 from shortlist.engine import ranking
-from shortlist.engine.models import Candidate, MediaType, Pick, Seed
+from shortlist.engine.models import Candidate, Pick, Seed, TitleKey
 
 # Why a seedless pick is here, by the source that produced it. A seedless candidate has no "because
 # you watched X" to point at, but the reason must still be TRUE to its source — a blanket
@@ -30,13 +30,12 @@ _SEEDLESS_REASON = {
     "theme": "Fits the theme",
     "llm_web": "Found by web search",
     "tmdb_discover": "In genres you watch a lot",
-    "cold_start": "Popular on this server",
 }
 # Explicit precedence for a candidate whose sources include MORE THAN ONE of the above (e.g. found by
 # both llm_web and tmdb_discover) — a plain `.items()` walk would pick whichever happened to be
 # inserted first in the dict literal, silently coupling the reason shown to the user to source order.
 # `season` before the search sources: on a seasonal row, being right for the season is why a title is there.
-_SEEDLESS_SOURCE_PRECEDENCE = ("season", "theme", "llm_web", "tmdb_discover", "cold_start")
+_SEEDLESS_SOURCE_PRECEDENCE = ("season", "theme", "llm_web", "tmdb_discover")
 _SEEDLESS_REASON_DEFAULT = "Similar to what you watch"
 
 
@@ -45,11 +44,11 @@ def reason_for(candidate: Candidate) -> str:
 
     Names the seeding title and the genres it shares with it ("Because you watched Dune: more science fiction
     and adventure"), falls back to the bare seed title, and — for a seedless pick (discover / web /
-    cold-start) — to a per-source line that matches how it was actually found.
+    season) — to a per-source line that matches how it was actually found.
 
-    "Watched", never "liked": a seed is a title from their history, weighted by watch count and
-    recency. Ratings only ever REMOVE a seed (`history.disliked_seed_keys`) — nothing in the engine
-    marks a title as liked, so claiming it would be a guess dressed up as a fact.
+    "Watched", never "liked": a seed is a title from their history, weighted by recency alone. Ratings only
+    ever REMOVE a seed (`history.disliked_seed_keys`) — nothing in the engine marks a title as liked, so claiming
+    it would be a guess dressed up as a fact.
     """
     seed = candidate.top_seed
     if not seed:
@@ -65,20 +64,20 @@ def reason_for(candidate: Candidate) -> str:
 
 
 def _genres_to_name(candidate: Candidate, seed: Seed) -> str:
-    """The genres the reason may claim ``candidate`` shares with ``seed``.
+    """The genres the reason may claim ``candidate`` shares with ``seed``, or "" when it may claim none.
 
-    `candidates.mark_shared_genres` records them for everything a gather returns. A candidate it never saw has
-    no record, and its own genres are named.
+    `candidates.mark_shared_genres` records them for everything a gather returns. A candidate with no record
+    was never compared, so nothing is claimed for it.
     """
     compared = [a for a in candidate.attributions if a.signal == "genre"]
-    if not compared:
-        return " and ".join(candidate.genres[:2]).lower()
     return next((a.detail for a in compared if a.seed_tmdb_id == seed.tmdb_id), "")
 
 
 #: A theme pick's whole line, AI sentence included, is cut to this.
 _THEME_REASON_MAX_CHARS = 160
-_MARKDOWN = re.compile(r"[*`#>~|\\\[\]]+|\{|\}")
+#: Below this an AI sentence cut to fit is a few words and an ellipsis, so the hook goes alone.
+_MIN_AI_LINE_CHARS = 20
+_MARKUP = re.compile(r"[*_`#\[\]{}<>|~\\]")
 
 
 def sanitise_ai_reason(text: str) -> str:
@@ -87,7 +86,7 @@ def sanitise_ai_reason(text: str) -> str:
     The text is model output, so it is never trusted to be plain; a stray ``{top_seed}`` must not be mistaken
     for a placeholder further on, and a newline must not break the row's line.
     """
-    return " ".join(_MARKDOWN.sub("", text).split())
+    return " ".join(_MARKUP.sub(" ", text).split())
 
 
 def theme_reason(candidate: Candidate | None, theme_name: str, ai_reason: str | None, *, named: bool = True) -> str:
@@ -96,21 +95,25 @@ def theme_reason(candidate: Candidate | None, theme_name: str, ai_reason: str | 
     A title the theme did not name (a tag or genre match filling the row) only shares its genres, so it never
     claims to fit the theme by name (``named=False``).
 
-    ``{ai_reason} · {personal hook}``, cut to 160 characters. The hook is what makes it theirs, so it is
-    the AI sentence that gives way.
+    ``{ai_reason} · {personal hook}``, at most 160 characters. The hook is what makes it theirs, so it is
+    the AI sentence that gives way; the hook is cut only when it is over the limit by itself.
     """
     seed = candidate.top_seed if candidate else None
     fits = f"Fits {theme_name}" if named else "Shares its genres"
     # No watched-genre claim, as for a season: a theme title is admitted on theme fit and may share no genre
     # with anything they watched.
-    hook = f"{fits}, like {seed.title}, which you watched" if seed else fits
+    hook = _cut(f"{fits}, like {seed.title}, which you watched" if seed else fits, _THEME_REASON_MAX_CHARS)
     line = sanitise_ai_reason(ai_reason) if ai_reason else ""
-    if not line:
+    separator = " \u00b7 "
+    room = _THEME_REASON_MAX_CHARS - len(separator) - len(hook)
+    if not line or (len(line) > room and room < _MIN_AI_LINE_CHARS):
         return hook
-    reason = f"{line} \u00b7 {hook}"
-    if len(reason) <= _THEME_REASON_MAX_CHARS:
-        return reason
-    return reason[: _THEME_REASON_MAX_CHARS - 1].rstrip() + "\u2026"
+    return f"{_cut(line, room)}{separator}{hook}"
+
+
+def _cut(text: str, limit: int) -> str:
+    """``text`` in at most ``limit`` characters, ending in an ellipsis when some of it was left off."""
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "\u2026"
 
 
 #: Beyond this the line stops being an explanation and becomes a list.
@@ -151,13 +154,13 @@ def build_picks(
     k: int,
     *,
     theme_name: str | None = None,
-    theme_reasons: dict[tuple[MediaType, int], str] | None = None,
-    theme_named: frozenset[tuple[MediaType, int]] = frozenset(),
+    theme_reasons: dict[TitleKey, str] | None = None,
+    theme_named: frozenset[TitleKey] = frozenset(),
 ) -> list[Pick]:
     """The top ``k`` picks for a row: spread across the tastes that seeded them, each with a reason.
 
-    ``candidates`` is the already-ranked pool (``ranking.pre_rank`` output — best first). This is the
-    final selection step that used to be the LLM curate call: ``diversify_by_seed`` keeps one
+    ``candidates`` is the already-ranked pool (``ranking.pre_rank`` output — best first). In the final
+    selection, ``diversify_by_seed`` keeps one
     heavily-watched title from swallowing the whole row, and the top-scoring pick still leads.
 
     ``theme_name`` is an AI row's theme: a candidate the ``theme`` source found gets the theme's reason,
@@ -169,10 +172,10 @@ def build_picks(
     theme_reasons = theme_reasons or {}
     chosen: list[Candidate] = []
     if k > 0 and theme_named:
-        named = [c for c in candidates if (c.media_type, c.tmdb_id) in theme_named]
+        named = [c for c in candidates if c.key in theme_named]
         chosen = ranking.diversify_by_seed(named, k)
         if len(chosen) < k:
-            rest = [c for c in candidates if (c.media_type, c.tmdb_id) not in theme_named]
+            rest = [c for c in candidates if c.key not in theme_named]
             chosen = [*chosen, *ranking.diversify_by_seed(rest, k - len(chosen))]
     elif k > 0:
         chosen = ranking.diversify_by_seed(candidates, k)
@@ -191,8 +194,8 @@ def build_picks(
                     theme_reason(
                         c,
                         theme_name,
-                        theme_reasons.get((c.media_type, c.tmdb_id)),
-                        named=(c.media_type, c.tmdb_id) in theme_named,
+                        theme_reasons.get(c.key),
+                        named=c.key in theme_named,
                     )
                     if theme_name and "theme" in c.sources
                     else reason_for(c)
@@ -200,7 +203,7 @@ def build_picks(
                 media_type=c.media_type,
                 seed_tmdb_id=seed.tmdb_id if seed else None,
                 seed_title=seed.title if seed else None,
-                sources=sorted(c.sources | {"theme_named"} if (c.media_type, c.tmdb_id) in theme_named else c.sources),
+                sources=sorted(c.sources | {"theme_named"} if c.key in theme_named else c.sources),
                 affinity=c.affinity,
                 rating=c.rating,
                 year=c.year,

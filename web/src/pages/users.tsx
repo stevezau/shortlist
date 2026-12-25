@@ -18,6 +18,7 @@ import {
   DepartedBadge,
   SharingUntouchedBadge,
 } from "@/components/user-badges";
+import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,6 +40,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { SYNC_QUEUED_REASON } from "@/lib/user-sync";
 import { api, apiErrorMessage } from "@/lib/api";
 import { noRequestSource } from "@/lib/row-kinds";
 import { rowsNotHidden, rowsNotTheirs } from "@/lib/privacy-attention";
@@ -46,7 +48,7 @@ import { accountHasProblem, accountSummary } from "@/lib/privacy-grid";
 import { profileName, restrictedTitle, USER_TYPE_LABEL } from "@/lib/user-profile";
 import { profileBlocksRows, userState, type UserState } from "@/lib/user-state";
 import type { AccountPrivacy, Collection, PrivacyStatus, RowSources, User } from "@/lib/types";
-import { capitalise, formatDate, plural, timeAgo } from "@/lib/format";
+import { capitalise, formatDate, plural, timeAgo, people } from "@/lib/format";
 import { dayTime } from "@/lib/when";
 import { coarseHitArea } from "@/lib/hit-area";
 import {
@@ -66,6 +68,9 @@ type PrivacyQuery = { data?: PrivacyStatus; isPending: boolean; isError: boolean
 function accountOf(user: User, privacy: PrivacyQuery): AccountPrivacy | undefined {
   return privacy.data?.accounts.find((a) => a.user_id === user.id);
 }
+
+/** A queued change waits for the run in flight, or for Plex to answer. */
+const WHEN_PLEX_IS_FREE = "when Shortlist can write to Plex, for example after the current run";
 
 /** The run's own figures cover only profiled and departed accounts; the live reading covers the rest. */
 function needsAttention(user: User, privacy: PrivacyQuery): boolean {
@@ -499,7 +504,7 @@ function PersonRow({
               />
             </label>
           )}
-          <UserAvatar name={user.username} size="sm" />
+          <UserAvatar name={personName(user)} size="sm" />
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <Link
@@ -650,9 +655,11 @@ export function UsersPage() {
     setBatchBusy(true);
     setBatchError("");
     const failed = new Set<number>();
+    let queued = false;
     for (const user of selectedUsers) {
       try {
-        await bulkPatch.mutateAsync({ id: user.id, patch: { prefs: { paused } } });
+        const result = await bulkPatch.mutateAsync({ id: user.id, patch: { prefs: { paused } } });
+        queued ||= result.queued;
       } catch {
         failed.add(user.id);
       }
@@ -662,6 +669,12 @@ export function UsersPage() {
     if (failed.size) setBatchError(`${plural(failed.size, "person couldn’t", "people couldn’t")} be updated. They stay selected; try again. Other changes were saved.`);
     // users.py: pausing takes their rows off every surface NOW (`user.pause.hide`) and resuming
     // re-promotes them — it is not "rows stay exactly as they are".
+    else if (queued)
+      toast.success(
+        paused
+          ? `Paused. Their rows come off Home ${WHEN_PLEX_IS_FREE}; nothing is deleted.`
+          : `Resumed for the people who are on. Their rows go back on Home ${WHEN_PLEX_IS_FREE}.`,
+      );
     else toast.success(paused ? "Paused. Their rows are off Home until you resume; nothing is deleted." : "Resumed for the people who are on. Their rows go back on Home.");
   };
   // ONCE for the page, never per row — see RequestsCell.
@@ -688,8 +701,9 @@ export function UsersPage() {
     });
     // Awaited, not mutate() callbacks: those run only for the latest call of a still-mounted page, which
     // left an earlier person's loading toast up for good.
+    let queued: boolean;
     try {
-      await patchUser.mutateAsync({ id: user.id, patch: { enabled } });
+      ({ queued } = await patchUser.mutateAsync({ id: user.id, patch: { enabled } }));
     } catch (error) {
       if (onPage.current) {
         // The alert on the page stays; a toast would repeat it and then vanish.
@@ -707,7 +721,9 @@ export function UsersPage() {
       id,
       description: enabled
         ? "Their row is rebuilt on the next run."
-        : "Their rows are off Plex and everyone else's filters are updated.",
+        : queued
+          ? `Their rows come off Plex ${WHEN_PLEX_IS_FREE}.`
+          : "Their rows are off Plex and everyone else's filters are updated.",
       action: {
         label: "Jobs",
         onClick: () => navigate("/activity?tab=jobs"),
@@ -749,8 +765,7 @@ export function UsersPage() {
     onSuccess: (result) =>
       result.queued
         ? toast.success("Sync queued", {
-            description:
-              "A run is using Plex right now, so this will happen the moment it finishes.",
+            description: SYNC_QUEUED_REASON,
           })
         : result.added || result.updated
           ? toast.success(`Synced: ${result.added} new, ${result.updated} updated`)
@@ -829,7 +844,7 @@ export function UsersPage() {
               Remove {removing && personName(removing)}?
             </DialogTitle>
             <DialogDescription>
-              Deletes their pick and run history and lowers your dashboard totals. Uninstall can still restore their sharing settings.
+              Deletes their pick and run history and lowers your dashboard totals. Uninstall can still take Shortlist&rsquo;s entries out of their share filters.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -911,7 +926,13 @@ export function UsersPage() {
               loading={setAll.isPending && setAll.variables === false}
               onClick={() =>
                 setAll.mutate(false, {
-                  onSuccess: () => setConfirmDisableOpen(false),
+                  onSuccess: ({ queued }) => {
+                    setConfirmDisableOpen(false);
+                    if (queued)
+                      toast.success("Everyone is off", {
+                        description: `Their rows come off Plex ${WHEN_PLEX_IS_FREE}.`,
+                      });
+                  },
                 })
               }
             >
@@ -969,16 +990,16 @@ export function UsersPage() {
             />
               <label className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
                 Sort by
-                <select
+                <Select
                   aria-label="Sort users"
                   value={sort}
                   onChange={(event) => setSort(event.target.value)}
-                  className="h-9 rounded-md border bg-background px-2 text-sm text-foreground"
+                  className="w-auto px-2 text-foreground"
                 >
                   <option value="name">Name A-Z</option>
                   <option value="history">Most watch history</option>
                   <option value="last-run">Last run</option>
-                </select>
+                </Select>
               </label>
             </div>
             <div role="group" aria-label="User list controls" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 text-xs text-muted-foreground">
@@ -1007,7 +1028,7 @@ export function UsersPage() {
                 ) : (
                   <Button size="sm" variant="outline" onClick={() => setSelecting(true)} title="Pick people to pause or resume together">Select people</Button>
                 )}
-                <p role="status">Showing {visibleUsers.length} of {plural(list.length, "person", "people")}</p>
+                <p role="status">Showing {visibleUsers.length} of {people(list.length)}</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {/* Beside the people it is about, not in a Settings section: "is everyone's row actually

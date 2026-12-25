@@ -74,146 +74,6 @@ class TestWatchedTitles:
         return f'<MediaContainer size="{size}" totalSize="{size}">{body}</MediaContainer>'
 
     @respx.mock
-    def test_a_title_with_no_lastViewedAt_does_not_end_the_walk(self, mock_plex: PlexClient):
-        """A missing `lastViewedAt` is stamped 1970, so it looks older than any cutoff. Ending the
-        walk on it would drop every title BEHIND it and return a truncated history that looks exactly
-        like a quiet night — the cache would then advance its cursor past titles it never read."""
-        self._mock_url(mock_plex)
-        # DESCENDING on purpose, so the order guard is satisfied and this test isolates the gap. With
-        # ascending data the order guard rescues the read and the test would pass either way.
-        recent = '<Video ratingKey="1" title="Recent" year="2000" viewCount="1" lastViewedAt="1785000002"><Guid id="tmdb://1"/></Video>'
-        # No lastViewedAt at all — the data gap.
-        gap = '<Video ratingKey="2" title="No Timestamp" year="2000" viewCount="1"><Guid id="tmdb://2"/></Video>'
-        behind = '<Video ratingKey="3" title="Also Recent" year="2000" viewCount="1" lastViewedAt="1785000001"><Guid id="tmdb://3"/></Video>'
-        respx.get(self._URL).mock(
-            return_value=httpx.Response(200, text=self._watched_xml_raw(recent + gap + behind, 3))
-        )
-
-        items = mock_plex.watched_titles(
-            "1", MediaType.MOVIE, token="SARAH-TOK", since=datetime(2026, 7, 1, tzinfo=UTC)
-        ).items
-
-        titles = [i.title for i in items]
-        assert "Also Recent" in titles, f"the walk stopped on a missing timestamp: {titles}"
-
-    @respx.mock
-    def test_an_out_of_order_page_abandons_the_early_stop(self, mock_plex: PlexClient):
-        """The early stop is only sound while the server honours `sort=lastViewedAt:desc`.
-
-        `lastViewedAt>=` was also documented as supported and is silently ignored by this PMS, so the
-        sort earns the same suspicion: if it stops being honoured, a truncated read would look like a
-        quiet night for up to a week (until the next full read).
-        """
-        self._mock_url(mock_plex)
-        # Ascending — the opposite of what the sort promises.
-        respx.get(self._URL).mock(
-            return_value=httpx.Response(
-                200,
-                text=self._watched_xml((1, "Older", 1784000000), (2, "Newer", 1785000000), (3, "Newest", 1785000002)),
-            )
-        )
-
-        items = mock_plex.watched_titles(
-            "1", MediaType.MOVIE, token="SARAH-TOK", since=datetime(2026, 7, 20, tzinfo=UTC)
-        ).items
-
-        # The cutoff is dropped along with the sort it relies on, so even "Older" comes back.
-        assert {i.title for i in items} == {"Older", "Newer", "Newest"}, [i.title for i in items]
-
-    @respx.mock
-    def test_an_incremental_read_works_for_SHOWS_not_just_movies(self, mock_plex: PlexClient):
-        """`media_type` is a branch variable with two shapes — `<Video>` vs `<Directory>`, type=1 vs
-        type=2 — and every other incremental test covers only movies. Shows are also where
-        `lastViewedAt` is most likely to be absent or populated differently."""
-        self._mock_url(mock_plex)
-        shows = (
-            '<Directory ratingKey="10" title="Recent Show" year="2020" viewedLeafCount="3" '
-            'leafCount="10" lastViewedAt="1785000000"><Guid id="tmdb://10"/></Directory>'
-            '<Directory ratingKey="11" title="Old Show" year="2001" viewedLeafCount="1" '
-            'leafCount="10" lastViewedAt="1700000000"><Guid id="tmdb://11"/></Directory>'
-        )
-        respx.get(self._URL).mock(return_value=httpx.Response(200, text=self._watched_xml_raw(shows, 2)))
-
-        items = mock_plex.watched_titles(
-            "2", MediaType.SHOW, token="SARAH-TOK", since=datetime(2026, 7, 1, tzinfo=UTC)
-        ).items
-
-        assert [i.title for i in items] == ["Recent Show"], "the cutoff must work for shows too"
-        assert items[0].media_type is MediaType.SHOW
-        assert items[0].viewed_leaf_count == 3 and items[0].leaf_count == 10
-        assert respx.calls.last.request.url.params["type"] == "2"
-
-    @respx.mock
-    def test_an_incremental_read_sorts_newest_first_and_never_sends_a_filter(self, mock_plex: PlexClient):
-        """The saving comes from ORDERING plus an early stop, not from a server-side filter.
-
-        `lastViewedAt>=` (and `>>=`) are SILENTLY IGNORED by PMS 1.43.3 — live-probed 2026-07-30
-        against a real server: unfiltered, `>=` and `>>=` all returned the same totalSize of 1077, as
-        did a `year>>=` control. Ignoring a filter is the worst failure mode available, because the
-        read looks like it worked and quietly returns everything. Sorting IS honoured, so that is what
-        we rely on; sending the dead filter anyway would be cargo cult.
-        """
-        self._mock_url(mock_plex)
-        # 1785000000 = 2026-07-25, i.e. INSIDE the cutoff below, so it survives the early stop.
-        respx.get(self._URL).mock(return_value=httpx.Response(200, text=self._watched_xml((42, "Heat", 1785000000))))
-        since = datetime(2026, 7, 1, tzinfo=UTC)
-
-        items = mock_plex.watched_titles("1", MediaType.MOVIE, "TOK", since=since).items
-
-        assert [i.title for i in items] == ["Heat"]
-        params = respx.calls.last.request.url.params
-        assert params["sort"] == "lastViewedAt:desc"
-        assert "lastViewedAt>=" not in params, "a filter this PMS ignores must not be sent"
-        # The filters that DO work still apply — incremental narrows the read, it does not replace it.
-        assert params["unwatched"] == "0" and params["includeGuids"] == "1"
-
-    @respx.mock
-    def test_an_incremental_read_stops_at_the_first_title_older_than_the_cutoff(self, mock_plex: PlexClient):
-        """This early stop IS the optimisation. Without it the incremental path reads every watched
-        title and throws most away — all of the cost, none of the benefit."""
-        self._mock_url(mock_plex)
-        # Newest-first, as the sort guarantees. Only the first two are inside the cutoff.
-        respx.get(self._URL).mock(
-            return_value=httpx.Response(
-                200,
-                text=self._watched_xml(
-                    (1, "Watched today", 1785000000),
-                    (2, "Watched yesterday", 1784900000),
-                    (3, "Watched years ago", 1500000000),
-                    (4, "Older still", 1400000000),
-                ),
-            )
-        )
-        since = datetime.fromtimestamp(1784000000, tz=UTC)
-
-        items = mock_plex.watched_titles("1", MediaType.MOVIE, "TOK", since=since).items
-
-        assert [i.title for i in items] == ["Watched today", "Watched yesterday"]
-
-    @respx.mock
-    def test_it_parses_the_recorded_sorted_response_from_a_real_server(self, mock_plex: PlexClient):
-        """Replays the recorded PMS 1.43.3 response (plex-safety rule 11).
-
-        The header of `pms_watched_incremental.xml.txt` carries the measurements that decided this
-        design: on a real 9,897-item section, `unwatched=0` and `sort=lastViewedAt:desc` are honoured
-        while every cutoff-filter form is silently ignored. This test pins the PARSE against that
-        exact shape — the ordering, the mark-as-watched with no viewCount, the multiple `<Guid>`
-        children — so a future refactor cannot quietly stop understanding it.
-        """
-        self._mock_url(mock_plex)
-        recorded = (FIXTURES / "pms_watched_incremental.xml.txt").read_text()
-        respx.get(self._URL).mock(return_value=httpx.Response(200, text=recorded))
-
-        # A cutoff older than all three, so nothing is stopped early and the whole page is parsed.
-        items = mock_plex.watched_titles("1", MediaType.MOVIE, "TOK", since=datetime(2025, 1, 1, tzinfo=UTC)).items
-
-        assert [i.tmdb_id for i in items] == [100001, 100002, 100003]
-        # Newest first, exactly as the recorded response is ordered.
-        assert [i.watched_at.timestamp() for i in items] == [1779572385, 1774305861, 1765677185]
-        assert items[1].watch_count == 3  # viewCount, the frequency signal for a movie
-        assert items[2].watch_count == 1  # a mark-as-watched carries none; it floors at 1
-
-    @respx.mock
     def test_a_complete_read_asks_for_everything_unsorted(self, mock_plex: PlexClient):
         """A full read must not narrow OR reorder: it is the only thing that notices an un-watch, and
         the already-watched filter depends on it being the whole set."""
@@ -412,10 +272,9 @@ class TestWatchedPagingWithoutTotalSize:
 class TestWatchedWindowCoverage:
     """The contract between the PMS walk and the watched-title CACHE, tested across the seam.
 
-    The cache deletes cached titles an incremental read did not return, which is only safe while the
-    read really did return everything at or after the cutoff. `watched_titles` has three ways to stop
-    and only two of them prove that, so it says so explicitly via `WatchedRead.covers_window` rather
-    than leaving the caller to assume it.
+    The cache deletes cached titles a read did not return, which is only safe while the read really did
+    see the whole library. Only reaching the server's own `totalSize` proves that, so `watched_titles`
+    says so explicitly via `WatchedRead.covers_window` rather than leaving the caller to assume it.
 
     Tested here rather than in `test_watch_cache.py` because both halves have to be REAL: the cache's
     own tests mock the reader, and a mocked reader is free to implement the very assumption under
@@ -439,75 +298,6 @@ class TestWatchedWindowCoverage:
         if total is not None:
             attrs += f' totalSize="{total}"'
         return f"<MediaContainer {attrs}>{videos}</MediaContainer>"
-
-    def _read(self, mock_plex: PlexClient, body: str, *, since_ago: int = 100000):
-        self._mock_url(mock_plex)
-        respx.get(self._URL).mock(return_value=httpx.Response(200, text=body))
-        since = datetime.fromtimestamp(self._NOW - since_ago, tz=UTC)
-        return mock_plex.watched_titles("1", MediaType.MOVIE, "TOK", since=since)
-
-    @respx.mock
-    def test_coverage_is_claimed_when_the_walk_saw_a_title_older_than_the_cutoff(self, mock_plex: PlexClient):
-        """The healthy case: stopping ON a real older timestamp proves everything newer was emitted.
-
-        `total=99` on purpose, well above the three rows returned, so `read_whole_library` stays False
-        and `reached_cutoff` is the SOLE prover. With a matching total both provers fire and this test
-        passes even if `reached_cutoff` is deleted from the expression — while the real-server shape
-        (a 1077-title library where the walk stops on page 1 and never reaches the total) would
-        silently stop claiming coverage, disabling un-watch detection everywhere with a green suite.
-        """
-        rows = [(1, "Today", self._NOW), (2, "Yesterday", self._NOW - 1000), (3, "Ages ago", self._NOW - 9_000_000)]
-
-        read = self._read(mock_plex, self._page(rows, size=3, total=99))
-
-        assert [i.title for i in read.items] == ["Today", "Yesterday"]
-        assert read.covers_window is True
-
-    @respx.mock
-    def test_coverage_is_claimed_when_the_walk_reached_the_reported_total(self, mock_plex: PlexClient):
-        """No title old enough to trip the cutoff, but the server said how many there were and we
-        read them all — so there was nothing left to miss."""
-        rows = [(1, "Today", self._NOW), (2, "Yesterday", self._NOW - 1000)]
-
-        read = self._read(mock_plex, self._page(rows, size=2, total=2))
-
-        assert [i.title for i in read.items] == ["Today", "Yesterday"]
-        assert read.covers_window is True
-
-    @respx.mock
-    def test_coverage_is_REFUSED_when_a_short_page_ends_a_walk_with_no_total(self, mock_plex: PlexClient):
-        """The bug this flag exists for. A server that omits `totalSize` AND caps the container ends
-        the walk on a short page having read only part of the window — indistinguishable, from the
-        cache's side, from the user un-watching everything it did not send."""
-        rows = [(1, "Today", self._NOW), (2, "Yesterday", self._NOW - 1000)]
-
-        read = self._read(mock_plex, self._page(rows, size=2, total=None))
-
-        assert [i.title for i in read.items] == ["Today", "Yesterday"]
-        assert read.covers_window is False, "a short page with no total proves nothing about the window"
-
-    @respx.mock
-    def test_coverage_is_REFUSED_when_the_sort_was_not_honoured(self, mock_plex: PlexClient):
-        """The fallback abandons the sort MID-WALK; pages already read keep whatever order they came
-        in, so one failure taints the whole read rather than just the page that failed."""
-        rows = [(1, "Oldest", self._NOW - 9_000_000), (2, "Middle", self._NOW - 1000), (3, "Newest", self._NOW)]
-
-        read = self._read(mock_plex, self._page(rows, size=3, total=3, ascending=True))
-
-        assert read.covers_window is False
-
-    @respx.mock
-    def test_coverage_is_REFUSED_when_the_order_was_never_actually_observed(self, mock_plex: PlexClient):
-        """A page with one comparable stamp passes the order check without demonstrating anything —
-        `all(pairwise([x]))` is vacuously true. Paired with a capped container and no `totalSize`
-        (the same server shape behind the original bug), the cutoff stop would otherwise claim
-        coverage on the strength of a sort nobody ever saw working."""
-        one_old_stamp = [(1, "Ages ago", self._NOW - 9_000_000)]
-
-        read = self._read(mock_plex, self._page(one_old_stamp, size=1, total=None))
-
-        assert read.items == []
-        assert read.covers_window is False
 
     @respx.mock
     def test_a_complete_read_claims_coverage_when_it_reached_the_servers_own_total(self, mock_plex: PlexClient):
@@ -542,76 +332,8 @@ class TestWatchedWindowCoverage:
         assert read.covers_window is False
 
     @respx.mock
-    def test_a_truncated_walk_does_not_delete_the_cache_it_could_not_read(self, mock_plex, tmp_path):
-        """End to end, both halves real: the exact server shape above, driven into `WatchCache`.
-
-        Before `covers_window` existed this deleted `Older` — a title nobody un-watched — because the
-        walk simply never reached it. That is the failure the flag prevents, and it is invisible to
-        any test that mocks the reader.
-        """
-        from shortlist.server.db.models import User, WatchedTitle
-        from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
-        from shortlist.server.services.watch_cache import WatchCache
-
-        run_migrations(tmp_path)
-        with disposing_engine(make_engine(tmp_path)) as engine:
-            sessions = make_session_factory(engine)
-            with sessions() as session:
-                user = User(username="sarah", slug="sarah", plex_account_id=1, user_type="shared", enabled=True)
-                session.add(user)
-                session.commit()
-                user_id = user.id
-
-            cache = WatchCache(sessions)
-            self._mock_url(mock_plex)
-            # 100s apart, well inside CURSOR_OVERLAP (5 min) — so `Older` really is in the window the
-            # next read covers, and is therefore a genuine deletion candidate. Space them further and the
-            # cursor moves past `Older`, the delete can never reach it, and this test proves nothing.
-            everything = [(1, "Newest", self._NOW), (2, "Older", self._NOW - 100)]
-            person = SimpleNamespace(username="sarah", slug="sarah")
-
-            # Seed: a healthy full read caches both titles.
-            respx.get(self._URL).mock(return_value=httpx.Response(200, text=self._page(everything, size=2, total=2)))
-            with sessions() as session:
-                cache.sync_section(
-                    session,
-                    person,
-                    user_id,
-                    "1",
-                    MediaType.MOVIE,
-                    lambda since: mock_plex.watched_titles("1", MediaType.MOVIE, "TOK", since=since),
-                    force_full=True,
-                )
-                session.commit()
-            with sessions() as session:
-                assert {r.title for r in session.query(WatchedTitle).all()} == {"Newest", "Older"}
-
-            # Now the server truncates: one capped page, no totalSize. `Older` is inside the window the
-            # cursor asks for, but the walk stops before reaching it.
-            respx.get(self._URL).mock(
-                return_value=httpx.Response(200, text=self._page(everything[:1], size=1, total=None))
-            )
-            with sessions() as session:
-                cache.sync_section(
-                    session,
-                    person,
-                    user_id,
-                    "1",
-                    MediaType.MOVIE,
-                    lambda since: mock_plex.watched_titles("1", MediaType.MOVIE, "TOK", since=since),
-                    now=datetime.now(UTC) + timedelta(seconds=1),
-                )
-                session.commit()
-
-            with sessions() as session:
-                titles = {r.title for r in session.query(WatchedTitle).all()}
-            assert titles == {"Newest", "Older"}, "a title the walk never reached was deleted as an un-watch"
-
-    @respx.mock
     def test_a_truncated_COMPLETE_read_does_not_wipe_the_section(self, mock_plex, tmp_path):
-        """The twin of the test above, on the more destructive path.
-
-        A complete read DELETES the section and reinserts what came back, so a short page answered
+        """A complete read DELETES the section and reinserts what came back, so a short page answered
         with a 200 — the shape a server that omits `totalSize` and caps the container produces — used
         to erase every title behind it and stamp the sync a success. Now the delete waits for proof,
         and an unproven read tops up instead.
@@ -629,7 +351,7 @@ class TestWatchedWindowCoverage:
                 session.commit()
                 user_id = user.id
 
-            cache = WatchCache(sessions)
+            cache = WatchCache()
             person = SimpleNamespace(username="sarah", slug="sarah")
             everything = [(1, "Newest", self._NOW), (2, "Older", self._NOW - 100)]
             self._mock_url(mock_plex)
@@ -642,8 +364,7 @@ class TestWatchedWindowCoverage:
                         user_id,
                         "1",
                         MediaType.MOVIE,
-                        lambda since: mock_plex.watched_titles("1", MediaType.MOVIE, "TOK", since=since),
-                        force_full=True,
+                        lambda: mock_plex.watched_titles("1", MediaType.MOVIE, "TOK"),
                         now=now,
                     )
                     session.commit()
@@ -668,19 +389,15 @@ class TestWatchedWindowCoverage:
                 )
 
     @respx.mock
-    def test_an_incremental_read_LOSES_a_series_whose_show_date_lagged_its_episodes(self, mock_plex):
-        """Issue #108, at the seam that causes it — the reason the sync now always reads complete.
+    def test_a_finished_series_whose_show_date_lagged_its_episodes_is_read(self, mock_plex):
+        """Issue #108, at the seam that causes it: why every read is of the whole library.
 
-        A show's own `lastViewedAt` can be OLDER than the episodes it counts (measured on a live
-        server: 2 of the 25 most recent). Marking a series watched changes every episode; if the show
-        row's date does not move with them, the row sorts behind the cursor, the walk stops at the
-        cutoff, and the finished series is never returned. It then stayed invisible until the weekly
-        complete read. Movies cannot drift this way — there is no second level — which is exactly
-        what the reporter saw.
+        A show's own `lastViewedAt` can be OLDER than the episodes it counts (measured on a live server: 2 of
+        the 25 most recent). A read that stopped at a date would never return such a finished series.
         """
         self._mock_url(mock_plex)
-        # `Just Finished` is 20/20 watched but still carries last month's date, because its episodes
-        # moved and it did not. `Watched Normally` is newer, so the cursor sits past the stale row.
+        # `Just Finished` is 20/20 watched but still carries last month's date: its episodes moved and it
+        # did not.
         stale = (
             f'<Directory ratingKey="5002" type="show" title="Just Finished" year="2021" '
             f'leafCount="20" viewedLeafCount="20" lastViewedAt="{self._NOW - 2_600_000}">'
@@ -695,46 +412,8 @@ class TestWatchedWindowCoverage:
         respx.get(self._URL).mock(return_value=httpx.Response(200, text=body))
 
         complete = mock_plex.watched_titles("2", MediaType.SHOW, "TOK")
-        incremental = self._read(mock_plex, body, since_ago=1000)
 
         assert {i.tmdb_id for i in complete.items} == {111, 222}, "a complete read sees the finished series"
-        assert 222 not in {i.tmdb_id for i in incremental.items}, "an incremental read stops short of it"
-
-    @respx.mock
-    def test_an_incremental_read_RETURNS_a_show_with_no_date_at_all(self, mock_plex):
-        """The same failure from the other direction, kept because the code guards it explicitly.
-
-        A row with no `lastViewedAt` is dated 1970 by `_watched_item`, so it can never clear a cutoff.
-        Two things follow, and they are separate. It must not END the walk — a data gap behind which
-        everything is silently dropped reads exactly like a quiet night. And it must still be
-        RETURNED: the full read dates such a show from its newest watched episode and caches that
-        recent date, so a later incremental read that omitted the row would put it inside
-        the window and absent from the answer, which is the definition of an
-        un-watch. The cache would delete a series the person had just marked watched — #108 again,
-        by a different route. `viewedLeafCount!=0` already proved it watched; there is nothing to
-        weigh up.
-        """
-        self._mock_url(mock_plex)
-        undated = (
-            '<Directory ratingKey="5002" type="show" title="No Date" year="2021" '
-            'leafCount="20" viewedLeafCount="20"><Guid id="tmdb://222"/></Directory>'
-        )
-        recent = (
-            f'<Directory ratingKey="5001" type="show" title="Watched Normally" year="2020" '
-            f'leafCount="10" viewedLeafCount="4" lastViewedAt="{self._NOW}">'
-            '<Guid id="tmdb://111"/></Directory>'
-        )
-        body = f'<MediaContainer size="2" totalSize="2">{recent}{undated}</MediaContainer>'
-        respx.get(self._URL).mock(return_value=httpx.Response(200, text=body))
-
-        complete = mock_plex.watched_titles("2", MediaType.SHOW, "TOK")
-        incremental = self._read(mock_plex, body, since_ago=1000)
-
-        assert {i.tmdb_id for i in complete.items} == {111, 222}
-        assert 222 in {i.tmdb_id for i in incremental.items}, (
-            "the undated show was dropped — a later reconcile reads that as an un-watch and deletes it"
-        )
-        assert incremental.covers_window is True, "the gap must not make the walk claim a truncated read"
 
     @respx.mock
     def test_a_watched_title_with_no_tmdb_guid_is_COUNTED_not_silently_dropped(self, mock_plex):
@@ -768,10 +447,9 @@ class TestWatchedWindowCoverage:
         assert read.dropped_no_guid == 1, "the unmatched title was dropped without being counted"
 
     @respx.mock
-    def test_a_dropped_title_is_named_by_its_ratingKey_on_any_read(self, mock_plex):
+    def test_a_dropped_title_is_named_by_its_ratingKey(self, mock_plex):
         """The count says how many; a run's summary has to know WHICH, to count one title once across
-        everyone it was dropped for. Named on an incremental read as well — a run's reads mostly are,
-        and a title with no tmdb:// guid is missing from the person's watched set whichever read met it.
+        everyone it was dropped for.
         """
         legacy = (
             f'<Video ratingKey="7" type="movie" title="Legacy Agent" year="2001" viewCount="1" '
@@ -783,10 +461,10 @@ class TestWatchedWindowCoverage:
         )
         body = f'<MediaContainer size="2" totalSize="2">{legacy}{matched}</MediaContainer>'
 
-        incremental = self._read(mock_plex, body, since_ago=1000)
+        self._mock_url(mock_plex)
+        respx.get(self._URL).mock(return_value=httpx.Response(200, text=body))
         complete = mock_plex.watched_titles("1", MediaType.MOVIE, "TOK")
 
-        assert incremental.dropped_keys == frozenset({"7"})
         assert complete.dropped_keys == frozenset({"7"})
         assert [i.tmdb_id for i in complete.items] == [88]
 
@@ -1366,7 +1044,7 @@ class TestTheRecordedShowLibraryResponse:
 
         items = mock_plex.watched_titles("2", MediaType.SHOW, "TOK").items
         shows = {i.tmdb_id: (i.viewed_leaf_count, i.leaf_count) for i in items}
-        finished = watched_titles(set(), shows, 0.8)
+        finished = watched_titles(set(), shows)
 
         assert len(items) == 10
         assert len(finished) == 5, "five of ten started shows did not count as watched"
@@ -1614,7 +1292,7 @@ class TestTheRecordedSeasonSourceReads:
             LibraryCollection("2", "TV Shows", "Christmas Specials", 4, False, MediaType.SHOW),
         ]
 
-    def test_search_titles_asks_the_pms_for_no_more_than_the_limit(self, mock_plex: PlexClient):
+    def test_search_titles_asks_each_library_for_more_than_it_shows(self, mock_plex: PlexClient):
         reads = self._serve(
             mock_plex,
             {self.LISTING.format(key="1") + "?title=free": (FIXTURES / "pms_section_title_search.xml.txt").read_text()},
@@ -1628,7 +1306,8 @@ class TestTheRecordedSeasonSourceReads:
             LibraryTitle(913824, MediaType.MOVIE, "Free Chol Soo Lee", 2022),
             LibraryTitle(334521, MediaType.MOVIE, "Free Fire", 2016),
         ]
-        assert [headers["X-Plex-Container-Size"] for _key, headers in reads] == ["3"]
+        # A page Plex cuts at 3 could leave out an exact name listed fourth.
+        assert [headers["X-Plex-Container-Size"] for _key, headers in reads] == ["50"]
 
     def test_search_titles_skips_a_title_with_no_tmdb_guid(self, mock_plex: PlexClient):
         """A film matched by another agent carries other guids but no ``tmdb://`` one; nothing could pick it."""
@@ -1676,21 +1355,6 @@ class TestAFutureWatchDateIsNotBelieved:
         items = mock_plex.watched_titles("1", MediaType.MOVIE, "TOK").items
 
         assert items[0].watched_at == datetime(1970, 1, 1, tzinfo=UTC)
-
-    @respx.mock
-    def test_a_future_stamp_does_not_end_an_incremental_walk(self, mock_plex: PlexClient):
-        """Sorted newest-first, the future row comes FIRST. Read as the epoch it is older than any
-        cutoff, and stopping there would return nothing at all."""
-        mock_plex._server.url.return_value = self._URL
-        body = self._movie(1, "Ahead", self._AHEAD) + self._movie(2, "This Week", self._REAL)
-        respx.get(self._URL).mock(
-            return_value=httpx.Response(200, text=f'<MediaContainer size="2" totalSize="2">{body}</MediaContainer>')
-        )
-
-        since = datetime.fromtimestamp(self._REAL, tz=UTC) - timedelta(days=1)
-        items = mock_plex.watched_titles("1", MediaType.MOVIE, "TOK", since=since).items
-
-        assert {i.title for i in items} == {"Ahead", "This Week"}
 
     @respx.mock
     def test_a_future_episode_stamp_does_not_date_its_show(self, mock_plex: PlexClient):

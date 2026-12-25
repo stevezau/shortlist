@@ -242,7 +242,7 @@ class TestUninstallSurvivesADepartedUser:
         assert body["filters_failed"] == []
         # The proof the loop did not abort: the other phases ran too.
         assert body["collections_deleted"] == ["✨ Picked for You"]
-        plex.delete_owned_collection.assert_called_once_with(ANY, "shortlist")
+        plex.delete_owned_collection.assert_called_once_with(ANY)
 
     def test_an_account_the_roster_omits_without_corroboration_is_reported_as_needing_a_retry(
         self, client: TestClient, monkeypatch
@@ -295,7 +295,10 @@ class TestUninstallSurvivesADepartedUser:
             SimpleNamespace(id=555000100, filters=dict(live)),
             SimpleNamespace(id=555000200, filters={"filterMovies": "label!=Shortlist_sarah", "filterTelevision": ""}),
         ]
-        plextv.get_user.side_effect = lambda _id: SimpleNamespace(filters=dict(live))
+        mikes = {"filterMovies": "label!=Shortlist_sarah", "filterTelevision": ""}
+        plextv.get_user.side_effect = lambda account_id: SimpleNamespace(
+            filters=dict(mikes if account_id == 555000200 else live)
+        )
 
         def write(account_id, fields):
             if account_id == 555000200:
@@ -310,7 +313,7 @@ class TestUninstallSurvivesADepartedUser:
         body = r.json()
         assert body["filters_restored"] == 1, "sarah's restore must still have gone through"
         assert [f["user"] for f in body["filters_failed"]] == ["mike"]
-        plex.delete_owned_collection.assert_called_once_with(ANY, "shortlist")
+        plex.delete_owned_collection.assert_called_once_with(ANY)
 
     def test_a_write_plextv_accepted_but_we_could_not_verify_is_still_audited(self, client: TestClient, monkeypatch):
         """Rule 10. The read-back disagreeing means the PUT landed and the account's filters have

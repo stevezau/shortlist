@@ -60,9 +60,8 @@ def _draft(spec: ThemeSpec | None = None, tokens: int = 321) -> ThemeDraft:
     return ThemeDraft(
         spec=spec,
         brief="films with a twist",
-        stats=ThemeStats(named=60, resolved=2, in_library=2, after_rules=2, unwatched_median=None),
+        stats=ThemeStats(named=60, resolved=2, in_library=2, after_rules=2),
         tokens=tokens,
-        ai_reasons={(MediaType.MOVIE, 1): "The twist"},
         titles={(MediaType.MOVIE, 1): "Se7en", (MediaType.MOVIE, 2): "The Prestige"},
     )
 
@@ -91,7 +90,7 @@ def author(client: TestClient, monkeypatch) -> _Author:
     monkeypatch.setattr(service, "build_tmdb_only", lambda: SimpleNamespace(search_keywords=lambda q, limit=10: []))
     monkeypatch.setattr(service, "build_plex_reader", lambda: object())
     monkeypatch.setattr(themes_api, "library_index", lambda plex, sessions, **kw: recorder.index_calls.append(kw) or {})
-    monkeypatch.setattr(themes_api, "make_curator", lambda provider, **kw: SimpleNamespace(name=provider))
+    monkeypatch.setattr("shortlist.engine.curator.make_curator", lambda provider, **kw: SimpleNamespace(name=provider))
     monkeypatch.setattr(themes_api, "author_theme", recorder)
     with client.app.state.sessions() as session:
         store = SettingsStore(session, client.app.state.secrets)
@@ -245,7 +244,7 @@ class TestPreview:
     def test_the_preview_cannot_be_tailored_to_a_person(self, client: TestClient, author: _Author):
         r = client.post("/api/themes/preview", json={"brief": "x", "person_id": 1})
 
-        assert r.status_code == 200 and "profile" not in author.calls[0]
+        assert r.status_code == 422 and author.calls == []
         assert "person_id" not in themes_api.PreviewIn.model_fields
 
     def test_a_refinement_keeps_the_stored_description_and_returns_it(self, client: TestClient, author: _Author):
@@ -319,7 +318,7 @@ class TestPreview:
         def refuse(provider, **kwargs):
             raise ValueError(f"bad key {SECRET}")
 
-        monkeypatch.setattr(themes_api, "make_curator", refuse)
+        monkeypatch.setattr("shortlist.engine.curator.make_curator", refuse)
 
         r = client.post("/api/themes/preview", json={"brief": "x", "media": "movie"})
 

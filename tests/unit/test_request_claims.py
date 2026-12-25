@@ -2,11 +2,14 @@
 """All server acquisition paths share durable title claims without holding SQLite over I/O."""
 
 from types import SimpleNamespace
+from typing import ClassVar
 
+import httpx
 import pytest
+import respx
 from sqlalchemy import select, text
 
-from shortlist.engine.models import ArrTarget, MediaType, MissingTitle, RequestConfig
+from shortlist.engine.models import ArrTarget, MediaType, MissingTitle, RequestConfig, SeerrTarget
 from shortlist.server.assistant.operation_models import AssistantRequestDispatch
 from shortlist.server.db.models import RequestCandidate
 from shortlist.server.services.request_actions import (
@@ -40,7 +43,7 @@ def test_manual_reservation_blocks_automatic_without_network(request_env):
     with AutomaticRequestGuard(env.state.sessions)("movies", automatic_title(), config()) as record:
         assert record is None
     with env.state.sessions() as session:
-        assert durable_handled_requests(session) == {(101, "movie")}
+        assert durable_handled_requests(session) == {("movie", 101)}
 
 
 @pytest.mark.parametrize("status", ["sent", "rejected"])
@@ -90,7 +93,7 @@ def test_automatic_uncertainty_survives_missing_candidate_and_blocks_every_fresh
     with env.state.sessions() as session:
         claim = session.scalars(select(AssistantRequestDispatch)).one()
         assert claim.candidate_id is None and claim.status == "outcome_unknown"
-        assert durable_handled_requests(session) == {(101, "movie")}
+        assert durable_handled_requests(session) == {("movie", 101)}
     with AutomaticRequestGuard(env.state.sessions)("another-row", automatic_title(), config()) as record:
         assert record is None
 
@@ -226,7 +229,7 @@ class TestAFailureBeforeSendingNeverBlocksTheTitle:
 
         assert outcome.status == "error"
         assert claim_status == "outcome_unknown"
-        assert handled == {(202, "show")}
+        assert handled == {("show", 202)}
 
 
 class TestARefusalThatWillRepeatSitsOutAWhile:
@@ -250,9 +253,9 @@ class TestARefusalThatWillRepeatSitsOutAWhile:
     def test_a_standing_refusal_is_handed_back_with_its_reason(self, request_env):
         self._refuse(request_env, "skipped_not_found", "Radarr could not find this title")
         [(key, refusal)] = self._refused(request_env).items()
-        assert key == (101, "movie")
+        assert key == ("movie", 101)
         assert refusal.detail == "Radarr could not find this title"
-        assert refusal.target["service"] == "radarr"
+        assert refusal.target.service == "radarr"
 
     def test_a_blip_is_retried_next_run(self, request_env):
         self._refuse(request_env, "skipped_not_sent", "Radarr unreachable (ConnectError)")
@@ -324,3 +327,75 @@ def test_a_send_of_the_most_ids_the_route_accepts_is_checked_against_claims(requ
         entries = [entry(n, n) for n in range(1, 1000)] + [entry(1000, 5, "show")]
 
         assert request_entry_claim_statuses(session, entries) == [(entries[4], "succeeded")]
+
+
+class TestWhatAFailedWriteLeavesBehind:
+    """Only a write that may have landed stays uncertain. One that certainly did not is released, so the title
+    is not parked until the owner presses Allow retry (plex-safety rule 6's no-repeat rule holds)."""
+
+    MOVIE = MissingTitle(tmdb_id=603, media_type=MediaType.MOVIE, title="Film", year=1999, rating=8, vote_count=900)
+    RADARR = RequestConfig(enabled=True, target="arr", radarr=ArrTarget("http://radarr.test", "key", 1, "/movies"))
+    SEERR = RequestConfig(enabled=True, target="overseerr", overseerr=SeerrTarget("http://seerr.test", "key"))
+
+    REPLIES: ClassVar[list] = [
+        pytest.param(httpx.ConnectError("refused"), "skipped_not_sent", "refused", id="no-connection"),
+        pytest.param(httpx.Response(401), "skipped_not_sent", "refused", id="rejected-key"),
+        pytest.param(httpx.Response(429), "skipped_not_sent", "refused", id="rate-limited"),
+        pytest.param(httpx.Response(400, json={"message": "no root"}), "skipped_refused", "refused", id="bad-request"),
+        pytest.param(httpx.Response(403, json={"message": "quota"}), "skipped_refused", "refused", id="forbidden"),
+        pytest.param(httpx.ReadTimeout("slow"), "error", "outcome_unknown", id="read-timeout"),
+        pytest.param(httpx.Response(502), "error", "outcome_unknown", id="server-error"),
+    ]
+
+    def _send(self, env, cfg: RequestConfig):
+        from shortlist.engine import requests as requests_mod
+        from tests.unit.test_requests import FakeTmdb
+
+        [outcome] = requests_mod._send_claims(
+            [("movies", self.MOVIE)],
+            {"movies": cfg},
+            FakeTmdb(),
+            dry_run=False,
+            min_write_interval=0,
+            acquisition_guard=AutomaticRequestGuard(env.state.sessions),
+        )
+        with env.state.sessions() as session:
+            claim = session.scalars(select(AssistantRequestDispatch)).one()
+            return outcome, claim.status, recently_refused_requests(session)
+
+    @staticmethod
+    def _mock(route, reply):
+        if isinstance(reply, Exception):
+            route.mock(side_effect=reply)
+        else:
+            route.mock(return_value=reply)
+
+    @pytest.mark.parametrize(("reply", "status", "claim"), REPLIES)
+    def test_radarr(self, request_env, monkeypatch, reply, status, claim):
+        monkeypatch.setattr("shortlist.engine.clients.http_retry.time.sleep", lambda _s: None)
+        with respx.mock:
+            respx.get(url__startswith="http://radarr.test/api/v3/movie/lookup/tmdb").mock(
+                return_value=httpx.Response(200, json={"tmdbId": 603, "titleSlug": "film"})
+            )
+            respx.get("http://radarr.test/api/v3/tag").mock(return_value=httpx.Response(200, json=[]))
+            respx.post("http://radarr.test/api/v3/tag").mock(return_value=httpx.Response(201, json={"id": 1}))
+            self._mock(respx.post("http://radarr.test/api/v3/movie"), reply)
+
+            outcome, claim_status, held = self._send(request_env, self.RADARR)
+
+        assert (outcome.status, claim_status) == (status, claim)
+        assert bool(held) is (status == "skipped_refused")
+
+    @pytest.mark.parametrize(("reply", "status", "claim"), REPLIES)
+    def test_overseerr(self, request_env, monkeypatch, reply, status, claim):
+        monkeypatch.setattr("shortlist.engine.clients.http_retry.time.sleep", lambda _s: None)
+        with respx.mock:
+            respx.get(url__startswith="http://seerr.test/api/v1/media").mock(
+                return_value=httpx.Response(200, json={"pageInfo": {"results": 0}, "results": []})
+            )
+            self._mock(respx.post("http://seerr.test/api/v1/request"), reply)
+
+            outcome, claim_status, held = self._send(request_env, self.SEERR)
+
+        assert (outcome.status, claim_status) == (status, claim)
+        assert bool(held) is (status == "skipped_refused")

@@ -516,11 +516,11 @@ class WatchStream:
                     # before the next `recv()` runs. Swap these two lines and every idle tick
                     # (30s, on a quiet server) raises.
                     recv.cancel()
-                    await self._housekeep(ctx)
+                    await self._housekeep()
                     continue
                 raw = recv.result()
                 await self._on_message(ctx, raw)
-                await self._housekeep(ctx)
+                await self._housekeep()
 
     # -- events --------------------------------------------------------------------------
 
@@ -641,7 +641,7 @@ class WatchStream:
             owner_account_id = verified_owner_account_id(session, ctx.plex)
         return ctx.plex.active_sessions(owner_account_id=owner_account_id)
 
-    async def _housekeep(self, ctx) -> None:
+    async def _housekeep(self) -> None:
         """Close sessions that stopped talking to us.
 
         A `stopped` state does arrive on a clean end, but a client that crashes or loses the network

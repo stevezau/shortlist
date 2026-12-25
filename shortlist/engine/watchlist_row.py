@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
+from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.seerr import SeerrClient, int_or_none
 from shortlist.engine.ledger_rows import is_watched, ledger_picks, record_selection, section_lookup
 from shortlist.engine.models import MediaType, Pick, RowSpec, SeerrTarget, UserProfile
@@ -94,8 +95,8 @@ def collect_watchlists(
     try:
         live = client.user_identities()
     except Exception as e:
-        ledger.problems.append(f"Overseerr's users could not be read: {e}")
-        logger.warning("watchlist row: Overseerr's users could not be read ({})", e)
+        ledger.problems.append(f"Overseerr's users could not be read: {describe_error(e)}")
+        logger.warning("watchlist row: Overseerr's users could not be read ({})", describe_error(e))
         return ledger
     roster, _mismatched = verify_chosen(roster, live)
     seerr_plex, _chosen = seerr_identity(roster, {uid: identity["plex_id"] for uid, identity in live.items()})
@@ -127,8 +128,8 @@ def collect_watchlists(
             try:
                 ledger.titles[plex_id] = future.result()
             except Exception as e:
-                ledger.problems.append(f"A watchlist could not be read: {e}")
-                logger.warning("watchlist row: a watchlist read failed ({})", e)
+                ledger.problems.append(f"A watchlist could not be read: {describe_error(e)}")
+                logger.warning("watchlist row: a watchlist read failed ({})", describe_error(e))
                 continue
             ledger.read.add(plex_id)
     return ledger
@@ -189,7 +190,7 @@ def build_watchlist_picks(
         ledger: Every watchlist read this run.
 
     Returns:
-        ``{section.key: picks}`` for every target section.
+        ``{str(section.key): picks}`` for every target section.
     """
     user = policy.user
     mine = ledger.for_person(user.plex_account_id)
@@ -214,7 +215,7 @@ def build_watchlist_picks(
                 "result": result,
             }
         picks = ledger_picks(policy, kind, keep, rows, k, reason=lambda _t: "On your watchlist", source="watchlist")
-        out[section.key] = picks
+        out[str(section.key)] = picks
         record_selection(
             policy,
             spec,

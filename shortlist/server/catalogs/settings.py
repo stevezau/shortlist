@@ -9,6 +9,7 @@ from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.engine.models import (
     LANGUAGE_MODES,
     MAX_REFRESH_DAYS,
+    MAX_REQUEST_YEAR,
     MAX_ROW_SIZE,
     MIN_ROW_SIZE,
     REQUEST_TARGETS,
@@ -279,6 +280,14 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
                 "Requires an AI provider.",
             ),
         ),
+        effects=_PROVIDER_EFFECTS,
+    ),
+    _setting(
+        "curator.image_model",
+        "AI poster model",
+        "The model that draws AI posters. Blank uses the built-in one. Google takes Gemini image models only.",
+        SettingGroup.RECOMMENDATIONS,
+        prerequisites=(_prerequisite("curator.provider", ("openai", "google"), "Only these providers draw posters."),),
         effects=_PROVIDER_EFFECTS,
     ),
     _setting(
@@ -724,7 +733,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Earliest request year",
         "Oldest release or first-air year that may qualify; zero removes the lower bound.",
         SettingGroup.REQUESTS,
-        range=NumericRange(minimum=0, maximum=2100, unit="year"),
+        range=NumericRange(minimum=0, maximum=MAX_REQUEST_YEAR, unit="year"),
         effects=(LOCAL, FUTURE_REQUEST),
     ),
     _setting(
@@ -732,7 +741,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Latest request year",
         "Newest release or first-air year that may qualify; zero removes the upper bound.",
         SettingGroup.REQUESTS,
-        range=NumericRange(minimum=0, maximum=2100, unit="year"),
+        range=NumericRange(minimum=0, maximum=MAX_REQUEST_YEAR, unit="year"),
         effects=(LOCAL, FUTURE_REQUEST),
     ),
     _setting(
@@ -785,7 +794,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "request rating source. Above 0 and at most 10; null turns the exception off.",
         SettingGroup.REQUESTS,
         value_type=ValueType.NUMBER,
-        range=NumericRange(minimum=0, maximum=10, unit="rating"),
+        range=NumericRange(minimum=0, maximum=10, unit="rating", exclusive_minimum=True),
         nullable=True,
         reset_behavior=ResetBehavior.LITERAL_NULL,
         prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
@@ -826,7 +835,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "request rating source. Above 0 and at most 10; null turns the exception off.",
         SettingGroup.REQUESTS,
         value_type=ValueType.NUMBER,
-        range=NumericRange(minimum=0, maximum=10, unit="rating"),
+        range=NumericRange(minimum=0, maximum=10, unit="rating", exclusive_minimum=True),
         nullable=True,
         reset_behavior=ResetBehavior.LITERAL_NULL,
         prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),

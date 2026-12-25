@@ -146,7 +146,7 @@ class TestRemovingASeasonalRow:
         section = SimpleNamespace(title="Movies", key="1", type="movie")
         plex = MagicMock()
         plex.find_owned_collections.return_value = collections
-        plex.delete_owned_collection.side_effect = lambda c, prefix: deleted.append(c.title)
+        plex.delete_owned_collection.side_effect = lambda c: deleted.append(c.title)
         remove_row(
             plex,
             make_profile("sarah", slug="sarah"),
@@ -314,7 +314,7 @@ def ctx(engine_config: EngineConfig, mock_plextv, mock_tmdb, mock_curator) -> En
     plex.build_library_index.return_value = {900: 999, 10: 1010, 20: 1020, 30: 1030, 31: 1031}
     plex.owned_collections.return_value = {}
     plex.find_owned_collections.return_value = []
-    plex.stored_label.side_effect = lambda collection, label, *, extra=None: label
+    plex.stored_label.side_effect = lambda collection, label, *, extra=None, required=(): label
     plex.fetch_items.side_effect = lambda keys: ([fake_media_item(k, f"item{k}") for k in keys], [])
 
     history = MagicMock()
@@ -704,7 +704,7 @@ class TestRequestsFromASeasonalRow:
         pipeline_mod.run(ctx, _people())
 
         (row,) = captured["demand"]
-        assert [why.row for why in row.demand[(77, MediaType.MOVIE)].why][:1] == ["🎄 Christmas picks"]
+        assert [why.row for why in row.demand[(MediaType.MOVIE, 77)].why][:1] == ["🎄 Christmas picks"]
 
 
 class TestCarryingASeasonalRowForward:
@@ -824,6 +824,10 @@ class TestColdStartOnASeasonalRow:
         assert sarah.status == "cold_start"
         assert _picks(report, "sarah", "plain") != []
         assert _picks(report, "sarah", "seasonal") == []
+        # The run page words the cold start from what each row was drawn from.
+        sources = [g["sources"][0] for g in sarah.trace["gathers"]]
+        assert [s["drawn_from"] for s in sources] == [["popular", "season"]]
+        assert {tuple(e["drawn_from"]) for e in sarah.trace["selection"]} == {("popular",)}
 
 
 class TestARewatchSeasonalRow:

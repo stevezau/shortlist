@@ -1,7 +1,8 @@
 import { Check, Clock, Loader2, RefreshCw, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 
+import { people } from "@/lib/format";
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { RowName } from "@/components/rows/row-name";
@@ -39,9 +40,9 @@ function renameReach(collection: Collection, users: User[]): number {
   return live.filter((user) => audience.has(user.id)).length;
 }
 
-function reachSentence(collection: Collection, people: number): string {
-  if (people === 0) return "Nobody enabled has this row yet, so only its name changes.";
-  const who = `${people} ${people === 1 ? "person" : "people"}`;
+function reachSentence(collection: Collection, reach: number): string {
+  if (reach === 0) return "Nobody enabled has this row yet, so only its name changes.";
+  const who = people(reach);
   return collection.build === "shared"
     ? `Renames this shared row, seen by ${who}.`
     : `Renames this row for ${who}.`;
@@ -79,13 +80,19 @@ export function RowRenamePage() {
   const collection = collections.data?.find((c) => c.id === collectionId);
   const users = useUsers();
   const location = useLocation();
-  const navState = location.state as {
-    proposedName?: string;
-    /** With `alreadySaved`: the title the collections on Plex still carry. */
-    oldTemplate?: string;
-    /** The editor saved this name already, with the kind switch that needed it. */
-    alreadySaved?: boolean;
-  } | null;
+  const navigate = useNavigate();
+  // Copied once per visit: the rename consumes the history entry's state (below), and the page goes on
+  // needing what it said.
+  const [arrival] = useState(
+    () =>
+      location.state as {
+        proposedName?: string;
+        /** With `alreadySaved`: the title the collections on Plex still carry. */
+        oldTemplate?: string;
+        /** The editor saved this name already, with the kind switch that needed it. */
+        alreadySaved?: boolean;
+      } | null,
+  );
 
   // Arriving WITH a proposed name means the editor's Rename button sent us, and that click was the
   // decision — it is only enabled once the name actually differs from the saved one, and it sits
@@ -94,11 +101,11 @@ export function RowRenamePage() {
   //
   // Arriving with NO state is the row card's menu item or the bare address, where nothing has been
   // decided yet: they get the form.
-  const autoStart = !!navState?.proposedName?.trim();
+  const autoStart = !!arrival?.proposedName?.trim();
   const [phase, setPhase] = useState<Phase>(autoStart ? "starting" : "form");
   const [newNameDraft, setNewName] = useState<string | null>(
     // Carried from the editor when you typed a name there, so you don't retype it.
-    navState?.proposedName ||
+    arrival?.proposedName ||
       collection?.name_template ||
       collection?.name ||
       null,
@@ -150,9 +157,12 @@ export function RowRenamePage() {
   useEffect(() => {
     if (autoStart && collection && !started.current) {
       started.current = true;
+      // One click, one rename. The browser keeps an entry's state through Back, Forward and reload, so
+      // left in place a later visit would save this name over a newer one and retitle the row again.
+      navigate(location.pathname, { replace: true, state: null });
       handleSubmit();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- handleSubmit is recreated every render; the started ref runs this once
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handleSubmit is recreated every render and replacing the entry changes `location`; the started ref runs this once
   }, [autoStart, collection]);
 
   useEffect(() => {
@@ -173,8 +183,8 @@ export function RowRenamePage() {
     // A kind switch saved the new name together with the settings that needed it (a season name the
     // API refuses once the row follows no season can't be saved first and renamed after). The row on
     // record is already renamed, so only the stream is left, from the title Plex still shows.
-    if (navState?.alreadySaved && navState.oldTemplate) {
-      startRename(newName, navState.oldTemplate);
+    if (arrival?.alreadySaved && arrival.oldTemplate) {
+      startRename(newName, arrival.oldTemplate);
       return;
     }
     const prev = collection.name_template || collection.name;
@@ -308,7 +318,7 @@ export function RowRenamePage() {
         >
           {/* The editor already saved the name, so "Rename" failing here is not "nothing happened":
               the row carries its new name, and its next delivery retitles the collections. */}
-          {navState?.alreadySaved && (
+          {arrival?.alreadySaved && (
             <p className="font-medium">
               {
                 "Saved. Plex hasn’t been renamed yet; it will be at the next run."

@@ -355,7 +355,9 @@ def _rename_job(monkeypatch, app_sessions, outcomes: list, *, name: str = "Jewel
 
     monkeypatch.setattr(collection_reconcile, "run_row_rename_from_plex", rename)
     monkeypatch.setitem(jobs._HANDLERS, "rows.visibility", lambda state, payload: ran.append("visibility") or {})
-    step = row_rename_step("quiet", new_template="Jewels", old_template="Gems", scope="collection.rename")
+    step = row_rename_step(
+        "quiet", build="per_person", new_template="Jewels", old_template="Gems", scope="collection.rename"
+    )
     job_id, payload = _queued_convergence(app_sessions, [step, visibility_step("quiet")])
     return ran, job_id, payload
 
@@ -392,6 +394,28 @@ def test_a_rename_overtaken_by_a_later_one_leaves_plex_alone(monkeypatch, app_se
     _converge(app_sessions, job_id, payload)
 
     assert ran == ["visibility"]
+
+
+@pytest.mark.parametrize("build", ["per_person", "shared"])
+def test_a_queued_rename_renames_the_collections_of_the_rows_own_build(monkeypatch, app_sessions, build):
+    """A shared row is one collection under its own label; walking people's labels would miss it, and could
+    retitle a person's collection that wears the old name."""
+    with app_sessions() as session:
+        session.add(Collection(slug="quiet", name="Jewels", name_template="Jewels", build=build))
+        session.commit()
+    renamed: list[str] = []
+
+    def iterate(state, **kwargs):
+        renamed.append(kwargs["build"])
+        yield {"done": True, "total": 0, "dry_run": False}
+
+    monkeypatch.setattr(collection_reconcile, "reconcile_row_rename_iter", iterate)
+    step = row_rename_step("quiet", build=build, new_template="Jewels", old_template="Gems", scope="collection.rename")
+    job_id, payload = _queued_convergence(app_sessions, [step])
+
+    _converge(app_sessions, job_id, payload)
+
+    assert renamed == [build]
 
 
 def test_a_nickname_rename_plex_failed_on_is_retried(monkeypatch, app_sessions):

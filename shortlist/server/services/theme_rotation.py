@@ -24,6 +24,8 @@ from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from shortlist.engine.breaker import Breaker
+from shortlist.engine.curator import provider_configured
 from shortlist.engine.models import MediaType, UserProfile
 from shortlist.engine.web_guidance import AiInstructions
 from shortlist.server.db.models import (
@@ -38,9 +40,25 @@ from shortlist.server.db.models import (
     User,
 )
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.context_builder import BUILT_FOR, curator_kwargs
 from shortlist.server.services.library_index import library_index
-from shortlist.server.services.theme_author import BUILD_SYSTEM_GUIDANCE, ThemeAuthorError, ThemeDraft, author_theme
-from shortlist.server.services.theme_models import TagNames, ThemeIn, ThemeSaveIn, refuse_unusable, row_view, spec_view
+from shortlist.server.services.setup_messages import NO_PLEX, NO_TMDB
+from shortlist.server.services.theme_author import (
+    BUILD_SYSTEM_GUIDANCE,
+    NO_AI_PROVIDER,
+    ThemeAuthorError,
+    ThemeDraft,
+    author_theme,
+)
+from shortlist.server.services.theme_models import (
+    PICKS_MAX,
+    TagNames,
+    ThemeIn,
+    ThemeSaveIn,
+    refuse_unusable,
+    row_view,
+    spec_view,
+)
 from shortlist.server.services.theme_store import (
     RowPaused,
     ThemeStoreError,
@@ -56,9 +74,6 @@ NEXT_LEAD_DAYS = 1
 DEFAULT_THEME_DAYS = 7
 _RECENT_NAMES = 6
 _CLASH_NAMES = 3
-#: Unanswered AI calls in a row before a pass stops asking. The same count as MDBList's breaker: enough to tell an
-#: outage from a blip, while a hung provider cannot hold the job queue (and the privacy sync) for every person.
-_UNANSWERED_LIMIT = 5
 _DEFAULT_BRIEF = "Choose a theme this person would love from what they watch."
 TOP_UP_CHANGE = "Add about 40 more titles that fit this theme. Do not repeat any title already on the list."
 
@@ -91,32 +106,22 @@ def theme_lock(theme_id: int) -> threading.Lock:
         return _THEME_LOCKS.setdefault(theme_id, threading.Lock())
 
 
-class _ProviderBreaker:
-    """Opens after ``_UNANSWERED_LIMIT`` AI calls in a row got no reply. One per pass, so the next one asks again.
+def _watched(author: Callable[..., ThemeDraft], breaker: Breaker) -> Callable[..., ThemeDraft]:
+    """``author``, with each call counted. A reply that could not be used is still an answer."""
 
-    A reply that could not be used is an answer: it clears the count.
-    """
+    def call(**kwargs) -> ThemeDraft:
+        try:
+            draft = author(**kwargs)
+        except ThemeAuthorError as e:
+            if e.answered:
+                breaker.succeeded()
+            else:
+                breaker.failed()
+            raise
+        breaker.succeeded()
+        return draft
 
-    def __init__(self) -> None:
-        self._unanswered = 0
-
-    @property
-    def open(self) -> bool:
-        return self._unanswered >= _UNANSWERED_LIMIT
-
-    def watch(self, author: Callable[..., ThemeDraft]) -> Callable[..., ThemeDraft]:
-        """``author``, with each call counted."""
-
-        def call(**kwargs) -> ThemeDraft:
-            try:
-                draft = author(**kwargs)
-            except ThemeAuthorError as e:
-                self._unanswered = 0 if e.answered else self._unanswered + 1
-                raise
-            self._unanswered = 0
-            return draft
-
-        return call
+    return call
 
 
 @dataclass(frozen=True)
@@ -127,7 +132,8 @@ class _Pass:
     secrets: object
     author: Callable[..., ThemeDraft]
     tools: Callable[[], AuthoringTools]
-    breaker: _ProviderBreaker
+    #: Stops the pass asking a hung provider, which would hold the job queue (and the privacy sync) for every person.
+    breaker: Breaker
     profile_for: Callable[[Session, int], UserProfile] | None = None
     dry_run: bool = False
 
@@ -152,11 +158,11 @@ def rotate_themes(
     """
     moment = _naive_utc(now)
     targets = rotation_targets(sessions)
-    breaker = _ProviderBreaker()
+    breaker = Breaker()
     deps = _Pass(
         sessions=sessions,
         secrets=secrets,
-        author=breaker.watch(author),
+        author=_watched(author, breaker),
         tools=call_once(tools),
         breaker=breaker,
         profile_for=profile_for,
@@ -210,16 +216,13 @@ class AuthoringTools:
 def authoring_tools(state) -> AuthoringTools:
     """The AI provider, TMDB client and Plex reader the way the themes API builds them. Connects to Plex."""
     from shortlist.engine.curator import make_curator
-    from shortlist.server.services.context_builder import curator_kwargs
     from shortlist.server.settings_store import SettingsStore
 
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         provider = str(store.get("curator.provider") or "").strip().lower()
-        if provider in ("", "none", "null"):
-            return AuthoringTools(
-                unavailable="Writing a theme needs an AI provider. Add one in Settings, then try again.", status=422
-            )
+        if not provider_configured(provider):
+            return AuthoringTools(unavailable=NO_AI_PROVIDER, status=422)
         try:
             curator = make_curator(provider, **curator_kwargs(store.get))
         except Exception as e:
@@ -230,16 +233,16 @@ def authoring_tools(state) -> AuthoringTools:
             )
     tmdb = state.run_service.build_tmdb_only()
     if tmdb is None:
-        return AuthoringTools(unavailable="Add a TMDB API key in Settings first.")
+        return AuthoringTools(unavailable=NO_TMDB)
     plex = state.run_service.build_plex_reader()
     if plex is None:
-        return AuthoringTools(unavailable="Plex isn't connected yet. Finish setup first.")
+        return AuthoringTools(unavailable=NO_PLEX)
     return AuthoringTools(curator=curator, tmdb=tmdb, plex=plex)
 
 
 def audience_users(session: Session, collection: Collection) -> list[User]:
     """The people a per-person row builds for: enabled, still on the server, and in the subset if it has one."""
-    query = select(User).where(User.enabled.is_(True), User.departed_at.is_(None), User.removed_at.is_(None))
+    query = select(User).where(*BUILT_FOR)
     if collection.audience == "subset":
         query = query.where(
             User.id.in_(select(CollectionAudience.user_id).where(CollectionAudience.collection_id == collection.id))
@@ -590,7 +593,6 @@ def _history(session: Session, collection_id: int, user_id: int) -> dict[str, Th
         .order_by(ThemeHistory.started_at.desc(), ThemeHistory.id.desc())
     )
     for row in session.scalars(query):
-        found.setdefault(row.state, None)
         if found[row.state] is None:
             found[row.state] = row
     return found
@@ -819,9 +821,9 @@ def top_up_themes(
     Returns how many themes were topped up. A dry run makes no call and writes nothing.
     """
     moment = _naive_utc(now)
-    breaker = _ProviderBreaker()
+    breaker = Breaker()
     deps = _Pass(
-        sessions=sessions, secrets=secrets, author=breaker.watch(author), tools=call_once(tools), breaker=breaker
+        sessions=sessions, secrets=secrets, author=_watched(author, breaker), tools=call_once(tools), breaker=breaker
     )
     done = 0
     for collection_id in top_up_rows(sessions):
@@ -943,6 +945,8 @@ def _merge_new_picks(session, secrets, collection: Collection, theme: Theme, dra
         for p in draft.spec.picks
         if p.origin == "ai" and (p.tmdb_id, p.media.value) not in have
     ]
+    # Trimmed to what a theme may hold: over it, the save is refused and the paid call adds nothing.
+    added = added[: max(PICKS_MAX - len(theme.picks or []), 0)]
     view = row_view(theme)
     view["picks"] = [*view["picks"], *added]
     body = ThemeSaveIn(draft=ThemeIn.model_validate(view), tokens=draft.tokens, collection_id=collection.id)

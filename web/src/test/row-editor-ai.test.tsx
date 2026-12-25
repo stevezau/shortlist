@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -63,7 +63,7 @@ const THEME = {
 
 const PREVIEW = {
   draft: THEME,
-  stats: { named: 60, resolved: 40, in_library: 30, after_rules: 25, unwatched_median: null },
+  stats: { named: 60, resolved: 40, in_library: 30, after_rules: 25 },
   diff: null,
   tokens: 321,
 };
@@ -103,6 +103,17 @@ beforeEach(() => {
   api.updateTheme.mockResolvedValue({ ...THEME, id: 5 });
   api.createCollection.mockResolvedValue({ id: 1 });
   api.updateCollection.mockResolvedValue({ id: 9 });
+});
+
+describe("an AI row's placeholder lists", () => {
+  it("name the theme under the rename box and the poster text", async () => {
+    renderEditor({ collection: aiRow({ poster: { mode: "text", title: "", subtitle: "", style: "", has_image: false } }) });
+    const poster = screen.getByLabelText("Subtitle (optional)").parentElement!.parentElement!;
+    expect(within(poster).getByText("{theme}")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Rename on Plex…" }));
+    expect(within(screen.getByRole("dialog", { name: "Rename on Plex" })).getByText("{theme}")).toBeInTheDocument();
+  });
 });
 
 describe("a new AI row", () => {
@@ -217,7 +228,7 @@ describe("a new AI row", () => {
 describe("a saved AI row", () => {
   const refined = {
     ...PREVIEW,
-    stats: { named: 50, resolved: 35, in_library: 30, after_rules: 20, unwatched_median: null },
+    stats: { named: 50, resolved: 35, in_library: 30, after_rules: 20 },
     diff: {
       rules_changed: false,
       added: ["Hereditary"],

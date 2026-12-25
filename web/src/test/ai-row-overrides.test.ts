@@ -1,39 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { rowOverrides } from "@/lib/collections";
-import type { Collection } from "@/lib/types";
-
-/** Only what `rowOverrides` reads; every other field of a row is irrelevant to its badges. */
-function row(patch: Partial<Collection> = {}): Collection {
-  return {
-    candidate_sources: [],
-    library_keys: [],
-    watched_pct: null,
-    rewatch: false,
-    unstarted_only: false,
-    refresh_days: null,
-    recency: null,
-    max_seeds: null,
-    recent_count: null,
-    ai_instructions: { mode: "default", text: "" },
-    max_runtime: null,
-    min_year: null,
-    max_year: null,
-    min_rating: null,
-    cold_start: null,
-    seed_window: 1,
-    show_days: [],
-    placement: "both",
-    placement_friends: "both",
-    pin_top: false,
-    hub_anchor: {},
-    seasons: [],
-    theme_id: null,
-    ai_paused: false,
-    ai_tokens: 0,
-    ...patch,
-  } as unknown as Collection;
-}
+import { fullCollection as row } from "@/test/collection-builders";
 
 describe("rowOverrides on an AI row", () => {
   const own = { mode: "own", text: "Only films before 2000." } as const;
@@ -62,5 +30,17 @@ describe("rowOverrides on an AI row", () => {
 
     expect(parts).toContain("AI instructions: own");
     expect(parts).not.toContain("AI prompt: own");
+  });
+
+  it.each([{ refresh_share: 0.5 }, { repeat_cooldown_days: 30 }, { avoid_rows: ["picked"] }])(
+    "says an AI row has its own refresh rules when it sets %o",
+    (patch) => {
+      expect(rowOverrides(row({ theme_id: 3, ...patch }), null)).toContain("Own refresh rules");
+      expect(rowOverrides(row(patch), null)).not.toContain("Own refresh rules");
+    },
+  );
+
+  it("shows no refresh badge on an AI row at the defaults", () => {
+    expect(rowOverrides(row({ theme_id: 3 }), null)).not.toContain("Own refresh rules");
   });
 });

@@ -16,10 +16,11 @@ from typing import NamedTuple, Protocol
 
 from loguru import logger
 
+from shortlist.engine.clients.search import SNIPPET_MAX_CHARS
 from shortlist.engine.history import distinct_recent
 from shortlist.engine.models import UserProfile, title_with_year
-from shortlist.engine.taste import TastePrompt, recent_list_text
-from shortlist.engine.web_guidance import BUILTIN, Guidance, render_owner_text
+from shortlist.engine.taste import NO_HISTORY_LINE, RECENT_TITLES_MAX, TastePrompt, recent_list_text
+from shortlist.engine.web_guidance import BUILTIN, Guidance, Lean, render_owner_text
 
 
 class ThreadLocalTokenCounts:
@@ -56,6 +57,13 @@ class ThreadLocalTokenCounts:
         self.last_output_tokens = output
 
 
+class CuratorError(RuntimeError):
+    """A call to the AI provider failed: it did not answer, or it refused the request.
+
+    Carries the SDK exception's class name only, never its message, which can hold the API key.
+    """
+
+
 class Curator(Protocol):
     name: str
     # True when this provider can search the web itself (a native web-search tool) and so implements
@@ -84,7 +92,10 @@ class Curator(Protocol):
     def complete(self, system: str, user: str, *, max_tokens: int | None = None) -> str:
         """Plain text completion — no tools, no schema. Powers the external-search ``llm_web`` path,
         where the app has already done the web search and just needs the model to pick titles from the
-        results. Degrades to an empty string on a provider error (the source's own guard is the backstop).
+        results. An empty string is a model that answered with nothing.
+
+        Raises:
+            CuratorError: the provider call failed.
 
         ``max_tokens`` caps the reply; None keeps the provider's own default. A caller that wants a long
         answer (a themed row names ~60 titles) must ask, or a reply is cut off mid-object.
@@ -101,7 +112,15 @@ class Curator(Protocol):
         taste: TastePrompt | None = None,
     ) -> list[dict]:
         """Up to ``k`` ``{title, year, media}`` found with the provider's own web search. Only called when
-        ``supports_native_web_search``; degrades to an empty list on a provider error."""
+        ``supports_native_web_search``. An empty list is a reply that named no titles.
+
+        Raises:
+            CuratorError: the provider call failed.
+        """
+        ...
+
+    def ping(self) -> str:
+        """The model's reply to a one-word prompt, to prove the provider answers. Raises the SDK's own error."""
         ...
 
     def list_models(self) -> list[str]:
@@ -249,19 +268,23 @@ def web_system_prompt(backend: str, *, k: int, year: int, guidance: Guidance | N
     return _web_system(_PROMPT_FOR_BACKEND.get(backend, _WEB), k=k, year=year, guidance=guidance)
 
 
-def builtin_guidance(backend: str, *, k: int, year: int) -> str:
+def _builtin_guide(backend: str, lean: Lean) -> str:
+    # Only the native prompt names release years; on the others this finds nothing to swap.
+    return _PROMPT_FOR_BACKEND.get(backend, _WEB).guide.replace(_RELEASE_GUIDE["newer"], _RELEASE_GUIDE[lean])
+
+
+def builtin_guidance(backend: str, *, k: int, year: int, lean: Lean = "newer") -> str:
     """The built-in guidance passage an owner's text would replace, for showing in Settings."""
-    return _PROMPT_FOR_BACKEND.get(backend, _WEB).guide.format(k=k, year=year, last_year=year - 1).strip()
+    return _builtin_guide(backend, lean).format(k=k, year=year, last_year=year - 1).strip()
 
 
-def builtin_template(backend: str) -> str:
+def builtin_template(backend: str, *, lean: Lean = "newer") -> str:
     """The built-in guidance as owner text, for Settings' "Write your own" to start from.
 
     The placeholders stay unfilled (``{k}`` written as ``{count}``), so an owner who edits a word of it keeps
     a prompt whose years still move with the calendar, and ``render_owner_text`` of it is ``builtin_guidance``.
     """
-    guide = _PROMPT_FOR_BACKEND.get(backend, _WEB).guide
-    return guide.format(k="{count}", year="{year}", last_year="{last_year}").strip()
+    return _builtin_guide(backend, lean).format(k="{count}", year="{year}", last_year="{last_year}").strip()
 
 
 def build_web_prompt(
@@ -280,29 +303,36 @@ def build_web_prompt(
     a row.
 
     Args:
-        profile: The person being recommended for — used only when no seeds carry a title.
+        profile: The person being recommended for — used only when no seeds carry a title and no taste is given.
         seeds: Their weighted recent watches; the first 20 titles anchor the request.
         k: How many titles to ask for.
         year: The current year, injected into the prompt because a model cannot be trusted to know
             it. Defaults to today's. Tests pin it so the prompt is deterministic.
         guidance: The owner's guidance (#138). None or ``BUILTIN`` sends the built-in prompt.
         taste: The history text to send (#152). A wide one replaces the recent-watches list and makes the
-            built-in guidance speak of the viewing history; a recent-list one is ignored here, as the
-            seeds already are that list. None sends exactly the text sent before.
+            built-in guidance speak of the viewing history; a recent-list one is used only when no seed
+            carries a title.
 
     Returns:
         ``(system, user)`` — the system prompt carrying the rules, and the user prompt carrying the
         watch list.
     """
-    liked = [getattr(s, "title", "") for s in seeds if getattr(s, "title", "")][:20]
-    if not liked:
-        liked = [w.title for w in sorted(profile.history, key=lambda w: w.watched_at, reverse=True)[:20]]
-    body = "\n".join(f"- {t}" for t in liked) or "- (no history yet — recommend broadly popular titles)"
+    liked = [getattr(s, "title", "") for s in seeds if getattr(s, "title", "")][:RECENT_TITLES_MAX]
     now = year if year is not None else datetime.now(UTC).year
     wide = taste is not None and taste.wide
     system = _web_system(_WEB, k=k, year=now, guidance=guidance, wide=wide)
-    # A recent-list taste is ignored here: the seeds above are already scoped to the row.
-    watched = taste.text if wide else f"They recently enjoyed:\n{body}"
+    if wide:
+        watched = taste.text
+    elif liked:
+        # A recent-list taste is ignored here: the seeds are already scoped to the row.
+        watched = "They recently enjoyed:\n" + "\n".join(f"- {t}" for t in liked)
+    elif taste:
+        # With no seeds, the taste is the history with the blocked and disliked titles taken out.
+        watched = taste.text
+    elif profile.history:
+        watched = taste_summary(profile)
+    else:
+        watched = f"They recently enjoyed:\n{NO_HISTORY_LINE}"
     user = f"{watched}\n\nSearch the web for what to watch next, then recommend up to {k} titles."
     # The release window repeats the built-in guidance, so it goes when an owner's text replaces that guidance.
     g = guidance or BUILTIN
@@ -378,7 +408,7 @@ def build_web_rag_prompt(
     system = _web_system(
         _WEB_RAG, k=k, year=now, guidance=guidance, wide=taste is not None and taste.wide, because=because
     )
-    blocks = [f"## {getattr(r, 'title', '')}\n{(getattr(r, 'text', '') or '')[:800]}" for r in results]
+    blocks = [f"## {getattr(r, 'title', '')}\n{(getattr(r, 'text', '') or '')[:SNIPPET_MAX_CHARS]}" for r in results]
     context = "\n\n".join(blocks) or "(no web results found)"
     watched = taste.text if taste else taste_summary(profile)
     user = f"{watched}\n\nWeb articles:\n{context}\n\nRecommend up to {k} titles to watch next."
@@ -524,6 +554,13 @@ def _salvage_entries(decoded: str) -> tuple[list[dict], int]:
     return entries, len(found)
 
 
+def _year(value: object) -> int | None:
+    """A release year a model gave, as a number or as a string of four digits; anything else is no year."""
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{4}", value):
+        return int(value)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
 def try_parse_web_titles(text: str, limit: int) -> list[dict] | None:
     """`parse_web_titles`, but ``None`` means the reply was unparseable (and was logged), so a caller can
     tell that from a reply that legitimately held an empty list."""
@@ -596,8 +633,7 @@ def try_parse_web_titles(text: str, limit: int) -> list[dict] | None:
         if not title:
             continue
         media = "show" if str(item.get("media") or "").lower() in ("show", "tv", "series") else "movie"
-        year = item.get("year")
-        rec = {"title": title, "year": int(year) if isinstance(year, int) else None, "media": media}
+        rec = {"title": title, "year": _year(item.get("year")), "media": media}
         if isinstance(item.get("because"), str):
             rec["because"] = item["because"]
         out.append(rec)

@@ -22,14 +22,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from shortlist.engine.timestamps import as_utc
+
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
-
-
-def as_utc(value: datetime) -> datetime:
-    """Re-attach UTC to a DB datetime: SQLite hands timezone-aware columns back naive."""
-    return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
 def iso_utc(value: datetime | None) -> str | None:
@@ -80,7 +77,7 @@ class User(Base):
     * ``ondelete="RESTRICT"`` — the ONLY copy of something. `picks`, `run_users`, `row_delivery_snapshots`
       and `shared_row_watches` record what happened, and every lifetime dashboard metric is built on them.
       `restriction_snapshots` and `watch_state_snapshots` hold an account as it was BEFORE Shortlist changed
-      it: the share filters uninstall restores from (plex-safety rule 2), and the watch history an undone
+      it: the share filters uninstall reads (plex-safety rule 2), and the watch history an undone
       transfer restores from. Cascading those away would silently destroy an irreplaceable record.
 
     So a `DELETE FROM users` fails loudly for anyone with such a row, by design: nothing in the codebase
@@ -133,7 +130,7 @@ class User(Base):
     departed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     # The owner filed them away: picks and run history dropped, row hidden from the Users list. Never
     # a DELETE — `restriction_snapshots` is RESTRICT-keyed here and holds the only copy of their
-    # pre-Shortlist filters, which uninstall restores from (plex-safety rule 2).
+    # pre-Shortlist filters, which uninstall reads (plex-safety rule 2).
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     cold_start: Mapped[bool] = mapped_column(Boolean, default=False)
     label: Mapped[str] = mapped_column(String(255), default="")  # as stored by Plex (title-cased)
@@ -740,7 +737,7 @@ class RestrictionSnapshotRow(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     # RESTRICT, and this is the one that must never become a cascade: these are the person's share
-    # filters as they were BEFORE Shortlist, and uninstall restores from them (plex-safety rule 2).
+    # filters as they were BEFORE Shortlist, and uninstall reads them (plex-safety rule 2).
     # There is no second copy anywhere. See User's cascade policy.
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
     taken_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -920,11 +917,10 @@ class WatchedTitle(Base):
     # records that lie on the next sync, and every seed the engine picks comes from a set with one
     # timestamp, i.e. an arbitrary order. Recommendations quietly become noise.
     #
-    # So the transfer writes the true date HERE and `watch_cache` protects it three ways: `_upsert`
-    # never writes the column, and the FULL read's replace skips rows that have one. That
-    # exemption matters most — a non-scrobbled transfer
-    # leaves rows the PMS has never heard of, so a blind replace deletes the whole transfer on the
-    # very first sync. Everything asking "how recently?" then reads this first.
+    # So the transfer writes the true date HERE, and everything asking "how recently?" reads it first. It holds
+    # while Plex's date is the copy's own write: `watch_cache._upsert` clears it when Plex reports a newer one.
+    # A row whose two dates are equal is one Plex was never told of (versions 1.2 to 1.7 could copy without
+    # scrobbling), which no read can return, so a sync never drops it.
     source_viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # What THIS person rated the title in Plex, 0..10, or NULL if they never rated it — which is the
     # overwhelming majority (0.27% of watched rows carried one on a real 50-account server). NULL is
@@ -938,21 +934,20 @@ class WatchedTitle(Base):
 
 
 class WatchSyncState(Base):
-    """When one (person, library) was last read into the watched-title cache, and how far.
+    """When one (person, library) was last read into the watched-title cache.
 
-    `last_full_at` is stamped only by a read that proved it covered the whole library, and `cursor_viewed_at`
-    is left slightly behind the newest thing seen — see `WatchCache` for why. Every sync reads in full
-    whatever the cursor says; an incremental read, which resumes from it, sees no un-watch and deletes nothing.
+    `last_full_at` is stamped by a read that proved it covered the whole library and `last_incremental_at`
+    by one that could not (the name predates that). `cursor_viewed_at` is no longer read or written; dropping
+    it needs a migration.
     """
 
     __tablename__ = "watch_sync_state"
     __table_args__ = (UniqueConstraint("user_id", "section_key", name="uq_watch_sync_state"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    # CASCADE: this is a cursor into a cache, rebuilt by one full read. See User's cascade policy.
+    # CASCADE: this describes a cache, rebuilt by one full read. See User's cascade policy.
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     section_key: Mapped[str] = mapped_column(String(64))
-    # None means "never read" — which forces a full read, never a guess at where to resume.
     cursor_viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_full_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_incremental_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -1057,7 +1052,7 @@ class RequestCandidate(Base):
     # the same list — so the flag means "the app was told never to fetch this" on both routes.
     excluded: Mapped[bool] = mapped_column(Boolean, default=False)
     # Owner cleared this from the Sent log. The row STAYS `status="sent"` — a load-bearing tombstone
-    # that stops a still-downloading title being re-requested (see delete_requests / _persist_request_queue)
+    # that stops a still-downloading title being re-requested (see delete_requests / persist_request_queue)
     # — so we hide it from the UI instead of deleting it. Excluded from the inbox list; engine unaffected.
     hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     first_seen_run_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # which run first surfaced it

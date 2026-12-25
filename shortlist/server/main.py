@@ -13,13 +13,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.staticfiles import StaticFiles
 from loguru import logger
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import FileResponse, HTMLResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 import shortlist
 from shortlist.logging_config import configure_logging, normalize_level
@@ -53,10 +53,10 @@ from shortlist.server.scheduler import build_scheduler
 from shortlist.server.services import backup as backups
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.run_service import RunService, missed_by_restart
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.secrets import SecretBox, write_secret_file
 from shortlist.server.services.sse import EventBus, close_on_stop_signals
 from shortlist.server.services.watch_stream import WatchStream
-from shortlist.server.settings_store import SECRET_KEYS, SettingsStore
+from shortlist.server.settings_store import SECRET_KEYS, SettingsStore, UnreadableSecret
 
 WEB_DIST = Path(__file__).parent.parent.parent / "web" / "dist"
 
@@ -78,18 +78,15 @@ def _instance_secret(config_dir: Path, name: str) -> str:
     which is the correct trade against accepting a forgeable one.
     """
     path = config_dir / name
-    existing = path.read_text().strip() if path.exists() else ""
-    if len(existing) < _MIN_SECRET_LEN:
+
+    def usable(data: bytes) -> bool:
+        return len(data.strip()) >= _MIN_SECRET_LEN
+
+    if not path.exists() or not usable(path.read_bytes()):
         if path.exists():
             logger.warning("{} was empty or truncated — generating a new one (existing sessions end)", name)
-        # The mode is set before the secret is written: `os.open` applies it only to a file it creates, and the
-        # short file being replaced may be readable by others.
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w") as fh:
-            os.fchmod(fd, 0o600)
-            fh.write(pysecrets.token_urlsafe(48))
-        return path.read_text().strip()
-    return existing
+        write_secret_file(path, pysecrets.token_urlsafe(48).encode(), usable=usable)
+    return path.read_text().strip()
 
 
 #: How a restore applied (or not) at boot is audited: `backups.apply_pending_restore`'s status -> (scope, level).
@@ -607,6 +604,11 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
     app.state.config_dir = config_dir
     app.state.background = background
     app.add_middleware(_SecurityHeaders)
+
+    async def unreadable_secret(_request: Request, exc: UnreadableSecret) -> JSONResponse:
+        return JSONResponse({"detail": str(exc)}, status_code=409)
+
+    app.add_exception_handler(UnreadableSecret, unreadable_secret)
 
     # Added last so it runs first, before routing.
     app_base_path = base_path_from_env()

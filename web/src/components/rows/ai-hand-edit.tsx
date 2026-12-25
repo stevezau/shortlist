@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { Link } from "react-router";
 
+import { NumberInput } from "@/components/number-input";
 import { ChosenItem } from "@/components/rows/seasons/season-search";
 import { SeasonPicksPicker } from "@/components/rows/seasons/season-picks-picker";
 import { SeasonTagPicker } from "@/components/rows/seasons/season-tag-picker";
@@ -37,13 +38,6 @@ function blankTheme(media: CollectionInput["media"]): Theme {
   };
 }
 
-/** A number box's text as the value it stands for: blank is "no limit". */
-function numberOrNull(text: string): number | null {
-  if (text.trim() === "") return null;
-  const value = Number(text);
-  return Number.isFinite(value) ? value : null;
-}
-
 type RuleKey = "max_runtime" | "min_year" | "max_year" | "min_rating" | "min_votes";
 
 /** A limit's number, or null for none: the response type is open, so the value is checked, not assumed. */
@@ -52,12 +46,13 @@ function ruleValue(rules: ThemeRules, key: RuleKey): number | null {
   return typeof value === "number" ? value : null;
 }
 
-const RULE_FIELDS: { key: RuleKey; label: string; step?: string }[] = [
-  { key: "max_runtime", label: "Longest it can run (minutes)" },
-  { key: "min_year", label: "Earliest release year" },
-  { key: "max_year", label: "Latest release year" },
-  { key: "min_rating", label: "Lowest rating (0 to 10)", step: "0.1" },
-  { key: "min_votes", label: "Fewest votes on TMDB" },
+/** The bounds are the ones the API takes for a theme's rules (`RulesIO`). */
+const RULE_FIELDS: { key: RuleKey; label: string; min: number; max?: number; step?: number }[] = [
+  { key: "max_runtime", label: "Longest it can run (minutes)", min: 1 },
+  { key: "min_year", label: "Earliest release year", min: 1850, max: 2200 },
+  { key: "max_year", label: "Latest release year", min: 1850, max: 2200 },
+  { key: "min_rating", label: "Lowest rating (0 to 10)", min: 0, max: 10, step: 0.1 },
+  { key: "min_votes", label: "Fewest votes on TMDB", min: 0 },
 ];
 
 /**
@@ -167,10 +162,12 @@ export function AiHandEdit({
         <h4 className="text-sm font-semibold">Limits</h4>
         <p className="text-sm text-muted-foreground">Leave a box empty for no limit.</p>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {RULE_FIELDS.map(({ key, label, step }) => (
+          {RULE_FIELDS.map(({ key, label, min, max, step }) => (
             <RuleField
               key={key}
               label={label}
+              min={min}
+              max={max}
               step={step}
               value={ruleValue(draft.rules, key)}
               onChange={(value) => update({ rules: { ...draft.rules, [key]: value } })}
@@ -205,7 +202,7 @@ export function AiHandEdit({
         }
       />
 
-      {selectsNothing(showsOnly ? { ...draft, genres: [] } : draft) && (
+      {selectsNothing(showsOnly ? { ...draft, media: ["show"] } : draft) && (
         <p className="text-sm text-muted-foreground">
           {showsOnly ? "Add a tag or title." : "Add a tag, genre or title."}
         </p>
@@ -216,12 +213,16 @@ export function AiHandEdit({
 
 function RuleField({
   label,
+  min,
+  max,
   step,
   value,
   onChange,
 }: {
   label: string;
-  step?: string;
+  min: number;
+  max?: number;
+  step?: number;
   value: number | null;
   onChange: (value: number | null) => void;
 }) {
@@ -229,13 +230,14 @@ function RuleField({
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
-      <Input
+      <NumberInput
+        optional
         id={id}
-        type="number"
-        min={0}
+        min={min}
+        max={max}
         step={step}
-        value={value ?? ""}
-        onChange={(event) => onChange(numberOrNull(event.target.value))}
+        value={value}
+        onCommit={onChange}
       />
     </div>
   );

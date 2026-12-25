@@ -44,6 +44,25 @@ class TestConfigureLogging:
             configure_logging("INFO")
 
 
+def test_an_exception_reaches_the_log_file_masked_traceback_and_all(tmp_path):
+    log_file = tmp_path / "shortlist.log"
+    try:
+        configure_logging("INFO", log_file=str(log_file))
+        try:
+            raise RuntimeError("GET http://pms/x?X-Plex-Token=abc123SECRET failed")
+        except RuntimeError:
+            logger.exception("read failed for {}", "http://pms/y?X-Plex-Token=def456SECRET")
+
+        written = log_file.read_text()
+        assert "read failed for http://pms/y?X-Plex-Token=REDACTED" in written
+        assert "Traceback (most recent call last):" in written
+        assert "RuntimeError: GET http://pms/x?X-Plex-Token=REDACTED failed" in written
+        assert "abc123SECRET" not in written and "def456SECRET" not in written
+    finally:
+        lc._log_file = None
+        configure_logging("INFO")
+
+
 def test_apscheduler_per_firing_chatter_is_silenced():
     """APScheduler logs TWO INFO lines for every firing of every job. The job-queue drain ticks on an
     interval, so at INFO that alone buried every real event in the operator's log — the maintainer hit
@@ -59,3 +78,27 @@ def test_apscheduler_per_firing_chatter_is_silenced():
         assert logging.getLogger(name).level >= logging.WARNING, name
         # ERROR must still get through — silencing a failing job would be worse than the noise.
         assert logging.getLogger(name).isEnabledFor(logging.ERROR), name
+
+
+def test_a_live_level_change_leaves_other_sinks_in_place():
+    # A run captures its warnings through a sink of its own, and the level can change while it is going.
+    captured: list[str] = []
+    other = logger.add(lambda message: captured.append(message.record["message"]), level="WARNING")
+    try:
+        configure_logging("INFO")
+        configure_logging("DEBUG")
+        logger.warning("after two level changes")
+
+        assert captured == ["after two level changes"]
+    finally:
+        logger.remove(other)
+        configure_logging("INFO")
+
+
+def test_reconfiguring_does_not_double_the_console_sink(capsys):
+    configure_logging("INFO")
+    configure_logging("INFO")
+
+    logger.info("said once")
+
+    assert capsys.readouterr().err.count("said once") == 1

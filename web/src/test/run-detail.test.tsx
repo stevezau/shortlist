@@ -317,7 +317,7 @@ describe("RunDetailPage — grouped by library", () => {
     expect((await screen.findAllByText("9,000"))[0]).toBeInTheDocument();
     expect(screen.getByText("AI tokens").closest("[title]")).toHaveAttribute(
       "title",
-      "Input plus output tokens. Cached input counts for OpenAI and Gemini, not for Claude.",
+      "Input plus output tokens.",
     );
   });
 
@@ -349,7 +349,7 @@ describe("RunDetailPage — grouped by library", () => {
 
     const tile = await screen.findByText("AI tokens");
     expect(tile.closest("[title]")?.getAttribute("title")).toBe(
-      "8,000 in, 1,000 out. Cached input counts for OpenAI and Gemini, not for Claude.",
+      "8,000 in, 1,000 out.",
     );
   });
 
@@ -679,7 +679,7 @@ describe("RunDetailPage — grouped by library", () => {
   }
 
   it("tells you what a person's row is getting while it is being written", async () => {
-    // An in-place update on a big library runs for minutes (Plex removes titles one at a time).
+    // An in-place update on a big library can run for minutes when it removes several titles.
     // "writing the row to Plex" alone could not say whether that was a new row or ten titles being
     // swapped, so the panel reads the pending change off the live log.
     sarahMidRun({
@@ -796,7 +796,7 @@ describe("RunDetailPage — grouped by library", () => {
 
     renderDetail("");
 
-    const people = await screen.findByRole("tablist", { name: "Users in this run" });
+    const people = await screen.findByRole("tablist", { name: "People in this run" });
     expect(within(people).getByText("In progress · 1")).toBeVisible();
     expect(within(people).getByText("Waiting · 1")).toBeVisible();
     expect(within(people).getByRole("tab", { name: /sam/ })).toHaveTextContent("Curating with AI");
@@ -829,7 +829,7 @@ describe("RunDetailPage — grouped by library", () => {
 
     renderDetail("");
 
-    const people = await screen.findByRole("tablist", { name: "Users in this run" });
+    const people = await screen.findByRole("tablist", { name: "People in this run" });
     expect(within(people).getByText("Waiting · 1")).toBeVisible();
     expect(screen.queryByText("Building")).not.toBeInTheDocument();
   });
@@ -849,7 +849,7 @@ describe("RunDetailPage — grouped by library", () => {
     renderDetail("");
 
     expect(await screen.findByText("The run stopped before their row was built.")).toBeVisible();
-    const people = screen.getByRole("tablist", { name: "Users in this run" });
+    const people = screen.getByRole("tablist", { name: "People in this run" });
     expect(within(people).getByText("Pending · 1")).toBeVisible();
     expect(screen.queryByText("Waiting")).not.toBeInTheDocument();
     expect(screen.queryByText("Building")).not.toBeInTheDocument();
@@ -934,24 +934,21 @@ describe("RunDetailPage — grouped by library", () => {
     expect(screen.getByText(/What changed/i)).toBeInTheDocument();
     expect(screen.getByText("New this run")).toBeInTheDocument();
     expect(screen.getByText("Kept from last run")).toBeInTheDocument();
-    expect(screen.getByText("Rotated out for variety")).toBeInTheDocument();
+    expect(screen.getByText("Removed this run")).toBeInTheDocument();
     expect(screen.getByText("Top picks")).toBeInTheDocument();
 
     // getByText matches a TEXT NODE, so every assertion above passes even when the legend's
     // accessible text runs two labels together — which is exactly what JSX does to
     // `<span>Title</span>` followed by bare text on the next line: the newline adjacent to the tag
-    // is dropped, giving "TitleRotated out for variety". Flexbox `gap` hides it visually, so this is
+    // is dropped, giving "TitleRemoved this run". Flexbox `gap` hides it visually, so this is
     // a screen-reader and copy-paste defect rather than a layout one, and only a textContent
     // assertion can see it at all.
     const legend = screen.getByText(/What changed/i).parentElement!;
-    expect(legend.textContent).toContain("Title Rotated out for variety");
+    expect(legend.textContent).toContain("Title Removed this run");
     expect(legend.textContent).toContain("#1-3 Top picks");
 
-    // The removed count comes with the reason, not as a bare scary number.
-    expect(screen.getByText(/2 removed/)).toBeInTheDocument();
-    expect(
-      screen.getByText(/made room for the new picks above/i),
-    ).toBeInTheDocument();
+    // The footer counts and names them, and claims no reason the run did not record.
+    expect(screen.getByText("−2 removed:").parentElement!.textContent).toBe("−2 removed: Old One, Older One");
   });
 });
 
@@ -1259,11 +1256,13 @@ describe("RunDetail — where the phase breakdown lives", () => {
     const card = headline.closest("div[class*='rounded']") as HTMLElement;
     // users_done 03:30:00 -> finished 03:32:00. The number is the whole point of the collapsed state,
     // so assert the value, not just that some text is present.
-    expect(within(card).getByText("2m")).toBeInTheDocument();
+    expect(within(card).getByText("2m 0s")).toBeInTheDocument();
     expect(within(card).queryByText(/ordering rows/i)).toBeNull();
 
     await userEvent.click(screen.getByRole("button", { name: /time went/i }));
     expect(within(card).getByText(/ordering rows/i)).toBeInTheDocument();
+    // A phase over a minute reads like the total above it: ordering ran 03:30:30 -> 03:32:00.
+    expect(within(card).getByText("1m 30s")).toBeInTheDocument();
   });
 
   it("never shows a marker as a phase — 'all people done' has no duration", async () => {
@@ -1538,12 +1537,12 @@ describe("RunDetailPage — header actions", () => {
     expect(download).toHaveAttribute("download");
   });
 
-  it("starts a new run from Run again and opens it", async () => {
+  it("starts a run of everything, labelled as that, and opens it", async () => {
     getRun.mockResolvedValue(run([]));
     renderDetail();
 
     const header = (await screen.findByRole("heading", { level: 1 })).closest("header")!;
-    await userEvent.click(within(header).getByRole("button", { name: /Run again/ }));
+    await userEvent.click(within(header).getByRole("button", { name: "Run all rows now" }));
 
     expect(startRun).toHaveBeenCalledWith({});
     await waitFor(() => expect(getRun).toHaveBeenCalledWith(42));
@@ -1599,12 +1598,12 @@ describe("RunDetailPage — header actions", () => {
     renderDetail();
 
     const header = (await screen.findByRole("heading", { level: 1 })).closest("header")!;
-    expect(within(header).queryByRole("button", { name: /Run again/ })).toBeNull();
+    expect(within(header).queryByRole("button", { name: "Run all rows now" })).toBeNull();
     expect(within(header).getByRole("button", { name: /Stop run/ })).toBeInTheDocument();
   });
 });
 
-describe("RunDetailPage — Run again starts the new run's page from nothing", () => {
+describe("RunDetailPage — a run started from the page starts the new run's page from nothing", () => {
   const line = (run_id: number, seq: number, user: string) => ({
     seq,
     run_id,
@@ -1636,7 +1635,7 @@ describe("RunDetailPage — Run again starts the new run's page from nothing", (
     renderDetail();
 
     await userEvent.click(await screen.findByRole("button", { name: "Stop run" }));
-    await userEvent.click(await screen.findByRole("button", { name: /Run again/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Run all rows now" }));
 
     expect(await screen.findByRole("button", { name: "Stop run" })).toBeEnabled();
     await userEvent.click(screen.getByRole("tab", { name: /Log/ }));

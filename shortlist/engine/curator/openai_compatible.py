@@ -17,7 +17,7 @@ from urllib.parse import urlparse, urlunparse
 import httpx
 from loguru import logger
 
-from shortlist.engine.curator.openai import DEFAULT_MODEL, OpenAICurator
+from shortlist.engine.curator.openai import OpenAICurator
 from shortlist.engine.provider_calls import (
     PROVIDER_MAX_RETRIES,
     ProviderCallControls,
@@ -100,7 +100,7 @@ class OpenAICompatibleCurator(OpenAICurator):
         self,
         base_url: str,
         api_key: str = "",
-        model: str = DEFAULT_MODEL,
+        model: str = "",
         timeout: float = 300.0,
         max_retries: int = PROVIDER_MAX_RETRIES,
         follow_redirects: bool = True,
@@ -132,7 +132,7 @@ class OpenAICompatibleCurator(OpenAICurator):
     def _send_model(self) -> str:
         """The model name to send. Asks the server what it has if we weren't told.
 
-        Inheriting OpenAI's hosted DEFAULT_MODEL would be actively wrong here: llama.cpp ignores the
+        OpenAI's hosted default would be actively wrong here: llama.cpp ignores the
         field, but vLLM and LM Studio VALIDATE it and answer "model not found" — so leaving Model
         blank, which is the natural thing to do for a server hosting exactly one model, would fail on
         two of the runtimes this provider exists to support. Resolved once and remembered.
@@ -141,12 +141,12 @@ class OpenAICompatibleCurator(OpenAICurator):
             if not self._model:
                 raise ProviderCallRefused("Choose an explicit model before starting a bounded provider run.")
             return self._model
-        if self._model and self._model != DEFAULT_MODEL:
+        if self._model:
             return self._model
         try:
             available = self.list_models()
         except Exception as e:
-            logger.debug("could not list models on the local server ({}) — sending {!r}", type(e).__name__, self._model)
+            logger.debug("could not list models on the local server ({}), so no model is named", type(e).__name__)
             return self._model
         if not available:
             return self._model

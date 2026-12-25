@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from loguru import logger
 
+from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.curator.base import (
+    CuratorError,
     ThreadLocalTokenCounts,
     build_web_prompt,
     parse_web_titles,
@@ -33,6 +35,9 @@ from shortlist.engine.web_guidance import Guidance
 # Pinned by tests/unit/test_curator_defaults.py.
 DEFAULT_MODEL = "claude-haiku-4-5"
 
+# The provider's own API. A bounded run is pinned to it, and the server names it as the destination to approve.
+BASE_URL = "https://api.anthropic.com"
+
 
 class AnthropicCurator(ThreadLocalTokenCounts):
     name = "anthropic"
@@ -54,7 +59,7 @@ class AnthropicCurator(ThreadLocalTokenCounts):
         except ImportError as e:
             raise ImportError("Anthropic provider needs `pip install shortlist[anthropic]`") from e
         if provider_controls is not None and base_url is None:
-            base_url = "https://api.anthropic.com"
+            base_url = BASE_URL
         self._client = anthropic.Anthropic(
             api_key=api_key,
             timeout=timeout,
@@ -67,7 +72,7 @@ class AnthropicCurator(ThreadLocalTokenCounts):
             ),
         )
         self._provider_controls = provider_controls
-        self._destination = (base_url or "https://api.anthropic.com").rstrip("/")
+        self._destination = (base_url or BASE_URL).rstrip("/")
         self._model = model
 
     def ping(self) -> str:
@@ -93,12 +98,13 @@ class AnthropicCurator(ThreadLocalTokenCounts):
     ) -> list[dict]:
         """Propose up to k titles to watch next via Claude's web-search tool (the ``llm_web`` source).
 
-        Returns ``[{title, year, media}]`` for the caller to resolve against TMDB. Degrades to an
-        empty list on a provider error; the source's own try/except in candidates.py is the backstop
-        for any other failure (unexpected response shape, etc.), so a run never fails here.
+        Returns ``[{title, year, media}]`` for the caller to resolve against TMDB.
 
         ``guidance`` is the row's AI instructions (#138); None sends the built-in prompt. ``taste`` is the
         history text (#152); only a wide one changes the prompt.
+
+        Raises:
+            CuratorError: the provider call failed.
         """
         import anthropic
 
@@ -146,8 +152,8 @@ class AnthropicCurator(ThreadLocalTokenCounts):
                     tools=[{"type": "web_search_20250305", "name": "web_search", "max_uses": tool_uses}],
                 )
         except anthropic.APIError as e:
-            logger.warning("llm_web (anthropic): {}", e)
-            return []
+            logger.warning("llm_web (anthropic): {}", describe_error(e))
+            raise CuratorError(type(e).__name__) from None
         usage = response.usage
         self._record_tokens(usage.input_tokens + usage.output_tokens, usage.output_tokens)
         # The model may emit several text blocks around its searches, so join them; the parser finds the list.
@@ -179,8 +185,8 @@ class AnthropicCurator(ThreadLocalTokenCounts):
                     messages=[{"role": "user", "content": user}],
                 )
         except anthropic.APIError as e:
-            logger.warning("complete (anthropic): {}", e)
-            return ""
+            logger.warning("complete (anthropic): {}", describe_error(e))
+            raise CuratorError(type(e).__name__) from None
         usage = response.usage
         self._record_tokens(usage.input_tokens + usage.output_tokens, usage.output_tokens)
         return "".join(b.text for b in response.content if b.type == "text")

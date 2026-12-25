@@ -16,6 +16,8 @@ AI is used in three places, each optional:
 - An [AI row](#an-ai-row) has AI write its list of titles, and can ask for a new theme every few days.
 - An [AI image poster](rows/placement.md#row-posters) has your AI provider draw a row's artwork.
 
+With the provider set to **None**, all three are off, except that AI web search still runs through Exa.
+
 Gathering candidates, ranking them and writing the "why" under each pick all run in code, with no
 per-token cost.
 
@@ -66,12 +68,18 @@ per search, reported separately from AI tokens. SearXNG is free, and Keenable is
 Results are cached for 7 days and shared across everyone on the server, so a popular film is searched
 once for the whole server. Shortlist searches with the backend you pick and no other.
 
+With your provider's own search, **Settings → Connections → AI web search** has a **Test web search** button. It
+runs one real search, which your provider bills, and tells you if your plan or model can't search.
+
+If a source fails during a run, such as an AI provider that stops answering, the run page lists it under
+**Sources that failed** with the number of people, and the bell shows one alert.
+
 ### Ollama: raise the context window
 
 Ollama's default context window is 2,048-4,096 tokens, and its OpenAI-compatible API can't raise it
-per request. Shortlist's AI web-search prompts are about 3,000-5,000 tokens, so Ollama cuts off the
+per request. A Shortlist AI web-search prompt and its reply can need about 10,000 tokens, so Ollama cuts off the
 start of the prompt (the instructions) and the model answers in prose. The run trace then says "the
-local model answered in prose", and the Settings Test button warns when it can read the window. Set
+local model answered in prose", and the Settings Test button warns below 16,384 when it can read the window. Set
 `OLLAMA_CONTEXT_LENGTH=16384` (or higher) on the Ollama server and restart it. In docker-compose:
 `environment: ["OLLAMA_CONTEXT_LENGTH=16384"]`.
 
@@ -140,6 +148,8 @@ Nightly builds fill each person's row from the saved theme (its tags, genres and
 keep to titles in your library the person hasn't watched and rank them by that person's taste, so two
 people get different rows from the same theme. A title the AI named that your server
 lacks is left out and never requested, so an AI row has no request settings.
+
+Genres only match films. A list that covers TV shows alone has no genres, and is filled by its tags and titles.
 
 An AI row fills only the kinds of title its AI named. If the list is films only, the row stays out of
 your TV libraries even when the row covers both. If **Adjust the list** or an Explore theme drops a

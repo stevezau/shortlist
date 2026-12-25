@@ -509,7 +509,7 @@ class TestRun:
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
         good_history = ctx.history_source.fetch.return_value
 
-        def fetch(user, *, min_completion):
+        def fetch(user):
             if user.slug == "sarah":
                 raise RuntimeError("history read timed out")
             return good_history
@@ -569,7 +569,7 @@ class TestRun:
 
     def test_cold_start_files_a_trace_so_the_how_we_picked_button_appears(self, ctx: EngineContext, mock_plextv):
         # A cold user used to file picks but NO trace, so the run page showed no "How we picked" button
-        # and they read as skipped (the reported Cassie bug). The cold path must file a history stage
+        # so a cold-start person read as skipped when they were not. The cold path must file a history stage
         # (their thin watches, no seeds — nothing was searched) plus a synthetic cold_start gather.
         sarah = make_profile("sarah", account_id=100)
         mock_plextv.users = [plextv_user(100, "sarah")]
@@ -592,6 +592,7 @@ class TestRun:
             "status": "ok",
             "contributed": 1,
             "detail": "",
+            "drawn_from": ["popular"],
         }
 
     def _make_cold(self, ctx: EngineContext, mock_plextv) -> object:
@@ -627,6 +628,44 @@ class TestRun:
         user_report = report.users[0]
         assert user_report.status == "cold_start"
         assert "1 of 3 titles" in user_report.reason  # engine_config sets min_history=3
+
+    def _unreadable(self, ctx: EngineContext, mock_plextv) -> object:
+        """A person whose watch read failed tonight, with nothing to show for it."""
+        sarah = self._make_cold(ctx, mock_plextv)
+
+        def fetch(user):
+            user.history_read_failed = True
+            return []
+
+        ctx.history_source.fetch.side_effect = fetch
+        return sarah
+
+    @pytest.mark.parametrize("cold_start", ["popular", "skip"])
+    def test_an_unread_history_leaves_the_row_they_already_have(self, ctx: EngineContext, mock_plextv, cold_start):
+        sarah = self._unreadable(ctx, mock_plextv)
+        ctx.config.cold_start = cold_start
+        slug = ctx.config.per_person_rows()[0].slug
+        ctx.previous_picks = {("sarah", slug, "1"): [MagicMock()]}
+        ctx.plex.find_owned_collections.return_value = [
+            fake_media_item(4242, "✨ Movies Picked for You" + row_marker(100))
+        ]
+
+        report = pipeline_mod.run(ctx, [sarah])
+
+        user_report = report.users[0]
+        assert user_report.status == "error"
+        assert "watch history" in user_report.error
+        ctx.plex.delete_owned_collection.assert_not_called()
+        ctx.plex.create_collection.assert_not_called()
+        ctx.plex.top_rated.assert_not_called()
+
+    def test_an_unread_history_with_no_earlier_row_still_gets_the_cold_start(self, ctx: EngineContext, mock_plextv):
+        sarah = self._unreadable(ctx, mock_plextv)
+
+        report = pipeline_mod.run(ctx, [sarah])
+
+        assert report.users[0].status == "cold_start"
+        assert [p.title for p in report.users[0].picks] == ["Top Rated"]
 
     def test_cold_start_skip_removes_a_row_they_already_have(self, ctx: EngineContext, mock_plextv):
         """Someone warm last month already has this row on their Home. Skipping has to mean GONE —

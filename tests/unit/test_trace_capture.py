@@ -10,6 +10,7 @@ from shortlist.engine.candidates import GatherStats, gather_candidates
 from shortlist.engine.clients.search import SearchResult
 from shortlist.engine.history import ratings_policy
 from shortlist.engine.models import Candidate, MediaType, RowSpec, Seed, UserRunReport, WatchedItem
+from tests.unit.candidates_support import FakeCurator
 
 
 def make_result(title: str, text: str = "") -> SearchResult:
@@ -34,6 +35,8 @@ def _ranked(items: list[dict]) -> list[tuple[dict, float]]:
 
 class _FakeSearch:
     name = "exa"
+    cache_identity = "exa"
+    results_per_query = 10
 
     def __init__(self, results):
         self._results = results
@@ -44,7 +47,7 @@ class _FakeSearch:
         return self._results
 
 
-class _NonNativeCurator:
+class _NonNativeCurator(FakeCurator):
     """Ollama-shaped: no native web search, `complete` proposes from the Exa results."""
 
     supports_native_web_search = False
@@ -154,8 +157,12 @@ class TestGatherTraceWeb:
 class TestRecordHistoryTrace:
     """rows._record_history_trace: the history/seeds stage. Display only — bounded, sorted, summarised."""
 
-    def _watch(self, title: str, day: int, media: MediaType = MediaType.MOVIE) -> WatchedItem:
-        return WatchedItem(title=title, media_type=media, watched_at=datetime(2026, 7, day, tzinfo=UTC))
+    def _watch(
+        self, title: str, day: int, media: MediaType = MediaType.MOVIE, tmdb_id: int | None = None
+    ) -> WatchedItem:
+        return WatchedItem(
+            title=title, media_type=media, watched_at=datetime(2026, 7, day, tzinfo=UTC), tmdb_id=tmdb_id
+        )
 
     def test_records_recent_watches_seeds_and_counts(self):
         report = _report()
@@ -188,9 +195,11 @@ class TestRecordHistoryTrace:
         they last saw a week ago (issue #162's screenshot made this visible)."""
         report = _report()
         history = [
-            self._watch("A", 10),
-            self._watch("B", 20),
-            WatchedItem(title="Undated", media_type=MediaType.MOVIE, watched_at=datetime(1970, 1, 1, tzinfo=UTC)),
+            self._watch("A", 10, tmdb_id=2),
+            self._watch("B", 20, tmdb_id=1),
+            WatchedItem(
+                title="Undated", media_type=MediaType.MOVIE, watched_at=datetime(1970, 1, 1, tzinfo=UTC), tmdb_id=3
+            ),
         ]
         seeds = [seed(1, "B", weight=0.9), seed(2, "A", weight=0.5), seed(3, "Undated", weight=0.1)]
 

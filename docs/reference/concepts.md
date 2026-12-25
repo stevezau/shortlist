@@ -29,15 +29,15 @@ watched, and `recommendations.watched_pct` decides how that is read:
 | Cap | What it excludes | A show they're 2 episodes into |
 | --- | --- | --- |
 | `0.0` (default) | Every show they have started: at least one watched episode. This is Plex's own answer. | Excluded |
-| above `0.0` | A ceiling on finished titles: at most that share of the row may be things they have completed. Unwatched titles still come first. | Allowed (it isn't finished) |
+| above `0.0` | A ceiling on finished titles: at most that share of the row may be things they have completed. Unwatched titles still come first, unless the row has another order. | Allowed (it isn't finished) |
 
 A show also counts as started when none of its episodes in the library are watched but Plex still
 records the show as played. That happens when the watched episodes are deleted: Plex keeps the show's
 own play count. To make the show count as unstarted again, use **Mark as unwatched** on the whole
 series in Plex. Unmarking episodes one at a time leaves the show's play count behind.
 
-For the cap, a show is finished when its watched episodes reach 80% of its episodes, with a floor of
-`max(3, 15%)`. That way a series someone is deep into doesn't count as fresh, and three episodes of
+For the cap, a show is finished when its watched episodes reach `max(3, 15%)` of its episodes, or all of
+them when it has fewer than three. That way a series someone is deep into doesn't count as fresh, and three episodes of
 a 200-episode run don't count as finished. If a row at 0% is too strict, set the cap above 0.
 
 To lead a row with rewatches, turn on **Watch it again** on the row. That row is built from the
@@ -58,7 +58,7 @@ Shortlist uses three thresholds for a series:
 | Where | Bar for a series | Question it answers |
 | --- | --- | --- |
 | Dashboard `watched` | 1 episode (Plex's own) | Did they start it? |
-| Recommendation engine | `min(80%, max(3, 15%))` episodes | Are they engaged enough not to re-recommend it? |
+| Recommendation engine | `max(3, 15%)` episodes, or all of them | Are they engaged enough not to re-recommend it? |
 | Dashboard `finished` | every episode | Did they see it out? |
 
 Plex has no show-level finished flag, so Finished is Shortlist's own: every episode watched.
@@ -105,8 +105,8 @@ Plex cannot backdate a watch: every write is stamped with the current time. Copy
 would tell Plex they were all watched today. Shortlist picks from a person's most recent watches, so
 that would leave the new account's picks arbitrary. Three things keep the dates:
 
-- Shortlist records the true watch date of each copied title. The watch sync never overwrites it, and
-  every "how recently?" check uses it.
+- Shortlist records the true watch date of each copied title, and every "how recently?" check uses it.
+  If the new account watches that title again, the next watch sync takes the new date.
 - Your play log is copied onto the new account with its original timestamps, per episode. These
   entries count as watches for recommendations. They are left out of how often your rows get
   watched, because nobody pressed play on a Shortlist row.
@@ -151,9 +151,9 @@ so a well-rated but distant title doesn't beat an obviously similar one. Four
 
 Each source also gets a fair share of the titles that go forward, so one source cannot crowd out the rest.
 
-A row is allowed to come up short. Padding a partly filled row only draws from candidates with an
-affinity of at least 0.35. The run log says
-so when that happens and names the closest rejected title.
+A row is allowed to come up short. Every time it is built, refreshed or topped up, it leaves out titles
+with an affinity under 0.35. A title that another source, a season or a theme also names is kept. The run
+log says when a row comes up short and names the closest rejected title.
 
 Each delivered pick records its sources and affinity (returned by `GET /api/users` and the run detail),
 and the UI shows them under the title, for example "suggested by TMDB · loosely related". At DEBUG, the
@@ -182,8 +182,8 @@ Every row also carries a constant `shortlist` label (Plex stores it title-cased,
 hides nothing. Use it to tell Agregarr (_Exclude from Ordering (Plex Label)_) or Kometa to skip all
 Shortlist rows in one entry. Existing rows pick it up the next time they are built.
 
-Before Shortlist first edits an account's filters it saves them, so **Uninstall** restores every share
-as it found it. Plex Media Server **1.43.2.10687 or newer** is required, because older builds ignore
+Before Shortlist first edits an account's filters it saves them. **Uninstall** takes Shortlist's entries
+back out of each filter and leaves everything else as it is. Plex Media Server **1.43.2.10687 or newer** is required, because older builds ignore
 the label exclusion.
 
 Apart from the group label check below, Shortlist does not verify the hiding after writing it. The

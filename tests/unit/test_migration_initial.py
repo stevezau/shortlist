@@ -13,6 +13,7 @@ from alembic import command
 from shortlist.server.db.session import make_engine, run_migrations
 from tests.db_helpers import disposing_engine
 from tests.migration_helpers import alembic_config
+from tests.unit.test_migrations import _write_setting
 
 
 class TestOllamaProviderMerge:
@@ -35,9 +36,11 @@ class TestOllamaProviderMerge:
             with Session(engine) as session:
                 store = SettingsStore(session)
                 store.set("curator.provider", provider)
-                if provider == "ollama":
-                    store.set("curator.ollama_url", "http://nas:11434")
                 session.commit()
+
+        if provider == "ollama":
+            # Written raw: the store no longer declares the key an install of the time saved.
+            _write_setting(config_dir, "curator.ollama_url", "http://nas:11434")
 
     @staticmethod
     def _read(config_dir: Path, key: str):
@@ -94,15 +97,17 @@ class TestCurateSettingsCleared:
     def _seed_and_replay(tmp_path: Path) -> tuple[int, int]:
         from sqlalchemy.orm import Session
 
-        from shortlist.server.db.models import Collection, User
+        from shortlist.server.db.models import Collection, Setting, User
         from shortlist.server.settings_store import SettingsStore
 
         run_migrations(tmp_path)  # full schema at head
         with disposing_engine(make_engine(tmp_path)) as engine, Session(engine) as session:
             store = SettingsStore(session)
-            store.set("curator.prompt_tone", "adventurous")
-            store.set("curator.prompt_guidance", "be bold")
-            store.set("curator.prompt_template", "tpl")
+            # Retired keys, which the store now refuses to write.
+            session.add_all(
+                Setting(key=f"curator.prompt_{name}", value={"v": value})
+                for name, value in (("tone", "adventurous"), ("guidance", "be bold"), ("template", "tpl"))
+            )
             store.set("candidates.sources", ["tmdb_similar", "llm_library", "llm_web"])
             store.set("curator.provider", "anthropic")  # a real, untouched setting
             user = User(

@@ -1,13 +1,13 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
+import { NumberInput } from "@/components/number-input";
 import { RowName } from "@/components/rows/row-name";
 import { QueryBoundary } from "@/components/query-boundary";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Select } from "@/components/ui/select";
+import { themedName } from "@/lib/collections";
 import { usesTheme } from "@/lib/placeholders";
 import { useCollections } from "@/lib/queries";
 import type { Collection, CollectionInput } from "@/lib/types";
@@ -90,13 +90,14 @@ export function OverTimeFields({
             <Label htmlFor={daysId} className="font-normal">
               Don’t repeat a title for
             </Label>
-            <DaysInput
+            <NumberInput
               id={daysId}
-              label="Days before a title can repeat"
+              aria-label="Days before a title can repeat"
               value={input.repeat_cooldown_days ?? DEFAULT_COOLDOWN}
               min={MIN_COOLDOWN}
               max={MAX_COOLDOWN}
               onCommit={(days) => onChange({ repeat_cooldown_days: days })}
+              className="w-24"
             />
             <span>days</span>
           </div>
@@ -108,56 +109,11 @@ export function OverTimeFields({
   );
 }
 
-/**
- * A whole-number box that keeps what is being typed. A controlled number box that refuses an in-between
- * value (empty, or out of range) snaps back and eats the next keystroke, so the text is held here and
- * only a valid number is handed up. Leaving the box shows the last valid number again.
- */
-export function DaysInput({
-  id,
-  label,
-  value,
-  min,
-  max,
-  onCommit,
-}: {
-  id: string;
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  onCommit: (days: number) => void;
-}) {
-  const [text, setText] = useState(String(value));
-  // The value can change from outside (Discard puts the saved one back); typing that already says it is left be.
-  const [seen, setSeen] = useState(value);
-  if (seen !== value) {
-    setSeen(value);
-    if (text === "" || Number(text) !== value) setText(String(value));
-  }
-  return (
-    <Input
-      id={id}
-      aria-label={label}
-      type="number"
-      inputMode="numeric"
-      min={min}
-      max={max}
-      className="w-24"
-      value={text}
-      onChange={(event) => {
-        setText(event.target.value);
-        const days = Number(event.target.value);
-        if (event.target.value !== "" && Number.isInteger(days) && days >= min && days <= max) onCommit(days);
-      }}
-      onBlur={() => setText(String(value))}
-    />
-  );
-}
-
-/** An AI row is named from its theme (`{theme_emoji} {theme}`), which means nothing until a person has one. */
+/** An AI row is named from its theme (`{theme_emoji} {theme}`). Where each person has their own, the slug tells
+ *  the rows apart. */
 function friendlyName(row: Collection): ReactNode {
-  return usesTheme(row.name) ? `AI row (${row.slug})` : <RowName name={row.name} className="font-normal" />;
+  if (usesTheme(row.name) && !row.theme_name) return `AI row (${row.slug})`;
+  return <RowName name={themedName(row, row.name)} className="font-normal" />;
 }
 
 function AvoidRows({
@@ -177,16 +133,9 @@ function AvoidRows({
   return (
     <fieldset className="space-y-2">
       <legend className="text-sm font-medium">Keep out titles already in:</legend>
-      {rows.isError ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
-          <p>Couldn’t read your other rows.</p>
-          <Button type="button" variant="outline" size="sm" onClick={() => void rows.refetch()}>
-            Read them again
-          </Button>
-        </div>
-      ) : (
       <QueryBoundary
         query={rows}
+        errorMessage="Couldn’t read your other rows."
         skeleton={
           <div role="status" aria-label="Checking the other rows" className="space-y-2">
             <Skeleton className="h-5 w-1/2" />
@@ -221,7 +170,6 @@ function AvoidRows({
           </>
         )}
       </QueryBoundary>
-      )}
     </fieldset>
   );
 }

@@ -543,11 +543,9 @@ def test_the_owners_history_is_never_confused_with_a_shared_users(fakes, tmp_pat
 
     owner_items = source.fetch(
         UserProfile(username=state.owner_username, plex_account_id=state.owner_account_id, user_type=UserType.OWNER),
-        min_completion=0.7,
     )
     sarah_items = source.fetch(
         UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED),
-        min_completion=0.7,
     )
 
     # The seeded watched sets (`seed_state`): exact, so an empty read or another person's fails.
@@ -1283,11 +1281,11 @@ def test_a_sweep_that_fails_part_way_aborts_the_run_and_still_audits_what_it_del
     real_delete = plex.delete_owned_collection
     calls = {"n": 0}
 
-    def flaky_delete(collection, label_prefix):
+    def flaky_delete(collection):
         calls["n"] += 1
         if calls["n"] == 2:
             raise RuntimeError("PMS timed out")
-        return real_delete(collection, label_prefix)
+        return real_delete(collection)
 
     plex.delete_owned_collection = flaky_delete
     filters_before = {user.id: dict(user.filters) for user in state.users.values()}
@@ -2164,7 +2162,9 @@ def test_a_profiled_account_that_can_see_other_peoples_rows_is_measured_and_repo
     # What the server always supplies: the PMS as ONE user sees it. Mirrors
     # `ContextBuilder._pms_for_user`, including its jess fallback for a managed account that was
     # never separately shared — which is precisely the archetype here.
-    ctx.pms_for_user = lambda profile: PlexClient(pms_url, token) if (token := history._token_for(profile)) else None
+    ctx.pms_for_user = lambda profile: (
+        PlexClient(pms_url, token) if (token := history.server_token_for(profile)) else None
+    )
 
     report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
@@ -2510,7 +2510,7 @@ class TestLabelReadsAgainstTheRealServerShape:
             rating_key=9102, title="✨ Movies Picked for You", section_id=state.section_id, labels=["Shortlist_mike"]
         )
 
-        assert "mike" in plex.owned_collections("shortlist")
+        assert "mike" in plex.owned_collections()
 
     def test_confirm_unlabelled_says_no_for_a_labelled_collection(self, fakes):
         state, pms_url, _tmdb = fakes
@@ -2520,7 +2520,7 @@ class TestLabelReadsAgainstTheRealServerShape:
         )
         collection = plex._section_collections(plex.sections()[0])[-1]
 
-        assert plex.confirm_unlabelled(collection, "shortlist") is False
+        assert plex.confirm_unlabelled(collection) is False
 
     def test_confirm_unlabelled_says_yes_for_a_genuinely_unlabelled_one(self, fakes):
         state, pms_url, _tmdb = fakes
@@ -2530,7 +2530,7 @@ class TestLabelReadsAgainstTheRealServerShape:
         )
         collection = plex._section_collections(plex.sections()[0])[-1]
 
-        assert plex.confirm_unlabelled(collection, "shortlist") is True
+        assert plex.confirm_unlabelled(collection) is True
 
     def test_confirm_unlabelled_refuses_when_the_server_cannot_be_read(self, fakes):
         """ "I could not ask" must never authorise a delete."""
@@ -2542,7 +2542,7 @@ class TestLabelReadsAgainstTheRealServerShape:
         collection = plex._section_collections(plex.sections()[0])[-1]
         del state.collections[9105]  # the re-read now 404s
 
-        assert plex.confirm_unlabelled(collection, "shortlist") is False
+        assert plex.confirm_unlabelled(collection) is False
 
     def test_owned_row_surfaces_reports_label_marker_and_flags(self, fakes):
         state, pms_url, _tmdb = fakes
@@ -2556,7 +2556,7 @@ class TestLabelReadsAgainstTheRealServerShape:
             promoted_shared_home=True,
         )
 
-        row = next(r for r in plex.owned_row_surfaces("shortlist") if r["rating_key"] == 9106)
+        row = next(r for r in plex.owned_row_surfaces() if r["rating_key"] == 9106)
 
         assert row["label"] == "Shortlist_mike"
         assert row["marked"] is True
@@ -2570,7 +2570,7 @@ class TestLabelReadsAgainstTheRealServerShape:
             rating_key=9107, title="✨ Movies Picked for You" + row_marker(203), section_id=state.section_id, labels=[]
         )
 
-        row = next(r for r in plex.owned_row_surfaces("shortlist") if r["rating_key"] == 9107)
+        row = next(r for r in plex.owned_row_surfaces() if r["rating_key"] == 9107)
 
         assert (row["label"], row["marked"]) == ("", True)
 
@@ -2582,7 +2582,7 @@ class TestLabelReadsAgainstTheRealServerShape:
             rating_key=9108, title="Kometa: Best of the 90s", section_id=state.section_id, labels=["Overlay"]
         )
 
-        assert not [r for r in plex.owned_row_surfaces("shortlist") if r["rating_key"] == 9108]
+        assert not [r for r in plex.owned_row_surfaces() if r["rating_key"] == 9108]
 
     def test_flags_false_skips_the_surface_read_entirely(self, fakes):
         """The cheap mode drift uses — one round-trip per collection is worth paying to answer
@@ -2593,7 +2593,7 @@ class TestLabelReadsAgainstTheRealServerShape:
             rating_key=9109, title="✨ Movies Picked for You", section_id=state.section_id, labels=["Shortlist_mike"]
         )
 
-        row = next(r for r in plex.owned_row_surfaces("shortlist", flags=False) if r["rating_key"] == 9109)
+        row = next(r for r in plex.owned_row_surfaces(flags=False) if r["rating_key"] == 9109)
 
         assert "recommended" not in row and row["label"] == "Shortlist_mike"
 

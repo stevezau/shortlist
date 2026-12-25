@@ -179,10 +179,12 @@ export function buildPrompt(guidance: string, defaultGuidance: string, mechanics
 }
 
 /** Whether a theme would select nothing: the server refuses it, so the editor says so first. */
-export function selectsNothing(theme: Pick<Theme, "tags" | "genres" | "collections" | "picks">): boolean {
+export function selectsNothing(theme: Pick<Theme, "media" | "tags" | "genres" | "collections" | "picks">): boolean {
+  // Genres only ever add films.
+  const genres = theme.media.includes("movie") ? theme.genres : [];
   return (
     theme.tags.length === 0 &&
-    theme.genres.length === 0 &&
+    genres.length === 0 &&
     theme.collections.length === 0 &&
     theme.picks.length === 0
   );

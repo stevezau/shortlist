@@ -45,6 +45,7 @@ def test_each_planned_effect_becomes_its_step_with_every_argument_in_order():
             "kind": "row.rename",
             "payload": {
                 "slug": "picked",
+                "build": "per_person",
                 "new_template": "New {user}",
                 "old_template": "Old {user}",
                 "scope": "collection.rename",

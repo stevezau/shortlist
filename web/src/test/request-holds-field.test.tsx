@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RequestHoldsField } from "@/components/request-holds-field";
 import {
   exceptionCount,
-  joinTitles,
+  MAX_HOLD_TAGS,
   readHoldTags,
   readHolds,
   writeHoldTags,
@@ -217,7 +217,7 @@ describe("RequestHoldsField", () => {
     renderField({ movies: { genres: [37] } });
     expect(await screen.findByText(/Couldn.t check your inbox just now/i)).toBeInTheDocument();
     previewHolds.mockResolvedValue({ checked: 3, waiting: 3, held: [], unread: 0, excepted: [] });
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/Holds none of the 3 movies/i)).toBeInTheDocument();
   });
 
@@ -335,6 +335,33 @@ describe("RequestHoldsField", () => {
       expect(screen.getByText("Already let through")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Let Walt Disney Animation Studios through" })).toBeInTheDocument();
     });
+  });
+
+  it("lets no studio through once the list is as long as a save accepts", async () => {
+    previewHolds.mockResolvedValue({ checked: 3, waiting: 3, held: [MOANA_2], unread: 0, excepted: [] });
+    const companies = Array.from({ length: MAX_HOLD_TAGS }, (_, i) => ({ id: 1000 + i, name: `Studio ${i}` }));
+    renderField({ movies: { genres: [16], companies } });
+    await userEvent.click(await screen.findByRole("button", { name: /Moana 2/ }));
+    const studios = within(screen.getByRole("list", { name: "Studios of Moana 2" }));
+    expect(studios.queryByRole("button")).toBeNull();
+    expect(studios.getAllByText(`No room: ${MAX_HOLD_TAGS} studios is the most`)).toHaveLength(2);
+  });
+
+  it("lets a studio through whole or not at all when only some of its ids still fit", async () => {
+    const moana = {
+      ...MOANA_2,
+      companies: [
+        { id: 6125, name: "Walt Disney Animation Studios" },
+        { id: 158526, name: "Walt Disney Animation Studios" },
+        { id: 2, name: "Walt Disney Pictures" },
+      ],
+    };
+    previewHolds.mockResolvedValue({ checked: 3, waiting: 3, held: [moana], unread: 0, excepted: [] });
+    const companies = Array.from({ length: MAX_HOLD_TAGS - 1 }, (_, i) => ({ id: 1000 + i, name: `Studio ${i}` }));
+    renderField({ movies: { genres: [16], companies } });
+    await userEvent.click(await screen.findByRole("button", { name: /Moana 2/ }));
+    expect(screen.queryByRole("button", { name: "Let Walt Disney Animation Studios through" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Let Walt Disney Pictures through" })).toBeInTheDocument();
   });
 
   it("says so when it read only the first of a longer inbox", async () => {
@@ -493,12 +520,5 @@ describe("hold storage", () => {
     // A rating bar counts as an exception; only null is off.
     expect(exceptionCount(draft)).toBe(2);
     expect(exceptionCount(EMPTY_HOLDS)).toBe(0);
-  });
-
-  it("joins titles the house way", () => {
-    expect(joinTitles([])).toBe("");
-    expect(joinTitles(["A"])).toBe("A");
-    expect(joinTitles(["A", "B"])).toBe("A and B");
-    expect(joinTitles(["A", "B", "C"])).toBe("A, B and C");
   });
 });

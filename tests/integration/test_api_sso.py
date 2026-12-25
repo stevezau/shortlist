@@ -122,7 +122,7 @@ class TestSettings:
             "connected_as": None,
         }
         assert client.get(SETTINGS).json() == saved
-        assert _events(client, "sso.settings") == [{}]
+        assert [event["actor"]["via"] for event in _events(client, "sso.settings")] == ["browser"]
 
     def test_the_secret_is_encrypted_and_absent_from_the_general_settings(self, client: TestClient, provider: FakeOidc):
         _configure(client, provider)

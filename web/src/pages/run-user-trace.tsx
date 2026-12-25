@@ -32,6 +32,7 @@ import { EmptyState, QueryBoundary } from "@/components/query-boundary";
 import { PageHeader } from "@/components/page-header";
 import { RowName } from "@/components/rows/row-name";
 import { rowDisplayName } from "@/lib/run-rows";
+import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -56,6 +57,7 @@ import {
 import { ApiError } from "@/lib/api";
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import {
+  coldPool,
   buildLibraries,
   fateLabel,
   orderingRows,
@@ -586,10 +588,12 @@ function cadenceLine(entry: TraceSelection): string {
       return "Rebuilt from scratch because the watch it was named after changed.";
     case "refreshed":
       return "Refresh night: the strongest picks stayed, the weakest were swapped for new ones.";
-    case "cold_start":
+    case "cold_start": {
+      const pool = coldPool(entry.drawn_from, "the server's top-rated titles");
       return entry.rewatch
-        ? "Too little watch history to search from, so the server's top-rated titles stand in for new suggestions."
-        : "Too little watch history, so it was filled from the server's top-rated titles.";
+        ? `Too little watch history to search from, so ${pool} stand in for new suggestions.`
+        : `Too little watch history, so it was filled from ${pool}.`;
+    }
     case "requests":
       return "Their own requests that have landed, newest first. Nothing is searched for or ranked. “What they asked for” above lists every one.";
     case "watchlist":
@@ -759,7 +763,11 @@ function LibraryFlow({
   // Cold start pulls the highest-rated titles on the server, so there's no seed, no search fan-out, and
   // no taste-based ranking to explain — the flow says that plainly instead of implying a search that
   // never ran. Detected from the only source being `cold_start`.
-  const isCold = lib.sources.some((s) => s.source === "cold_start");
+  const coldSource = lib.sources.find((s) => s.source === "cold_start");
+  const isCold = coldSource !== undefined;
+  const coldFrom = coldSource?.drawn_from;
+  // "Popular titles" only when popularity is all these rows drew on.
+  const popularOnly = !coldFrom?.some((origin) => origin !== "popular");
   // A requests or watchlist row searches nothing: its titles come from a list. So each gets one step
   // of its own, and when this library holds only such rows the watched/searched/shortlisted/ordered
   // steps are dropped — they would narrate a search that never ran. A library holding both kinds
@@ -834,7 +842,7 @@ function LibraryFlow({
       ) : (
         <Muted>
           {isCold
-            ? "Too little watch history here to search from, so Shortlist used what's popular on the server (below)."
+            ? `Too little watch history here to search from, so Shortlist used ${coldPool(coldFrom, "what's popular on the server")} (below).`
             : sharedRow
               ? "Pooled across everyone in this row's audience. No single person's history is read for a shared row."
               : "No recent watches recorded here. Searches may use another media type."}
@@ -893,13 +901,13 @@ function LibraryFlow({
           {
             id: `${lib.key}-searched`,
             icon: Search,
-            rail: isCold ? "Popular titles" : "Searched",
+            rail: isCold ? (popularOnly ? "Popular titles" : "Cold start") : "Searched",
             ...searchedCount,
             title: isCold
               ? `What Shortlist pulled for ${lib.label}`
               : "Where Shortlist searched, and every title in and out",
             subtitle: isCold
-              ? "Too little history to search from, so Shortlist pulled the highest-rated titles on this server."
+              ? `Too little history to search from, so Shortlist pulled ${coldPool(coldFrom)}.`
               : lib.sharedSearch
                 ? `Searched in every source for ${prose?.titles}, and shared across your ${prose?.libraries}.`
                 : `Each title is searched in every source.${
@@ -1008,9 +1016,9 @@ function LibraryFlow({
   return (
     <div className="flex flex-col gap-4 md:flex-row md:gap-6">
       <label ref={stepPicker} className="sticky top-16 z-10 flex items-center gap-3 rounded-md border bg-background p-2 text-sm md:hidden">Jump to step
-        <select aria-label="Trace step" value={active || steps[0]?.id} className="min-w-0 flex-1 rounded border bg-card p-2" onChange={(event) => jumpToStep(event.target.value)}>
+        <Select aria-label="Trace step" value={active || steps[0]?.id} className="min-w-0 flex-1" onChange={(event) => jumpToStep(event.target.value)}>
           {steps.map((step) => <option key={step.id} value={step.id}>{step.n}. {step.rail}</option>)}
-        </select>
+        </Select>
       </label>
       <StepRail steps={steps} active={active} />
       <div className="min-w-0 flex-1 space-y-4">
@@ -1525,6 +1533,7 @@ function SourceCard({
   discoverGenres: Record<string, string[]>;
 }) {
   const failed = src.status === "failed";
+  const unavailable = src.status === "unavailable";
   const queries = src.queries ?? [];
   const disp = src.disposition ?? {};
   const kept = disp.kept ?? 0;
@@ -1541,12 +1550,14 @@ function SourceCard({
             <p className="text-xs text-destructive-text">
               Couldn’t reach it{src.detail ? `: ${src.detail}` : ""}
             </p>
+          ) : unavailable ? (
+            <p className="text-xs text-destructive-text">{src.detail}</p>
           ) : (
             <>
               {/* Say plainly what we handed this source and what it gave back — the reported
                   confusion was "what does 40 · 4 kept · 4 dropped even mean". */}
               <p className="text-xs text-muted-foreground">
-                {sourceRole(src.source)} It added{" "}
+                {sourceRole(src.source, src.drawn_from)} It added{" "}
                 {src.contributed.toLocaleString()} new title
                 {src.contributed === 1 ? "" : "s"} to the pool.
               </p>
@@ -1577,7 +1588,11 @@ function SourceCard({
           variant={failed ? "destructive" : "secondary"}
           className="shrink-0"
         >
-          {failed ? "Failed" : src.contributed.toLocaleString()}
+          {failed
+            ? "Failed"
+            : unavailable
+              ? "Not set up"
+              : src.contributed.toLocaleString()}
         </Badge>
       </div>
 
@@ -1834,6 +1849,7 @@ function WebSourceCard({
   const searches = web?.searches ?? [];
   const failedSeeds = web?.failed_seeds ?? [];
   const failed = source?.status === "failed";
+  const unavailable = source?.status === "unavailable";
   // Each resolved proposal's fate (kept into the row, or why it fell out), keyed by the same label the
   // `proposed` list uses. Absent on legacy runs — then we fall back to the plain resolved/dropped read.
   const fateByTitle = new Map(
@@ -1861,18 +1877,22 @@ function WebSourceCard({
         />
         <div className="min-w-0 flex-1 space-y-1">
           <p className="text-sm font-medium">{sourceLabel("llm_web")}</p>
-          <p className="text-xs text-muted-foreground">
-            {mech}
-            {source
-              ? ` It added ${source.contributed.toLocaleString()} title${source.contributed === 1 ? "" : "s"} to the pool.`
-              : ""}
-          </p>
+          {unavailable ? (
+            <p className="text-xs text-destructive-text">{source?.detail}</p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              {mech}
+              {source
+                ? ` It added ${source.contributed.toLocaleString()} title${source.contributed === 1 ? "" : "s"} to the pool.`
+                : ""}
+            </p>
+          )}
         </div>
         <Badge
           variant={failed ? "destructive" : "secondary"}
           className="shrink-0"
         >
-          {failed ? "Failed" : proposed.length}
+          {failed ? "Failed" : unavailable ? "Not set up" : proposed.length}
         </Badge>
       </div>
 

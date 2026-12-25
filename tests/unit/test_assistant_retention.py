@@ -240,6 +240,7 @@ def test_old_unapplied_changes_are_pruned_but_applied_and_recent_ones_are_kept(t
                     change_id="applied-old",
                     idempotency_key="k",
                     request_hash="h" * 64,
+                    status="completed",
                     authorization_basis="owner",
                 )
             )

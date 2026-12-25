@@ -35,7 +35,8 @@ from loguru import logger
 from shortlist.engine.clients import http_retry
 from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, ProviderCallRefused, provider_call
 
-EXA_SEARCH_URL = "https://api.exa.ai/search"
+EXA_DESTINATION = "https://api.exa.ai"
+EXA_SEARCH_URL = f"{EXA_DESTINATION}/search"
 KEENABLE_DESTINATION = "https://api.keenable.ai"
 KEENABLE_SEARCH_URL = f"{KEENABLE_DESTINATION}/v1/search"
 KEENABLE_PUBLIC_SEARCH_URL = f"{KEENABLE_DESTINATION}/v1/search/public"
@@ -44,7 +45,7 @@ _KEENABLE_HOURLY_CAP = (
     "A free Keenable API key removes it."
 )
 _DEFAULT_RESULTS = 8
-_DEFAULT_MAX_CHARS = 800  # per-result text budget — enough to name titles, small enough to stay cheap
+SNIPPET_MAX_CHARS = 800  # per-result text budget — enough to name titles, small enough to stay cheap
 
 # Exa's search modes, cheapest first: the ones the settings dropdown offers. Measured live against the API on one
 # query, with the `outputSchema` this client always sends:
@@ -130,6 +131,10 @@ class WebSearchProvider(Protocol):
     # How many results to pull per per-title search. A per-provider number rather than one constant
     # because the right depth follows the provider's economics AND its result quality: see each class.
     results_per_query: int
+
+    #: What its results are cached under: the name, plus any setting that changes what a search returns.
+    @property
+    def cache_identity(self) -> str: ...
 
     def search(self, query: str, *, num_results: int = _DEFAULT_RESULTS) -> list[SearchResult]: ...
 
@@ -227,6 +232,9 @@ class ExaClient:
         self._search_type = search_type if search_type in EXA_SEARCH_TYPES else DEFAULT_EXA_SEARCH_TYPE
         if self._search_type != search_type:
             logger.warning("exa: unknown search type {!r}; using {!r}", search_type, self._search_type)
+        # The default depth keeps the plain name, so the entries already cached under it are not bought again.
+        deep = self._search_type != DEFAULT_EXA_SEARCH_TYPE
+        self.cache_identity = f"{self.name}-{self._search_type}" if deep else self.name
         # Per mode, not one number: a `deep-lite` search legitimately runs far longer than an `instant`
         # one, so a single timeout either cuts the slow mode off or leaves the fast mode
         # waiting half a minute on a search that has already hung. See `_EXA_TIMEOUTS`.
@@ -272,7 +280,7 @@ class ExaClient:
             ProviderCall(
                 kind="external_search",
                 provider=self.name,
-                destination="https://api.exa.ai",
+                destination=EXA_DESTINATION,
                 model=self._search_type,
             ),
         ):
@@ -296,7 +304,7 @@ class ExaClient:
                 "query": query,
                 "numResults": min(num_results, self.results_per_query) if bounded else num_results,
                 "type": self._search_type,
-                "contents": {"text": {"maxCharacters": _DEFAULT_MAX_CHARS}},
+                "contents": {"text": {"maxCharacters": SNIPPET_MAX_CHARS}},
                 "outputSchema": _EXA_TITLE_SCHEMA,
                 "systemPrompt": _EXA_SYSTEM_PROMPT,
             },
@@ -356,6 +364,10 @@ def _parse_extracted_titles(payload: dict) -> list[TitleCandidate]:
     return out
 
 
+class SearchServerError(RuntimeError):
+    """The search backend answered with a server error (5xx): as good as no answer."""
+
+
 class SearchUnavailable(RuntimeError):
     """Every engine behind a search failed, so its empty page says nothing about the query."""
 
@@ -382,6 +394,7 @@ class SearxngClient:
     """
 
     name = "searxng"
+    cache_identity = name
     # It costs nothing to ask: SearXNG returns a whole page per search either way, so this only changes
     # how much of that page we keep. The depth is worth having because `content` is an upstream engine's
     # SNIPPET (~150-400 chars measured) rather than page text. It cannot crowd other seeds out of the RAG
@@ -489,6 +502,10 @@ class SearxngClient:
                 "SearXNG refused the JSON format (403). Add `json` to `search.formats` in its "
                 "settings.yml and restart it. A stock instance only serves HTML."
             )
+        if response.is_server_error:
+            raise SearchServerError(
+                f"SearXNG answered HTTP {response.status_code}. Check the address and that it is up."
+            )
         if response.is_error:
             # Deliberately NOT `raise_for_status()`: its message embeds the full request URL, which
             # this error text carries all the way to the API response and an `events` row.
@@ -536,6 +553,7 @@ class KeenableClient:
     """
 
     name = "keenable"
+    cache_identity = name
     # Snippets run a few hundred characters, so take as wide a slice as SearXNG does; `_interleave`
     # shares the RAG prompt's cap across seeds, so this cannot crowd other seeds out.
     results_per_query = 10
@@ -604,7 +622,7 @@ class KeenableClient:
             json={
                 "query": query,
                 "max_results": max(1, min(num_results, 50, self.results_per_query if bounded else 50)),
-                "snippet_max_length": _DEFAULT_MAX_CHARS,
+                "snippet_max_length": SNIPPET_MAX_CHARS,
                 "moderation": "moderate",
             },
             timeout=self._timeout,
@@ -622,6 +640,8 @@ class KeenableClient:
                 "Keenable rate limited the search (HTTP 429)"
                 + ("." if self._api_key else ". The keyless endpoint is limited per IP; a key lifts that.")
             )
+        if response.is_server_error:
+            raise SearchServerError(f"Keenable answered HTTP {response.status_code}.")
         if not response.is_success:
             # Deliberately NOT `raise_for_status()`, as in the other clients: nothing here is secret,
             # but this text travels to the API response and an `events` row. Not `is_error` either:

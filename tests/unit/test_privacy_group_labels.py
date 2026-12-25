@@ -17,7 +17,6 @@ from unittest.mock import MagicMock
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.delivery import _apply_shortlist_label
 from shortlist.engine.models import GROUP_BITS, GROUP_LABEL_PREFIX, OwnedRow
 from shortlist.engine.privacy import (
@@ -34,6 +33,7 @@ from shortlist.engine.privacy import (
     verified_row_groups,
 )
 from tests.conftest import make_profile, plextv_user
+from tests.plex_doubles import plex_client
 from tests.strategies import filter_string
 from tests.unit.privacy_support import (
     coded_row,
@@ -118,7 +118,7 @@ class TestRowsHidden:
             assert hidden is hidden_everywhere(filt, stored)
 
     def test_visible_collection_keys_lists_what_the_account_sees(self):
-        pms = PlexClient.__new__(PlexClient)
+        pms = plex_client()
         pms.sections = lambda: ["s1", "s2"]
         pms._section_collections = lambda s: (
             [SimpleNamespace(ratingKey=5), SimpleNamespace(ratingKey=6)]
@@ -318,11 +318,11 @@ class TestTheGroupPrefixIsNeverAPerson:
     def test_the_group_prefix_is_never_read_as_a_person(self):
         group = SimpleNamespace(tag="Shortlistgroup_3_1")
         collection = SimpleNamespace(ratingKey=11, title="row", labels=[SimpleNamespace(tag="Shortlist_sam"), group])
-        client = PlexClient.__new__(PlexClient)
+        client = plex_client()
         client.sections = lambda: [SimpleNamespace(type="movie")]
         client._section_collections = lambda _section: [collection]
 
-        owned = client.owned_collections("shortlist")
+        owned = client.owned_collections()
 
         assert set(owned) == {"sam"}
         assert owned["sam"].label == "Shortlist_sam"

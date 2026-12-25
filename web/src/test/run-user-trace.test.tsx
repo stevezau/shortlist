@@ -517,6 +517,25 @@ describe("TraceView", () => {
     expect(hallucinated.className).toContain("line-through");
   });
 
+  it("words a seasonal cold start from its season, not the server's highest-rated titles", () => {
+    const data = okTrace({
+      status: "cold_start",
+      trace: {
+        history: { total: 1, recent: [], watched_movies: 1, watched_shows: 0, watched_by_library: { Movies: { movie: 1, show: 0 } } },
+        seeds: [],
+        gathers: [
+          {
+            pool: "movie · cold_start",
+            sources: [{ source: "cold_start", status: "ok", contributed: 1, detail: "", drawn_from: ["season"] }],
+          },
+        ],
+      },
+    });
+    render(<TraceView data={data} />);
+    expect(screen.getAllByText(/the season's titles/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/highest-rated/)).toBeNull();
+  });
+
   it("renders a cold-start user's flow — 'Popular titles', no ranking step, and a delivered ending", () => {
     // A cold user files a history stage (no seeds) + a synthetic cold_start gather. The flow must be
     // cold-aware: the search step becomes "Popular titles", the ranking step is omitted (no taste
@@ -1751,6 +1770,17 @@ describe("TraceView — what went wrong with a source, and what the searches ret
     render(<TraceView data={data} />);
 
     expect(screen.getByText(/Couldn’t reach it/)).toHaveTextContent("the model ran out of time");
+  });
+
+  it("names a source that is not set up", () => {
+    const data = okTrace();
+    const source = firstSource(data);
+    source.status = "unavailable";
+    source.detail = "Trakt is not set up. Add its API key in Connections.";
+    render(<TraceView data={data} />);
+
+    expect(screen.getByText("Not set up")).toBeInTheDocument();
+    expect(screen.getByText(/Trakt is not set up/)).toBeInTheDocument();
   });
 
   it("claims the complete list only when every return was recorded", () => {

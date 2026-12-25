@@ -11,7 +11,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api, apiErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { groupCollections, groupTitles } from "@/lib/group-titles";
 import { useSSE } from "@/lib/sse";
@@ -45,11 +45,10 @@ function LogBox({ lines }: { lines: string[] }) {
  * Shortlist adds are on its collections, and they go with them.
  */
 function PlanSummary({ result }: { result: UninstallResult }) {
-  const filters =
-    plural(result.filters_restored, "share filter from its snapshot", "share filters from their snapshots");
+  const filters = plural(result.filters_restored, "share filter");
   return (
     <p className="font-medium">
-      Restores {filters}, deletes {plural(result.collections_deleted.length, "collection")} and
+      Removes Shortlist&rsquo;s entries from {filters}, deletes {plural(result.collections_deleted.length, "collection")} and
       switches off {plural(result.rows_disabled, "row")}.
     </p>
   );
@@ -110,7 +109,7 @@ function AccountsNotRestored({
           {failed.length === 1
             ? "Their share filter still carries"
             : "Their share filters still carry"}{" "}
-          the entries Shortlist added. Run the uninstall again to retry.
+          the entries Shortlist added. The event log says why. Run the uninstall again to retry.
         </p>
       )}
       {unreachable.length > 0 && (
@@ -191,7 +190,7 @@ export function UninstallPage() {
             Uninstall Shortlist
           </>
         }
-        subtitle="Remove Shortlist from this server and restore your original sharing settings."
+        subtitle="Remove Shortlist and everything it added from this server."
       />
 
       {done?.dry_run ? (
@@ -232,7 +231,7 @@ export function UninstallPage() {
         <Card className="border-destructive/40">
           <CardContent className="space-y-4 pt-6">
             <p className="text-sm text-muted-foreground">
-              Deletes every Shortlist row and label, restores each person&rsquo;s share filters from their saved snapshots, and switches off all rows. This cannot be undone.
+              Deletes every Shortlist row and label, removes Shortlist&rsquo;s entries from each person&rsquo;s share filters, and switches off all rows. This cannot be undone.
             </p>
 
             {preview.isPending && (
@@ -308,12 +307,7 @@ export function UninstallPage() {
             )}
 
             {uninstall.isError && (
-              <p role="alert" className="text-sm text-destructive-text">
-                {apiErrorMessage(
-                  uninstall.error,
-                  "Uninstall failed. Some accounts may not have been restored. See the server log, then run the uninstall again to retry.",
-                )}
-              </p>
+              <MutationAlert error={uninstall.error} fallback="Uninstall failed. Some accounts may not have been restored. See the server log, then run the uninstall again to retry." />
             )}
 
             <div className="flex flex-wrap gap-2 pt-1">

@@ -33,7 +33,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from functools import partial
 
 import httpx
@@ -41,7 +41,9 @@ from loguru import logger
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from shortlist.engine.delivery import section_kind
 from shortlist.engine.models import MediaType, UserType
+from shortlist.engine.timestamps import as_utc
 from shortlist.engine.watch_replica import (
     ItemState,
     OpKind,
@@ -52,7 +54,7 @@ from shortlist.engine.watch_replica import (
 )
 from shortlist.server.db.models import User, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.delivery_snapshots import utc
+from shortlist.server.services.watch_cache import COPY_CLOCK_SKEW
 
 #: How many titles the dry run names before it stops listing. A removal list is for a human to sanity
 #: check, and nobody reads eleven thousand lines — but a bare count is not something anyone can check
@@ -66,9 +68,6 @@ ERROR_PREVIEW = 10
 #: retry ladder or timeout on each of thousands of writes, with the Plex writer lock held throughout.
 #: More than one or two, so a single slow title does not abandon the rest.
 UNANSWERED_LIMIT = 5
-
-#: How far Plex's clock may be ahead of this host's before a copy's own scrobble reads as a later watch.
-_CLOCK_SKEW = timedelta(minutes=5)
 
 #: The key `watched_titles` files a play under: the show's for an episode, the title's own for a film.
 _CACHE_KEY = func.coalesce(WatchEvent.show_rating_key, WatchEvent.rating_key)
@@ -213,9 +212,7 @@ def _check_pair(session: Session, from_user_id: int, to_user_id: int) -> tuple[U
 
 def _section_pairs(plex) -> list[tuple[str, MediaType]]:
     """`(section_key, media_type)` for every library that can hold a watch."""
-    return [
-        (str(s.key), MediaType.MOVIE if s.type == "movie" else MediaType.SHOW) for s in plex.sections(("movie", "show"))
-    ]
+    return [(str(s.key), section_kind(s)) for s in plex.sections(("movie", "show"))]
 
 
 def take_snapshot(sessions, user_id: int, state: WatchState, job_id: int | None) -> int:
@@ -635,7 +632,7 @@ def stamp_true_dates(session: Session, user_id: int) -> int:
     the replica and the play log both work in leaves.
 
     Only a row whose Plex date is still the copy's own write is stamped: one Plex dates after the copy
-    (beyond `_CLOCK_SKEW`) is the person watching it themselves, and keeps that date.
+    (beyond `COPY_CLOCK_SKEW`) is the person watching it themselves, and keeps that date.
 
     Returns how many rows were stamped. Idempotent — a row that already has a date is left alone.
     """
@@ -676,15 +673,15 @@ def stamp_true_dates(session: Session, user_id: int) -> int:
     for key, viewed_at, created_at in events:
         if key not in wanted:
             continue
-        newest[key] = max(utc(viewed_at), newest.get(key, utc(viewed_at)))
-        copied_at[key] = max(utc(created_at), copied_at.get(key, utc(created_at)))
+        newest[key] = max(as_utc(viewed_at), newest.get(key, as_utc(viewed_at)))
+        copied_at[key] = max(as_utc(created_at), copied_at.get(key, as_utc(created_at)))
     if not newest:
         return 0
 
     stamped = 0
     for row in rows_to_stamp:
         when = newest.get(row.rating_key)
-        if when is None or utc(row.viewed_at) > copied_at[row.rating_key] + _CLOCK_SKEW:
+        if when is None or as_utc(row.viewed_at) > copied_at[row.rating_key] + COPY_CLOCK_SKEW:
             continue
         row.source_viewed_at = when
         stamped += 1
@@ -848,9 +845,9 @@ def undo_transfer(
 def _forget_copied_titles(session: Session, user_id: int, copied, wanted: WatchState, knows_shows: bool) -> int:
     """Take an undone transfer's titles out of the watched cache. Returns how many rows were deleted.
 
-    `watch_cache` exempts a row carrying `source_viewed_at` from every deletion path, so one left
-    stamped here is treated as watched for good. Deleted now rather than un-stamped for the periodic
-    sweep, which never runs on a PMS that reports no `totalSize`.
+    The dead-library sweep keeps a row carrying `source_viewed_at`, so one left stamped here would outlive its
+    library. Deleted now rather than un-stamped for the next sync, which never drops anything on a PMS that
+    reports no `totalSize`.
 
     Scoped to what the transfer copied, and narrower still for what the account had before it: a title
     the snapshot holds is only un-stamped, so the next full read decides. Over-deleting can be permanent

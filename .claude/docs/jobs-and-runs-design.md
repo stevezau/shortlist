@@ -32,7 +32,8 @@ account's filter is written the moment it is seen; runs and jobs stay separate.
 - Rows are delivered unpromoted, filters are merged, then rows are promoted. A run killed part way leaves its new rows
   off every Home, but a person's first row can be seen in the Collections tab until an exclude for it lands.
 - On boot, an interrupted run is marked aborted and one `privacy.sync` is queued to write those excludes. A scheduled
-  run also gets one `resume` run, for only the people it never reached (`missed_by_restart`). A resumed run is never
+  run also gets one `resume` run, for only the people it never reached (`missed_by_restart`). The boot `privacy.sync`
+  runs to its end before the resume run starts; a failed pass stays queued and the run is resumed anyway. A resumed run is never
   resumed again, or a crash loop would re-curate the whole server each time.
 - `converge_phase` runs after promotion, over the Shortlist collections promotion did not reach. The owner has no share
   filter, so their Home is the one surface an exclude cannot cover: it clears `promotedToOwnHome` on everything except
@@ -66,6 +67,9 @@ survives a restart. The kinds are the `@handler` functions in `shortlist/server/
 
 For every state change, ask: does the Plex or plex.tv write actually happen, and when? The recurring defect here is
 a screen or summary claiming something it never verified.
+
+The kinds below name the Plex pass a change owes. A change saved through the API queues them as steps of one
+`assistant.converge` job, so the Jobs page lists `user.hide`, `user.restore` and `row.reconcile` only as old history.
 
 | Change | What reaches Plex |
 | --- | --- |
@@ -148,7 +152,7 @@ ledger's ratingKey (`delivered_key`); then `sole_row`, a count that is only safe
   schedule, so nearly every run is scoped. Deriving `sole_row` from the run's rows once rebuilt row B's collection as
   row A.
 - **Count muted rows too.** A muted row whose title cannot be rendered keeps its collection.
-- **Never remove by a title that renders to the bare default.** Muting one `{top_seed}` row deleted whichever row
+- **Never remove by a title that cannot be rendered.** Muting one `{top_seed}` row deleted whichever row
   held that name. The guard is in `remove_row`, per library.
 - **A key two rows claim is dropped**, and a key this run already delivered to is withheld, because Plex reuses
   ratingKeys.

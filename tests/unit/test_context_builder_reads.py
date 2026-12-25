@@ -204,7 +204,7 @@ class TestHandledRequests:
         with sessions() as session:
             handled = builder._handled_requests(session)
 
-        assert handled == {(5, "movie")}
+        assert handled == {("movie", 5)}
         assert not any("request_candidates.title" in s for s in statements)
 
 
@@ -237,3 +237,37 @@ class TestAStoredBlankTakesTheStoresDefault:
             SettingsStore(session, box).set("run.concurrency", None)
 
         assert builder.build_plex_only(dry_run=True).concurrency == DEFAULTS["run.concurrency"]
+
+
+@pytest.mark.parametrize("read", ["profile_with_history", "user_history"])
+def test_a_partial_watch_read_is_an_error_not_a_short_history(builder, sessions, timeouts, monkeypatch, read):
+    def fetch(profile):
+        profile.history_read_failed = True
+        return []
+
+    monkeypatch.setattr(cb, "ShareTokenWatchSource", lambda *a, **k: MagicMock(fetch=fetch))
+
+    with pytest.raises(RuntimeError, match="watch history"):
+        READS[read](builder, sessions)
+
+
+@pytest.mark.parametrize("build", ["build", "build_plex_only"])
+def test_a_flush_owed_and_a_cleared_verification_are_kept_in_the_database(
+    builder: ContextBuilder, sessions: sessionmaker, timeouts: list[float], build: str
+):
+    """A later pass, or a restarted app, has to find both: the next run builds a new context."""
+    with sessions() as session:
+        session.query(User).filter_by(id=1).update({User.group_verified_code: 3})
+        session.commit()
+    ctx = getattr(builder, build)(dry_run=False)
+
+    ctx.plextv.before_filter_write()
+
+    assert getattr(builder, build)(dry_run=False).flush_debt.owed()
+    ctx.flush_debt.settle()
+    assert not getattr(builder, build)(dry_run=False).flush_debt.owed()
+
+    if build == "build":  # a plex-only pass trims nothing
+        ctx.forget_group_verification(100)
+        with sessions() as session:
+            assert session.get(User, 1).group_verified_code is None

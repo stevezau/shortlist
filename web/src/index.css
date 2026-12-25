@@ -14,8 +14,7 @@
     --card-foreground: 40 12% 94%;
     /* A surface one step above the card, for stat tiles and nested panels. */
     --elevated: 240 6% 12%;
-    --elevated-foreground: 40 12% 94%;
-    --popover: 240 6% 9%;
+    --popover: 240 6% 12%;
     --popover-foreground: 40 12% 94%;
     --primary: 43 92% 55%;
     --primary-foreground: 30 90% 8%;
@@ -34,7 +33,6 @@
        `text-destructive-text` for words, `bg-destructive` for fills. */
     --destructive-text: 0 72% 63%;
     --success: 152 55% 45%;
-    --success-foreground: 150 80% 96%;
     --warning: 38 92% 52%;
     --warning-foreground: 30 90% 8%;
     --plex: 40 96% 47%;

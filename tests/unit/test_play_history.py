@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from loguru import logger
 
 from shortlist.engine.clients.plex_pms import PlexClient
 
@@ -155,6 +156,18 @@ class TestPaging:
         assert len(events) == 150
         assert get.call_count == 2
 
+    @pytest.mark.parametrize(("limit", "warned"), [(150, True), (1000, False)])
+    def test_a_walk_cut_at_the_limit_says_so(self, client, limit, warned):
+        messages: list[str] = []
+        sink = logger.add(messages.append, level="WARNING")
+        try:
+            with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_capped_server(450, cap=100)):
+                client.play_history(limit=limit)
+        finally:
+            logger.remove(sink)
+
+        assert any(f"limit of {limit} rows" in message for message in messages) is warned
+
     def test_limit_keeps_the_newest_events_not_the_oldest(self, client):
         """The read is newest-first, so truncation has to drop the far end. A caller that hits the
         limit on a first backfill wants this week, not 2020."""
@@ -227,15 +240,15 @@ class TestNotificationSocketUrl:
     def test_the_socket_url_carries_no_token(self, client):
         """It is handed to a websocket library that puts URLs in log lines and exception messages, so
         a token in the query string reaches both — rule 9. The caller sends it as a header."""
-        client._server._baseurl = "http://pms:32400"
+        client._server.url = lambda path, includeToken=True: f"http://pms:32400{path}?X-Plex-Token=tok"
 
         url = client.notification_socket_url()
 
-        assert url == "ws://pms:32400/:/websockets/notifications"
+        assert url == "ws://pms:32400/:/websockets/notifications"  # even if plexapi appends the token
         assert "Token" not in url
 
     def test_https_becomes_wss(self, client):
-        client._server._baseurl = "https://pms.example.com:32400"
+        client._server.url = lambda path, includeToken=True: f"https://pms.example.com:32400{path}"
 
         assert client.notification_socket_url().startswith("wss://")
 

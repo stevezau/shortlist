@@ -30,6 +30,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.privacy import PAIR_CODE, group_excludes, row_group_labels
 from tests.conftest import make_profile, plextv_user
+from tests.plex_doubles import placement
 from tests.unit.pipeline_support import ctx  # noqa: F401
 
 
@@ -601,7 +602,7 @@ class TestCollectionOrderPhase:
         ctx.config.rows = [RowSpec(slug="gems", name_template="Gems", size=5, media="movie", hub_anchors=anchors)]
         ctx.delivery_sections = [MagicMock(key="1", type="movie", title="Movies")]
         ctx.delivered_keys = {("sarah", "gems", "1"): 501}
-        ctx.plex.place_rows.return_value = {"skipped": True}
+        ctx.plex.place_rows.return_value = placement(skipped=True)
 
         order_phase(ctx, RunReport(started_at=datetime.now(UTC)))
         ctx.plex.place_rows.assert_called_once()  # there is something here to reorder
@@ -820,6 +821,7 @@ class TestConverge:
 
         report = self._run(ctx, [exploding], promoted=set())  # must not raise
         assert report.converged == []
+        assert report.converge_failures == 1, "the run has to say the row was not checked"
 
 
 class TestOrphanDeletion:
@@ -1088,7 +1090,7 @@ class TestConvergeRecordsEachRowItTouched:
 
         report = self._run(ctx, row, known={100: "steve"}, may_delete=True, dry_run=dry_run)
 
-        deletes = [] if dry_run else [plex_call.delete_owned_collection(row, "shortlist")]
+        deletes = [] if dry_run else [plex_call.delete_owned_collection(row)]
         assert ctx.plex.method_calls == [plex_call.sections(), *deletes]
         row.visibility.assert_not_called()
         assert report.orphans_removed == ["Shortlist_ghost"]

@@ -1,9 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
-import { StrictMode } from "react";
+import { StrictMode, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AUTOSAVE_DELAY_MS, useAutosave, useAutosavedSettings } from "@/lib/autosave";
+import { AUTOSAVE_DELAY_MS, useAutosave, useSettingsForm } from "@/lib/autosave";
 import type { Settings } from "@/lib/types";
 
 const { putSettings } = vi.hoisted(() => ({
@@ -111,14 +111,22 @@ describe("useAutosave", () => {
   });
 });
 
-function Section({ tag, limit }: { tag: string; limit: number }) {
-  useAutosavedSettings({ tag, limit }, () => ({ "requests.tag": tag, "requests.max_per_run": limit }), {
-    changedOnly: true,
+type Form = { tag: string; limit: number };
+
+let form: ReturnType<typeof useSettingsForm<Form>>;
+
+function Section({ server }: { server: Form }) {
+  const settingsForm = useSettingsForm(server, (next) => ({
+    "requests.tag": next.tag.trim(),
+    "requests.max_per_run": next.limit,
+  }));
+  useEffect(() => {
+    form = settingsForm;
   });
   return null;
 }
 
-describe("useAutosavedSettings", () => {
+describe("useSettingsForm", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     putSettings.mockReset();
@@ -126,22 +134,32 @@ describe("useAutosavedSettings", () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  const settle = () => act(() => vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS));
+
   function renderSection() {
     const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
-    const view = (tag: string, limit: number) => (
+    const view = (server: Form) => (
       <QueryClientProvider client={client}>
-        <Section tag={tag} limit={limit} />
+        <Section server={server} />
       </QueryClientProvider>
     );
-    const { rerender } = render(view("a", 5));
-    return async (tag: string, limit: number) => {
-      rerender(view(tag, limit));
-      await act(() => vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS));
+    const { rerender } = render(view({ tag: "a", limit: 5 }));
+    return {
+      /** The owner sets both fields on screen. */
+      edit: async (tag: string, limit: number) => {
+        act(() => form.set({ ...(tag !== form.form.tag && { tag }), ...(limit !== form.form.limit && { limit }) }));
+        await settle();
+      },
+      /** The settings change on the server, as another tab or an assistant changes them. */
+      serverChanges: async (server: Form) => {
+        rerender(view(server));
+        await settle();
+      },
     };
   }
 
   it("sends only the setting that changed, so it cannot undo a change made elsewhere", async () => {
-    const edit = renderSection();
+    const { edit } = renderSection();
 
     await edit("b", 5);
     expect(putSettings).toHaveBeenLastCalledWith({ "requests.tag": "b" });
@@ -150,7 +168,7 @@ describe("useAutosavedSettings", () => {
   });
 
   it("sends an edit back to the opening value, because the first edit was saved", async () => {
-    const edit = renderSection();
+    const { edit } = renderSection();
 
     await edit("b", 5);
     await edit("a", 5);
@@ -160,7 +178,7 @@ describe("useAutosavedSettings", () => {
 
   it("carries a failed change along with the next one", async () => {
     putSettings.mockRejectedValueOnce(new Error("nope"));
-    const edit = renderSection();
+    const { edit } = renderSection();
 
     await edit("b", 5);
     await edit("b", 3);
@@ -170,11 +188,58 @@ describe("useAutosavedSettings", () => {
 
   it("resends a key still in flight when it is edited back, so the server ends where the screen is", async () => {
     putSettings.mockReturnValueOnce(new Promise(() => {}));
-    const edit = renderSection();
+    const { edit } = renderSection();
 
     await edit("b", 5);
     await edit("a", 5);
 
     expect(putSettings).toHaveBeenLastCalledWith({ "requests.tag": "a" });
+  });
+
+  it("shows a change made elsewhere to a setting the owner has not edited, and saves nothing", async () => {
+    const { serverChanges } = renderSection();
+
+    await serverChanges({ tag: "renamed", limit: 5 });
+
+    expect(form.form.tag).toBe("renamed");
+    expect(putSettings).not.toHaveBeenCalled();
+  });
+
+  it("never writes back a setting changed elsewhere when the owner edits another", async () => {
+    const { edit, serverChanges } = renderSection();
+
+    await serverChanges({ tag: "renamed", limit: 5 });
+    await edit("renamed", 3);
+
+    expect(putSettings).toHaveBeenCalledExactlyOnceWith({ "requests.max_per_run": 3 });
+  });
+
+  it("keeps an edit that is not saved yet when the server's value changes", async () => {
+    putSettings.mockRejectedValueOnce(new Error("nope"));
+    const { edit, serverChanges } = renderSection();
+
+    await edit("mine", 5);
+    await serverChanges({ tag: "theirs", limit: 9 });
+
+    expect(form.form).toEqual({ tag: "mine", limit: 9 });
+  });
+
+  it("follows the server again once an edit has been saved", async () => {
+    const { edit, serverChanges } = renderSection();
+
+    await edit("mine", 5);
+    await serverChanges({ tag: "mine", limit: 5 });
+    await serverChanges({ tag: "theirs", limit: 5 });
+
+    expect(form.form.tag).toBe("theirs");
+  });
+
+  it("leaves a space the owner has just typed when the saved value comes back trimmed", async () => {
+    const { edit, serverChanges } = renderSection();
+
+    await edit("two ", 5);
+    await serverChanges({ tag: "two", limit: 5 });
+
+    expect(form.form.tag).toBe("two ");
   });
 });

@@ -102,8 +102,8 @@ def _watch_ctx(fetch_section, *, fetch=lambda p, **k: [], plex=None):
     """The parts of an EngineContext the watch sync reads. The default server holds the ids the fake watches use."""
     return SimpleNamespace(
         plex=plex or _plex_holding(1, 2, 7, 42),
-        history_source=SimpleNamespace(fetch=fetch, fetch_section=fetch_section),
-        config=SimpleNamespace(min_completion=0.7),
+        history_source=SimpleNamespace(fetch=fetch, fetch_section=fetch_section, log_unmatched_summary=lambda: None),
+        config=SimpleNamespace(),
     )
 
 
@@ -1109,7 +1109,7 @@ class TestSyncWatched:
         # The sync reads through the watched-title cache, which walks the server's sections and asks
         # the history source for one library at a time — so the fake has to offer both.
         fake_ctx = _watch_ctx(
-            lambda p, section, media_type, since=None: [watch],
+            lambda p, section, media_type: [watch],
             fetch=lambda p, **k: [watch],
         )
         _serve(monkeypatch, service, fake_ctx, sarah)
@@ -1118,78 +1118,6 @@ class TestSyncWatched:
 
         with sessions() as s:
             assert s.query(PickRow).filter_by(tmdb_id=42).one().watched_at is not None
-
-    def test_every_sync_reads_the_whole_library_not_just_what_changed(self, service, sessions, sarah, monkeypatch):
-        """Issue #108. The incremental read finds new watches by ordering on `lastViewedAt`, and
-        Plex's "mark as played" on a series leaves the show row without one — so a marked series was
-        invisible to every sync until the weekly complete read, up to seven days later.
-
-        Measured on a live 47-user, 3-library server before this changed: 27.4s complete against
-        27.3s incremental. Every read fetches a 500-row page per library either way, and only 7 of 93
-        (person, library) pairs held more than one page — so the incremental path bought 0.1s.
-
-        Asserts the SECOND sync too. The first is complete on any server (there is no cursor to be
-        incremental against), so a test that ran one pass would pass without the fix.
-        """
-        import asyncio
-        from datetime import UTC, datetime
-
-        from shortlist.engine.clients.plex_pms import WatchedRead
-        from shortlist.engine.models import MediaType, WatchedItem
-
-        watch = WatchedItem(
-            title="Dune", media_type=MediaType.MOVIE, watched_at=datetime.now(UTC), tmdb_id=42, rating_key=7
-        )
-        asked: list = []
-
-        def fetch_section(_p, _section, _media, since=None):
-            asked.append(since)
-            # A WatchedRead claiming coverage, not a bare list. A bare list can never prove it saw
-            # the whole library, so the cache would refuse to stamp `last_full_at` and fall back to a
-            # complete read every time — and this test would pass with the fix reverted.
-            return WatchedRead(items=[watch], covers_window=True)
-
-        fake_ctx = _watch_ctx(fetch_section, fetch=lambda p, **k: [watch])
-        _serve(monkeypatch, service, fake_ctx, sarah)
-
-        asyncio.run(service.sync_watched())
-        asyncio.run(service.sync_watched())
-
-        assert len(asked) == 2, "one read per library per sync"
-        assert asked == [None, None], f"a sync asked for only what changed since {asked[-1]}"
-
-    def test_a_RUN_also_reads_the_whole_library(self, service, sessions, sarah, monkeypatch):
-        """The run's own history top-up must read complete too, not just the sync job.
-
-        `prefill_history` used to call `refresh_watched` with no `force_full`, which falls through to
-        `needs_full()` — False as soon as a section has one proven complete read on record. So from
-        the second night onward a RUN walked the library incrementally, ordering by `lastViewedAt`,
-        and went straight past a series whose show date lags its episodes. That is issue #108's own
-        mechanism, left alive on the path an owner reaches by pressing "Run now".
-        """
-        from datetime import UTC, datetime
-
-        from shortlist.engine.clients.plex_pms import WatchedRead
-        from shortlist.engine.models import MediaType, WatchedItem
-
-        profile = sarah()
-        watch = WatchedItem(
-            title="Dune", media_type=MediaType.MOVIE, watched_at=datetime.now(UTC), tmdb_id=42, rating_key=7
-        )
-        asked: list = []
-
-        def fetch_section(_p, _section, _media, since=None):
-            asked.append(since)
-            return WatchedRead(items=[watch], covers_window=True)
-
-        ctx = _watch_ctx(fetch_section, fetch=lambda p, **k: [watch])
-
-        # Twice: the first pre-fill is complete on any server (no cursor to resume from), so a single
-        # pass would pass without the fix.
-        service._watch.prefill_history(ctx, [profile])
-        service._watch.prefill_history(ctx, [profile])
-
-        assert asked == [None, None], f"a run asked for only what changed since {asked[-1]}"
 
     def test_an_ordinary_sync_drops_a_title_the_person_un_watched(self, service, sessions, sarah, monkeypatch):
         """Un-watching must show up on the next sync, not up to a week later.
@@ -1217,7 +1145,7 @@ class TestSyncWatched:
 
         library = [watch("Heat", 1), watch("Dune", 2)]
 
-        def fetch_section(_p, _section, _media, since=None):
+        def fetch_section(_p, _section, _media):
             return WatchedRead(items=list(library), covers_window=True)
 
         ctx = _watch_ctx(fetch_section, fetch=lambda p, **k: list(library), plex=_plex_holding(1, 2))
@@ -1271,8 +1199,8 @@ class TestSyncWatched:
         answers = [old_answer, new_answer]
         reads = []
 
-        def fetch_section(_p, _section, _media, since=None):
-            reads.append(since)
+        def fetch_section(_p, _section, _media):
+            reads.append(_section.key)
             return WatchedRead(items=list(answers[min(len(reads) - 1, 1)]), covers_window=True)
 
         ctx = _watch_ctx(fetch_section, plex=_plex_holding(*range(1, 101), keys=("2",), kind="show"))
@@ -1310,8 +1238,8 @@ class TestSyncWatched:
         answers = [full, [], full]  # seed, a truncated answer, then the truth on the confirming read
         reads = []
 
-        def fetch_section(_p, _section, _media, since=None):
-            reads.append(since)
+        def fetch_section(_p, _section, _media):
+            reads.append(_section.key)
             return WatchedRead(items=list(answers[min(len(reads) - 1, 2)]), covers_window=True)
 
         ctx = _watch_ctx(fetch_section, plex=_plex_holding(*range(1, 11)))
@@ -1351,7 +1279,7 @@ class TestSyncWatched:
             title="Dune", media_type=MediaType.MOVIE, watched_at=datetime.now(UTC), tmdb_id=42, rating_key=7
         )
         fake_ctx = _watch_ctx(
-            lambda p, section, media, since=None: WatchedRead(items=[watch], covers_window=True),
+            lambda p, section, media: WatchedRead(items=[watch], covers_window=True),
             fetch=lambda p, **k: [watch],
         )
         _serve(monkeypatch, service, fake_ctx, sarah)
@@ -1396,7 +1324,7 @@ class TestSyncWatched:
             title="Dune", media_type=MediaType.MOVIE, watched_at=datetime.now(UTC), tmdb_id=42, rating_key=7
         )
         fake_ctx = _watch_ctx(
-            lambda p, section, media_type, since=None: [watch],
+            lambda p, section, media_type: [watch],
             fetch=lambda p, **k: [watch],
         )
         monkeypatch.setattr(service, "build_context", lambda **k: fake_ctx)
@@ -1410,7 +1338,7 @@ class TestSyncWatched:
     def test_the_owner_is_read_AS_the_owner_so_the_admin_token_is_the_one_used(self, service, sessions, monkeypatch):
         """`user_type` is the entire token branch for the profile the sweep adds.
 
-        `ShareTokenWatchSource._token_for` hands back the admin token only for an OWNER; any other
+        `ShareTokenWatchSource.server_token_for` hands back the admin token only for an OWNER; any other
         type sends the owner's `plex_account_id` through the roster (which never lists the owner)
         and then a token exchange against the admin account. That failure is caught and logged as
         "treating as no watch history" — so it looks exactly like the empty cache this whole change
@@ -1431,7 +1359,7 @@ class TestSyncWatched:
             title="Dune", media_type=MediaType.MOVIE, watched_at=datetime.now(UTC), tmdb_id=42, rating_key=7
         )
 
-        def fetch_section(profile, section, media_type, since=None):
+        def fetch_section(profile, section, media_type):
             asked.append((profile.user_type, profile.slug, profile.plex_account_id))
             return [watch]
 
@@ -1469,7 +1397,7 @@ class TestSyncWatched:
             title="Dune", media_type=MediaType.MOVIE, watched_at=datetime.now(UTC), tmdb_id=42, rating_key=7
         )
         fake_ctx = _watch_ctx(
-            lambda p, section, media_type, since=None: [watch],
+            lambda p, section, media_type: [watch],
             fetch=lambda p, **k: [watch],
         )
         monkeypatch.setattr(service, "build_context", lambda **k: fake_ctx)
@@ -1503,7 +1431,7 @@ class TestSyncWatched:
             title="Dune", media_type=MediaType.MOVIE, watched_at=datetime.now(UTC), tmdb_id=42, rating_key=7
         )
         fake_ctx = _watch_ctx(
-            lambda p, section, media_type, since=None: [watch],
+            lambda p, section, media_type: [watch],
             fetch=lambda p, **k: [watch],
         )
         monkeypatch.setattr(service, "build_context", lambda **k: fake_ctx)
@@ -1531,7 +1459,7 @@ class TestSyncWatched:
             title="From the complete read", media_type=MediaType.MOVIE, watched_at=datetime.now(UTC), tmdb_id=9
         )
 
-        def boom(_profile, _section, _media, since=None):
+        def boom(_profile, _section, _media):
             raise RuntimeError("PMS refused the filter")
 
         ctx = _watch_ctx(boom, fetch=lambda p, **k: [complete])
@@ -1588,7 +1516,7 @@ class TestSyncWatched:
         plex = MagicMock()
         plex.sections.return_value = [SimpleNamespace(key="1", type="movie"), SimpleNamespace(key="2", type="movie")]
 
-        def read(section_key, media_type, token, since=None):
+        def read(section_key, media_type, token):
             if str(section_key) == "2":
                 raise RuntimeError("PMS refused this library")
             return SimpleNamespace(
@@ -1598,14 +1526,15 @@ class TestSyncWatched:
                     )
                 ],
                 covers_window=True,
+                dropped_keys=frozenset(),
             )
 
         plex.watched_titles.side_effect = read
         source = ShareTokenWatchSource(plex, MagicMock(), owner_token="OWNER")
-        monkeypatch.setattr(source, "_token_for", lambda user: "TOK")
+        monkeypatch.setattr(source, "server_token_for", lambda user: "TOK")
 
         profile = sarah()
-        profile.history = source.fetch(profile, min_completion=0.7)
+        profile.history = source.fetch(profile)
 
         assert profile.history, "precondition: the fail-soft read comes back NON-empty, so it looks fine"
         assert profile.history_complete is False, "a raw fetch must never assert completeness"
@@ -1635,7 +1564,7 @@ class TestSyncWatched:
         profile = sarah()
         seen: list[tuple] = []
 
-        def fetch_section(_p, section, media, since=None):
+        def fetch_section(_p, section, media):
             item = WatchedItem(
                 title="X",
                 media_type=media,
@@ -1655,15 +1584,16 @@ class TestSyncWatched:
                 fetch_section=fetch_section,
                 episode_dates=lambda p, section, keys: seen.append((p.slug, section.key, set(keys))) or {},
                 fetch=lambda p, **k: [],
+                log_unmatched_summary=lambda: None,
             ),
-            config=SimpleNamespace(min_completion=0.7),
+            config=SimpleNamespace(),
         )
 
         # First pass seeds the counts; the second is where a rise can be detected.
-        service.refresh_watched(ctx, profile, force_full=True)
+        service.refresh_watched(ctx, profile)
         seen.clear()
 
-        def risen(_p, section, media, since=None):
+        def risen(_p, section, media):
             item = WatchedItem(
                 title="X",
                 media_type=media,
@@ -1676,7 +1606,7 @@ class TestSyncWatched:
             return WatchedRead(items=[item], covers_window=True)
 
         ctx.history_source.fetch_section = risen
-        service.refresh_watched(ctx, profile, force_full=True)
+        service.refresh_watched(ctx, profile)
 
         assert seen == [("sarah", "7", {1})], (
             f"the repair was not wired per-section for shows only (movies must not be asked): {seen}"
@@ -1700,7 +1630,7 @@ class TestSyncWatched:
         shared_title = WatchedItem(title="Dune", media_type=MediaType.MOVIE, watched_at=datetime.now(UTC), tmdb_id=42)
         fallback_calls: list[object] = []
 
-        def read_section(_profile, section, _media, since=None):
+        def read_section(_profile, section, _media):
             if str(section.key) == "12":
                 raise SectionNotShared("section 12 is not shared with this user")
             return [shared_title]
@@ -1716,8 +1646,10 @@ class TestSyncWatched:
                     SimpleNamespace(key="12", type="show"),
                 ]
             ),
-            history_source=SimpleNamespace(fetch=complete_read, fetch_section=read_section),
-            config=SimpleNamespace(min_completion=0.7),
+            history_source=SimpleNamespace(
+                fetch=complete_read, fetch_section=read_section, log_unmatched_summary=lambda: None
+            ),
+            config=SimpleNamespace(),
         )
 
         history = service.refresh_watched(ctx, profile)
@@ -1740,7 +1672,7 @@ class TestSyncWatched:
 
         profile = sarah()
 
-        def read_section(_profile, section, _media, since=None):
+        def read_section(_profile, section, _media):
             title = "Dune" if str(section.key) == "1" else "Heat"
             return [
                 WatchedItem(
@@ -1759,43 +1691,12 @@ class TestSyncWatched:
         # Library 2 deleted from the server: it is simply absent from sections() now. Swept on the
         # weekly pass only — the sweep believes one cached `/library/sections` answer, so it runs at
         # the cadence of the full read rather than every sync.
-        history = service.refresh_watched(
-            self._two_library_ctx(["1"], read_section), profile, force_full=True, sweep_dead=True
-        )
+        history = service.refresh_watched(self._two_library_ctx(["1"], read_section), profile, sweep_dead=True)
 
         assert [item.title for item in history] == ["Dune"]
         with sessions() as session:
             assert [row.title for row in session.query(WatchedTitle).all()] == ["Dune"]
             assert [state.section_key for state in session.query(WatchSyncState).all()] == ["1"]
-
-    def test_the_sweep_flag_alone_does_not_sweep_without_a_full_read(self, service, sessions, sarah):
-        """The sweep is gated on BOTH flags. `sweep_dead` without `force_full` is an incremental sync,
-        and it must leave a missing library's rows and cursor alone."""
-        from datetime import UTC, datetime
-
-        from shortlist.engine.models import MediaType, WatchedItem
-        from shortlist.server.db.models import WatchedTitle, WatchSyncState
-
-        profile = sarah()
-
-        def read_section(_profile, section, _media, since=None):
-            return [
-                WatchedItem(
-                    title=f"T{section.key}",
-                    media_type=MediaType.MOVIE,
-                    watched_at=datetime.now(UTC),
-                    tmdb_id=int(section.key),
-                    rating_key=int(section.key),
-                )
-            ]
-
-        service.refresh_watched(self._two_library_ctx(["1", "2"], read_section), profile)
-
-        service.refresh_watched(self._two_library_ctx(["1"], read_section), profile, force_full=False, sweep_dead=True)
-
-        with sessions() as session:
-            assert {row.title for row in session.query(WatchedTitle).all()} == {"T1", "T2"}
-            assert {state.section_key for state in session.query(WatchSyncState).all()} == {"1", "2"}
 
     def test_an_ordinary_sync_does_not_sweep_libraries(self, service, sessions, sarah, monkeypatch):
         """One short `/library/sections` response would otherwise be applied to every user in the
@@ -1808,7 +1709,7 @@ class TestSyncWatched:
 
         profile = sarah()
 
-        def read_section(_profile, section, _media, since=None):
+        def read_section(_profile, section, _media):
             return [
                 WatchedItem(
                     title=f"T{section.key}",
@@ -1821,10 +1722,9 @@ class TestSyncWatched:
 
         service.refresh_watched(self._two_library_ctx(["1", "2"], read_section), profile)
 
-        # A blip: sections() briefly answers with one library on an ordinary sync. `force_full` is
-        # what every sync now passes (issue #108), so the sweep can no longer ride along on it — it
-        # is gated on `sweep_dead`, which only the weekly pass sets.
-        service.refresh_watched(self._two_library_ctx(["1"], read_section), profile, force_full=True)
+        # A blip: sections() briefly answers with one library on an ordinary sync. Every read
+        # is complete (issue #108), so the sweep is gated on `sweep_dead`, which only the weekly pass sets.
+        service.refresh_watched(self._two_library_ctx(["1"], read_section), profile)
 
         with sessions() as session:
             assert {row.title for row in session.query(WatchedTitle).all()} == {"T1", "T2"}
@@ -1843,7 +1743,7 @@ class TestSyncWatched:
         profile = sarah()
         shared: dict[str, bool] = {"2": True}
 
-        def read_section(_profile, section, _media, since=None):
+        def read_section(_profile, section, _media):
             key = str(section.key)
             if not shared.get(key, True):
                 raise SectionNotShared(f"section {key} is not shared with this user")
@@ -1861,9 +1761,7 @@ class TestSyncWatched:
         shared["2"] = False  # access revoked, but the library is still on the server
 
         # The weekly pass: both flags, or the sweep never runs and this passes for the wrong reason.
-        service.refresh_watched(
-            self._two_library_ctx(["1", "2"], read_section), profile, force_full=True, sweep_dead=True
-        )
+        service.refresh_watched(self._two_library_ctx(["1", "2"], read_section), profile, sweep_dead=True)
 
         with sessions() as session:
             assert {row.title for row in session.query(WatchedTitle).all()} == {"T1", "T2"}
@@ -1883,7 +1781,9 @@ class TestSyncWatched:
         finally:
             other.close()
 
-    def test_no_write_lock_is_held_across_the_next_librarys_read(self, service, sessions, sarah, tmp_path):
+    def test_one_librarys_writes_are_committed_before_the_next_librarys(
+        self, service, sessions, sarah, tmp_path, monkeypatch
+    ):
         """One library's writes are COMMITTED before the next library's PMS read begins.
 
         One transaction spanned every library, so SQLite's write lock was held through the next
@@ -1894,16 +1794,13 @@ class TestSyncWatched:
         from datetime import UTC, datetime
 
         from shortlist.engine.models import MediaType, WatchedItem
+        from shortlist.server.services.watch_cache import WatchCache
 
         profile = sarah()
         blocked: list[str] = []
 
-        def read_section(_profile, section, _media, since=None):
+        def read_section(_profile, section, _media):
             key = str(section.key)
-            if key == "2":
-                error = self._another_writer_is_blocked(tmp_path / "shortlist.db")
-                if error:
-                    blocked.append(error)
             return [
                 WatchedItem(
                     title=f"T{key}",
@@ -1914,55 +1811,20 @@ class TestSyncWatched:
                 )
             ]
 
-        # Not force_full: that reads every library before any write. With no cursor yet each is still read
-        # complete, but inside the write loop, where production's episode_dates and shrink re-reads happen.
+        # The reads are all taken before any write, so the lock is checked where library 2's write begins:
+        # the point its episode-date and confirming reads run from.
+        real_sync_section = WatchCache.sync_section
+
+        def sync_section(cache, *args, **kwargs):
+            if args[3] == "2" and (error := self._another_writer_is_blocked(tmp_path / "shortlist.db")):
+                blocked.append(error)
+            return real_sync_section(cache, *args, **kwargs)
+
+        monkeypatch.setattr(WatchCache, "sync_section", sync_section)
         history = service.refresh_watched(self._two_library_ctx(["1", "2"], read_section), profile)
 
         assert blocked == [], f"library 1's writes still held the write lock during library 2's read: {blocked}"
         assert {item.title for item in history} == {"T1", "T2"}
-
-    def test_a_failed_librarys_self_heal_mark_is_committed_before_the_next_read(
-        self, service, sessions, sarah, tmp_path
-    ):
-        """The except branch writes too — `force_full_next_time` clears the cursor — so it must not be
-        left holding the lock across the next library's read either."""
-        from datetime import UTC, datetime
-
-        from shortlist.engine.models import MediaType, WatchedItem
-        from shortlist.server.db.models import WatchSyncState
-
-        profile = sarah()
-        failing: set[str] = set()
-        blocked: list[str] = []
-
-        def read_section(_profile, section, _media, since=None):
-            key = str(section.key)
-            if key in failing:
-                raise RuntimeError("PMS refused the read")
-            if key == "2" and failing:
-                error = self._another_writer_is_blocked(tmp_path / "shortlist.db")
-                if error:
-                    blocked.append(error)
-            return [
-                WatchedItem(
-                    title=f"T{key}",
-                    media_type=MediaType.MOVIE,
-                    watched_at=datetime.now(UTC),
-                    tmdb_id=int(key),
-                    rating_key=int(key),
-                )
-            ]
-
-        ctx = self._two_library_ctx(["1", "2"], read_section)
-        service.refresh_watched(ctx, profile, force_full=True)  # a cursor for library 1 to clear
-        failing.add("1")
-
-        service.refresh_watched(ctx, profile)  # not force_full, so library 2 is read inside the write loop
-
-        assert blocked == [], f"library 1's self-heal write held the write lock during library 2's read: {blocked}"
-        with sessions() as session:
-            state = session.query(WatchSyncState).filter_by(section_key="1").one()
-            assert state.cursor_viewed_at is None, "the failed library was not marked for a complete re-read"
 
     def test_the_prefill_skips_people_this_run_will_not_build_for(self, service, sessions):
         """Every row carries its own cron, so a SCHEDULED run is always scoped to a subset of rows.
@@ -1983,7 +1845,7 @@ class TestSyncWatched:
             )
             session.commit()
         read: list[str] = []
-        ctx = _watch_ctx(lambda profile, _section, _media, since=None: read.append(profile.slug) or [])
+        ctx = _watch_ctx(lambda profile, _section, _media: read.append(profile.slug) or [])
         # One row, whose audience is only `included`'s account, and it IS in this run's scope.
         ctx.config = EngineConfig(
             rows=[RowSpec(slug="picked", name_template="Picked", size=10, audience={1})],
@@ -2014,8 +1876,8 @@ class TestSyncWatched:
             UserProfile(username=f"u{i}", plex_account_id=i, user_type=UserType.SHARED, slug=f"u{i}") for i in range(3)
         ]
         fake_ctx = SimpleNamespace(
-            history_source=SimpleNamespace(fetch=lambda p, **k: []),
-            config=SimpleNamespace(min_completion=0.7),
+            history_source=SimpleNamespace(fetch=lambda p, **k: [], log_unmatched_summary=lambda: None),
+            config=SimpleNamespace(),
         )
         monkeypatch.setattr(service, "build_context", lambda **k: fake_ctx)
         monkeypatch.setattr(service, "enabled_profiles", lambda session, user_ids=None: profiles)

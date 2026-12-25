@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import cached_property
@@ -25,6 +25,7 @@ from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.delivery import FREED_NAME_HELPER_KEY
 from shortlist.engine.models import SHARED_SLUG_PREFIX, RunReport
 from shortlist.engine.requests import QUEUE_REASON_PREFIXES
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import (
     Collection,
     CollectionAudience,
@@ -51,7 +52,6 @@ from shortlist.server.services.delivery_snapshots import (
     record_delivery_boundaries,
     record_snapshots,
 )
-from shortlist.server.services.delivery_snapshots import utc as _as_utc
 from shortlist.server.services.plex_reachability import log_failure
 from shortlist.server.services.watch_events import (
     RowMembership,
@@ -392,7 +392,7 @@ def _apply_outcomes(session: Session, user: User, desired: dict[tuple[int, str],
             before = (pick.watched_at, pick.finished_at, pick.max_percent)
             eligible = (
                 out.watched_at is not None
-                and _as_utc(pick.created_at) <= out.watched_at
+                and as_utc(pick.created_at) <= out.watched_at
                 and (not out.slugs or pick.collection_slug in out.slugs)
             )
             if eligible and pick.watched_at is None:
@@ -401,7 +401,7 @@ def _apply_outcomes(session: Session, user: User, desired: dict[tuple[int, str],
             # one — a series finished months after the row dropped it still finished.
             if out.finished_at is not None and pick.finished_at is None and (eligible or pick.watched_at is not None):
                 # Never before this row's own credit.
-                pick.finished_at = max(out.finished_at, _as_utc(pick.watched_at or out.finished_at))
+                pick.finished_at = max(out.finished_at, as_utc(pick.watched_at or out.finished_at))
             # Progress is monotonic and applies to any row of the title, credited or not: retention
             # deletes old sessions, so the maximum a session can report SHRINKS over time, and a fresh
             # short session must never overwrite a real earlier one.
@@ -512,7 +512,7 @@ def _apply_shared(
             row.watched_at = out.watched_at
         # Only onto a credited watch, and never before its own credit.
         if out.finished_at is not None and row.finished_at is None and row.watched_at is not None:
-            row.finished_at = max(out.finished_at, _as_utc(row.watched_at))
+            row.finished_at = max(out.finished_at, as_utc(row.watched_at))
         # Monotonic, same as `picks.max_percent`: retention deletes old sessions, so the maximum a
         # session can report shrinks over time and a fresh short one must not overwrite a real
         # earlier one.
@@ -808,7 +808,7 @@ def reconcile_watched(
                 if item.tmdb_id is None:
                     continue
                 key = (item.tmdb_id, str(item.media_type))
-                when = _as_utc(item.watched_at)
+                when = as_utc(item.watched_at)
                 if key not in latest_watch or when > latest_watch[key]:
                     latest_watch[key] = when
                 if item.is_finished:
@@ -966,6 +966,7 @@ def persist_report(
         persist_group_verifications(session, report, dry_run=report.dry_run)
         audit_demotions(session, report, dry_run=report.dry_run, run_id=run_id)
         audit_orphan_deletes(session, report, dry_run=report.dry_run, run_id=run_id)
+        audit_converge_failures(session, report, dry_run=report.dry_run, run_id=run_id)
         _emit_hub_ordering_events(session, run_id, report)
         # Filed first: the audit event and the run stats both say how many titles truly wait.
         requests_waiting = persist_request_queue(session, run_id, report)
@@ -1461,6 +1462,16 @@ def audit_demotions(
     _add_event(session, "run.demote", "info", run_id, dry_run=dry_run, demoted=report.converge_demotions, **origin)
 
 
+def audit_converge_failures(
+    session: Session, report: RunReport, *, dry_run: bool, run_id: int | None = None, job: str | None = None
+) -> None:
+    """Record that converge could not finish, so a row it should have taken down may still be showing."""
+    if report.converge_failures:
+        origin = {"job": job} if job is not None else {}
+        failed = report.converge_failures
+        _add_event(session, "run.converge_incomplete", "warning", run_id, dry_run=dry_run, failed=failed, **origin)
+
+
 def audit_orphan_deletes(
     session: Session, report: RunReport, *, dry_run: bool, run_id: int | None = None, job: str | None = None
 ) -> None:
@@ -1513,6 +1524,8 @@ def audit_filter_writes(
     """
     origin = {"job": job} if job is not None else {}
     for account_id, write in report.filter_writes.items():
+        # A write plex.tv never answered may or may not be stored: say so, as the uninstall audit does.
+        unconfirmed = {"verified": False} if write.get("unconfirmed") else {}
         _add_event(
             session,
             "run.privacy_sync",
@@ -1522,6 +1535,7 @@ def audit_filter_writes(
             plex_account_id=account_id,
             username=write["username"],
             fields={field: {"before": before, "after": after} for field, (before, after) in write["fields"].items()},
+            **unconfirmed,
             **origin,
         )
 
@@ -1594,7 +1608,8 @@ def persist_group_verifications(session: Session, report: RunReport, *, dry_run:
 
     A dry run verifies nothing real, so it stores nothing. The engine lists a record to clear when an account's
     sharing is left alone, a trim leaks or is not flushed, or a write is unconfirmed; a code change clears it in
-    `group_codes.claim_group_code`.
+    `group_codes.claim_group_code`. A trim also deletes the record itself before it writes, and lists it here as
+    verified again only after a clean check. Cleared records are applied first.
     """
     if dry_run:
         return
@@ -1647,17 +1662,29 @@ def _emit_hub_ordering_events(session: Session, run_id: int, report) -> None:
         )
 
 
+def _requests_warnings(requests) -> list[str]:
+    """What the run page says beside "Requested": settings gaps, and why the whole pass failed if it did."""
+    if requests is None:
+        return []
+    failed = [f"The request pass failed: {requests.error}"] if requests.error else []
+    return [*requests.warnings, *failed]
+
+
 def _emit_request_events(session: Session, run_id: int, report, waiting: int = 0) -> None:
+    # Ran out of quota ordering a row or gating requests, so ratings fell back to TMDB. Drives the quota alert.
+    if report.mdblist_rate_limited:
+        _add_event(session, "requests.rate_limited", "warning", run_id, dry_run=report.dry_run)
+    # Not under a `run.` scope: the bell counts errors outside it, and no other alert covers a failed pass.
+    if report.requests is not None and report.requests.error:
+        _add_event(session, "requests.failed", "error", run_id, dry_run=report.dry_run, detail=report.requests.error)
     # Sonarr/Radarr requests. Adding a title to a download app is a real outward-facing
     # write (it consumes disk and bandwidth), so every request — and every skip — is audited
     # with the app's own outcome message, dry-run included (plex-safety rule 10 spirit).
-    # A separate, always-checked signal (independent of whether any title was sent): MDBList ran
-    # out of quota mid-run, so ratings fell back to TMDB. Drives the owner's quota notification.
     if report.requests is not None and report.requests.warnings:
         for msg in report.requests.warnings:
             _add_event(session, "requests.incomplete_config", "warning", run_id, dry_run=report.dry_run, detail=msg)
-    if report.requests is not None and report.requests.ratings_rate_limited:
-        _add_event(session, "requests.rate_limited", "warning", run_id, dry_run=report.dry_run)
+    if report.requests is not None and report.requests.ratings_unavailable:
+        _add_event(session, "requests.ratings_unavailable", "warning", run_id, dry_run=report.dry_run)
     # A run that asked for nothing still emits an event: otherwise "Shortlist has sent Radarr nothing
     # for five days" leaves no trace in the app beyond one INFO line in the
     # container log. Record the shape of the zero: how many titles cleared the base floors, how many
@@ -1691,6 +1718,7 @@ def _emit_request_events(session: Session, run_id: int, report, waiting: int = 0
             users=population,
             demand_floor=report.requests.demand_floor,
             demand_unreachable=unreachable,
+            ratings_unavailable=report.requests.ratings_unavailable,
         )
     # Written when the pass queued OR sent anything. `outcomes` holds only what was asked of an Arr, so
     # gating on it alone left a night that queued 51 titles for approval with no audit record at all.
@@ -1740,15 +1768,15 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
     """
     if report.requests is None or report.dry_run:
         return 0
-    waiting: set[tuple[int, str]] = set()
-    existing = {(r.tmdb_id, r.media_type): r for r in session.query(RequestCandidate).all()}
+    waiting: set[tuple[str, int]] = set()
+    existing = {(r.media_type, r.tmdb_id): r for r in session.query(RequestCandidate).all()}
     # Drop pending candidates the library now holds; leave sent/rejected alone (owner-actioned).
-    present = {(tid, mt.value) for tid, mt in report.library_present}
-    present |= report.requests.arr_present  # best-effort; empty when a check was skipped/failed
+    # `arr_present` is best-effort: empty when a check was skipped or failed.
+    present = report.library_present | report.requests.arr_present
     # A title this run SENT is never pruned, however the presence checks read it: the send is the
     # newer fact, and filing it as `sent` is the whole reason a downloading title isn't re-requested
     # tomorrow night. Without this the sent pass below re-inserts the key the prune just deleted.
-    sent_keys = {(m.tmdb_id, m.media_type.value) for m in report.requests.sent}
+    sent_keys = {m.key for m in report.requests.sent}
     for key in [k for k, r in existing.items() if r.status == "pending" and k in present and k not in sent_keys]:
         session.delete(existing.pop(key))
     # The deletes go out BEFORE any insert below. SQLAlchemy orders a flush by mapper, not by the
@@ -1757,7 +1785,7 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
     # inbox row (issue #104). Nothing below re-files a pruned key any more; this keeps it that way.
     session.flush()
     for m in report.requests.queued:
-        key = (m.tmdb_id, m.media_type.value)
+        key = m.key
         if key in present:
             # The library or an Arr already has it — the prune above is the right answer, and
             # re-queueing would put the row straight back for the next run to delete again.
@@ -1780,9 +1808,9 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
     # single night, and the queue starved on the same few titles forever.
     # The Arr's answer per auto-sent title, so the sent log records the outcome ("requested",
     # "already in Radarr", …), not just that it went.
-    auto_outcomes = {(o.tmdb_id, o.media_type.value): o for o in report.requests.outcomes}
+    auto_outcomes = {o.key: o for o in report.requests.outcomes}
     for m in report.requests.sent:
-        key = (m.tmdb_id, m.media_type.value)
+        key = m.key
         row = existing.get(key)
         outcome = auto_outcomes.get(key)
         if row is None:
@@ -1850,11 +1878,11 @@ def _finalize_run(
         "rows_swept": sum(
             len(titles) for key, titles in report.swept_rows.items() if not key.startswith(FREED_NAME_HELPER_KEY)
         ),
-        "shares_updated": len(report.filter_writes),
+        "shares_updated": sum(1 for write in report.filter_writes.values() if not write.get("unconfirmed")),
         "titles_added": titles_added,
         "titles_removed": titles_removed,
         "titles_requested": report.requests.requested if report.requests else 0,
-        "requests_warnings": report.requests.warnings if report.requests else [],
+        "requests_warnings": _requests_warnings(report.requests),
         # How many are WAITING for the owner. Without it "0 requested" reads as a failure even when
         # the run worked perfectly and simply put five titles in the inbox for approval.
         "requests_queued": len(report.requests.queued) if report.requests else 0,
@@ -1886,16 +1914,25 @@ def _finalize_run(
         "requests_pool": report.requests.pool_size if report.requests else 0,
         "requests_examined": report.requests.examined if report.requests else 0,
         "requests_lookups": report.requests.lookups_spent if report.requests else 0,
+        "requests_ratings_unavailable": bool(report.requests and report.requests.ratings_unavailable),
         "llm_tokens": sum(u.llm_tokens for u in report.users),
         # The output share of that total, which the provider bills at a higher rate. Absent on runs
         # recorded before it was measured — the UI then shows the total alone.
         "llm_output_tokens": sum(u.llm_output_tokens for u in report.users),
         "llm_tokens_by_step": tokens_by_step,
         "exa_searches": sum(u.exa_searches for u in report.users),
-        # Cache hits served from the shared 14-day web-search cache. Reported so the UI can read
+        # Cache hits served from the shared web-search cache (`WEB_SEARCH_CACHE_TTL_S`). Reported so the UI can read
         # "1 searched · N from cache" — without it a fully-cached run shows a bare exa_searches:1
         # and looks like the source did nothing (it didn't: the cache did the work).
         "exa_cache_hits": sum(u.exa_cache_hits for u in report.users),
+        # Which sources failed, and for how many people. Written only by a run that gathered for somebody, empty
+        # included: the bell reads the newest run carrying the key, so a clean run clears it and a run that never
+        # searched does not.
+        **(
+            {"failed_sources": dict(Counter(source for u in report.users for source in u.failed_sources))}
+            if any(u.pool_costs or u.failed_sources for u in report.users)
+            else {}
+        ),
         "error": _masked(error or report.error),
         # Every account whose share filter Plex refused this run. These are the reason nothing
         # was promoted, so the UI can say so instead of leaving "Failed" unexplained (issue #1).

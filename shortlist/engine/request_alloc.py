@@ -5,14 +5,13 @@ is never divided *away* — rows compete for it. They split it evenly; a row tha
 (because its own ``max_per_row`` binds, or because it simply has fewer qualifying titles) hands the
 surplus back to the rows that can use it, repeatedly, until the ceiling is met or nothing is left.
 
-Before this, one flat demand-ranked list decided everything, so whichever row happened to hold the
-highest-demand titles took every slot — every night, since the ranking barely moves. A row could be
-starved indefinitely with nothing anywhere saying so.
+The split is per row because one flat demand-ranked list would give every slot to whichever row holds the
+highest-demand titles, every night, and starve the others with nothing saying so.
 """
 
 from __future__ import annotations
 
-from shortlist.engine.models import MediaType, MissingTitle
+from shortlist.engine.models import MissingTitle, TitleKey
 
 # One row's qualifying titles, already ranked best-first by its own gate.
 RowTitles = tuple[str, list[MissingTitle]]
@@ -42,9 +41,9 @@ def allocate(
     if not per_row or budget == 0:
         return []
 
-    # Keyed on (id, media_type), never the bare id: movie 550 and show 550 are different titles, the
+    # Keyed on media type and id, never the bare id: movie 550 and show 550 are different titles, the
     # same rule `filter_candidates` and the demand map follow.
-    claimed: set[tuple[int, MediaType]] = set()
+    claimed: set[TitleKey] = set()
     # Which row OWNS each contested title, decided up front by run order rather than by whichever
     # row's per-round allowance happens to reach it first. Those are not the same thing: with
     # `main=[100, 9]` and `kids=[9]` at cap 2, main's single slot went to 100 and `kids` took 9 —
@@ -54,10 +53,10 @@ def allocate(
     # ...and the fall-through matters: a row that cannot take anything (its own cap is 0, or it is
     # full) must not hold a title hostage, or a slot goes idle while a later row had it available.
     # "The first row in your row order whose settings it passes" — a row at its cap does not pass.
-    offered_by: dict[tuple[int, MediaType], list[str]] = {}
+    offered_by: dict[TitleKey, list[str]] = {}
     for slug, titles in per_row:
         for title in titles:
-            offered_by.setdefault(_key(title), []).append(slug)
+            offered_by.setdefault(title.key, []).append(slug)
     claims: list[tuple[str, MissingTitle]] = []
     taken: dict[str, int] = {slug: 0 for slug, _ in per_row}
     # Each row's own remaining queue, consumed as titles are claimed or found already claimed.
@@ -88,14 +87,14 @@ def _can_take(
     queues: dict[str, list[MissingTitle]],
     taken: dict[str, int],
     row_caps: dict[str, int],
-    claimed: set[tuple[int, MediaType]],
-    offered_by: dict[tuple[int, MediaType], list[str]],
+    claimed: set[TitleKey],
+    offered_by: dict[TitleKey, list[str]],
 ) -> bool:
     """Whether this row has both an unclaimed title left and room under its own cap."""
     cap = row_caps.get(slug)
     if cap is not None and taken[slug] >= cap:
         return False
-    return any(_key(t) not in claimed and _owner(_key(t), offered_by, taken, row_caps) == slug for t in queues[slug])
+    return any(t.key not in claimed and _owner(t.key, offered_by, taken, row_caps) == slug for t in queues[slug])
 
 
 def _drain(
@@ -104,8 +103,8 @@ def _drain(
     queues: dict[str, list[MissingTitle]],
     taken: dict[str, int],
     row_caps: dict[str, int],
-    claimed: set[tuple[int, MediaType]],
-    offered_by: dict[tuple[int, MediaType], list[str]],
+    claimed: set[TitleKey],
+    offered_by: dict[TitleKey, list[str]],
     claims: list[tuple[str, MissingTitle]],
     budget: int,
 ) -> None:
@@ -123,7 +122,7 @@ def _drain(
         if row_cap is not None and taken[slug] >= row_cap:
             return
         title = queue[index]
-        key = _key(title)
+        key = title.key
         if key in claimed:
             queue.pop(index)  # gone for good — someone claimed it
             continue
@@ -137,13 +136,9 @@ def _drain(
         allowance -= 1
 
 
-def _key(title: MissingTitle) -> tuple[int, MediaType]:
-    return (title.tmdb_id, title.media_type)
-
-
 def _owner(
-    key: tuple[int, MediaType],
-    offered_by: dict[tuple[int, MediaType], list[str]],
+    key: TitleKey,
+    offered_by: dict[TitleKey, list[str]],
     taken: dict[str, int],
     row_caps: dict[str, int],
 ) -> str:

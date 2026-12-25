@@ -52,6 +52,13 @@ class TestTheLedgerReaders:
 
         assert found == {"1": frozenset({2, 3})}
 
+    def test_other_rows_keys_include_what_this_run_has_already_written(self):
+        ctx = SimpleNamespace(delivered_keys=_ledger(gems=1, other=2))
+
+        found = rows._other_rows_keys(ctx, make_profile(slug="sarah"), _spec(), claimed_this_run={("1", 8), ("2", 9)})
+
+        assert found == {"1": frozenset({2, 8}), "2": frozenset({9})}
+
     def test_ledger_keys_are_this_row_for_this_person(self):
         ctx = SimpleNamespace(delivered_keys=_ledger(gems=1, other=2))
 
@@ -110,7 +117,7 @@ class TestDeliveringASharedRow:
         watcher_b.history = [item]
         ctx = SimpleNamespace(
             config=EngineConfig(), history_source=None, season_titles={}, run_day=1, progress=None,
-            delivery_sections=[movies], section_index={1: {550: 1550}}, delivered_details={},
+            delivery_sections=[movies], section_index={"1": {550: 1550}}, delivered_details={},
             plex=object(), poster_artist=None, write_lock=threading.Lock(), cancelled=lambda: False,
         )  # fmt: skip
         spec = _spec(sorted_by="plex", pick_order="newest", min_watchers=2)
@@ -119,7 +126,6 @@ class TestDeliveringASharedRow:
             ctx,
             spec,
             [watcher_a, watcher_b],
-            {},
             {},
             {},
             UserRunReport(username="x", slug="shared_gems"),

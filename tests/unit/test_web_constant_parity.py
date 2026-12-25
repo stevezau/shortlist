@@ -20,15 +20,18 @@ import pytest
 from shortlist.engine.candidates import KNOWN_SOURCES as CANDIDATE_SOURCES
 from shortlist.engine.clients.mdblist import KNOWN_SOURCES as RATING_SOURCES
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
+from shortlist.engine.curator import supports_native_web_search
 from shortlist.engine.models import (
     LANGUAGE_MODES,
     MAX_REFRESH_DAYS,
+    MAX_REQUEST_YEAR,
     MAX_ROW_SIZE,
     MIN_ROW_SIZE,
     OTHER_LANGUAGE_BAR_GAP,
     SONARR_MONITOR_MODES,
 )
 from shortlist.engine.ranking import OLDER_BOOST_MAX, OLDER_BOOST_YEARS, RECENCY_HALF_LIFE_YEARS
+from shortlist.logging_config import LOG_LEVELS
 from shortlist.server.settings_store import DEFAULTS
 
 WEB_SRC = Path(__file__).resolve().parents[2] / "web" / "src"
@@ -112,6 +115,8 @@ def _strings(file: str, name: str, key: str | None = None) -> list[str]:
             'settings_store.DEFAULTS["recommendations.max_seeds"]',
         ),
         ("lib/request-language.ts", "OTHER_LANGUAGE_BAR_GAP", OTHER_LANGUAGE_BAR_GAP, "engine.models"),
+        ("components/requests-settings.tsx", "MAX_YEAR", MAX_REQUEST_YEAR, "engine.models.MAX_REQUEST_YEAR"),
+        ("components/rows/row-request-settings.tsx", "MAX_YEAR", MAX_REQUEST_YEAR, "engine.models.MAX_REQUEST_YEAR"),
     ],
 )
 def test_the_spa_mirrors_the_engine(file: str, ts_name: str, python_value: float, owner: str) -> None:
@@ -128,6 +133,7 @@ def test_the_spa_mirrors_the_engine(file: str, ts_name: str, python_value: float
         ("lib/rating-sources.ts", "RATING_SOURCES", None, RATING_SOURCES),
         ("lib/sources.ts", "SOURCES", "id", CANDIDATE_SOURCES),
         ("components/settings/connections-section.tsx", "EXA_SEARCH_TYPES", "value", EXA_SEARCH_TYPES),
+        ("components/settings/advanced-section.tsx", "LEVELS", None, LOG_LEVELS),
     ],
 )
 def test_the_spa_offers_exactly_the_engines_options(
@@ -135,3 +141,10 @@ def test_the_spa_offers_exactly_the_engines_options(
 ) -> None:
     """A value only the SPA has is one the server refuses or ignores; one only the server has cannot be chosen."""
     assert sorted(_strings(file, ts_name, key)) == sorted(python_values)
+
+
+def test_the_web_app_lists_the_providers_the_engine_can_search_with() -> None:
+    providers = ("anthropic", "openai", "openai_compatible", "google", "none")
+    native = {provider for provider in providers if supports_native_web_search(provider)}
+
+    assert set(_strings("lib/sources.ts", "NATIVE_WEB_SEARCH_PROVIDERS")) == native

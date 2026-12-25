@@ -80,3 +80,20 @@ def test_preview_writes_nothing(client: TestClient):
 def test_preview_needs_the_owner(client: TestClient):
     client.cookies.delete(SESSION_COOKIE)
     assert client.post(URL, json={}).status_code == 401
+
+
+@pytest.mark.parametrize(
+    ("body", "saved", "says"),
+    [
+        ({}, -0.5, "released before"),
+        ({"recency": 0.0}, -0.5, "whatever year it was released"),
+        ({}, 0.5, "Strongly prefer titles released in"),
+    ],
+)
+def test_preview_asks_for_the_release_years_the_rows_setting_leans_to(client: TestClient, body, saved, says):
+    assert client.put("/api/settings", json={"values": {"recommendations.recency": saved}}).status_code == 200
+
+    preview = client.post(URL, json=body).json()
+
+    assert says in preview["system"]
+    assert says in preview["builtin_guidance"]

@@ -319,6 +319,36 @@ describe("RunRowsTab", () => {
     expect(screen.queryByText(/deleted/i)).not.toBeInTheDocument();
   });
 
+  it("explains a failed shared row in words, with the raw text and a copy button", () => {
+    renderTab(
+      run({
+        users: [user({ rows_considered: { picked: "not_due" } })],
+        shared_rows: [
+          {
+            collection_slug: "popular",
+            row_title: "👥 Popular Movies on Home Server",
+            status: "error",
+            error: "KeyError: 'ratingKey'",
+            reason: null,
+            duration_ms: 0,
+            llm_tokens: 0,
+            llm_tokens_by_step: {},
+            exa_searches: 0,
+            diff: {},
+            picks: [],
+            breakdown: [],
+            has_trace: false,
+          },
+        ],
+      } as unknown as Partial<RunDetail>),
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(within(alert).getByText("Couldn’t build this shared row. See the log for the error.")).toBeInTheDocument();
+    expect(within(alert).getByText("KeyError: 'ratingKey'")).toBeInTheDocument();
+    expect(within(alert).getByRole("button", { name: "Copy for GitHub issue" })).toBeInTheDocument();
+  });
+
   it("explains a shared row that built nothing", () => {
     renderTab(
       run({

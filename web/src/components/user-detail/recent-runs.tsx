@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { QueryBoundary, EmptyState } from "@/components/query-boundary";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatDate, runStatusVariant } from "@/lib/format";
+import { formatDate, runStatusVariant, formatDuration } from "@/lib/format";
 import { useUserRuns, useUserRunsSummary } from "@/lib/queries";
 import type { UserRunSummary } from "@/lib/types";
 
@@ -21,18 +21,12 @@ const OUTCOME: Record<string, { label: string; tone: "ok" | "muted" | "bad" }> =
     pending: { label: "pending", tone: "muted" },
   };
 
-function duration(ms: number | null): string | null {
-  if (!ms) return null;
-  const seconds = Math.round(ms / 1000);
-  if (seconds < 60) return `${seconds}s`;
-  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-}
-
 function RunLine({ run, userSlug }: { run: UserRunSummary; userSlug: string }) {
   const added = run.diff.added?.length ?? 0;
   const removed = run.diff.removed?.length ?? 0;
   const outcome = OUTCOME[run.status] ?? { label: run.status, tone: "muted" };
-  const took = duration(run.duration_ms);
+  // The column defaults to 0 for a run that never timed this person.
+  const took = run.duration_ms ? formatDuration(run.duration_ms) : null;
 
   return (
     <li className="rounded-md border p-3">

@@ -155,6 +155,7 @@ class TestCollectionsSeed:
                 "row.rename",
                 {
                     "slug": "picked",
+                    "build": "per_person",
                     "new_template": "✨ {library_name} Handpicked",
                     "old_template": before,
                     "scope": "collection.rename",

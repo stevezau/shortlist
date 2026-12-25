@@ -22,11 +22,11 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from shortlist.engine.placeholders import names_a_seed
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Event, Job, PickRow, Run, RunSharedRow, User
 from shortlist.server.run_measurements import newest_run_with
 from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE, SCHEDULE_MISSED_SCOPE
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE
-from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.services.watch_stream import STREAM_DOWN_ALERT_MINUTES, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
 from shortlist.server.text import join_names
@@ -140,7 +140,7 @@ def _playback_listener_down(store: SettingsStore) -> dict | None:
     if not down_since:
         return None
     try:
-        started = utc(datetime.fromisoformat(str(down_since)))
+        started = as_utc(datetime.fromisoformat(str(down_since)))
     except ValueError:
         return None
     minutes = (datetime.now(UTC) - started).total_seconds() / 60
@@ -623,6 +623,8 @@ _SCOPES_WITH_THEIR_OWN_ALERT = ("job.failed",)
 def _error_in_words(session: Session, event: Event) -> str | None:
     """One sentence for the kinds of error no other alert describes, or None for any other."""
     message = event.message if isinstance(event.message, dict) else {}
+    if event.scope == "requests.failed":
+        return "The request pass failed, so nothing was sent to your download apps."
     if event.scope == "backup.restore_failed":
         return "Restoring a backup failed, so the previous database is still in use."
     if event.scope == "user.departed.refused":
@@ -714,6 +716,32 @@ def _mdblist_quota(session: Session) -> dict | None:
     }
 
 
+def _mdblist_unavailable(session: Session) -> dict | None:
+    """MDBList stopped answering in a recent run, so titles it had not already rated were not requested. The id
+    encodes the day, like :func:`_mdblist_quota`'s."""
+    since = datetime.now(UTC) - timedelta(days=1)
+    event = (
+        session.query(Event)
+        .filter(Event.scope == "requests.ratings_unavailable", Event.ts >= since)
+        .order_by(Event.ts.desc())
+        .first()
+    )
+    if event is None:
+        return None
+    return {
+        "id": f"mdblist-unavailable-{event.ts.date().isoformat()}",
+        "severity": "warning",
+        "title": "MDBList couldn't be reached",
+        "body": (
+            "A recent run couldn't reach MDBList, so titles it hadn't already rated were not requested. "
+            "None were rated from TMDB instead. The next run tries again."
+        ),
+        "action_url": "/settings#requests",
+        "action_label": "Requests settings",
+        "dismissable": True,
+    }
+
+
 def _is_evidence_of_nothing_requested(event: Event) -> bool:
     """Whether one ``requests.none_qualified`` event says anything about the owner's SETTINGS.
 
@@ -722,7 +750,7 @@ def _is_evidence_of_nothing_requested(event: Event) -> bool:
     for an alert whose whole job is to break a five-day silence.
     """
     data = event.message if isinstance(event.message, dict) else {}
-    return not data.get("dry_run") and not data.get("demand_unreachable")
+    return not any(data.get(key) for key in ("dry_run", "demand_unreachable", "ratings_unavailable"))
 
 
 def _nothing_requested_streak(session: Session) -> list[Event]:
@@ -758,6 +786,8 @@ def _requests_found_nothing(session: Session) -> dict | None:
     and queues nothing shows "0 requested" on a green run, which is also what a run with nothing to
     do shows. It went unnoticed for five days in production. Fires only after TWO runs, so a single
     quiet night — genuinely common — never nags.
+
+    A run that could not reach MDBList is not evidence either: it has its own alert.
 
     Two shapes of that zero are NOT evidence, because both fired this alert on a real server while
     the nightly run was requesting normally (2026-09-03: six events, every one of them from a
@@ -910,7 +940,7 @@ def _star_on_github(session: Session, dismissed: set[str] | None = None) -> dict
         .join(Run, RunSharedRow.run_id == Run.id)
         .filter(Run.dry_run.is_(False))
     ).scalar()
-    delivered = [utc(moment) for moment in (first_pick, first_shared) if moment is not None]
+    delivered = [as_utc(moment) for moment in (first_pick, first_shared) if moment is not None]
     if not delivered or datetime.now(UTC) - min(delivered) < STAR_AFTER:
         return None
     return {
@@ -950,7 +980,9 @@ def _failed_jobs(session: Session) -> dict | None:
             failed = [
                 job
                 for job in failed
-                if not (job.kind == kind and job.finished_at is not None and utc(job.finished_at) < utc(last_success))
+                if not (
+                    job.kind == kind and job.finished_at is not None and as_utc(job.finished_at) < as_utc(last_success)
+                )
             ]
     if not failed:
         return None
@@ -1358,6 +1390,42 @@ def _scheduled_jobs_failed(session: Session) -> dict | None:
     }
 
 
+#: A failed source in the words the Sources settings use.
+_SOURCE_NAMES = {
+    "tmdb_similar": "TMDB similar titles",
+    "tmdb_discover": "TMDB genre discovery",
+    "trakt": "Trakt",
+    "llm_web": "AI web search",
+    "season": "The season's list",
+    "theme": "The AI row's theme",
+}
+
+
+def _sources_failed(session: Session) -> dict | None:
+    """A candidate source that failed in the last run that searched. The rows are built from the others, so
+    nothing else says it: a revoked AI key would go unnoticed for as long as the other sources work."""
+    run = newest_run_with(session, "failed_sources")
+    failed = ((run.stats or {}).get("failed_sources") or {}) if run else {}
+    if not failed:
+        return None
+    lines = "\n".join(
+        f"• {_SOURCE_NAMES.get(source, source)}: {people} {'person' if people == 1 else 'people'}"
+        for source, people in sorted(failed.items(), key=lambda kv: (-kv[1], kv[0]))
+    )
+    return {
+        "id": f"sources-failed-{run.id}",
+        "severity": "warning",
+        "title": "A source failed in the last run",
+        "body": (
+            f"These sources failed, so rows were built without them or left as they were:\n\n{lines}\n\n"
+            "Check the service's key and account in Settings. The run's log says what it answered."
+        ),
+        "action_url": f"/runs/{run.id}",
+        "action_label": "See the run",
+        "dismissable": True,
+    }
+
+
 def build_notifications(session: Session, store: SettingsStore, current_version: str) -> list[dict]:
     """Every currently-firing notification the owner hasn't dismissed, most severe first. Dismissal is
     by id, and each dismissable id encodes its state (the run id, the version), so a NEW failure or a
@@ -1372,8 +1440,10 @@ def build_notifications(session: Session, store: SettingsStore, current_version:
         _scheduled_jobs_missed(session),
         _scheduled_jobs_failed(session),
         _mdblist_quota(session),
+        _mdblist_unavailable(session),
         _requests_found_nothing(session),
         _recent_service_errors(session),
+        _sources_failed(session),
         _rows_with_no_name_for_newcomers(session, store),
         _rows_we_cannot_hide(session),
         _filters_not_enforced(session),

@@ -20,7 +20,8 @@ import httpx
 import requests
 from loguru import logger
 
-from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.http_retry import describe_error, redact
+from shortlist.server.net_guard import is_loopback
 
 LOOPBACK = "loopback"
 DIRECT_INTERNET = "plex.direct (internet)"
@@ -86,7 +87,7 @@ def address_kind(url: str) -> str:
     """
     host = (urlsplit(url).hostname or "").lower()
     ip = _ip(host)
-    if host == "localhost" or (ip is not None and ip.is_loopback):
+    if is_loopback(host):
         return LOOPBACK
     if host.endswith(".plex.direct"):
         embedded = _direct_ip(host)
@@ -248,7 +249,7 @@ def error_text(error: Exception) -> str:
     """
     if isinstance(error, PlexUnreachable):
         return str(error)
-    return redact(f"{type(error).__name__}: {error}")
+    return describe_error(error)
 
 
 def log_failure(what: str, error: Exception, level: str) -> None:

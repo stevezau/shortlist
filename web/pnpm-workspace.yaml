@@ -20,22 +20,12 @@ overrides:
   # three advisories on this line (2.1.4 fixed only the two above); eslint's minimatch 10 already
   # brings the unaffected 5.x line, which this range leaves alone.
   brace-expansion@>=2.0.0 <2.1.7: 2.1.7
-  # GHSA (source-map-js >=1.0.0 <1.2.2): event-loop DoS on a crafted source map. Reached only through
-  # the PostCSS/Vite build toolchain, never the runtime image (the Dockerfile ships web/dist, not
-  # node_modules). 1.2.2 is a same-major patch, so nothing that depends on it changes shape.
-  source-map-js@>=1.0.0 <1.2.2: 1.2.2
   # GHSA-rj75-hqrm-r3gf: quadratic selector parsing. Reached only via tailwindcss 3 (build time).
   postcss-selector-parser@<7.1.6: 7.1.6
-  # GHSA-g3hv-75wg-m249: minimatch globParts amplification (DoS) when optimizationLevel >= 2. Reached
-  # only via eslint and @typescript-eslint (lint time, never the runtime image). No 10.x fix exists, so
-  # this forces the 11 line: 11.0 removed makeRe/regexp/AST/matchOne/debug, none of which eslint
-  # 10, @eslint/config-array or typescript-estree call (they use Minimatch, .match and .set only).
-  # @redocly/openapi-core's minimatch 5 is outside the advisory range and stays as it is.
-  minimatch@>=7.0.0 <11.0.1: 11.0.5
   # GHSA-mrhx-c7xc-m3w5: zod exhausts memory validating oversized constrained collections. Reached
   # only via eslint-plugin-react-hooks (lint time, never the runtime image). 4.6.6 is a same-major
   # patch of the 4.x line the plugin already accepts.
-  zod@<4.6.6: ">=4.6.6"
+  zod@<4.6.6: ^4.6.6
   # GHSA-rfgr-cjwv-66j6: semver burns CPU parsing a crafted range. Reached only via eslint-plugin-react-hooks
   # -> @babel/core (lint time, never the runtime image), which asks for ^6.3.1. 6.3.2 is the fix on that line.
   semver@>=6.0.0 <6.3.2: 6.3.2

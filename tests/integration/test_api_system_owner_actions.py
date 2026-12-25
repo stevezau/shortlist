@@ -46,6 +46,13 @@ class TestOwnerActionsRecordWhoDidThem:
         client.delete("/api/system/api-token", headers={"Authorization": f"Bearer {token}"})
         assert _actor(client, "api_token.revoke")["via"] == "api_token"
 
+    def test_switching_support_mode_on_and_off(self, client: TestClient):
+        client.post("/api/support/enable")
+        client.post("/api/support/disable")
+
+        assert _actor(client, "support.enable")["via"] == "browser"
+        assert _actor(client, "support.disable")["via"] == "browser"
+
     def test_queueing_and_cancelling_a_restore(self, client: TestClient):
         name = client.post("/api/system/backups").json()["name"]
 

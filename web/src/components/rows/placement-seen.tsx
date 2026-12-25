@@ -1,4 +1,5 @@
-import { hasHome, hasLibrary, joinPhrases } from "@/lib/placement";
+import { joinList } from "@/lib/format";
+import { hasHome, hasLibrary } from "@/lib/placement";
 import type { Placement } from "@/lib/types";
 
 /** The surfaces a placement turns on, as a phrase; null when it claims none. */
@@ -7,7 +8,7 @@ function surfacesOn(placement: Placement): string | null {
     hasHome(placement) ? "the Home screen" : "",
     hasLibrary(placement) ? "the Recommended shelf" : "",
   ].filter(Boolean);
-  return surfaces.length > 0 ? joinPhrases(surfaces) : null;
+  return surfaces.length > 0 ? joinList(surfaces) : null;
 }
 
 /**
@@ -42,6 +43,8 @@ export function PlacementSeen({
         <p className="text-sm font-medium text-muted-foreground">What you see (owner)</p>
         <p className="text-sm">
           {yours ? `Your own row on ${yours}.` : "Your row doesn’t claim a shelf."}{" "}
+          {/* Their Recommended flag puts their rows on the shelf the owner looks at too. */}
+          {hasLibrary(placementFriends) && "Everyone else’s rows show on your Recommended shelf too. "}
           Plex shows you every person’s row in the library’s Collections tab, and never on your Home screen.
         </p>
       </div>

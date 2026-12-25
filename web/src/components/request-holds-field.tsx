@@ -14,11 +14,11 @@ import {
   SUGGESTED_SHOW_HOLD_TAGS,
   TMDB_SHOW_GENRES,
   exceptionCount,
-  joinTitles,
   type HoldCompany,
   type HoldDraft,
   type HoldMedia,
 } from "@/lib/request-holds";
+import { joinList } from "@/lib/format";
 import { TMDB_MOVIE_GENRES } from "@/lib/season-draft";
 import { selectedClass, unselectedClass } from "@/lib/selected";
 import type { HoldPreviewInput, SeasonTag } from "@/lib/types";
@@ -426,6 +426,9 @@ function HoldPreviewPanel({
   // One row open at a time: it is a quick look at one title's studios, not a second editor.
   const [open, setOpen] = useState<number | null>(null);
   const chosen = new Set(draft.companies.map((c) => c.id));
+  // A studio goes in whole: a run matches ids, so one stored without its twin would still be held.
+  const fits = (studio: HoldCompany[]) =>
+    draft.companies.length + studio.filter((c) => !chosen.has(c.id)).length <= MAX_HOLD_TAGS;
   // Debounced as a string: a fresh object each render would restart the timer on every render.
   const key = JSON.stringify({
     media_type: media,
@@ -459,7 +462,7 @@ function HoldPreviewPanel({
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <p>{apiErrorMessage(preview.error, "Couldn’t check your inbox just now.")}</p>
         <Button type="button" variant="outline" size="sm" onClick={() => void preview.refetch()}>
-          Retry
+          Try again
         </Button>
       </div>
     );
@@ -539,6 +542,8 @@ function HoldPreviewPanel({
                                 <span className="text-foreground">{studio[0].name}</span>
                                 {studio.every((c) => chosen.has(c.id)) ? (
                                   <span>Already let through</span>
+                                ) : !fits(studio) ? (
+                                  <span>No room: {MAX_HOLD_TAGS} studios is the most</span>
                                 ) : (
                                   <Button
                                     type="button"
@@ -565,7 +570,7 @@ function HoldPreviewPanel({
         )}
         {excepted.length > 0 && (
           <p className="text-xs text-muted-foreground">
-            Sent anyway: {joinTitles(excepted.map((e) => e.title))}.
+            Sent anyway: {joinList(excepted.map((e) => e.title))}.
           </p>
         )}
         {unread > 0 && (

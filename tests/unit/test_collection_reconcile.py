@@ -379,7 +379,7 @@ class TestReconcileRowRemoval:
 
         assert dry_run is False
         assert removed == ["Movie Night"]
-        plex.delete_owned_collection.assert_called_once_with(collection, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(collection)
         label_used = plex.find_owned_collections.call_args.args[1]
         assert label_used == f"{SHARED_LABEL_PREFIX}movienight" == "shortlist__shared_movienight"
 
@@ -502,7 +502,7 @@ class TestReconcileRowRemoval:
                 _state(app_sessions, plex), slug="friday", build="per_person", dry_run=False, removed=[]
             )
 
-        plex.delete_owned_collection.assert_called_once_with(sarahs, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(sarahs)
         with app_sessions() as session:
             left = {d.user_slug for d in session.query(Delivery).filter_by(collection_slug="friday")}
         assert left == {"mike"}, "sarah's copy is gone, so is her entry; mike's walk failed, so his stays"
@@ -544,7 +544,7 @@ class TestReconcileRowRemoval:
 
         assert dry_run is False
         assert removed == ["My Row"]
-        plex.delete_owned_collection.assert_called_once_with(collection, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(collection)
         label_used = plex.find_owned_collections.call_args.args[1]
         assert label_used == f"{LABEL_PREFIX}_sarah" == "shortlist_sarah"
 
@@ -588,7 +588,7 @@ class TestReconcileRowRemoval:
             template="Because you watched {top_seed}",
         )
 
-        plex.delete_owned_collection.assert_called_once_with(collection, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(collection)
 
     def test_the_ledger_is_forgotten_only_after_a_real_removal(self, app_sessions):
         _add_user(app_sessions, slug="sarah", account_id=100)
@@ -609,7 +609,7 @@ class TestReconcileRowRemoval:
             template="My Row",
         )
 
-        plex.delete_owned_collection.assert_called_once_with(collection, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(collection)
         with app_sessions() as session:
             assert session.query(Delivery).filter_by(user_slug="sarah").count() == 0
 
@@ -683,7 +683,7 @@ class TestReconcileRowRemoval:
             in_sections={"2"},
         )
 
-        plex.delete_owned_collection.assert_called_once_with(shows_c, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(shows_c)
 
     def test_only_user_ids_narrows_the_per_person_sweep_to_specific_people(self, app_sessions):
         _add_user(app_sessions, slug="sarah", account_id=100)
@@ -709,7 +709,7 @@ class TestReconcileRowRemoval:
             only_user_ids={mike_id},
         )
 
-        plex.delete_owned_collection.assert_called_once_with(mike_c, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(mike_c)
         assert removed == ["My Row"]
 
 
@@ -724,7 +724,7 @@ class TestReconcilePosterReset:
         reset: list[str] = []
 
         dry_run = rec._reconcile_poster_reset(
-            _state(app_sessions, plex), slug="movienight", build="shared", reset=reset
+            _state(app_sessions, plex), slug="movienight", build="shared", reset=reset, failed=[]
         )
 
         assert dry_run is False
@@ -742,7 +742,7 @@ class TestReconcilePosterReset:
         reset: list[str] = []
 
         dry_run = rec._reconcile_poster_reset(
-            _state(app_sessions, plex), slug="comedy", build="per_person", reset=reset
+            _state(app_sessions, plex), slug="comedy", build="per_person", reset=reset, failed=[]
         )
 
         assert dry_run is False
@@ -758,7 +758,9 @@ class TestReconcilePosterReset:
         plex = _plex(owned={"shortlist_mike": [_collection("Comedy" + row_marker(200))]})
         reset: list[str] = []
 
-        rec._reconcile_poster_reset(_state(app_sessions, plex), slug="comedy", build="per_person", reset=reset)
+        rec._reconcile_poster_reset(
+            _state(app_sessions, plex), slug="comedy", build="per_person", reset=reset, failed=[]
+        )
 
         assert reset == []
         plex.find_owned_collections.assert_not_called()
@@ -777,7 +779,7 @@ class TestReconcilePosterReset:
         reset: list[str] = []
 
         dry_run = rec._reconcile_poster_reset(
-            _state(app_sessions, plex, dry_run=True), slug="comedy", build=build, reset=reset
+            _state(app_sessions, plex, dry_run=True), slug="comedy", build=build, reset=reset, failed=[]
         )
 
         assert dry_run is True
@@ -1385,6 +1387,35 @@ class TestRunReconcileAudit:
         assert "SEKRETVALUE" not in str(event.message)
         assert event.message["removed"] == ["My Row"]
 
+    def test_one_persons_partial_removal_is_audited_and_forgotten(self, app_sessions):
+        _add_user(app_sessions, slug="ann", account_id=100)
+        with app_sessions() as session:
+            session.add(Collection(slug="comedy", name="Comedy", name_template="My Row"))
+            for key in ("1", "2"):
+                session.add(Delivery(collection_slug="comedy", user_slug="ann", library_key=key, rating_key=900))
+            session.commit()
+        ann_c = _collection("My Row" + row_marker(100))
+        plex = MagicMock(spec=PlexClient)
+        plex.sections.return_value = [_section("Movies", "1"), _section("TV Shows", "2")]
+
+        def find(section, label):
+            if section.key == "2":
+                raise RuntimeError("PMS stalled")
+            return [ann_c]
+
+        plex.find_owned_collections.side_effect = find
+
+        removed, error = asyncio.run(
+            rec.run_reconcile(
+                _state(app_sessions, plex), slug="comedy", build="per_person", dry_run=False, scope="row.delete"
+            )
+        )
+
+        assert error is not None
+        assert removed == ["My Row"]
+        with app_sessions() as session:
+            assert [d.library_key for d in session.query(Delivery)] == ["2"]
+
 
 class TestRunPosterResetAudit:
     @pytest.mark.parametrize("effective_dry_run", [True, False])
@@ -1418,7 +1449,12 @@ class TestRunRowRenameFromPlexAudit:
 
         result = asyncio.run(
             rec.run_row_rename_from_plex(
-                state, slug="comedy", new_template="New Name", old_template="Old Name", scope="row.rename"
+                state,
+                slug="comedy",
+                build="per_person",
+                new_template="New Name",
+                old_template="Old Name",
+                scope="row.rename",
             )
         )
         entries, error = result.renames, result.error
@@ -1442,7 +1478,12 @@ class TestRunRowRenameFromPlexAudit:
 
         asyncio.run(
             rec.run_row_rename_from_plex(
-                state, slug="comedy", new_template="New Name", old_template="Old Name", scope="row.rename"
+                state,
+                slug="comedy",
+                build="per_person",
+                new_template="New Name",
+                old_template="Old Name",
+                scope="row.rename",
             )
         )
 
@@ -1462,7 +1503,12 @@ class TestRunRowRenameFromPlexAudit:
 
         result = asyncio.run(
             rec.run_row_rename_from_plex(
-                state, slug="comedy", new_template="New Name", old_template="Old Name", scope="row.rename"
+                state,
+                slug="comedy",
+                build="per_person",
+                new_template="New Name",
+                old_template="Old Name",
+                scope="row.rename",
             )
         )
         entries, error = result.renames, result.error
@@ -1490,6 +1536,7 @@ class TestRunRowRenameFromPlexAudit:
             rec.run_row_rename_from_plex(
                 _state(app_sessions, plex),
                 slug="comedy",
+                build="per_person",
                 new_template="New Name",
                 old_template="Old Name",
                 scope="row.rename",
@@ -1631,7 +1678,7 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
             _state(app_sessions, plex), slug="friday", build="per_person", dry_run=False, removed=removed
         )
 
-        plex.delete_owned_collection.assert_called_once_with(movies_c, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(movies_c)
 
     def test_a_deleted_row_still_leaves_the_other_rows_collection_alone(self, app_sessions):
         """The DELETE path runs after the row is gone — what protects the TV row is the TV row itself,
@@ -1652,7 +1699,7 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
             template="Friday",
         )
 
-        plex.delete_owned_collection.assert_called_once_with(movies_c, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(movies_c)
 
     def test_a_ledger_key_the_other_row_now_holds_does_not_delete_its_collection(self, app_sessions):
         """The review's reproduction. Row A once built in TV too; its TV copy and ledger entry survived a
@@ -1675,7 +1722,7 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
             _state(app_sessions, plex), slug="friday", build="per_person", dry_run=False, removed=removed
         )
 
-        plex.delete_owned_collection.assert_called_once_with(movies_c, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(movies_c)
 
     def test_a_leftover_copy_no_other_row_claims_is_still_removed(self, app_sessions):
         """Every library is scanned so a copy left behind in a library the row stopped using goes too —
@@ -1748,7 +1795,7 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
             _state(app_sessions, plex), slug="friday", build="per_person", dry_run=False, removed=removed
         )
 
-        plex.delete_owned_collection.assert_called_once_with(movies_c, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(movies_c)
 
     def test_what_another_seasonal_row_was_delivered_as_is_claimed_in_that_library(self, app_sessions):
         """The seasonal twin of the `{top_seed}` case above: a seasonal title cannot be predicted without the
@@ -1782,7 +1829,7 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
             _state(app_sessions, plex), slug="friday", build="per_person", dry_run=False, removed=removed
         )
 
-        plex.delete_owned_collection.assert_called_once_with(movies_c, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(movies_c)
 
     def test_a_static_rows_ledger_title_claims_nothing_since_a_rename_leaves_it_stale(self, app_sessions):
         """A rename edits Plex and writes no ledger entry, so a static row's recorded title can be one it
@@ -1798,7 +1845,9 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
         plex, movies_c, _shows_c = self._plex()
         reset: list[str] = []
 
-        rec._reconcile_poster_reset(_state(app_sessions, plex), slug="friday", build="per_person", reset=reset)
+        rec._reconcile_poster_reset(
+            _state(app_sessions, plex), slug="friday", build="per_person", reset=reset, failed=[]
+        )
 
         assert movies_c in [c.args[0] for c in plex.reset_poster.call_args_list]
 
@@ -1836,14 +1885,16 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
             in_sections={"2"},
         )
 
-        plex.delete_owned_collection.assert_called_once_with(shows_c, LABEL_PREFIX)
+        plex.delete_owned_collection.assert_called_once_with(shows_c)
 
     def test_a_poster_reset_leaves_another_rows_same_title_in_a_different_library(self, app_sessions):
         self._movies_row(app_sessions)
         plex, movies_c, _shows_c = self._plex()
         reset: list[str] = []
 
-        rec._reconcile_poster_reset(_state(app_sessions, plex), slug="friday", build="per_person", reset=reset)
+        rec._reconcile_poster_reset(
+            _state(app_sessions, plex), slug="friday", build="per_person", reset=reset, failed=[]
+        )
 
         plex.reset_poster.assert_called_once_with(movies_c)
 

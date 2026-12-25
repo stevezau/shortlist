@@ -72,7 +72,7 @@ function preview(): ThemePreview {
       ai_tokens: 0,
       stats: {},
     },
-    stats: { named: 10, resolved: 9, in_library: 8, after_rules: 7, unwatched_median: null, truncated: false },
+    stats: { named: 10, resolved: 9, in_library: 8, after_rules: 7, truncated: false },
     diff: {
       added: ["Gone Girl"],
       removed: ["Se7en"],
@@ -144,6 +144,7 @@ describe("ExploreSection", () => {
     const days = screen.getByLabelText("Days each theme lasts");
     await userEvent.clear(days);
     await userEvent.type(days, "14");
+    await userEvent.tab();
     expect(changes).toHaveBeenLastCalledWith({ theme_days: 14 });
     await userEvent.type(screen.getByLabelText("What kinds of lists should it pick? (optional)"), "x");
     expect(changes).toHaveBeenLastCalledWith({ explore_brief: "x" });

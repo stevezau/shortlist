@@ -2,7 +2,7 @@
 title: "Exposing Shortlist to the internet"
 description: "What to know before publishing Shortlist outside your network: TLS, proxies, assistant access, the API token, and what's in a backup."
 heading: Putting it on the internet
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 ## Exposing Shortlist to the internet
@@ -34,7 +34,8 @@ These answer without a login:
 
 With assistant access on, `/mcp` takes the assistant's own credential. Everything else requires the
 owner's Plex account, or the one account connected through [single sign-on](single-sign-on.md), re-checked
-on every request. Login is rate-limited, and so are failed API-token attempts.
+on every request. Login is rate-limited. Repeated wrong API tokens get a `429` reply but are not locked
+out: each one is still checked, and the random 32-character token is what keeps them out.
 
 Only approve a Plex sign-in you started yourself. If you approve one from a link somebody sent you, they are signed
 in to Shortlist as you.
@@ -77,4 +78,4 @@ similar).
 ### Backups
 
 Backups hold everything, including your Plex token and the pre-Shortlist share-filter snapshots that
-Uninstall restores from. They sit in `/config/backups`. Treat that directory like a password file.
+Uninstall reads. They sit in `/config/backups`. Treat that directory like a password file.

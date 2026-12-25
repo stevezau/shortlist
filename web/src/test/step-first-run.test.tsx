@@ -7,13 +7,13 @@ import { StepFirstRun } from "@/pages/setup/step-first-run";
 import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import type { SSEHandlers } from "@/lib/sse";
-const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn(), useRun: vi.fn() }));
+const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn(), useRun: vi.fn(), usersUnread: false }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
   api: { startRun: () => state.start() },
 }));
 vi.mock("@/lib/queries", () => ({
-  useUsers: () => ({ data: [{ id: 1, slug: "sam", username: "sam", display_name: "Sam", enabled: true }] }),
+  useUsers: () => ({ data: state.usersUnread ? undefined : [{ id: 1, slug: "sam", username: "sam", display_name: "Sam", enabled: true }] }),
   useRun: (id: number, enabled: boolean) => {
     state.useRun(id, enabled);
     return { data: state.run, refetch: state.refetch };
@@ -28,7 +28,7 @@ function mount(id?: number) {
   render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><StepFirstRun data={{ first_run_id: id }} update={update} next={vi.fn()} complete={vi.fn()} setHeader={state.header} /></MemoryRouter></QueryClientProvider>);
   return update;
 }
-beforeEach(() => { state.header.mockReset(); state.run = undefined; state.start.mockReset(); state.refetch.mockReset(); state.useRun.mockReset(); });
+beforeEach(() => { state.header.mockReset(); state.run = undefined; state.start.mockReset(); state.refetch.mockReset(); state.useRun.mockReset(); state.usersUnread = false; });
 it("resumes the recorded run after reload and preserves each person's skipped result", () => {
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "skipped", picks: [], reason: "No row was due" }] };
   mount(42);
@@ -60,12 +60,16 @@ it("shows why a failed run failed and still lets setup finish", () => {
   expect(screen.queryByRole("button", { name: "Add more rows" })).not.toBeInTheDocument();
   expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ title: "The run needs attention" }));
 });
-it("says a stopped run kept what it built, and still offers the dashboard", () => {
+it("says a stopped run stopped, without claiming who stopped it or that its rows are live", () => {
   state.run = { id: 42, status: "aborted", users: [] };
   mount(42);
   expect(screen.getByRole("button", { name: "Go to dashboard" })).toBeInTheDocument();
   expect(state.header).toHaveBeenLastCalledWith(
-    expect.objectContaining({ title: "Stopped. Rows built before you stopped are live." }),
+    expect.objectContaining({
+      title: "The run stopped before it finished",
+      why: "Some rows may not be on Home yet. Run again to finish them.",
+      badge: { text: "Stopped", variant: "warning" },
+    }),
   );
 });
 it("records the run identity immediately after start so reload cannot offer a duplicate build", async () => {
@@ -94,7 +98,7 @@ it("describes cold-start picks without claiming they were delivered", () => {
 it("claims live rows only when the recorded result contains delivered or retained titles", () => {
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "cold_start", picks: [{ id: 1 }], diff: { added: ["A film"] } }] };
   mount(42);
-  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Your rows are on Plex", stepLabel: "Step 7 of 7 · Done", badge: { text: "run ok", variant: "success" } }));
+  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Your rows are on Plex", stepLabel: "Step 7 of 7 · Done", badge: { text: "OK", variant: "success" } }));
 });
 
 it("says who will get a row before the run, with no invented time estimate", () => {
@@ -135,7 +139,7 @@ it("warns on the badge and in the callout when Plex is not applying the hide rul
   state.run = { ...OK_RUN, privacy: { can_see_others: [], unreadable_filters: [], filters_not_enforced: ["sam"] } };
   mount(42);
   expect(screen.getByTestId("first-run-privacy")).toHaveTextContent("Plex isn’t applying the share filter on Sam");
-  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ badge: { text: "run ok", variant: "warning" } }));
+  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ badge: { text: "OK · 1 warning", variant: "warning" } }));
 });
 
 it("names an account whose hide rules could not be saved or checked", () => {
@@ -144,14 +148,21 @@ it("names an account whose hide rules could not be saved or checked", () => {
   const note = screen.getByTestId("first-run-privacy");
   expect(note).toHaveTextContent("Couldn’t save share filters for Sam");
   expect(note).toHaveTextContent("Couldn’t check what pat can see");
-  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ badge: { text: "run ok", variant: "warning" } }));
+  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ badge: { text: "OK · 2 warnings", variant: "warning" } }));
+});
+
+it("names the run's own people by display name when the users list could not be read", () => {
+  state.usersUnread = true;
+  state.run = { ...OK_RUN, privacy: { can_see_others: [], write_failed: ["sam"], unchecked: [] } };
+  mount(42);
+  expect(screen.getByTestId("first-run-privacy")).toHaveTextContent("Couldn’t save share filters for Sam");
 });
 
 it("keeps the success badge and shows no privacy note when nothing was flagged", () => {
   state.run = { ...OK_RUN, privacy: { can_see_others: [], unreadable_filters: [], filters_not_enforced: [], write_failed: [], unchecked: [] } };
   mount(42);
   expect(screen.queryByTestId("first-run-privacy")).not.toBeInTheDocument();
-  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ badge: { text: "run ok", variant: "success" } }));
+  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ badge: { text: "OK", variant: "success" } }));
 });
 
 it("says why setup could not be finished, and stays on the step", async () => {

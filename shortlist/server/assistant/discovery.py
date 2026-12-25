@@ -15,6 +15,7 @@ from pydantic import TypeAdapter
 from sqlalchemy import select
 
 from shortlist import __version__
+from shortlist.engine.clients.http_retry import without_url_credentials
 from shortlist.server.assistant_auth import (
     AuthorizationDenied,
     Capability,
@@ -31,7 +32,8 @@ from shortlist.server.catalogs.templates import (
 from shortlist.server.db.models import Collection, Setting, Theme, ThemeHistory, User
 from shortlist.server.services.person_row_overrides import read_person_row_override_in_session
 from shortlist.server.services.row_views import ai_instructions_view, live_avoid_rows
-from shortlist.server.services.setup_workflow import setup_readiness_in_session
+from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
+from shortlist.server.services.setup_workflow import PLEX_READ_FAILED, read_setup_libraries, setup_readiness_in_session
 from shortlist.server.settings_store import SettingsStore
 
 from .budgets import AssistantBudget
@@ -175,7 +177,8 @@ class DiscoveryService:
 
             readiness = None
             if configuration_visible:
-                readiness = setup_readiness_in_session(session, self.state.secrets)
+                libraries = read_setup_libraries(session, self.state.secrets)
+                readiness = setup_readiness_in_session(session, self.state.secrets, libraries)
                 plex_ready = readiness.plex_ownership
                 metadata_ready = readiness.metadata
                 libraries_ready = readiness.libraries
@@ -211,6 +214,8 @@ class DiscoveryService:
                     else (
                         "This connection cannot inspect configured libraries. Ask the owner to review access."
                         if not configuration_visible
+                        else PLEX_READ_FAILED
+                        if readiness.plex_read_failed
                         else "Make a movie or show library available in the setup browser."
                     ),
                 },
@@ -325,10 +330,13 @@ class DiscoveryService:
             for item in definitions:
                 row = session.get(Setting, item.key)
                 if item.secret:
-                    values[item.key] = {"configured": bool(row and (row.value or {}).get("v")), "secret": True}
+                    values[item.key] = {"configured": store.has_secret(item.key), "secret": True}
                 else:
+                    value = store.get(item.key)
+                    if item.key in FETCHED_URL_KEYS and isinstance(value, str):
+                        value = without_url_credentials(value)
                     values[item.key] = {
-                        "value": store.get(item.key),
+                        "value": value,
                         "default": item.default,
                         "source": "saved" if row else "default",
                     }

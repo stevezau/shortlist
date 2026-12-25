@@ -24,12 +24,11 @@ from plexapi.exceptions import BadRequest, NotFound
 
 from shortlist.engine.clients import plex_pms
 from shortlist.engine.clients.plex_pms import PlexClient
+from tests.plex_doubles import plex_client
 
 
 def _client(server) -> PlexClient:
-    client = PlexClient.__new__(PlexClient)
-    client._server = server
-    return client
+    return plex_client(server)
 
 
 def _item(rating_key: int) -> MagicMock:

@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { TemplateVarsHint } from "@/components/rows/template-vars-hint";
 import { Segmented } from "@/components/segmented";
@@ -21,6 +21,7 @@ export function PosterField({
   collectionId,
   hasImage,
   seasonal = false,
+  themed = false,
 }: {
   value: PosterInput;
   onChange: (poster: PosterInput) => void;
@@ -28,10 +29,13 @@ export function PosterField({
   hasImage: boolean;
   /** The row follows seasons, so its poster text may carry the season too. */
   seasonal?: boolean;
+  /** An AI row, so its poster text may carry its theme too. */
+  themed?: boolean;
 }) {
   const provider = useImageProvider();
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
+  const captionId = useId();
   const [uploadedNow, setUploadedNow] = useState(false);
   const [imageVersion, setImageVersion] = useState(0);
   const [uploading, setUploading] = useState(false);
@@ -117,7 +121,9 @@ export function PosterField({
 
   return (
     <div className="space-y-3 border-t pt-4">
-      <Label>Poster</Label>
+      <p id={captionId} className="text-sm font-medium">
+        Poster
+      </p>
       <p className="text-sm text-muted-foreground">
         Collection artwork: Plex's own, an upload, or AI-generated.
       </p>
@@ -126,7 +132,7 @@ export function PosterField({
         onChange={(mode) =>
           set({ mode: mode === "none" ? "" : (mode as PosterInput["mode"]) })
         }
-        ariaLabel="Poster source"
+        ariaLabelledBy={captionId}
         options={[
           { value: "none", label: "Plex default" },
           { value: "upload", label: "Upload" },
@@ -220,7 +226,7 @@ export function PosterField({
               onChange={(event) => set({ subtitle: event.target.value })}
             />
           </div>
-          <TemplateVarsHint seasonal={seasonal} />
+          <TemplateVarsHint seasonal={seasonal} themed={themed} />
           <div className="space-y-2">
             <Label htmlFor="poster-style">Art style</Label>
             <Input

@@ -160,7 +160,7 @@ function UserRow({
         isSelected ? "bg-raised shadow-selected-y" : "hover:bg-muted/60",
       )}
     >
-      <UserAvatar name={result.username} size="sm" />
+      <UserAvatar name={personName(result)} size="sm" />
       <span className="min-w-0 flex-1">
         <span className="block break-words font-medium">
           {personName(result)}
@@ -301,7 +301,7 @@ export function UserTabs({
       <div>
         <div
           role="tablist"
-          aria-label="Users in this run"
+          aria-label="People in this run"
           aria-orientation="vertical"
           className="max-h-96 divide-y divide-border/50 overflow-y-auto"
           onKeyDown={(event) => {

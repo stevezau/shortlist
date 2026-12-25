@@ -215,7 +215,7 @@ class TestImageProviderStatus:
         ("values", "capable"),
         [
             pytest.param({"curator.provider": "anthropic", "curator.api_key": "k"}, False, id="anthropic"),
-            pytest.param({"curator.provider": "ollama"}, False, id="ollama"),
+            pytest.param({"curator.provider": "openai_compatible"}, False, id="local"),
             pytest.param({"curator.provider": ""}, False, id="no-provider"),
             pytest.param({"curator.provider": "openai", "curator.api_key": ""}, False, id="openai-without-key"),
             pytest.param({"curator.provider": "google", "curator.api_key": ""}, False, id="google-without-key"),
@@ -358,36 +358,6 @@ class TestProviderArtists:
         monkeypatch.setitem(sys.modules, "openai", fake_openai)
         assert _OpenAIArtist("sk").render(title="T", subtitle="", style="", engine="ai") is None
 
-    def test_google_artist_sends_the_right_request_and_reads_bytes(self, monkeypatch):
-        import sys
-
-        from shortlist.server.services.poster_service import GOOGLE_IMAGE_MODEL, _GoogleArtist
-
-        fake_genai = MagicMock()
-        fake_genai.types = MagicMock()
-        client = fake_genai.Client.return_value
-        image = MagicMock()
-        image.image.image_bytes = b"GIMG"
-        client.models.generate_images.return_value = MagicMock(generated_images=[image])
-        google_pkg = MagicMock()
-        google_pkg.genai = fake_genai
-        monkeypatch.setitem(sys.modules, "google", google_pkg)
-        monkeypatch.setitem(sys.modules, "google.genai", fake_genai)
-
-        out = _GoogleArtist("g-key").render(title="T", subtitle="", style="", engine="ai")
-
-        assert out == b"GIMG"
-        assert fake_genai.Client.call_args.kwargs["api_key"] == "g-key"
-        # Without its own timeout the SDK waits for ever, and takes the run with it.
-        assert fake_genai.Client.call_args.kwargs["http_options"] == {
-            "timeout": 120000,
-            "retry_options": {"attempts": 3},
-        }
-        call = client.models.generate_images.call_args
-        assert call.kwargs["model"] == GOOGLE_IMAGE_MODEL
-        assert "T" in call.kwargs["prompt"]  # the composed prompt actually reaches the SDK
-        assert fake_genai.types.GenerateImagesConfig.call_args.kwargs["aspect_ratio"] == "3:4"
-
 
 class TestPosterReset:
     """Reverting a row to Plex default — must scope to OUR labels and hand thumb control back to Plex."""
@@ -404,7 +374,7 @@ class TestPosterReset:
         plex.find_owned_collections.return_value = [keep, target]
 
         reset = reset_row_posters(
-            plex, engine_config, label=f"{LABEL_PREFIX}_alex", displays={"Weekend Picks"}, dry_run=False
+            plex, failed=[], label=f"{LABEL_PREFIX}_alex", displays={"Weekend Picks"}, dry_run=False
         )
         plex.reset_poster.assert_called_once_with(target)  # only the targeted title, not the other row
         assert reset == ["Movies"]
@@ -413,7 +383,7 @@ class TestPosterReset:
         from shortlist.engine.delivery import reset_row_posters
 
         plex = MagicMock()
-        assert reset_row_posters(plex, engine_config, label="kometa_movies", displays=None, dry_run=False) == []
+        assert reset_row_posters(plex, failed=[], label="kometa_movies", displays=None, dry_run=False) == []
         plex.sections.assert_not_called()  # never even scans under a non-Shortlist label
 
     def test_reset_row_posters_dry_run_reports_without_writing(self, engine_config):
@@ -426,9 +396,27 @@ class TestPosterReset:
         coll = MagicMock()
         coll.title = "Weekend Picks"
         plex.find_owned_collections.return_value = [coll]
-        reset = reset_row_posters(plex, engine_config, label=f"{LABEL_PREFIX}_alex", displays=None, dry_run=True)
+        reset = reset_row_posters(plex, failed=[], label=f"{LABEL_PREFIX}_alex", displays=None, dry_run=True)
         plex.reset_poster.assert_not_called()
         assert reset == ["Movies"]
+
+    def test_a_collection_plex_will_not_reset_does_not_stop_the_rest(self):
+        from shortlist.engine.delivery import reset_row_posters
+
+        section = MagicMock()
+        section.title = "Movies"
+        stuck, fine = MagicMock(title="Weekend Picks"), MagicMock(title="Weekend Picks")
+        plex = MagicMock()
+        plex.sections.return_value = [section, section]
+        plex.find_owned_collections.side_effect = [[stuck], [fine]]
+        plex.reset_poster.side_effect = [RuntimeError("http://pms?X-Plex-Token=secret"), None]
+        failed: list[str] = []
+
+        reset = reset_row_posters(plex, failed=failed, label=f"{LABEL_PREFIX}_alex", displays=None, dry_run=False)
+
+        assert [c.args[0] for c in plex.reset_poster.call_args_list] == [stuck, fine]
+        assert reset == ["Movies"]
+        assert failed == ["Movies (RuntimeError)"]
 
     def test_reset_poster_selects_a_plex_default_and_unlocks(self, mock_plex):
         coll = MagicMock()

@@ -1,5 +1,6 @@
 import { Fragment, useId, useMemo, useRef, useState, type RefObject } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -130,7 +131,7 @@ export function SeasonEditorDialog({
 
   const clash = nameClash(draft.name, catalogue.data ?? [], editing?.slug ?? null);
   const emojiError = emojiProblem(draft.emoji);
-  const problems = draftProblems(draft, { clash, ruleError });
+  const problems = draftProblems(draft, { clash, ruleError, media: row.media });
   const nameError = clash
     ? `There's already a season called “${clash}”.${
         target.kind === "preset" && target.preset.label !== draft.name.trim()
@@ -293,6 +294,7 @@ export function SeasonEditorDialog({
                 )}
               </div>
               <SeasonTagPicker
+                media={row.media}
                 tags={draft.tags}
                 onChange={(tags) => update({ tags })}
                 perTag={preview.data?.per_tag}
@@ -305,7 +307,7 @@ export function SeasonEditorDialog({
                 counting={counting}
                 media={row.media}
               />
-              <SeasonPicksPicker picks={draft.picks} onChange={(picks) => update({ picks })} />
+              <SeasonPicksPicker picks={draft.picks} onChange={(picks) => update({ picks })} media={row.media} />
               <SeasonGenreFields
                 genre={draft.genre}
                 onGenre={(genre) => update({ genre })}
@@ -413,10 +415,6 @@ function DeleteSeasonDialog({
   const remove = useDeleteSeason();
   const rows = season.used_by.map((row) => row.name);
   const refused = remove.error instanceof ApiError && remove.error.status === 409 ? remove.error.message : null;
-  const failed =
-    remove.error && !refused
-      ? apiErrorMessage(remove.error, "Couldn’t delete the season. Check Shortlist is running, then try again.")
-      : null;
   const reason = blocked ?? refused;
   const title = reason
     ? `Can't delete “${season.name}” yet`
@@ -444,10 +442,11 @@ function DeleteSeasonDialog({
           <DialogTitle className="leading-snug">{title}</DialogTitle>
           <DialogDescription>{reason ?? consequence}</DialogDescription>
         </DialogHeader>
-        {failed && (
-          <p role="alert" className="rounded-md border border-destructive/40 p-3 text-sm">
-            {failed}
-          </p>
+        {remove.error && !refused && (
+          <MutationAlert
+            error={remove.error}
+            fallback="Couldn’t delete the season. Check Shortlist is running, then try again."
+          />
         )}
         <DialogFooter className="gap-2">
           <Button type="button" variant="outline" disabled={remove.isPending} onClick={onCancel}>

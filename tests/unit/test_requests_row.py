@@ -779,7 +779,7 @@ class TestChosenOverseerrAccount:
 class TestTheSourcesAreReadAtOnce:
     """An Arr library is one whole-library dump its server takes seconds to build (live, 2026-10-04: 5.3s
     to first byte for 10,211 movies, 4.1s for 4,992 series). Read one after another, the Users page's
-    Requests column waited for their sum — 13s."""
+    request status waited for their sum — 13s."""
 
     def test_overseerr_radarr_and_sonarr_reads_overlap_when_all_three_are_configured(self):
         # Each read blocks until all three are in flight. One after another, the first waits out the
@@ -1086,7 +1086,9 @@ def requests_ctx(engine_config: EngineConfig, mock_plextv, mock_tmdb, mock_curat
     plex.build_library_index.return_value = {900: 999}
     plex.owned_collections.return_value = {}
     plex.find_owned_collections.return_value = [EXISTING_ROW, SIBLING_ROW]
-    plex.stored_label.side_effect = lambda collection, label, *, extra=None: label.replace("shortlist", "Shortlist", 1)
+    plex.stored_label.side_effect = lambda collection, label, *, extra=None, required=(): label.replace(
+        "shortlist", "Shortlist", 1
+    )
     plex.fetch_items.side_effect = lambda keys: ([fake_media_item(k, f"item{k}") for k in keys], [])
     history = MagicMock()
     history.fetch.return_value = [make_watched("Fargo", days_ago=i, rating_key=999) for i in range(1, 5)]

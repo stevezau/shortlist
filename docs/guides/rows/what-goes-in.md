@@ -2,7 +2,7 @@
 title: "How a row is filled"
 description: How Because you watched and Watch it again rows choose their titles, what people with too little watch history get, and the orders a row's titles can appear in.
 heading: How a row is filled
-updated: 2026-10-21
+updated: 2026-12-26
 ---
 
 Because you watched rows follow one recent watch. Watch it again rows start from what someone has
@@ -106,6 +106,9 @@ titles by default), and the setting beneath it decides what those people get:
 
 The row appears (or returns) on the night they reach the threshold.
 
+If Plex or plex.tv does not answer on a night and what could be read is under that line, rows they already
+have are left as they are and the run marks that person failed.
+
 A `{top_seed}` row has no watch to name itself after for someone new. It is not built for them unless
 you fill in **Name for new people**, and they get it once they have watched enough.
 
@@ -134,8 +137,8 @@ row.
 
 **Highest rated** uses TMDB by default, which needs no setup. To sort on IMDb, Trakt, Rotten Tomatoes
 or Metacritic, set **Settings → Defaults → Refresh & variety → Rate titles using**. Those ratings come
-from MDBList and need its API key (the same one the Requests feature uses). Without a key, or once
-MDBList's daily quota is spent, the whole row falls back to TMDB.
+from MDBList and need its API key (the same one the Requests feature uses). Without a key, once
+MDBList's daily quota is spent, or when MDBList can't be reached, the whole row falls back to TMDB.
 
 **Shuffled** and **Taking turns** reorder the row on Plex every day, including days when nothing else
 about the row changed. Each costs one Plex write per title out of place, per person, per night. On a
@@ -184,7 +187,7 @@ What to expect:
   length limit.
 - Changing a limit rebuilds the row on its next run. A limited row shares its AI web search with an
   identical row that has no limits, so a limit adds no AI cost.
-- A tight limit can leave a row short. The run trace lists dropped titles as "Outside this row's
+- A tight limit can leave a row short. The run trace lists dropped titles as "outside this row's
   limits".
 
 ## AI instructions

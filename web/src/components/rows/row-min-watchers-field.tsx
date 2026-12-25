@@ -1,5 +1,5 @@
 import { rowReach } from "@/components/rows/row-facts";
-import { SettingsNumberField } from "@/components/settings/number-field";
+import { NumberInput } from "@/components/number-input";
 import { Label } from "@/components/ui/label";
 import type { CollectionInput, User } from "@/lib/types";
 
@@ -53,7 +53,7 @@ export function MinWatchersField({
     <div data-setting="min_watchers" className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <Label htmlFor="min-watchers">Only titles watched by at least</Label>
-        <SettingsNumberField
+        <NumberInput
           id="min-watchers"
           min={2}
           max={50}

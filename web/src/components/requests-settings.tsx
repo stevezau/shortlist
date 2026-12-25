@@ -1,11 +1,10 @@
 import { Film, Inbox, Tv } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 import { ArrFilingFields } from "@/components/arr-filing-fields";
 import { NumberPresets } from "@/components/number-presets";
 import { RequestHoldsField } from "@/components/request-holds-field";
-import { LimitInput } from "@/components/rows/row-limits-fields";
 import { SaveStatus } from "@/components/save-status";
 import { Segmented } from "@/components/segmented";
 import { ShowSeasonsControl } from "@/components/show-seasons-control";
@@ -29,9 +28,9 @@ import {
   type LanguageMode,
 } from "@/lib/request-language";
 import { requestReadiness } from "@/lib/requests";
-import { SettingsNumberField } from "@/components/settings/number-field";
+import { NumberInput } from "@/components/number-input";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
-import { useAutosavedSettings } from "@/lib/autosave";
+import { useSettingsForm } from "@/lib/autosave";
 import { REDACTED } from "@/lib/constants";
 import { settingBool, settingNumber, settingString } from "@/lib/format";
 import { readHolds, writeHolds, type HoldDraft, type HoldMedia } from "@/lib/request-holds";
@@ -45,7 +44,7 @@ import type { SonarrMonitor } from "@/lib/sonarr-monitor";
 import { asSeasonCount, asSonarrMonitor } from "@/lib/sonarr-monitor";
 import { hasMdblist } from "@/lib/sources";
 import type { Settings } from "@/lib/types";
-import { cn, oneDecimal } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 
 const MAX_PER_RUN = [3, 5, 10];
 const MAX_PER_RUN_LABEL = "Most to send automatically in one run";
@@ -56,7 +55,7 @@ const MAX_PER_RUN_LIMIT = 100;
 const MAX_RATING = 10;
 const MAX_DEMAND = 1000;
 const MAX_VOTES = 1_000_000;
-const MAX_YEAR = 2100;
+const MAX_YEAR = 2999;
 
 type ArrForm = {
   qualityProfileId: number;
@@ -148,10 +147,7 @@ function readArr(settings: Settings, prefix: string): ArrForm {
 function readForm(settings: Settings): RequestsForm {
   return {
     enabled: settingBool(settings, "requests.enabled"),
-    target:
-      settingString(settings, "requests.target", "arr") === "overseerr"
-        ? "overseerr"
-        : "arr",
+    target: requestReadiness(settings).target,
     overseerrUserId: settingNumber(
       settings,
       "requests.overseerr.request_as_user_id",
@@ -459,13 +455,44 @@ function OverseerrCard({
 }
 
 export function RequestsSettings({ settings }: { settings: Settings }) {
+  // Auto-save: no Save button. Any change persists shortly after you stop (so text fields never
+  // save mid-keystroke; toggles feel instant).
+  const { form, set, ...save } = useSettingsForm(readForm(settings), (form) => {
+    const values: Settings = {
+      "requests.enabled": form.enabled,
+      "requests.target": form.target,
+      "requests.overseerr.request_as_user_id": form.overseerrUserId,
+      // Address + API key are owned by Settings → Connections now; this form only saves the
+      // request-filing choices (quality profile + folder) and the policy below.
+      "requests.radarr.quality_profile_id": form.radarr.qualityProfileId,
+      "requests.radarr.root_folder": form.radarr.rootFolder,
+      "requests.sonarr.quality_profile_id": form.sonarr.qualityProfileId,
+      "requests.sonarr.root_folder": form.sonarr.rootFolder,
+      "requests.sonarr.monitor": form.sonarrMonitor,
+      "requests.season_count": form.seasonCount,
+      "requests.rating_source": form.ratingSource,
+      "requests.language_mode": form.languageMode,
+      "requests.preferred_languages": form.preferredLanguages,
+      "requests.min_rating_other": form.minRatingOther,
+      "requests.min_rating": form.minRating,
+      "requests.min_votes": form.minVotes,
+      "requests.min_demand": form.minDemand,
+      "requests.min_year": form.minYear,
+      "requests.max_year": form.maxYear,
+      "requests.max_per_run": form.maxPerRun,
+      "requests.auto_send": form.autoSend,
+      ...writeSavableHolds(form.movieHolds, "movie"),
+      ...writeSavableHolds(form.showHolds, "show"),
+      "requests.auto_min_demand": form.autoMinDemand,
+      "requests.auto_min_rating": form.autoMinRating,
+      "requests.tag": form.tag.trim(),
+      "requests.auto_user_tag": form.autoUserTag,
+    };
+    return values;
+  });
   const navigate = useNavigate();
   const { search } = useLocation();
-  const [form, setForm] = useState<RequestsForm>(() => readForm(settings));
   const viaSeerr = form.target === "overseerr";
-  const set = (patch: Partial<RequestsForm>) =>
-    setForm((prev) => ({ ...prev, ...patch }));
-
   // The MDBList key now lives in Settings → Connections (like TMDB/Trakt). Here we only need to know
   // whether it's set up, so a non-TMDB rating source can warn when it isn't.
   const mdblistConnected = hasMdblist(settings);
@@ -536,41 +563,6 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
   const goToConnections = () =>
     void navigate({ pathname: "/settings/connections", search, hash: "#connections" });
 
-  // Auto-save: no Save button. Any change persists shortly after you stop (so text fields never
-  // save mid-keystroke; toggles feel instant).
-  const save = useAutosavedSettings(form, () => {
-    const values: Settings = {
-      "requests.enabled": form.enabled,
-      "requests.target": form.target,
-      "requests.overseerr.request_as_user_id": form.overseerrUserId,
-      // Address + API key are owned by Settings → Connections now; this form only saves the
-      // request-filing choices (quality profile + folder) and the policy below.
-      "requests.radarr.quality_profile_id": form.radarr.qualityProfileId,
-      "requests.radarr.root_folder": form.radarr.rootFolder,
-      "requests.sonarr.quality_profile_id": form.sonarr.qualityProfileId,
-      "requests.sonarr.root_folder": form.sonarr.rootFolder,
-      "requests.sonarr.monitor": form.sonarrMonitor,
-      "requests.season_count": form.seasonCount,
-      "requests.rating_source": form.ratingSource,
-      "requests.language_mode": form.languageMode,
-      "requests.preferred_languages": form.preferredLanguages,
-      "requests.min_rating_other": form.minRatingOther,
-      "requests.min_rating": form.minRating,
-      "requests.min_votes": form.minVotes,
-      "requests.min_demand": form.minDemand,
-      "requests.min_year": form.minYear,
-      "requests.max_year": form.maxYear,
-      "requests.max_per_run": form.maxPerRun,
-      "requests.auto_send": form.autoSend,
-      ...writeSavableHolds(form.movieHolds, "movie"),
-      ...writeSavableHolds(form.showHolds, "show"),
-      "requests.auto_min_demand": form.autoMinDemand,
-      "requests.auto_min_rating": form.autoMinRating,
-      "requests.tag": form.tag.trim(),
-      "requests.auto_user_tag": form.autoUserTag,
-    };
-    return values;
-  }, { changedOnly: true });
 
   // The Requests tab has no save bar, so this form shows its own readout there, and only once there
   // is something to say: an idle card doesn't open on an empty status line.
@@ -689,23 +681,27 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
               </div>
             )}
 
-            <div className="space-y-3 border-t pt-5">
-              <div className="space-y-1">
-                <p className="font-medium">How much of a show to grab</p>
-                <p className="text-sm text-muted-foreground">
-                  A long-running show can arrive whole, season after season.
-                  Choose how much of one to ask for.
-                </p>
+            {/* The row editor's rule (`hideShowSeasons`): on the Radarr/Sonarr route there are no seasons to
+                choose until Sonarr is set up. */}
+            {(viaSeerr || sonarrConnected) && (
+              <div className="space-y-3 border-t pt-5">
+                <div className="space-y-1">
+                  <p className="font-medium">How much of a show to grab</p>
+                  <p className="text-sm text-muted-foreground">
+                    A long-running show can arrive whole, season after season.
+                    Choose how much of one to ask for.
+                  </p>
+                </div>
+                <ShowSeasonsControl
+                  mode={form.sonarrMonitor}
+                  count={form.seasonCount}
+                  target={form.target}
+                  onChange={({ mode, count }) =>
+                    set({ sonarrMonitor: mode, seasonCount: count })
+                  }
+                />
               </div>
-              <ShowSeasonsControl
-                mode={form.sonarrMonitor}
-                count={form.seasonCount}
-                target={form.target}
-                onChange={({ mode, count }) =>
-                  set({ sonarrMonitor: mode, seasonCount: count })
-                }
-              />
-            </div>
+            )}
 
             {/* Both tag controls are Arr-only, and hidden rather than disabled on the *seerr route.
                 Overseerr's POST /request body carries no tags field at all, so leaving them on
@@ -793,7 +789,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                           label starts: "wanted by [4] people". Without it the label is a fragment
                           and the number could be anything. */}
                       <div className="flex items-center gap-2">
-                        <SettingsNumberField
+                        <NumberInput
                           id={autoDemandId}
                           min={1}
                           max={MAX_DEMAND}
@@ -813,13 +809,13 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                       {/* Names the source the number is measured on — it follows the rating source
                           above, so this reads "or higher on IMDb" when that is what is judging. */}
                       <div className="flex items-center gap-2">
-                        <SettingsNumberField
+                        <NumberInput
                           id={autoRatingId}
                           min={0}
                           max={MAX_RATING}
                           step={0.1}
                           value={form.autoMinRating}
-                          onCommit={(rating) => set({ autoMinRating: oneDecimal(rating) })}
+                          onCommit={(autoMinRating) => set({ autoMinRating })}
                           className="w-24"
                         />
                         <span className="text-sm text-muted-foreground">
@@ -1022,13 +1018,13 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label htmlFor={ratingId}>Minimum {ratingLabel} rating</Label>
-                  <SettingsNumberField
+                  <NumberInput
                     id={ratingId}
                     min={0}
                     max={MAX_RATING}
                     step={0.1}
                     value={form.minRating}
-                    onCommit={(rating) => set({ minRating: oneDecimal(rating) })}
+                    onCommit={(minRating) => set({ minRating })}
                     className="w-28"
                   />
                   <p className="text-sm text-muted-foreground">
@@ -1042,15 +1038,17 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                     </Label>
                     {/* Blank is null, "follow the minimum rating", never 0: 0 is a real bar that nothing
                         fails, so it would turn "Prefer these" into "Any language" for auto-send. */}
-                    <LimitInput
+                    <NumberInput
+                      optional
                       id={ratingOtherId}
-                      label={`Minimum ${ratingLabel} rating, other languages`}
+                      aria-label={`Minimum ${ratingLabel} rating, other languages`}
                       min={0}
                       max={MAX_RATING}
                       step={0.1}
-                      whole={false}
                       value={otherLanguageBar(form.minRating, form.minRatingOther)}
-                      onChange={(minRatingOther) => set({ minRatingOther })}
+                      onCommit={(minRatingOther) => set({ minRatingOther })}
+                      placeholder="No limit"
+                      className="w-28"
                     />
                     <p className="text-sm text-muted-foreground">
                       {form.minRatingOther === null
@@ -1083,7 +1081,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                 )}
                 <div className="space-y-2">
                   <Label htmlFor={votesId}>Minimum votes</Label>
-                  <SettingsNumberField
+                  <NumberInput
                     id={votesId}
                     min={0}
                     max={MAX_VOTES}
@@ -1102,7 +1100,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor={demandId}>Wanted by at least</Label>
-                  <SettingsNumberField
+                  <NumberInput
                     id={demandId}
                     min={1}
                     max={MAX_DEMAND}
@@ -1119,14 +1117,16 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor={yearId}>Released on or after</Label>
-                  <LimitInput
+                  <NumberInput
+                    optional
                     id={yearId}
-                    label="Released on or after"
+                    aria-label="Released on or after"
                     min={0}
                     max={MAX_YEAR}
                     placeholder="Any year"
                     value={form.minYear || null}
-                    onChange={(year) => set({ minYear: year ?? 0 })}
+                    onCommit={(year) => set({ minYear: year ?? 0 })}
+                    className="w-28"
                   />
                   <p className="text-sm text-muted-foreground">
                     Skip anything older than this year. Blank = no lower limit.
@@ -1134,14 +1134,16 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor={yearMaxId}>Released on or before</Label>
-                  <LimitInput
+                  <NumberInput
+                    optional
                     id={yearMaxId}
-                    label="Released on or before"
+                    aria-label="Released on or before"
                     min={0}
                     max={MAX_YEAR}
                     placeholder="Any year"
                     value={form.maxYear || null}
-                    onChange={(year) => set({ maxYear: year ?? 0 })}
+                    onCommit={(year) => set({ maxYear: year ?? 0 })}
+                    className="w-28"
                   />
                   <p className="text-sm text-muted-foreground">
                     Skip anything newer than this year. Blank = no upper limit.

@@ -11,6 +11,7 @@ from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.assistant.discovery import DiscoveryService
 from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantContext, GrantPreset
+from shortlist.server.catalogs.settings import get_setting_definition
 from shortlist.server.catalogs.templates import ROW_INPUT_DEFAULTS
 from shortlist.server.db.models import Collection, CollectionAudience, Setting, Theme, ThemeHistory, User
 from tests.db_helpers import create_schema, disposing_engine
@@ -187,6 +188,30 @@ def test_configuration_only_returns_granted_group_and_secret_presence(service, p
     assert "api.token" not in text
     assert "tmdb.apikey" in text
     assert result.data["values"]["tmdb.apikey"]["configured"] is True
+
+
+@pytest.mark.parametrize("stored", ["bare string", ["a list"], 7, {"wrong": "shape"}], ids=type)
+def test_a_secret_row_of_the_wrong_shape_reads_as_not_configured(service, principal, stored):
+    with service.state.sessions() as session:
+        session.get(Setting, "tmdb.apikey").value = stored
+        session.commit()
+
+    result = service.configuration(principal, "metadata")
+
+    assert result.data["values"]["tmdb.apikey"]["configured"] is False
+
+
+def test_configuration_never_returns_a_password_inside_a_service_address(service, principal):
+    with service.state.sessions() as session:
+        session.add(Setting(key="plex.url", value={"v": "http://someone:never-export@plex:32400"}))
+        session.commit()
+    group = get_setting_definition("plex.url").group.value
+    allowed = replace(principal, constraints=replace(principal.constraints, setting_groups=frozenset({group})))
+
+    result = service.configuration(allowed, group)
+
+    assert result.data["values"]["plex.url"]["value"] == "http://plex:32400"
+    assert "never-export" not in result.model_dump_json()
 
 
 def test_configuration_group_cannot_bypass_scope(service, principal):

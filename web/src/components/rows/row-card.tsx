@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { PLACEHOLDER_SPLIT, THEME, THEME_EMOJI } from "@/lib/placeholders";
+import { PLACEHOLDER_SPLIT } from "@/lib/placeholders";
 import {
   Image as ImageIcon,
   ListChecks,
@@ -11,7 +11,7 @@ import {
 import { Link } from "react-router";
 
 import { OverflowMenu } from "@/components/rows/overflow-menu";
-import { builtAt, mediaLabel, peopleCount, rowKindTitle, rowReach } from "@/components/rows/row-facts";
+import { builtAt, mediaLabel, rowKindTitle, rowReach } from "@/components/rows/row-facts";
 import { RowRunAction } from "@/components/rows/row-run-action";
 import { RowEnableToggle } from "@/components/rows/row-enable-toggle";
 import { RowName } from "@/components/rows/row-name";
@@ -20,10 +20,10 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { TitlePoster } from "@/components/title-poster";
 import { api } from "@/lib/api";
-import { audienceSummary, rowOverrides } from "@/lib/collections";
+import { audienceSummary, rowOverrides, themedName } from "@/lib/collections";
 import { DEFAULT_ROW_SLUG } from "@/lib/constants";
 import { describeCron } from "@/lib/cron";
-import { renderRowName, sampleLibraryName, settingNumber } from "@/lib/format";
+import { renderRowName, sampleLibraryName, settingNumber, people } from "@/lib/format";
 import { seasonStatusLine } from "@/lib/seasons";
 import { useCollectionEffectiveness, useLibraries, useSettings } from "@/lib/queries";
 import type { Collection, PlexLibrary, User } from "@/lib/types";
@@ -34,16 +34,6 @@ import { cn } from "@/lib/utils";
  *  since hiding a typo like "{Library_Name}" as a chip would dress up braces Plex will print. */
 export function hasRowNameToken(name: string): boolean {
   return PLACEHOLDER_SPLIT.test(name);
-}
-
-/** An AI row's name with its fixed theme filled in; any other row's name as it is. */
-function cardName(collection: Collection): string {
-  if (!collection.theme_name) return collection.name;
-  return collection.name
-    .replaceAll(THEME_EMOJI, collection.theme_emoji ?? "")
-    .replaceAll(THEME, collection.theme_name)
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 /**
@@ -148,10 +138,10 @@ function builtLine(
   if (!collection.enabled) {
     return { text: `Off (not on Plex)${last ? `, last built ${last}` : ""}`, tone: "off" };
   }
-  const people =
-    reach === null ? null : collection.build === "shared" ? `one row for ${peopleCount(reach)}` : peopleCount(reach);
+  const reached =
+    reach === null ? null : collection.build === "shared" ? `one row for ${people(reach)}` : people(reach);
   const built = last ? `Last built ${last}` : lastBuilt === null ? "Not built yet" : null;
-  const parts = [built, people].filter(Boolean);
+  const parts = [built, reached].filter(Boolean);
   return { text: parts.join(", "), tone: last ? "ok" : "none" };
 }
 
@@ -199,7 +189,7 @@ export function RowCard({
                 to={`/rows/${collection.id}`}
                 className="rounded-sm hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <RowName name={cardName(collection)} className="" />
+                <RowName name={themedName(collection, collection.name)} className="" />
               </Link>
             </h2>
             {collection.theme_id !== null && collection.theme_id !== undefined && (
@@ -225,7 +215,7 @@ export function RowCard({
           </div>
           <p className="text-sm text-muted-foreground">
             {[
-              kindTitle && !cardName(collection).toLowerCase().includes(kindTitle.toLowerCase()) ? kindTitle : null,
+              kindTitle && !themedName(collection, collection.name).toLowerCase().includes(kindTitle.toLowerCase()) ? kindTitle : null,
               audienceSummary(collection, users),
               `${effectiveSize} titles`,
               mediaLabel(collection.media),

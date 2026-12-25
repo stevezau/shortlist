@@ -1,4 +1,5 @@
 import type { RunDetail, RunLogEntry } from "@/lib/types";
+import { joinList } from "@/lib/format";
 import { personName } from "@/lib/user-names";
 import {
   isServerStage,
@@ -47,41 +48,59 @@ export function runsListRefetchIntervalMs(
     : false;
 }
 
-/** The one recognised failure class a raw engine/Plex error belongs to, or `null` for anything
- *  unrecognised. The single source of truth both `friendlyError` (what to SAY) and `errorBucket`
- *  (what counts as "the same problem") are built from, so the two can never drift apart. */
-type ErrorClass = "plex_5xx" | "timeout" | "rate_limited" | null;
+/** The engine's candidate sources, as the owner knows them (`candidates.gather_candidates` keys). */
+const SOURCE_NAMES: Record<string, string> = {
+  tmdb_similar: "TMDB",
+  tmdb_discover: "TMDB",
+  trakt: "Trakt",
+  llm_web: "AI web search",
+};
 
-function classifyError(raw: string): ErrorClass {
-  if (/\b50\d\b|internal_server_error/i.test(raw)) return "plex_5xx";
-  if (/timed?\s?out|timeout/i.test(raw)) return "timeout";
-  if (/\b429\b|too many requests/i.test(raw)) return "rate_limited";
+/** The status in the shapes our clients and libraries write it: "HTTP 503", "(500)", "'502 Bad Gateway'".
+ *  A bare number is not enough: a TMDB path carries title ids that look like statuses. */
+const statusIn = (raw: string, codes: string) => raw.match(new RegExp(`(?:HTTP |\\(|')(${codes})\\b`))?.[1];
+
+/** The sentence for a recognised engine error, or `null` for anything unrecognised. The single source of
+ *  truth for both `friendlyError` (what to SAY) and `errorBucket` (what counts as "the same problem").
+ *  An error rarely says which server failed, so only the sources' own failure names one. */
+function knownError(raw: string): string | null {
+  // First: the reasons inside it carry statuses and timeouts of their own.
+  if (/every candidate source failed/.test(raw)) {
+    const names = [...raw.matchAll(/\b(\w+): /g)].flatMap(([, key = ""]) => SOURCE_NAMES[key] ?? []);
+    const who = names.length > 0 ? joinList([...new Set(names)].sort()) : "any of its sources";
+    return `Couldn’t get suggestions from ${who}, so the row was left as it was. This usually clears on the next run.`;
+  }
+  const status = statusIn(raw, "50\\d") ?? (/internal_server_error/i.test(raw) ? "500" : undefined);
+  if (status) {
+    return `A server Shortlist depends on returned a ${status} error while this row was being built. The full error says which one. This usually clears on the next run.`;
+  }
+  if (/timed?\s?out|timeout/i.test(raw)) {
+    return "A request to a server Shortlist depends on timed out while this row was being built. The full error says which one. This usually clears on the next run.";
+  }
+  if (statusIn(raw, "429") || /too many requests/i.test(raw)) {
+    return "A server Shortlist depends on rate-limited a request (429). The full error says which one. This usually clears on the next run.";
+  }
   return null;
 }
 
+/** Whose row failed: one person's, or a shared row built once for the server. */
+export type FailedRowKind = "person" | "shared";
+
 /** A one-line, plain-English take on a raw engine/Plex error — the raw text stays available below. */
-export function friendlyError(raw: string): string {
-  switch (classifyError(raw)) {
-    case "plex_5xx":
-      return "Plex returned a 500 error while writing this row (likely overloaded). This usually clears on the next run.";
-    case "timeout":
-      return "Plex timed out while writing this row (likely busy). This usually clears on the next run.";
-    case "rate_limited":
-      return "Plex rate-limited writes (429). This usually clears on the next run.";
-    default:
-      return "Couldn’t build this person’s row. See the log for the error.";
-  }
+export function friendlyError(raw: string, kind: FailedRowKind = "person"): string {
+  const row = kind === "shared" ? "this shared row" : "this person’s row";
+  return knownError(raw) ?? `Couldn’t build ${row}. See the log for the error.`;
 }
 
 /**
  * A bucket key for "N people failed with the same problem" — deliberately NARROWER than
  * `friendlyError`. `friendlyError` returns one generic sentence for any unrecognised error, so
  * bucketing on ITS return value grouped five unrelated failures under a claim that they were the
- * same problem. Only the three recognised classes above are ever claimed to match one another; an
- * unrecognised error gets no bucket (`null`) and is never counted toward the banner.
+ * same problem. Only recognised errors that read the same are claimed to match; an unrecognised error
+ * gets no bucket (`null`) and is never counted toward the banner.
  */
-export function errorBucket(raw: string): ErrorClass {
-  return classifyError(raw);
+export function errorBucket(raw: string): string | null {
+  return knownError(raw);
 }
 
 /** Rank colour by tier — neutral, because amber marks the one primary action on a screen. The first
@@ -209,7 +228,7 @@ function sharedRowCount(run: RunDetail): number {
  *  NOT tallied from the log, which was the first attempt at this: "a subject that isn't Shortlist"
  *  is not the same thing as "a person". The library index emits under the SECTION TITLE
  *  (`_library_index` in pipeline.py — "Movies", "TV Shows") and a shared row under
- *  `shared_<row>` (`_run_shared` and `_shared_row` in rows.py), so counting log subjects inflated the total by both — and because indexing
+ *  `shared_<row>` (`run_shared` and `_shared_row` in rows.py), so counting log subjects inflated the total by both — and because indexing
  *  runs inside `preparing`, it also declared the per-user stretch had begun before a single person
  *  had, replacing the one line that WAS accurate during setup.
  *

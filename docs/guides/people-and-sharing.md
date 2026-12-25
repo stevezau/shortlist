@@ -60,7 +60,8 @@ The **Privacy** page shows what Shortlist knows about each Plex account's share 
 read time, exceptions and failures.
 
 **Watching account** lets you move your own watching to a separate Plex account. Shortlist previews
-what will be copied, asks you to confirm, and can undo the copy.
+what will be copied, asks you to confirm, and can undo the copy. Copying doesn't give the account a row:
+turn it on under **Users** afterwards.
 
 ## Leaving someone's Plex sharing alone
 
@@ -96,7 +97,7 @@ plex.tv response than a real mass departure.
 
 A departed person stays in the list. **Remove** deletes their pick history and run history and drops
 them from the list. It keeps a copy of their original Plex share settings from before Shortlist
-touched them, so uninstalling can still restore their account.
+touched them, so uninstalling can still clean up their account.
 
 You don't have to clean up their share filters. Once two reads agree their row is gone from the
 server, the next privacy pass drops the leftover `label!=` entry from everyone else's filters. With

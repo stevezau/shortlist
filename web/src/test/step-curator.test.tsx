@@ -230,6 +230,18 @@ describe("StepCurator — what is saved and what stays open", () => {
     expect(screen.getByRole("button", { name: /Save & test/i })).toBeDisabled();
   });
 
+  it("lists a newly picked server's models without the key saved for another provider", async () => {
+    stored({ "curator.provider": "anthropic", "curator.api_key": "•••••" } as Settings);
+    getCuratorModels.mockClear();
+
+    renderStep("openai_compatible");
+
+    await waitFor(() => expect(getCuratorModels).toHaveBeenCalled());
+    for (const [body] of getCuratorModels.mock.calls) {
+      expect((body as { api_key?: string }).api_key).toBeUndefined();
+    }
+  });
+
   it("does not open Next on a test of values edited while it ran", async () => {
     let answer: (result: { ok: boolean; message: string }) => void = () => {};
     testConnection.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));

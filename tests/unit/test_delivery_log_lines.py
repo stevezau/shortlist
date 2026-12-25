@@ -7,11 +7,12 @@ from unittest.mock import MagicMock
 
 from loguru import logger
 
-from shortlist.engine.clients.plex_pms import PlexClient, log_title
-from shortlist.engine.delivery import deliver_rows, row_marker
+from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.delivery import row_marker
+from shortlist.engine.marker import log_title
 from shortlist.engine.models import EngineConfig, MediaType, RowSpec
 from tests.conftest import make_profile
-from tests.unit.delivery_support import _labelling_plex_mock, _section, movies, picks, shows  # noqa: F401
+from tests.unit.delivery_support import _labelling_plex_mock, _section, deliver_rows, movies, picks, shows  # noqa: F401
 
 
 def _plex(movies: MagicMock, *, gone: tuple[int, ...] = ()) -> MagicMock:

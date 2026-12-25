@@ -8,7 +8,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  jobLabel,
   changeFailed,
   changeMode,
   changeRunId,
@@ -146,6 +145,22 @@ const EXAMPLES: {
     change: "Share filter merged: `label!=shortlist_kid` added",
   },
   {
+    scope: "requests.failed",
+    source: "run_persistence.py:_emit_request_events",
+    event: event("requests.failed", { run_id: 12, dry_run: false, detail: "RuntimeError: no client" }),
+    who: "Requests",
+    what: "Request pass",
+    change: "The request pass failed: RuntimeError: no client",
+  },
+  {
+    scope: "run.converge_incomplete",
+    source: "run_persistence.py:audit_converge_failures",
+    event: event("run.converge_incomplete", { run_id: 12, dry_run: false, failed: 2 }),
+    who: "Shortlist",
+    what: "Stranded rows check",
+    change: "2 reads or writes failed, so a row may still be showing where it should not",
+  },
+  {
     scope: "run.demote",
     source: "run_persistence.py:audit_demotions",
     event: event("run.demote", {
@@ -243,6 +258,25 @@ const EXAMPLES: {
     who: "Requests",
     what: "12 titles considered",
     change: "Requested Dune: Part Two and Shogun; 2 titles waiting in Requests",
+  },
+  {
+    scope: "run.requests",
+    source: "run_persistence.py:_emit_request_events (adds the app never got or refused)",
+    event: event("run.requests", {
+      run_id: 12,
+      dry_run: false,
+      considered: 2,
+      queued: 2,
+      waiting: 0,
+      sent: 0,
+      outcomes: [
+        { tmdb_id: 1, title: "Heat", media_type: "movie", status: "skipped_refused", detail: "Radarr refused" },
+        { tmdb_id: 2, title: "Jaws", media_type: "movie", status: "skipped_not_sent", detail: "unreachable" },
+      ],
+    }),
+    who: "Requests",
+    what: "2 titles considered",
+    change: "2 requests failed",
   },
   {
     scope: "collection.poster",
@@ -416,7 +450,7 @@ const EXAMPLES: {
     ),
     who: "mike",
     what: "Uninstall",
-    change: "Share filter put back the way it was before Shortlist",
+    change: "Shortlist's entries taken out of the share filter",
   },
   {
     scope: "system.uninstall",
@@ -662,6 +696,23 @@ describe("describeChange — the variants inside a scope", () => {
     expect(changeFailed(e)).toBe(true);
   });
 
+  it("names a collection an uninstall may not have deleted", () => {
+    const e = event(
+      "system.uninstall",
+      {
+        filters_restored: 0,
+        collections_deleted: [],
+        collections_unconfirmed: [{ library: "Movies", person: "mike", title: "Picked for mike" }],
+        rows_disabled: 1,
+        stopped_by: "TimeoutError: read timed out",
+        dry_run: false,
+      },
+      "warning",
+    );
+
+    expect(describeChange(e).change).toContain("may not have deleted Picked for mike");
+  });
+
   it("uses row and person names when the page can supply them", () => {
     const names = {
       row: (slug: string) => (slug === "movie-night" ? "Movie night" : undefined),
@@ -766,17 +817,6 @@ describe("describeChange — the day schedule, a muted row and the watching acco
   });
 });
 
-describe("jobLabel", () => {
-  it.each([
-    ["sync.check", "Check and fix rows on Plex"],
-    ["privacy.sync", "Privacy sync"],
-    ["user.restore", "Put an un-paused person's rows back"],
-    ["rows.visibility", "Show and hide rows for today"],
-  ])("calls %s what the Jobs tab calls it", (kind, label) => {
-    expect(jobLabel(kind)).toBe(label);
-  });
-});
-
 describe("changeFailed on a share-filter trim", () => {
   // The fields `audit_group_labels` sends for a trim.
   const trim = (over: Record<string, unknown>, level = "info") =>
@@ -862,5 +902,15 @@ describe("the facts the table needs beside the sentence", () => {
     expect(isNoOpChange(EXAMPLES[0]!.event)).toBe(false);
     // A failure is never folded away, even when it changed nothing.
     expect(isNoOpChange(event("run.user", { run_id: 12, status: "error", diff: {}, error: "boom" }, "error"))).toBe(false);
+  });
+});
+
+describe("describeChange on cleared run history", () => {
+  it("says how many runs went (api/runs.py:clear_runs)", () => {
+    expect(describeChange(event("runs.cleared", { deleted: 3, actor: "owner" }))).toEqual({
+      who: "Whole server",
+      what: "Run history",
+      change: "3 runs of history deleted",
+    });
   });
 });

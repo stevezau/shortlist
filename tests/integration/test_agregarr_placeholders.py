@@ -129,7 +129,7 @@ def _source(plex: PlexClient, state: FakePlexState) -> ShareTokenWatchSource:
 
 
 def _watched(plex: PlexClient, state: FakePlexState) -> set[tuple[int, MediaType]]:
-    return {(w.tmdb_id, w.media_type) for w in _source(plex, state).fetch(SARAH, min_completion=0.9)}
+    return {(w.tmdb_id, w.media_type) for w in _source(plex, state).fetch(SARAH)}
 
 
 class TestPlaceholderKeys:
@@ -263,7 +263,7 @@ class TestAPlayOnAPlaceholderIsNeverAWatch:
         self, plex: PlexClient, state: FakePlexState, key: int, tmdb_id: int, viewed_at: int
     ):
         _watch(state, key, viewed_at=viewed_at)
-        assert tmdb_id not in {w.tmdb_id for w in _source(plex, state).fetch(SARAH, min_completion=0.9)}
+        assert tmdb_id not in {w.tmdb_id for w in _source(plex, state).fetch(SARAH)}
 
 
 @pytest.fixture
@@ -287,11 +287,11 @@ class TestAWatchSurvivesTheFilmLeaving:
         ctx = SimpleNamespace(
             plex=plex,
             history_source=_source(plex, state),
-            config=SimpleNamespace(min_completion=0.9),
+            config=SimpleNamespace(),
             concurrency=1,
         )
         profile = UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED, slug="sarah")
-        watched = WatchSync(sessions, EventBus()).refresh_watched(ctx, profile, force_full=True)
+        watched = WatchSync(sessions, EventBus()).refresh_watched(ctx, profile)
         return {(w.tmdb_id, w.media_type) for w in watched}
 
     def _forget_the_play(self, state: FakePlexState) -> None:

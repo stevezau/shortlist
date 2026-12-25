@@ -280,6 +280,7 @@ class TestRunExecution:
             "titles_added": 2,  # the fake_report's ok user has a 2-title diff.added
             "titles_removed": 0,
             "titles_requested": 0,
+            "requests_ratings_unavailable": False,
             "requests_warnings": [],
             # Beside the count, because "0 requested" cannot be read without them: how many titles
             # cleared the base floors, how many the rating gate rated, what that cost MDBList.
@@ -453,6 +454,34 @@ class TestRunExecution:
             assert s.query(PickRow).filter_by(run_id=run_id).count() == 1
             assert s.query(Event).filter_by(scope="run.user").count() == 1
             assert s.get(Run, run_id).stats["users_ok"] == 1  # still counted for finalize stats
+
+    def test_a_run_counts_the_people_each_source_failed_for(self, sessions, tmp_path):
+        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
+        sarah, mike = self._one_user_report("sarah"), self._one_user_report("mike")
+        sarah.failed_sources = {"llm_web", "trakt"}
+        mike.failed_sources = {"llm_web"}
+        run_id = self._new_run(sessions)
+
+        service._persist_report(run_id, self._report(sarah, mike))
+
+        with sessions() as s:
+            assert s.get(Run, run_id).stats["failed_sources"] == {"llm_web": 2, "trakt": 1}
+
+    @pytest.mark.parametrize(
+        ("pool_costs", "expected"),
+        [([{"label": "movie", "tokens": 0, "exa_searches": 0, "duration_s": 0.0, "rows": []}], {}), ([], None)],
+    )
+    def test_only_a_run_that_searched_records_that_no_source_failed(self, sessions, tmp_path, pool_costs, expected):
+        """The bell reads the newest run carrying the key, so a run that searched for nobody must not write it."""
+        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
+        report = self._one_user_report("sarah")
+        report.pool_costs = pool_costs
+        run_id = self._new_run(sessions)
+
+        service._persist_report(run_id, self._report(report))
+
+        with sessions() as s:
+            assert s.get(Run, run_id).stats.get("failed_sources") == expected
 
     def test_end_persist_backstops_a_user_the_live_path_missed(self, sessions, tmp_path):
         """If the live persist never ran for a user (hook raised / unwired), the end-of-run persist
@@ -764,7 +793,7 @@ class TestRunExecution:
             ]
             # ...and the next run's engine context therefore excludes it.
             handled = ContextBuilder._handled_requests(session)
-            assert (42, "movie") in handled
+            assert ("movie", 42) in handled
 
     def test_a_run_fills_in_the_identity_of_a_chosen_overseerr_account_that_has_none(
         self, sessions, tmp_path, monkeypatch
@@ -1240,7 +1269,7 @@ class TestTheWatchSyncSaysItsUnmatchedWatchedSummaryOnce:
             history_source=SimpleNamespace(
                 fetch=read, fetch_section=read, log_unmatched_summary=lambda: order.append("summary")
             ),
-            config=SimpleNamespace(min_completion=0.7),
+            config=SimpleNamespace(),
         )
         monkeypatch.setattr(service, "build_context", lambda **k: ctx)
         profiles = [

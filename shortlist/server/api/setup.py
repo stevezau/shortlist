@@ -19,13 +19,13 @@ from typing import Literal
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 from loguru import logger
-from pydantic import BaseModel
+from pydantic import Field
 
 from shortlist.engine.clients.plextv import PLEXTV
 from shortlist.server.auth import owned_machine_ids, require_setup_access
 from shortlist.server.db.models import Server
 from shortlist.server.net_guard import BlockedUrl, check_url
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.plex_reachability import (
     address_kind,
     describe_address,
@@ -33,7 +33,7 @@ from shortlist.server.services.plex_reachability import (
     failure_reason,
 )
 from shortlist.server.services.setup_probe import run_capability_probe
-from shortlist.server.services.setup_workflow import complete_setup_in_session
+from shortlist.server.services.setup_workflow import complete_setup_in_session, read_setup_libraries
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/setup", tags=["setup"])
@@ -178,7 +178,7 @@ async def list_servers(request: Request) -> list[dict]:
     return out
 
 
-class ProbeRequest(BaseModel):
+class ProbeRequest(StrictRequestModel):
     plex_url: str
     tautulli_url: str | None = None
     tautulli_apikey: str | None = None
@@ -261,7 +261,7 @@ async def probe(body: ProbeRequest, request: Request) -> dict:
         raise HTTPException(status_code=502, detail=detail) from e
 
 
-class LinkRequest(BaseModel):
+class LinkRequest(StrictRequestModel):
     plex_url: str
     machine_id: str
     server_name: str = ""
@@ -339,9 +339,9 @@ def _save_link(db, secrets, body: LinkRequest, token: str) -> None:
     db.commit()
 
 
-class WizardState(BaseModel):
+class WizardState(StrictRequestModel):
     step: int
-    state: dict = {}
+    state: dict = Field(default_factory=dict)
     completed: bool = False
 
 
@@ -384,10 +384,15 @@ async def put_state(body: WizardState, request: Request) -> dict:
     state = request.app.state
 
     def save() -> None:
+        libraries = None
+        if body.completed:
+            # Read in its own session: the saving one must not be open across a call to Plex.
+            with state.sessions() as db:
+                libraries = read_setup_libraries(db, state.secrets)
         with state.sessions() as db:
             store = SettingsStore(db, state.secrets)
             if body.completed:
-                complete_setup_in_session(db, state.secrets)
+                complete_setup_in_session(db, state.secrets, libraries)
             else:
                 store.set_in_transaction("setup.completed", False)
             store.set_in_transaction("setup.step", body.step)

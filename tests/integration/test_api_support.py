@@ -14,6 +14,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import ClassVar
+from unittest.mock import MagicMock
 
 import httpx
 import pytest
@@ -42,6 +43,7 @@ from shortlist.server.db.models import (
     WatchSyncState,
 )
 from shortlist.server.settings_store import ENV_SEEDS, SettingsStore
+from tests.plex_doubles import plex_client
 from tests.watch_fixtures import live_row
 
 
@@ -158,7 +160,7 @@ def _rows_on_plex(monkeypatch, slugs) -> None:
         "_plex_client",
         lambda _store: _fake(
             PlexClient,
-            owned_collections=lambda _prefix: owned,
+            owned_collections=lambda: owned,
             # Consulted only when NO labels came back, to tell "no rows exist" from "the rows lost
             # their labels" — an empty server has no marked collections either.
             owned_row_surfaces=lambda *_a, **_k: [
@@ -1566,7 +1568,8 @@ class TestSurfacesAnswersWhoCanSeeWhichRow:
             "_plex_client",
             lambda _store: _fake(
                 PlexClient,
-                list_owned_collections=lambda *_a, **_k: [],  # nothing matches by LABEL
+                # Ours by marker alone, which the client lists with an empty label.
+                list_owned_collections=lambda *_a, **_k: [{"rating_key": 1, "title": "Mine", "label": ""}],
                 owned_row_surfaces=lambda *_a, **_k: [self._row("", marked=True)],  # but it is there
             ),
         )
@@ -1656,16 +1659,16 @@ class TestNoSecretCanReachACopyBlock:
     @pytest.mark.parametrize(
         ("raw", "expected"),
         [
-            ("GET https://plex.tv/api?X-Plex-Token=abc123 failed", "X-Plex-Token=<redacted>"),
-            ("http://pms:32400/x?token=deadbeef", "token=<redacted>"),
-            ("http://radarr/api?apikey=zzz&x=1", "apikey=<redacted>"),
-            ("...api_key=hunter2...", "api_key=<redacted>"),
+            ("GET https://plex.tv/api?X-Plex-Token=abc123 failed", "X-Plex-Token=REDACTED"),
+            ("http://pms:32400/x?token=deadbeef", "token=REDACTED"),
+            ("http://radarr/api?apikey=zzz&x=1", "apikey=REDACTED"),
+            ("...api_key=hunter2...", "api_key=REDACTED"),
             # The quoted, colon and dict-repr forms an HTTP client actually produces. All three
             # slipped through the first pattern, which only matched `key=value`.
-            ('BadRequest: (401); X-Plex-Token="abc123"', 'X-Plex-Token="<redacted>"'),
-            ("X-Plex-Token: abc123", "X-Plex-Token: <redacted>"),
-            ("{'X-Plex-Token': 'sk-abc123'}", "'X-Plex-Token': '<redacted>'"),
-            ("api-key=hunter2", "api-key=<redacted>"),
+            ('BadRequest: (401); X-Plex-Token="abc123"', 'X-Plex-Token="REDACTED"'),
+            ("X-Plex-Token: abc123", "X-Plex-Token: REDACTED"),
+            ("{'X-Plex-Token': 'sk-abc123'}", "'X-Plex-Token': 'REDACTED'"),
+            ("api-key=hunter2", "api-key=REDACTED"),
         ],
     )
     def test_credential_shaped_query_params_are_stripped(self, raw, expected):
@@ -1815,7 +1818,7 @@ class TestSharingCountsLabelsNotClauses:
             support,
             "_plex_client",
             lambda _store: _fake(
-                PlexClient, owned_collections=lambda _prefix: owned, owned_row_surfaces=lambda flags=False: []
+                PlexClient, owned_collections=lambda: owned, owned_row_surfaces=lambda flags=False: []
             ),
         )
         _enable(client)
@@ -2066,7 +2069,7 @@ class TestSharingCountsLabelsNotClauses:
             "_plex_client",
             lambda _store: _fake(
                 PlexClient,
-                owned_collections=lambda _prefix: {},  # no LABELS came back...
+                owned_collections=lambda: {},  # no LABELS came back...
                 owned_row_surfaces=lambda *_a, **_k: [{"marked": True}, {"marked": True}],  # ...but rows are there
             ),
         )
@@ -2102,9 +2105,7 @@ class TestSharingCountsLabelsNotClauses:
             "mike": OwnedRow(label="shortlist_mike", section_types={"movie"}),
             "_shared_popular": OwnedRow(label=f"{SHARED_LABEL_PREFIX}popular"),
         }
-        monkeypatch.setattr(
-            support, "_plex_client", lambda _store: _fake(PlexClient, owned_collections=lambda _prefix: owned)
-        )
+        monkeypatch.setattr(support, "_plex_client", lambda _store: _fake(PlexClient, owned_collections=lambda: owned))
         with client.app.state.sessions() as session:
             existing = session.query(User).filter(User.slug == "mike").one_or_none()
             if existing is None:
@@ -2737,9 +2738,8 @@ class TestNeverReadIsNotStatedAsAFault:
 
     Their only "problem" was a Sports library that had never been shared with them — correct
     configuration. And an unshared library is indistinguishable from a failing one at this layer:
-    `watch_sync` skips a 403 without recording state, and `force_full_next_time` only touches a row
-    that already exists, so neither leaves a trace. A check that cannot tell them apart must not claim
-    one; it points at the log, which can.
+    `watch_sync` records nothing for a 403 or for a failed read, so neither leaves a trace. A check that
+    cannot tell them apart must not claim one; it points at the log, which can.
     """
 
     def test_the_connection_check_states_a_fact_and_names_the_ambiguity(self, client, monkeypatch):
@@ -3061,9 +3061,7 @@ class TestReadAsAsksWhatARunAsks:
             sent["tool"] = (url, kwargs["headers"])
             return httpx.Response(200, text='<MediaContainer totalSize="3"/>')
 
-        engine = PlexClient.__new__(PlexClient)
-        engine._server = SimpleNamespace(url=lambda path, **_k: f"http://pms:32400{path}")
-        engine._timeout = 8
+        engine = plex_client(SimpleNamespace(url=lambda path, **_k: f"http://pms:32400{path}"), timeout=8)
         monkeypatch.setattr(http_retry, "get", engine_get)
         engine._read_watched_page("2", 2, "tok-en", 0)
 
@@ -3222,13 +3220,32 @@ class TestHealthJudgesAiAndTmdb:
         assert (cell["ok"], cell["detail"]) == (False, "anthropic: no API key saved")
 
     @pytest.mark.parametrize(("provider", "key"), [("anthropic", "sk-test"), ("openai_compatible", "")])
-    def test_a_usable_provider_is_healthy(self, client, provider, key):
+    def test_a_usable_provider_is_healthy(self, client, provider, key, monkeypatch):
+        curator = MagicMock()
+        curator.list_models.return_value = ["a-model"]
+        monkeypatch.setattr(support_api, "make_curator", MagicMock(return_value=curator))
         _save(client, curator__provider=provider, curator__api_key=key)
         _enable(client)
 
         cell = _health(client, "AI curator")
 
         assert (cell["ok"], cell["detail"]) == (True, provider)
+
+    @respx.mock
+    def test_a_dead_ai_key_is_a_fault_and_is_not_printed(self, client):
+        route = respx.get(url__startswith="https://api.anthropic.com/v1/models").mock(
+            return_value=httpx.Response(401, json={"type": "error", "error": {"type": "authentication_error"}})
+        )
+        _save(client, curator__provider="anthropic", curator__api_key="sk-ant-dead")
+        _enable(client)
+
+        cell = _health(client, "AI curator")
+
+        assert (cell["ok"], cell["detail"]) == (
+            False,
+            "anthropic: the model list could not be read (AuthenticationError)",
+        )
+        assert route.call_count == 1
 
     @respx.mock
     def test_a_tmdb_key_that_tmdb_rejects_is_a_fault_and_is_not_printed(self, client):

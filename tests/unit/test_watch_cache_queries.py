@@ -34,10 +34,10 @@ def test_an_unchanged_resync_does_not_query_or_update_per_title(sessions, user_i
     at = datetime(2026, 1, 1, tzinfo=UTC)
     items = [replace(watched(f"Film {n}", tmdb_id=n), watched_at=at) for n in range(1, TITLES + 1)]
     on_server = server_with(*range(1, TITLES + 1))
-    cache = WatchCache(sessions)
+    cache = WatchCache()
 
     def run():
-        sync(cache, sessions, user_id, items, force_full=True, reconcile=True, on_server=on_server)
+        sync(cache, sessions, user_id, items, reconcile=True, on_server=on_server)
 
     run()
     statements = _statements(sessions, run)
@@ -48,9 +48,9 @@ def test_an_unchanged_resync_does_not_query_or_update_per_title(sessions, user_i
 
 def test_a_title_the_read_lists_twice_is_cached_once(sessions, user_id):
     items = [watched("Film", tmdb_id=1), watched("Film", tmdb_id=1)]
-    cache = WatchCache(sessions)
+    cache = WatchCache()
 
-    sync(cache, sessions, user_id, items, force_full=True)
+    sync(cache, sessions, user_id, items)
 
     with sessions() as session:
         assert [row.title for row in cache.watched_set(session, user_id)] == ["Film"]

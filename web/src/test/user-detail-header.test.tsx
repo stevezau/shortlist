@@ -70,3 +70,11 @@ describe("UserDetailHeader pause switch", () => {
     expect(screen.getByRole("switch", { name: "Pause or resume Sally" })).toBeInTheDocument();
   });
 });
+
+describe("UserDetailHeader avatar", () => {
+  it("takes its initials from the name printed beside it, not the Plex username", () => {
+    renderHeader({ ...SARAH, username: "zed99", display_name: "Nadia Quill" });
+    expect(screen.getByText("NQ")).toBeInTheDocument();
+    expect(screen.queryByText("ZE")).toBeNull();
+  });
+});

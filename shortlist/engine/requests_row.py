@@ -22,7 +22,8 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from loguru import logger
 
-from shortlist.engine.clients.arr import ArrError, RadarrClient, SonarrClient
+from shortlist.engine.clients.arr import ArrError, RadarrClient, SonarrClient, sanitize_tag
+from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.seerr import SeerrClient, SeerrError, int_or_none
 from shortlist.engine.ledger_rows import is_watched, ledger_picks, record_selection, section_lookup
 from shortlist.engine.models import MediaType, Pick, RequestSources, RowSpec, UserProfile
@@ -377,7 +378,7 @@ def _note_failure(ledger: RequestLedger, source: str, error: Exception, expected
     Anything but the client's own ``expected`` error type is a bug rather than an outage, so it is also logged
     here with its traceback.
     """
-    ledger.problems.append(f"{source} could not be read: {error}")
+    ledger.problems.append(f"{source} could not be read: {describe_error(error)}")
     if not isinstance(error, expected):
         logger.opt(exception=error).warning("requests row: reading {} failed unexpectedly", source)
 
@@ -625,9 +626,10 @@ def _tagged_titles(
     sources: RequestSources,
 ) -> tuple[list[RequestedTitle], list[TagMatch], list[str]]:
     """Walk one Arr's library: ``(titles its owned tags prove, items per tag, problems)``."""
-    shortlist_tag_ids = {
-        i for i, label in tags.items() if sources.shortlist_tag and _norm(label) == _norm(sources.shortlist_tag)
-    }
+    # Compared as the Arr client writes it (`Shortlist.Auto` is stored `shortlist-auto`), not as `_norm` reads
+    # the owner's own tags. A setting that sanitises to nothing is never written.
+    ours_label = sanitize_tag(sources.shortlist_tag)
+    shortlist_tag_ids = {i for i, label in tags.items() if ours_label and sanitize_tag(label) == ours_label}
     titles: list[RequestedTitle] = []
     problems: list[str] = []
     counts: dict[tuple[str, str], int] = {}
@@ -702,7 +704,7 @@ def build_requests_picks(
         now: The moment the window is measured from.
 
     Returns:
-        ``{section.key: picks}`` for every target section, ranked newest arrival first.
+        ``{str(section.key): picks}`` for every target section, ranked newest arrival first.
     """
     user = policy.user
     mine = [t for t in ledger.for_person(user.plex_account_id) if t.pattern in ("", spec.requests_tag_pattern)]
@@ -740,7 +742,7 @@ def build_requests_picks(
                 keep.append((t, key))
         keep.sort(key=lambda tk: _arrival(tk[0]), reverse=True)
         picks = ledger_picks(policy, kind, keep, rows, k, reason=lambda t: _reason(t, now), source="requests")
-        out[section.key] = picks
+        out[str(section.key)] = picks
         _name_from_tmdb(policy, kind, rows)
         record_selection(
             policy,

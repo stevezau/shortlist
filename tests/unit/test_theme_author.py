@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from shortlist.engine.curator.base import CuratorError
 from shortlist.engine.models import MediaType, RowLimits, UserProfile, UserType, WatchedItem
 from shortlist.engine.themes import ThemePick, ThemeSpec
 from shortlist.server.services.theme_author import (
@@ -27,7 +28,9 @@ CATALOGUE = {
 class _Curator:
     name = "anthropic"
     can_complete = True
-    last_tokens = 321
+    last_tokens = 0
+    #: What each call costs.
+    cost = 321
 
     def __init__(self, answer: str):
         self.answer = answer
@@ -36,6 +39,7 @@ class _Curator:
     def complete(self, system: str, user: str, *, max_tokens: int | None = None) -> str:
         self.calls.append((system, user))
         self.max_tokens = max_tokens
+        self.last_tokens = self.cost
         return self.answer
 
 
@@ -102,7 +106,7 @@ def _author(answer: str, **kwargs):
 
 def _assert_paid_for(error: pytest.ExceptionInfo[ThemeAuthorError]) -> None:
     """The top-up reads these to avoid paying every night for the same unusable reply."""
-    assert (error.value.answered, error.value.tokens) == (True, _Curator.last_tokens)
+    assert (error.value.answered, error.value.tokens) == (True, _Curator.cost)
 
 
 def _profile() -> UserProfile:
@@ -136,7 +140,6 @@ class TestAuthorTheme:
             2,
         )
         assert draft.tokens == 321
-        assert draft.ai_reasons == {(MediaType.MOVIE, 1): "Told backwards.", (MediaType.MOVIE, 2): "That box."}
 
     def test_author_theme_counts_the_ais_own_titles_apart_from_tag_matches(self):
         titles = [
@@ -191,8 +194,7 @@ class TestAuthorTheme:
 
         assert draft.spec.rules == RowLimits(max_runtime=100)
         assert (draft.stats.resolved, draft.stats.after_rules, draft.stats.ai_kept) == (2, 1, 1)
-        # A title the rules drop must not leave its reason behind for a row it is not in.
-        assert draft.ai_reasons == {(MediaType.MOVIE, 4): "Quick."}
+        assert {p.tmdb_id: p.reason for p in draft.spec.picks}[4] == "Quick."
 
     def test_author_theme_sanitises_and_truncates_reason(self):
         reason = "**Bold** {brace}\nline [link](x) " + "word " * 80
@@ -247,11 +249,23 @@ class TestAuthorTheme:
         _assert_paid_for(error)
 
     def test_an_empty_reply_that_cost_nothing_is_not_an_answer(self):
-        """The real adapters answer a failed call with an empty string and do not raise."""
         curator = _Curator("")
-        curator.last_tokens = 0
+        curator.cost = 0
 
         with pytest.raises(ThemeAuthorError) as error:
+            _author("", curator=curator)
+
+        assert (error.value.answered, error.value.tokens) == (False, 0)
+
+    def test_a_failed_call_is_not_billed_an_earlier_calls_tokens(self):
+        class _Down(_Curator):
+            def complete(self, system: str, user: str, *, max_tokens: int | None = None) -> str:
+                raise CuratorError("APIConnectionError")
+
+        curator = _Down("")
+        curator.last_tokens = 321  # left by this thread's previous call
+
+        with pytest.raises(ThemeAuthorError, match="didn't respond") as error:
             _author("", curator=curator)
 
         assert (error.value.answered, error.value.tokens) == (False, 0)

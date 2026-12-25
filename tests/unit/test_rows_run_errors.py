@@ -39,7 +39,7 @@ def _boom(*_args, **_kwargs):
 
 
 class TestSavedErrorsCarryNoCredential:
-    def test_every_source_failing_saves_each_real_error_type_once_and_no_token(
+    def test_a_gather_that_fails_saves_its_real_error_type_once_and_no_token(
         self, ctx: EngineContext, mock_plextv, monkeypatch, logged
     ):
         monkeypatch.setattr(rows_mod, "_gather_pool", _boom)
@@ -49,8 +49,8 @@ class TestSavedErrorsCarryNoCredential:
         assert user.status == "error"
         assert user.error.startswith("ConnectionError: GET ")
         assert "SECRETTOKEN" not in user.error
-        warnings = [line for line in logged if "no working candidate source" in line]
-        assert warnings and not any("SECRETTOKEN" in line for line in warnings)
+        failures = [line for line in logged if "could not be built" in line]
+        assert failures and not any("SECRETTOKEN" in line.splitlines()[0] for line in failures)
 
     def test_nothing_to_build_from_is_saved_with_no_type_name_in_front(
         self, ctx: EngineContext, mock_plextv, monkeypatch
@@ -72,7 +72,7 @@ class TestSavedErrorsCarryNoCredential:
         report = SimpleNamespace(users=[])
         spec = RowSpec(slug="popular", name_template="Popular", size=5, shared=True)
 
-        user, agg = rows_mod.run_shared(ctx, spec, [], {}, {}, {}, report)
+        user, agg = rows_mod.run_shared(ctx, spec, [], {}, {}, report)
 
         assert agg is None
         assert user.error.startswith("ConnectionError: GET ")

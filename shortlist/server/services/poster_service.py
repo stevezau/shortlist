@@ -5,7 +5,7 @@ filter or promotion. Two render engines share one ``PosterStudio``:
 
 - **text** — a built-in Pillow renderer (title/subtitle over a gradient). No API key, works for every
   provider, instant and free. The default.
-- **ai** — an image model (OpenAI images / Google Imagen) reusing the AI curator's provider/key. An
+- **ai** — an image model (OpenAI GPT Image / Google Gemini) reusing the AI curator's provider/key. An
   optional upgrade; unavailable providers (Anthropic, Ollama) fall back to nothing (the caller then
   leaves Plex's own artwork).
 
@@ -28,20 +28,28 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.clients.poster import PosterArtist
+from shortlist.engine.curator.google import BASE_URL as GOOGLE_API
+from shortlist.engine.curator.openai import BASE_URL as OPENAI_API
 from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, provider_call
 from shortlist.server.db.models import PosterAsset, utcnow
 from shortlist.server.settings_store import SettingsStore
 
 # Curator providers that can generate images (so ai-engine posters reuse the curator key).
 IMAGE_PROVIDERS = ("openai", "google")
-OPENAI_IMAGE_MODEL = "gpt-image-1"
-GOOGLE_IMAGE_MODEL = "imagen-3.0-generate-002"
+OPENAI_IMAGE_MODEL = "gpt-image-2.5-flare"
+GOOGLE_IMAGE_MODEL = "gemini-nano-banana-3"
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024  # a poster is a poster; reject anything absurd before it hits the DB
-# A poster is portrait (Plex artwork is ~2:3). OpenAI takes an explicit pixel size; Imagen an aspect ratio.
+# A poster is portrait (Plex artwork is 2:3). OpenAI takes an explicit pixel size; Gemini an aspect ratio.
 _OPENAI_SIZE = "1024x1536"
-_GOOGLE_ASPECT = "3:4"
+_GOOGLE_ASPECT = "2:3"
 _POSTER_W, _POSTER_H = 1000, 1500  # 2:3 portrait for the built-in text renderer
 _TEXT_RENDERER_VERSION = 2  # 2: a word wider than the poster is broken
+
+
+def image_model(store: SettingsStore, provider: str) -> str:
+    """The model that draws AI posters: the owner's `curator.image_model`, or the provider's built-in one."""
+    default = OPENAI_IMAGE_MODEL if provider == "openai" else GOOGLE_IMAGE_MODEL
+    return str(store.get("curator.image_model") or "").strip() or default
 
 
 def image_provider_status(store: SettingsStore) -> dict:
@@ -87,7 +95,8 @@ def _naming_a_missing_model(provider: str, model: str) -> Iterator[None]:
     except Exception as e:
         if 404 in (getattr(e, "status_code", None), getattr(e, "code", None)):
             logger.warning(
-                "{} has no image model '{}', or this API key cannot use it: AI posters cannot be drawn",
+                "{} has no image model '{}', or this API key cannot use it: AI posters cannot be drawn. "
+                "If you set curator.image_model, clear it to use the built-in model.",
                 provider,
                 model,
             )
@@ -102,8 +111,9 @@ def make_studio(
     ai: PosterArtist | None = None
     if image_provider_status(store)["capable"]:
         key = store.get("curator.api_key")
-        kwargs = {"provider_controls": provider_controls} if provider_controls is not None else {}
-        ai = _OpenAIArtist(key, **kwargs) if store.get("curator.provider") == "openai" else _GoogleArtist(key, **kwargs)
+        provider = str(store.get("curator.provider")).strip()
+        artist = _OpenAIArtist if provider == "openai" else _GoogleArtist
+        ai = artist(key, model=image_model(store, provider), provider_controls=provider_controls)
     return PosterStudio(sessions, ai)
 
 
@@ -147,10 +157,13 @@ def ai_image_prompt(title: str, subtitle: str, style: str) -> str:
 
 
 class _OpenAIArtist:
-    """OpenAI Images (gpt-image-1). Always returns base64 in ``data[0].b64_json``."""
+    """OpenAI Images (GPT Image models). Always returns base64 in ``data[0].b64_json``."""
 
-    def __init__(self, api_key: str, *, provider_controls: ProviderCallControls | None = None):
+    def __init__(
+        self, api_key: str, *, model: str = OPENAI_IMAGE_MODEL, provider_controls: ProviderCallControls | None = None
+    ):
         self._api_key = api_key
+        self._model = model
         self._provider_controls = provider_controls
 
     def render(self, *, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
@@ -165,7 +178,7 @@ class _OpenAIArtist:
             max_retries=0 if controls is not None else 2,
             **(
                 {
-                    "base_url": "https://api.openai.com/v1",
+                    "base_url": OPENAI_API,
                     "http_client": openai.DefaultHttpxClient(follow_redirects=False),
                 }
                 if controls is not None
@@ -173,44 +186,49 @@ class _OpenAIArtist:
             ),
         )
         with (
-            _naming_a_missing_model("OpenAI", OPENAI_IMAGE_MODEL),
+            _naming_a_missing_model("OpenAI", self._model),
             provider_call(
                 controls,
                 ProviderCall(
                     kind="image",
                     provider="openai",
-                    destination="https://api.openai.com/v1",
-                    model=OPENAI_IMAGE_MODEL,
+                    destination=OPENAI_API,
+                    model=self._model,
                 ),
             ),
         ):
             resp = client.images.generate(
-                model=OPENAI_IMAGE_MODEL, prompt=ai_image_prompt(title, subtitle, style), n=1, size=_OPENAI_SIZE
+                model=self._model, prompt=ai_image_prompt(title, subtitle, style), n=1, size=_OPENAI_SIZE
             )
         b64 = resp.data[0].b64_json if resp.data else None
         return base64.b64decode(b64) if b64 else None
 
 
 class _GoogleArtist:
-    """Google Imagen via google-genai. Bytes live in ``generated_images[0].image.image_bytes``."""
+    """Google's Gemini image models, over google-genai's Interactions API.
 
-    def __init__(self, api_key: str, *, provider_controls: ProviderCallControls | None = None):
+    The reply's last image is ``output_image``, whose ``data`` is base64.
+    """
+
+    def __init__(
+        self, api_key: str, *, model: str = GOOGLE_IMAGE_MODEL, provider_controls: ProviderCallControls | None = None
+    ):
         self._api_key = api_key
+        self._model = model
         self._provider_controls = provider_controls
 
     def render(self, *, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
         try:
             from google import genai
-            from google.genai import types
         except ImportError as exc:  # pragma: no cover - image extra missing from the runtime
             raise ImportError("Google image generation needs `pip install shortlist[google]`") from exc
         controls = self._provider_controls
-        # Both always set: the SDK's default is no timeout at all, and a stalled image call would hold the run
-        # for ever. The values are the OpenAI artist's (120s, two retries); a controlled run gets one attempt.
-        http_options: dict = {"timeout": 120000, "retry_options": {"attempts": 3 if controls is None else 1}}
+        # Always set: the SDK's default is no timeout at all, and a stalled image call would hold the run for ever.
+        # The value is the OpenAI artist's (120s).
+        http_options: dict = {"timeout": 120000}
         if controls is not None:
             http_options.update(
-                base_url="https://generativelanguage.googleapis.com",
+                base_url=GOOGLE_API,
                 client_args={"follow_redirects": False},
                 async_client_args={"follow_redirects": False},
             )
@@ -219,27 +237,31 @@ class _GoogleArtist:
             http_options=http_options,
             **({"vertexai": False} if controls is not None else {}),
         )
+        # The OpenAI artist's two retries, and none in a controlled run. Set here because the client's
+        # `retry_options` cannot ask the Interactions API for none: it turns 0 attempts into 1, which this API
+        # reads as one retry.
+        client.interactions.sdk_configuration.retry_config.max_retries = 2 if controls is None else 0
         with (
-            _naming_a_missing_model("Google", GOOGLE_IMAGE_MODEL),
+            _naming_a_missing_model("Google", self._model),
             provider_call(
                 controls,
                 ProviderCall(
                     kind="image",
                     provider="google",
-                    destination="https://generativelanguage.googleapis.com",
-                    model=GOOGLE_IMAGE_MODEL,
+                    destination=GOOGLE_API,
+                    model=self._model,
                 ),
             ),
         ):
-            resp = client.models.generate_images(
-                model=GOOGLE_IMAGE_MODEL,
-                prompt=ai_image_prompt(title, subtitle, style),
-                config=types.GenerateImagesConfig(
-                    number_of_images=1, aspect_ratio=_GOOGLE_ASPECT, output_mime_type="image/jpeg"
-                ),
+            interaction = client.interactions.create(
+                model=self._model,
+                input=ai_image_prompt(title, subtitle, style),
+                response_format={"type": "image", "aspect_ratio": _GOOGLE_ASPECT, "mime_type": "image/jpeg"},
+                # Google keeps an interaction unless told not to, and the prompt can carry a person's name.
+                store=False,
             )
-        images = getattr(resp, "generated_images", None) or []
-        return images[0].image.image_bytes if images else None
+        image = interaction.output_image
+        return base64.b64decode(image.data) if image is not None and image.data else None
 
 
 def render_text_poster(title: str, subtitle: str, style: str) -> bytes | None:

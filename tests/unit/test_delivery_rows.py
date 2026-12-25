@@ -12,11 +12,11 @@ from plexapi.exceptions import BadRequest
 
 from shortlist.engine import delivery
 from shortlist.engine.clients.plex_pms import CollectionRejectedItems, PlexClient
-from shortlist.engine.delivery import DEFAULT_ROW_NAME, deliver_rows, render_row_name, row_marker
+from shortlist.engine.delivery import render_row_name, row_marker
 from shortlist.engine.models import LABEL_PREFIX, SHARED_LABEL_PREFIX, CollectionDiff, EngineConfig, MediaType, Pick
 from shortlist.engine.privacy import row_group_labels
 from tests.conftest import make_profile
-from tests.unit.delivery_support import _labelling_plex_mock, _section, movies, picks, shows  # noqa: F401
+from tests.unit.delivery_support import _labelling_plex_mock, _section, deliver_rows, movies, picks, shows  # noqa: F401
 
 
 def _named_pick(seed_title: str | None) -> Pick:
@@ -50,13 +50,13 @@ class TestRenderRowName:
     def test_unfillable_template_yields_no_name_at_all(self):
         """ "" is the answer, and the caller must read it as "do not build this row for them".
 
-        It used to answer DEFAULT_ROW_NAME — a hardcoded English string that ignored the operator's
+        It used to answer "✨ Picked for You" — a hardcoded English string that ignored the operator's
         own row-name setting and claimed a watch that never happened. Issue #84: on a 22-user server
         with a French template, that put "✨ Picked for You" on 19 people's Plex.
         """
         cold = [Pick(1, 1, "X", 1, "r", MediaType.MOVIE)]
         assert render_row_name("{top_seed}", make_profile(), cold) == ""
-        assert render_row_name("{top_seed}", make_profile(), cold) != DEFAULT_ROW_NAME
+        assert render_row_name("{top_seed}", make_profile(), cold) != "✨ Picked for You"
 
     def test_library_name_substitution_fills_the_delivering_library(self):
         tpl = "✨ {library_name} Picked for You"
@@ -67,7 +67,7 @@ class TestRenderRowName:
         # A preview or a row-level summary has no single library, so the empty placeholder is collapsed
         # away rather than leaving a double space — and lands exactly on the generic default title.
         tpl = "✨ {library_name} Picked for You"
-        assert render_row_name(tpl, make_profile(), picks(), library_name="") == DEFAULT_ROW_NAME
+        assert render_row_name(tpl, make_profile(), picks(), library_name="") == "✨ Picked for You"
         assert render_row_name(tpl, make_profile(), picks()) == "✨ Picked for You"
 
     def test_a_template_without_the_placeholder_keeps_its_exact_spacing(self):
@@ -135,7 +135,7 @@ class TestColdStartRowName:
         `{top_seed}` names something the person WATCHED; what they watched is not confined to the
         library a pick happens to live in.
         """
-        from shortlist.engine.delivery import deliver_rows, strip_marker
+        from shortlist.engine.delivery import strip_marker
         from shortlist.engine.models import RowSpec
 
         plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
@@ -151,7 +151,7 @@ class TestColdStartRowName:
             engine_config,
             RowSpec(slug="because", name_template="Car vous avez regardé {top_seed}", size=10, media="both"),
             sections=[movies, shows],
-            section_picks={movies.key: [seeded_movie], shows.key: [unseeded_show]},
+            section_picks={str(movies.key): [seeded_movie], str(shows.key): [unseeded_show]},
             dry_run=False,
         )
 
@@ -159,13 +159,13 @@ class TestColdStartRowName:
         assert created == ["Car vous avez regardé Conjuring"] * 2, (
             f"one row must have ONE name in every library it lands in, got {created}"
         )
-        assert DEFAULT_ROW_NAME not in created, "the TV library must not fall back while the row has a seed"
+        assert "✨ Picked for You" not in created, "the TV library must not fall back while the row has a seed"
 
     def test_a_library_names_its_own_watch_before_borrowing_the_other_librarys(self, engine_config, movies, shows):
         """Issue #133. The TV picks carry no seed — the show they watched has no look-alikes in the library,
         so discover and web search filled the row — but the row WAS built from that show. It is named after
         it, not after the film the Movies half follows."""
-        from shortlist.engine.delivery import deliver_rows, strip_marker
+        from shortlist.engine.delivery import strip_marker
         from shortlist.engine.models import RowSpec
 
         plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
@@ -183,7 +183,7 @@ class TestColdStartRowName:
             engine_config,
             RowSpec(slug="because", name_template="Because you watched {top_seed}", size=10, media="both"),
             sections=[movies, shows],
-            section_picks={movies.key: [seeded_movie], shows.key: [unseeded_show]},
+            section_picks={str(movies.key): [seeded_movie], str(shows.key): [unseeded_show]},
             dry_run=False,
         )
 
@@ -258,7 +258,6 @@ class TestAnUnnameableRowTouchesNothing:
         all for that person's row. Fires on the default configuration: a `{top_seed}` row with no
         fallback and a user with picks but no seed.
         """
-        from shortlist.engine.delivery import deliver_rows
         from shortlist.engine.models import RowSpec
 
         plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
@@ -275,7 +274,7 @@ class TestAnUnnameableRowTouchesNothing:
             engine_config,
             RowSpec(slug="named", name_template="Because you watched {top_seed}", size=5, media="movie"),
             sections=[movies],
-            section_picks={movies.key: [seeded]},
+            section_picks={str(movies.key): [seeded]},
             stored_labels=stored_labels,
             dry_run=False,
         )
@@ -289,7 +288,7 @@ class TestAnUnnameableRowTouchesNothing:
             engine_config,
             RowSpec(slug="nameless", name_template="Car vous avez regardé {top_seed}", size=5, media="movie"),
             sections=[movies],
-            section_picks={movies.key: [unseeded]},
+            section_picks={str(movies.key): [unseeded]},
             stored_labels=stored_labels,
             dry_run=False,
         )
@@ -650,7 +649,6 @@ class TestDeliverRows:
 
         plex.delete_owned_collection.assert_called_once()
         assert plex.delete_owned_collection.call_args.args[0] is existing
-        assert plex.delete_owned_collection.call_args.args[1] == LABEL_PREFIX
         # The ARGUMENTS, not just the call. Mutating the repair to `title=display` — dropping the
         # per-account invisible marker, which is exactly the shared-tag leak `sweep_broken_rows`
         # exists to clean up — left an assert-called-once test green.
@@ -987,7 +985,7 @@ class TestDeliverRows:
         diff, stored = deliver_rows(plex, make_profile(), picks(), engine_config, dry_run=True)
 
         assert diff.created is True
-        assert stored == "shortlist_sarah"  # requested form; nothing was written to read back
+        assert stored is None  # nothing was written, so no label is recorded for the privacy merge
         plex.create_collection.assert_not_called()
         plex.set_items.assert_not_called()
         plex.stored_label.assert_not_called()
@@ -1161,24 +1159,6 @@ class TestServerWithTwoLibrariesOfTheSameType:
         assert plex.create_collection.call_args.args[0] is movies_4k
         plex.fetch_items.assert_called_once_with([4001, 4002])
 
-    def test_the_legacy_no_sections_fallback_uses_one_library_per_type(self, engine_config: EngineConfig):
-        """LEGACY PATH — no production caller reaches it.
-
-        `rows.py` always passes `sections=ctx.delivery_sections`. Omitting it falls back to
-        `sections_by_type()` (one library per type, lowest key wins), which is kept only so an
-        older/simpler caller cannot crash. It is pinned here so the fallback stays deterministic —
-        NOT as a statement of what a real run does. Believing this was the real contract is what
-        let a row leak in the library nobody promoted it in.
-        """
-        movies, movies_4k = _section("Movies", "movie", "1"), _section("4K Movies", "movie", "3")
-        plex = self._plex(movies_4k, movies)
-        plex.sections_by_type.return_value = {MediaType.MOVIE: movies}  # lowest key of the type
-
-        deliver_rows(plex, make_profile(), picks(), engine_config)
-
-        plex.create_collection.assert_called_once()
-        assert plex.create_collection.call_args.args[0] is movies
-
     def test_a_well_typed_row_in_the_other_library_is_left_alone(self, engine_config: EngineConfig):
         """A foreign row that already carries our label still gets its own fresh row built beside
         it, and the old one is NOT deleted: it still carries the label, so it is still hidden from
@@ -1267,9 +1247,6 @@ class TestSharedRowDuplicates:
         assert diff.duplicates_removed == ["Popular on Home Server"], "the delete must be in the audited diff"
         assert [entry["duplicates_removed"] for entry in breakdown] == [["Popular on Home Server"]], (
             "and in the breakdown of the library it happened in"
-        )
-        assert plex.delete_owned_collection.call_args.args[1] == LABEL_PREFIX, (
-            "the label prefix is the ownership proof delete_owned_collection checks"
         )
 
     def test_a_removed_duplicate_is_not_reported_as_a_deleted_row(self, engine_config, movies, shows):

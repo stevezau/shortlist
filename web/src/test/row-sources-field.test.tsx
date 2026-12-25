@@ -7,11 +7,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RowSourcesField } from "@/components/rows/row-sources-field";
 import type { Settings } from "@/lib/types";
+import type * as ApiModule from "@/lib/api";
 
 const { getSettings } = vi.hoisted(() => ({ getSettings: vi.fn() }));
 
-vi.mock("@/lib/api", () => ({
-  ApiError: class extends Error {},
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: { getSettings: () => getSettings() },
 }));
 

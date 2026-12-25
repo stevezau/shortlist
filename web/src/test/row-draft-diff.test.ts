@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { draftChanges } from "@/components/rows/row-draft-diff";
+import { draftChanges, labelFor } from "@/components/rows/row-draft-diff";
 import { toInput } from "@/lib/collections";
+import { FIELD_SETTING } from "@/lib/row-kinds";
+import type { CollectionInput } from "@/lib/types";
 import { fullCollection } from "@/test/collection-builders";
 
 describe("draftChanges — who sorts the row", () => {
@@ -11,5 +13,30 @@ describe("draftChanges — who sorts the row", () => {
     const changes = draftChanges({ ...toInput(saved), sorted_by: "plex" }, saved);
 
     expect(changes).toEqual([{ label: "Who sorts this row", from: "Shortlist", to: "Plex" }]);
+  });
+});
+
+describe("labelFor", () => {
+  const editable = (Object.keys(FIELD_SETTING) as (keyof CollectionInput)[]).filter((key) => FIELD_SETTING[key]);
+
+  it.each(editable)("names the control behind %s, never the field", (key) => {
+    const label = labelFor(key);
+
+    expect(label).not.toBe(key.replace(/_/g, " "));
+    // "What kind of row is this?" is the dialog's question, not a name for a change.
+    if (key !== "explore_brief") expect(label).not.toContain("?");
+    expect(label.length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["poster", "Poster"],
+    ["avoid_rows", "Keep out titles already in"],
+    ["min_year", "Length, year and rating limits"],
+    ["older_count", "History for AI web search"],
+    ["build", "Row scope"],
+    ["hub_anchor", "Position in the Recommended shelf"],
+    ["sort_title_prefix", "Sort title prefix"],
+  ] as const)("calls %s '%s'", (key, label) => {
+    expect(labelFor(key)).toBe(label);
   });
 });

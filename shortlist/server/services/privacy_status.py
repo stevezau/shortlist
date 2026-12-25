@@ -22,9 +22,10 @@ from urllib.parse import unquote
 from sqlalchemy.orm import Session
 
 from shortlist.engine import privacy
-from shortlist.engine.models import LABEL_PREFIX, SHARED_LABEL_PREFIX
+from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.models import LABEL_PREFIX, is_shared_label
 from shortlist.server.db.models import User
-from shortlist.server.services.redaction import known_identifiers, redact_all, scrub_secrets
+from shortlist.server.services.redaction import known_identifiers, redact_all
 from shortlist.server.settings_store import SettingsStore
 
 #: The label prefix every Shortlist PER-PERSON exclusion carries, lowercased. Plex title-cases new
@@ -96,8 +97,7 @@ def per_person_excludes(account: dict) -> list[str]:
     Returns:
         The per-person labels only, shared-row labels excluded.
     """
-    shared = SHARED_LABEL_PREFIX.lower()
-    return [v for v in account["shortlist_excludes"] if not unquote(v).lower().startswith(shared)]
+    return [v for v in account["shortlist_excludes"] if not is_shared_label(v)]
 
 
 #: The library type each restricted share filter applies to.
@@ -146,9 +146,8 @@ def existing_row_labels(
         plex = (plex_factory or _plex_client)(store)
         if plex is None:
             return set(), "Plex isn't connected."
-        owned = plex.owned_collections(LABEL_PREFIX)
-        shared_prefix = SHARED_LABEL_PREFIX.lower()
-        labels = {row.label.lower() for row in owned.values() if not row.label.lower().startswith(shared_prefix)}
+        owned = plex.owned_collections()
+        labels = {row.label.lower() for row in owned.values() if not is_shared_label(row.label)}
         if library_types is not None:
             for row in owned.values():
                 if row.label.lower() in labels:
@@ -366,7 +365,7 @@ def _failure_scrubber(session: Session):
     literals = known_identifiers(session)
 
     def fail(e: BaseException) -> str:
-        return redact_all(scrub_secrets(f"{type(e).__name__}: {e}"), literals)
+        return redact_all(redact(f"{type(e).__name__}: {e}"), literals)
 
     return fail
 

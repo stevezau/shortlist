@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { hasUnsavedChanges, rowOverrides, toInput } from "@/lib/collections";
-import type { Collection, PlexLibrary } from "@/lib/types";
+import type { Collection, CollectionInput, PlexLibrary } from "@/lib/types";
+import { fullCollection } from "@/test/collection-builders";
 
 const LIBRARIES: PlexLibrary[] = [
   { key: "1", title: "Movies", type: "movie" },
@@ -294,7 +295,8 @@ describe("rowOverrides", () => {
         LIBRARIES,
       ),
     ).toContain("Owner: Library · Friends: Home & Library");
-    expect(rowOverrides(collection({ pin_top: true }), LIBRARIES)).toContain(
+    // The engine never reads `pin_top`, so a row carrying only that is not pinned anywhere.
+    expect(rowOverrides(collection({ pin_top: true }), LIBRARIES)).not.toContain(
       "Pinned to top",
     );
     // Defaults (both/both / not pinned) add nothing.
@@ -338,5 +340,114 @@ describe("rowOverrides", () => {
       "Watched: all fresh",
       "Titles refresh: nightly",
     ]);
+  });
+});
+
+describe("rowOverrides covers every setting of a row, or says why not", () => {
+  // Each key holds a value that differs from the default, or null where the card deliberately says nothing:
+  // the row's identity and schedule, a kind's own fields, an AI row's theme, and the over-time settings
+  // this row does not have (`ai-row-overrides.test.ts`).
+  // Keyed by the whole input, so a new field fails the type check until it is put on one side.
+  const CHANGED: { [K in keyof CollectionInput]: { value: CollectionInput[K] } | null } = {
+    name: null,
+    defer_rename: null,
+    build: null,
+    audience: null,
+    audience_user_ids: null,
+    enabled: null,
+    schedule: null,
+    size: null,
+    media: null,
+    sort_order: null,
+    name_template: null,
+    fallback_name: null,
+    description: null,
+    sort_title_prefix: null,
+    min_watchers: null,
+    request_tag: null,
+    poster: null,
+    requests_row: null,
+    requests_window_days: null,
+    requests_tag_pattern: null,
+    requests_early_refresh: null,
+    watchlist_row: null,
+    rewatch_cooldown_days: null,
+    seasons: null,
+    season_lead_days: null,
+    season_after_days: null,
+    pin_top: null,
+    theme_id: null,
+    theme_mode: null,
+    explore_brief: null,
+    theme_days: null,
+    refresh_share: null,
+    repeat_cooldown_days: null,
+    avoid_rows: null,
+    candidate_sources: { value: ["trakt"] },
+    library_keys: { value: ["2"] },
+    watched_pct: { value: 0.5 },
+    rewatch: { value: true },
+    unstarted_only: { value: true },
+    refresh_days: { value: 3 },
+    idle_hold_days: { value: 14 },
+    recency: { value: 2 },
+    recent_count: { value: 3 },
+    favourite_count: { value: 2 },
+    older_count: { value: 2 },
+    max_seeds: { value: 5 },
+    max_runtime: { value: 90 },
+    min_year: { value: 1990 },
+    max_year: { value: 2010 },
+    min_rating: { value: 7 },
+    cold_start: { value: "skip" },
+    req_min_rating: { value: 7 },
+    req_min_votes: { value: 100 },
+    req_min_demand: { value: 2 },
+    req_min_year: { value: 1990 },
+    req_max_year: { value: 2010 },
+    req_auto_send: { value: false },
+    req_auto_min_demand: { value: 3 },
+    req_auto_min_rating: { value: 8 },
+    req_max_per_row: { value: 4 },
+    req_radarr_quality_profile_id: { value: 2 },
+    req_radarr_root_folder: { value: "/data/movies" },
+    req_sonarr_quality_profile_id: { value: 2 },
+    req_sonarr_root_folder: { value: "/data/shows" },
+    req_sonarr_monitor: { value: "all" },
+    req_season_count: { value: 2 },
+    req_language_mode: { value: "prefer" },
+    req_preferred_languages: { value: ["en"] },
+    req_min_rating_other: { value: 8 },
+    req_skip_library_keys: { value: ["2"] },
+    req_auto_user_tag: { value: false },
+    seed_window: { value: 3 },
+    pick_order: { value: "shuffle" },
+    sorted_by: { value: "plex" },
+    placement: { value: "home" },
+    placement_friends: { value: "home" },
+    show_days: { value: ["mon"] as unknown as CollectionInput["show_days"] },
+    hub_anchor: { value: { "1": { top: true } } as unknown as CollectionInput["hub_anchor"] },
+    ai_instructions: { value: { mode: "own", text: "Only comedies." } },
+  };
+
+  const badges = (patch: Partial<Collection>) => rowOverrides(fullCollection(patch), LIBRARIES);
+  const badged = Object.entries(CHANGED).flatMap(([key, change]) => (change ? [[key, change.value] as const] : []));
+
+  it.each(badged)("badges %s", (key, value) => {
+    expect(badges({ [key]: value })).not.toEqual(badges({}));
+  });
+
+  it("says who sorts a row, what order it is in and how long it holds", () => {
+    expect(badges({ sorted_by: "plex", pick_order: "newest", idle_hold_days: 0 })).toEqual([
+      "Hold for inactive people: off",
+      "Order: Newest released",
+      "Sorted by Plex",
+    ]);
+  });
+
+  it("badges nothing the engine ignores on this kind of row", () => {
+    const requests = badges({ requests_row: true, pick_order: "shuffle", req_min_rating: 7, idle_hold_days: 14 });
+    expect(requests).toEqual([]);
+    expect(badges({ build: "shared", idle_hold_days: 14, req_max_per_row: 4 })).toEqual([]);
   });
 });

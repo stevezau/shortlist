@@ -19,6 +19,7 @@ from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantP
 from shortlist.server.assistant_auth.models import AssistantGrant
 from shortlist.server.assistant_auth.repository import require_current_grant_in_session
 from shortlist.server.db.models import Collection, Run, Server
+from shortlist.server.services.poster_service import OPENAI_IMAGE_MODEL
 from shortlist.server.settings_store import SettingsStore
 from tests.conftest import make_profile
 from tests.unit.assistant_fixtures import run_env  # noqa: F401
@@ -176,7 +177,9 @@ def test_configured_image_and_acquisition_follow_saved_descriptors_and_per_run_c
             session, SettingsStore(session, run_env.secrets), dry_run=False, collection_ids=[1]
         )
         cfg = resolve_request_config(config.requests, config.rows[0].request_overrides)
-    image = ProviderCall(kind="image", provider="openai", destination="https://api.openai.com/v1", model="gpt-image-1")
+    image = ProviderCall(
+        kind="image", provider="openai", destination="https://api.openai.com/v1", model=OPENAI_IMAGE_MODEL
+    )
     with guard(image):
         pass
     title = MissingTitle(777, "A film", MediaType.MOVIE, 2000, 8.5, 999)

@@ -24,6 +24,7 @@ from shortlist.server.db.models import Event, Job
 from shortlist.server.services import jobs
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore
+from tests.plex_doubles import placement
 
 
 @pytest.fixture
@@ -1243,6 +1244,8 @@ class TestSafeMode:
 
         assert wrote == []
         assert result["dry_run"] is True
+        assert result["restored"] == [42]
+        assert result["detail"] == "Would put 1 row(s) back for sarah"
 
     def test_hiding_a_paused_user_writes_nothing_but_still_reports_the_plan(self, app_sessions):
         """A preview has to say what WOULD change, or an operator cannot tell "nothing to do" from
@@ -1275,7 +1278,7 @@ class TestCleanupForgetsTheLedger:
                 if label == "shortlist_sarah"
                 else []
             ),
-            delete_owned_collection=lambda c, prefix: None,
+            delete_owned_collection=lambda c: None,
         )
 
         def build_context(dry_run, plex_only=False):
@@ -1325,6 +1328,33 @@ class TestCleanupForgetsTheLedger:
         jobs._HANDLERS["user.cleanup"](self._state(app_sessions, removed=["✨ Picked for You"]), {"slug": "sarah"})
 
         assert sorted(self._ledger(app_sessions)) == [("mike", "1"), ("sarah", "1")]
+
+    def test_a_later_library_failing_still_forgets_and_audits_what_was_deleted(self, app_sessions):
+        from shortlist.server.db.models import Delivery, Event
+
+        self._seed(app_sessions)
+        with app_sessions() as session:
+            session.add(Delivery(collection_slug="picked", user_slug="sarah", library_key="2", rating_key=902))
+            session.commit()
+        state = self._state(app_sessions, removed=["✨ Picked for You"])
+        plex = state.run_service.build_context(dry_run=False).plex
+        plex.sections = lambda: [SimpleNamespace(title="Movies", key=1), SimpleNamespace(title="TV Shows", key=2)]
+        movies_only = plex.find_owned_collections
+
+        def find(section, label):
+            if section.key == 2:
+                raise RuntimeError("PMS stalled")
+            return movies_only(section, label)
+
+        plex.find_owned_collections = find
+
+        with pytest.raises(RuntimeError):
+            jobs._HANDLERS["user.cleanup"](state, {"slug": "sarah"})
+
+        assert sorted(self._ledger(app_sessions)) == [("mike", "1"), ("sarah", "2")]
+        with app_sessions() as session:
+            event = session.query(Event).filter_by(scope="user.disable.cleanup").one()
+        assert event.message["removed"] == ["✨ Picked for You"]
 
 
 class TestStaleSweepDoesNotDuplicate:
@@ -1419,10 +1449,11 @@ class TestTheAuditRecordsTheEffectiveDryRun:
 
     def test_reconciling_a_changed_row(self, state, app_sessions):
         """The one that hardcoded `"dry_run": False` into its Event."""
-        result = jobs._HANDLERS["row.reconcile"](state, {"slug": "picked", "build": "per_person"})
+        payload = {"slug": "picked", "build": "per_person", "scope": "collection.disable"}
+        result = jobs._HANDLERS["row.reconcile"](state, payload)
 
         assert result["dry_run"] is True
-        assert self._audited(app_sessions, "row.reconcile") == [True]
+        assert self._audited(app_sessions, "collection.disable") == [True]
         assert result["detail"].startswith("Would remove")
 
     def test_no_audit_row_claims_a_timestamp_of_its_own(self, state, app_sessions):
@@ -1570,7 +1601,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         def build_context(dry_run: bool, plex_only: bool = False):
             plex = MagicMock()
             plex.sections.return_value = list(sections or [])
-            plex.place_rows.return_value = {"skipped": False, "moved": ["row"], "verified": True}
+            plex.place_rows.return_value = placement(skipped=False, moved=["row"], verified=True)
             ctx = SimpleNamespace(
                 config=EngineConfig(
                     dry_run=dry_run or forced_dry_run,
@@ -1650,10 +1681,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         # Only `dry_run` was ever asserted here, so emptying `sequence` — the entire arrangement —
         # broke nothing in this suite (testing rule: "if removing a parameter from the SUT wouldn't
         # break the test, the test isn't covering that parameter").
-        from shortlist.engine.pipeline import LABEL_PREFIX
-
         kwargs = ctx.plex.place_rows.call_args.kwargs
-        assert kwargs["label_prefix"] == LABEL_PREFIX
         assert kwargs["sequence"] == [("top", ""), ("rows", {4242})], (
             "the ledger's one delivered key, with its own position marker"
         )
@@ -1669,12 +1697,12 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
 
         def build(dry_run: bool, plex_only: bool = False):
             ctx = original(dry_run=dry_run, plex_only=plex_only)
-            ctx.plex.place_rows.return_value = {
-                "skipped": False,
-                "moved": ["row"],
-                "repositioned": 94,
-                "verified": True,
-            }
+            ctx.plex.place_rows.return_value = placement(
+                skipped=False,
+                moved=["row"],
+                repositioned=94,
+                verified=True,
+            )
             return ctx
 
         state.run_service.build_context = build
@@ -1716,7 +1744,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
 
         def unverified_context(dry_run: bool, plex_only: bool = False):
             ctx = original(dry_run, plex_only)
-            ctx.plex.place_rows.return_value = {"skipped": False, "moved": ["row"], "verified": False}
+            ctx.plex.place_rows.return_value = placement(skipped=False, moved=["row"], verified=False)
             return ctx
 
         state.run_service.build_context = unverified_context
@@ -1745,14 +1773,14 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
             ctx = original(dry_run, plex_only)
             # The real shape: `place_rows` NAMES the anchors it refused, so the audit can report each
             # one on its own. It used to return for the whole library on the first bad anchor.
-            ctx.plex.place_rows.return_value = {
-                "anchor": "Archive 2019",
-                "moved": [],
-                "repositioned": 0,
-                "skipped": True,
-                "reason": "anchor not found",
-                "refused": ["Archive 2019"],
-            }
+            ctx.plex.place_rows.return_value = placement(
+                anchor="Archive 2019",
+                moved=[],
+                repositioned=0,
+                skipped=True,
+                reason="anchor not found",
+                refused=["Archive 2019"],
+            )
             return ctx
 
         state.run_service.build_context = unplaceable_context

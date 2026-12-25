@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ApiError, apiErrorMessage } from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import { settingNumber } from "@/lib/format";
 import {
   usePatchUser,
@@ -55,15 +55,11 @@ export function UserSeerrAccount({ user }: { user: User }) {
     return frame(
       <Card className="shadow-none">
         <CardContent className="space-y-2 p-4">
-          <p role="alert" className="text-sm text-destructive-text">
-            {apiErrorMessage(
-              options.error,
-              "Couldn’t read the Overseerr accounts.",
-            )}
-          </p>
-          <Button variant="outline" size="sm" onClick={() => void options.refetch()}>
-            Try again
-          </Button>
+          <MutationAlert
+            error={options.error}
+            fallback="Couldn’t read the Overseerr accounts."
+            onRetry={() => void options.refetch()}
+          />
         </CardContent>
       </Card>,
     );
