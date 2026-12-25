@@ -185,7 +185,7 @@ class TestErrorTextIsRedacted:
         halloween = RowSeason("halloween", "Halloween", "🎃", date(2026, 10, 31))
         ctx.config.rows = [RowSpec(slug="s", name_template="S", size=5, season=halloween)]
         ctx.config.seasons = dict(seasons.BUILTIN_SEASONS)
-        monkeypatch.setattr(run_inputs.seasons_mod, "load_titles", _boom)
+        monkeypatch.setattr(seasons, "load_titles", _boom)
 
         lines = _logged(lambda: run_inputs.load_season_titles(ctx, [make_profile("sarah")], {}))
 

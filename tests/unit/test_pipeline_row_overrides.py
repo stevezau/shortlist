@@ -17,7 +17,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.row_titles import render_row_name
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
-from tests.unit.candidates_support import FakeCurator
+from tests.unit.candidates_support import FakeCurator, search_results
 from tests.unit.pipeline_support import (
     _policy,
     _ranked,
@@ -1023,8 +1023,10 @@ class TestSharedRowsAndRunControl:
             ]
         )
         # The web source's proposed title resolves to a real TMDB id, so llm_web actually contributes.
-        ctx.tmdb.search.side_effect = lambda title, mt, year=None: (
-            {"id": 30, "title": "Web Pick", "genre_ids": [], "vote_average": 8.5} if title == "Web Pick" else None
+        ctx.tmdb.search_all.side_effect = search_results(
+            lambda title, mt, year=None: (
+                {"id": 30, "title": "Web Pick", "genre_ids": [], "vote_average": 8.5} if title == "Web Pick" else None
+            )
         )
         ctx.plex.build_library_index.return_value = {900: 999, 10: 1010, 20: 1020, 30: 1030}
 

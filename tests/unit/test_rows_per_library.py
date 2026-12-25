@@ -14,7 +14,7 @@ from shortlist.engine.context import EngineContext
 from shortlist.engine.delivery import strip_marker
 from shortlist.engine.models import MediaType, RowSpec, UserRunReport
 from tests.conftest import make_profile, make_watched, plextv_user
-from tests.unit.candidates_support import FakeCurator
+from tests.unit.candidates_support import FakeCurator, search_results
 from tests.unit.pipeline_support import _ranked
 
 NEW_SHOW, SILICON_VALLEY, ANIME_WATCH = 900, 800, 700
@@ -319,8 +319,8 @@ def test_a_library_moving_in_or_out_of_the_split_is_not_a_settings_change(ctx: E
     """
 
     ctx.curator = _WebCurator(range(30, 35))
-    ctx.tmdb.search.side_effect = lambda title, mt, year=None: (
-        _show(int(title[1:])) if mt is MediaType.MOVIE and title[1:].isdigit() else None
+    ctx.tmdb.search_all.side_effect = search_results(
+        lambda title, mt, year=None: _show(int(title[1:])) if mt is MediaType.MOVIE and title[1:].isdigit() else None
     )
     movies = MagicMock(type="movie", key="1", title="Movies")
     movies_4k = MagicMock(type="movie", key="3", title="4K Movies")
@@ -411,7 +411,7 @@ def test_a_type_the_row_has_no_seed_of_is_not_crowded_out_either(
         return {**_show(tmdb_id), "vote_average": 9.0 if tmdb_id < 35 else 6.0}
 
     ctx.curator = _WebCurator(range(30, 40))
-    ctx.tmdb.search.side_effect = film
+    ctx.tmdb.search_all.side_effect = search_results(film)
     movies = MagicMock(type="movie", key="1", title="Movies")
     movies_4k = MagicMock(type="movie", key="3", title="4K Movies")
     tv_section = MagicMock(type="show", key="2", title="TV Shows")
@@ -456,8 +456,8 @@ def test_a_shared_search_is_billed_when_its_first_ranking_fails(ctx: EngineConte
     raised, the second was handed a free copy and the search was never billed."""
 
     ctx.curator = _WebCurator(range(30, 40), tokens=50)
-    ctx.tmdb.search.side_effect = lambda title, mt, year=None: (
-        _show(int(title[1:])) if mt is MediaType.MOVIE and title[1:].isdigit() else None
+    ctx.tmdb.search_all.side_effect = search_results(
+        lambda title, mt, year=None: _show(int(title[1:])) if mt is MediaType.MOVIE and title[1:].isdigit() else None
     )
     movies = MagicMock(type="movie", key="1", title="Movies")
     movies_4k = MagicMock(type="movie", key="3", title="4K Movies")
