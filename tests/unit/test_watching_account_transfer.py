@@ -14,6 +14,7 @@ import pytest
 from sqlalchemy import event
 
 from shortlist.server.db.models import Event, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
+from shortlist.server.services import watching_account
 from shortlist.server.services.watching_account import stamp_true_dates, undo_transfer
 from tests.unit import test_watching_account as base
 from tests.unit.test_watching_account import FakePlex, leaf, replicate
@@ -141,6 +142,46 @@ class TestAFailureAfterTheWritesStillLeavesItsAudit:
             replicate(session, plex, job_id=1)
 
         assert replicate(session, plex, job_id=1, dry_run=True).snapshot_id is None
+
+
+class TestALargeAccountCanBeCopiedAgain:
+    def test_every_chunk_of_the_existing_keys_is_read(self, session, monkeypatch):
+        monkeypatch.setattr(watching_account, "_IN_CHUNK", 2)
+        plex = FakePlex({"ADMIN": {k: leaf(k, count=1, at=WATCHED_AT) for k in range(100, 105)}})
+        replicate(session, plex)
+        session.commit()
+
+        again = replicate(session, plex)
+        session.commit()
+
+        assert again.events_copied == 0
+        assert session.query(WatchEvent).count() == 5
+
+
+class TestAShowClearThatDoesNotHappen:
+    class Refuses(FakePlex):
+        def unscrobble_as(self, rating_key, token, *, dry_run=False):
+            return False
+
+    class Raises(FakePlex):
+        def unscrobble_as(self, rating_key, token, *, dry_run=False):
+            raise TimeoutError("boom")
+
+    @pytest.mark.parametrize(("fake", "unreachable", "failed"), [(Refuses, 1, 0), (Raises, 0, 1)])
+    def test_it_is_counted_and_never_reported_as_cleared(self, session, fake, unreachable, failed):
+        report = replicate(session, fake({"ADMIN": {}, "TARGET": {11: episode(11)}}))
+
+        assert (report.unreachable, report.failed, report.shows_cleared) == (unreachable, failed, 0)
+
+    @pytest.mark.parametrize("fake", [Refuses, Raises])
+    def test_an_undo_that_could_not_clear_the_show_stays_available(self, session, fake):
+        plex = FakePlex({"ADMIN": {11: episode(11)}})
+        transfer = replicate(session, plex)
+        session.commit()
+
+        undo(session, fake(plex.state), transfer.snapshot_id)
+
+        assert session.get(WatchStateSnapshot, transfer.snapshot_id).restored_at is None
 
 
 class TestUndoChecksWhatItRestored:
