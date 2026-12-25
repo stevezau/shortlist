@@ -30,6 +30,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 from xml.etree.ElementTree import Element, SubElement, tostring
 
+import pytest
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
@@ -1776,6 +1777,11 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         return _xml(root)
 
     return app
+
+
+def redirect_plextv(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    """Send every call Shortlist makes to plex.tv to ``url``: the app and the engine read the one constant."""
+    monkeypatch.setattr("shortlist.engine.clients.plextv.PLEXTV", url)
 
 
 def make_fake_plextv(state: FakePlexState) -> FastAPI:

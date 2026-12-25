@@ -24,6 +24,7 @@ from shortlist.server.auth import (
     rate_limit_pin,
     require_browser_owner,
     require_plex_sign_in,
+    set_private_cookie,
     set_session_cookie,
 )
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
@@ -150,15 +151,8 @@ async def _start_flow(request: Request, response: Response, config: sso_store.Ss
     redirect_uri = _callback_url(request)
     authorize = await app.create_authorization_url(redirect_uri)
     await app.save_authorize_data(request, redirect_uri=redirect_uri, **authorize)
-    response.set_cookie(
-        FLOW_COOKIE,
-        _flow_serializer(request).dumps({**flow, "state": state}),
-        max_age=FLOW_MAX_AGE_S,
-        httponly=True,
-        samesite="lax",
-        secure=request.url.scheme == "https",
-        path=_flow_path(request),
-    )
+    signed = _flow_serializer(request).dumps({**flow, "state": state})
+    set_private_cookie(request, response, FLOW_COOKIE, signed, max_age=FLOW_MAX_AGE_S, path=_flow_path(request))
     response.headers["Cache-Control"] = "no-store"
     return {"url": authorize["url"]}
 
