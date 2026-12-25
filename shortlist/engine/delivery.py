@@ -15,7 +15,15 @@ from plexapi.collection import Collection
 from plexapi.library import LibrarySection
 
 from shortlist.engine import placeholders
-from shortlist.engine.clients.plex_pms import CollectionRejectedItems, PlexClient, is_smart, log_title, smart_row_sort
+from shortlist.engine.clients.http_retry import failure_reason
+from shortlist.engine.clients.plex_pms import (
+    CollectionRejectedItems,
+    PlexClient,
+    create_or_remove_stray,
+    is_smart,
+    log_title,
+    smart_row_sort,
+)
 from shortlist.engine.clients.poster import PosterArtist
 from shortlist.engine.marker import MARKER_LENGTH, has_marker, marker_account, row_marker, strip_marker
 from shortlist.engine.models import (
@@ -200,8 +208,12 @@ def _reclaim_orphaned_name(
     helper = None
     labelled = False
     try:
-        helper = _create_or_remove_stray(
-            plex, section, title, lambda: plex.create_collection(section, title, [spare_item])
+        helper = create_or_remove_stray(
+            plex,
+            section,
+            title,
+            create=lambda: plex.create_collection(section, title, [spare_item]),
+            delete=lambda stray: plex.delete_owned_collection(stray, LABEL_PREFIX),
         )
         freed = f"{FREED_NAME_PREFIX}{uuid.uuid4().hex[:12]}{marker}"
         helper.editTitle(freed)
@@ -245,18 +257,6 @@ def _reclaim_orphaned_name(
         section.title,
     )
     return True
-
-
-def _failure_reason(exc: BaseException) -> str:
-    """An exception for a log line: its type and HTTP status, never its message.
-
-    plexapi builds its error text from the request URL and the response body, and a URL can carry
-    `X-Plex-Token` (rule 9). The status is the leading `(409)` of that text, or the response's own.
-    """
-    status = getattr(getattr(exc, "response", None), "status_code", None)
-    if status is None and (match := re.match(r"\((\d{3})\)", str(exc))):
-        status = match.group(1)
-    return f"{type(exc).__name__}, HTTP {status}" if status else type(exc).__name__
 
 
 _SORT_WORDS = {
@@ -315,7 +315,7 @@ def _rebuild_under_name(
     try:
         stored, collection, vanished = _create_labelled_collection(row)
     except Exception as exc:
-        reason = _failure_reason(exc)
+        reason = failure_reason(exc)
         logger.debug("{}: rebuilding '{}' failed ({})", row.profile.username, row.display, reason)
         if on_failure is not None:
             on_failure(reason)
@@ -1442,56 +1442,6 @@ def _apply_shortlist_label(plex: PlexClient, collection, username: str, *, group
         )
 
 
-def _create_or_remove_stray(plex: PlexClient, section, title: str, create: Callable[[], Any]) -> Any:
-    """Run one collection create; if it raises, delete what Plex made anyway and let the error out.
-
-    A create Plex applies but answers with a timeout or a 5xx hands back nothing to label, and an
-    unlabelled collection is hidden by no share filter. What was there beforehand is noted by ratingKey,
-    so only a collection this create made can be taken: a rebuild creates under a title the old row still
-    holds. The later sweep still covers a create that lands after this re-read.
-
-    A listing that cannot be read beforehand does not stop the create: the clean-up then takes any unlabelled
-    collection of this exact marked title, which is what the sweep would delete anyway.
-    """
-    try:
-        before = {_rating_key(c) for c in section.collections()}
-    except Exception as exc:
-        logger.debug("could not list '{}' before a create ({})", section.title, type(exc).__name__)
-        before = set()
-    try:
-        return create()
-    except Exception:
-        _delete_stray_create(plex, section, title, before)
-        raise
-
-
-def _delete_stray_create(plex: PlexClient, section, title: str, before: set[int]) -> None:
-    """Delete the unlabelled collection titled `title` that appeared since `before`. Never raises: the
-    create's own error is the one the caller has to see."""
-    try:
-        for collection in section.collections():
-            if _rating_key(collection) in before or collection.title != title:
-                continue
-            if not plex.confirm_unlabelled(collection, LABEL_PREFIX):
-                continue
-            plex.delete_owned_collection(collection, LABEL_PREFIX)
-            logger.warning(
-                "'{}' in '{}': the create failed but Plex had made the collection (ratingKey {}); deleted it, "
-                "because it has no label and no share filter could hide it",
-                log_title(title),
-                section.title,
-                _rating_key(collection),
-            )
-    except Exception as exc:
-        logger.error(
-            "'{}' in '{}': the create failed and Shortlist could not check for or delete what it left ({}). "
-            "If Plex made it, other people may see it until the next sweep deletes it.",
-            log_title(title),
-            section.title,
-            _failure_reason(exc),
-        )
-
-
 def _create_labelled_collection(row: _RowWrite) -> tuple[str, object, list[int]]:
     """Create the collection, apply its label, and delete it if the label doesn't stick.
 
@@ -1540,15 +1490,16 @@ def _create_labelled_collection(row: _RowWrite) -> tuple[str, object, list[int]]
         )
     if row.on_write is not None:
         row.on_write({"row": display, "library": section.title, "creating": len(items)})
-    collection = _create_or_remove_stray(
+    collection = create_or_remove_stray(
         plex,
         section,
         title,
-        lambda: (
+        create=lambda: (
             plex.create_smart_collection(section, title, [item.ratingKey for item in items], plex_sort)
             if plex_sort is not None
             else plex.create_collection(section, title, items)
         ),
+        delete=lambda stray: plex.delete_owned_collection(stray, LABEL_PREFIX),
     )
     try:
         # BOTH labels in one PUT. A label write costs ~9.3s on a big library whatever it carries,
@@ -1571,7 +1522,7 @@ def _create_labelled_collection(row: _RowWrite) -> tuple[str, object, list[int]]
                 display,
                 getattr(collection, "ratingKey", "?"),
                 section.title,
-                _failure_reason(exc),
+                failure_reason(exc),
             )
         raise
     # Normally a FREE no-op now: the label went on in the create write above, so this sees it in the
@@ -1733,7 +1684,7 @@ def _delete_strays(
             try:
                 plex.delete_owned_collection(other, LABEL_PREFIX)
             except Exception as exc:
-                # Rule 9: `_failure_reason` keeps the message, which can carry a tokened URL, out of the log.
+                # Rule 9: `failure_reason` keeps the message, which can carry a tokened URL, out of the log.
                 logger.warning(
                     "{}: could not delete a duplicate of '{}' in '{}' (ratingKey {}, {}). The row is still "
                     "labelled, so it stays hidden from everyone else; the next run tries again.",
@@ -1741,7 +1692,7 @@ def _delete_strays(
                     log_title(strip_marker(title)),
                     getattr(section, "title", "?"),
                     _rating_key(other),
-                    _failure_reason(exc),
+                    failure_reason(exc),
                 )
                 continue
         audit.append(strip_marker(other.title))

@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING
 
 from loguru import logger
@@ -18,7 +19,7 @@ from plexapi.collection import Collection
 
 from shortlist.engine import filter_flush
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.clients.plex_pms import PlexClient, sentinel_title
+from shortlist.engine.clients.plex_pms import PlexClient, create_or_remove_stray, sentinel_title
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
     GROUP_LABEL_PREFIX,
@@ -68,6 +69,11 @@ def _why(exc: Exception) -> str:
 def _owners(ctx: EngineContext) -> dict[str, int]:
     """Slug -> plex account id for every person Shortlist knows. A shared row's slug is never in here."""
     return {slug: account_id for account_id, slug in ctx.known_slugs.items()}
+
+
+def _pms_as(ctx: EngineContext, user: UserProfile) -> PlexClient | None:
+    """Plex opened as this account, or None when there is no token for it."""
+    return ctx.pms_for_user(user) if ctx.pms_for_user is not None else None
 
 
 def claim_codes(
@@ -268,7 +274,7 @@ def _candidates(
         else:
             # Opens Plex as the account, a network call: one that fails costs that account alone.
             try:
-                pms = ctx.pms_for_user(user)  # type: ignore[misc]  # the pipeline gates on `pms_for_user` once
+                pms = _pms_as(ctx, user)
             except Exception as exc:
                 logger.warning("{}: could not open Plex as this account ({})", user.username, _why(exc))
                 report.trim_skipped[user.username] = "read_failed"
@@ -319,7 +325,13 @@ def _create_sentinels(ctx: EngineContext, report: RunReport) -> list[Collection]
             entry = _sentinel_entry("create_sentinel", str(section.key), title)
             report.group_label_writes.append(entry)
             with ctx.write_lock:
-                collection = ctx.plex.create_collection(section, title, items)
+                collection = create_or_remove_stray(
+                    ctx.plex,
+                    section,
+                    title,
+                    create=partial(ctx.plex.create_collection, section, title, items),
+                    delete=ctx.plex.delete_privacy_sentinel,
+                )
                 created.append(collection)
                 ctx.plex.stored_label(
                     collection, LABEL_PREFIX, required=(f"{GROUP_LABEL_PREFIX}_0_0", f"{GROUP_LABEL_PREFIX}_0_1")
@@ -393,9 +405,13 @@ def _checks_per_account(
     checks = []
     for candidate in waiting:
         try:
-            listed = {str(section.key) for section in ctx.pms_for_user(candidate.user).sections()}  # type: ignore[misc]
+            pms = _pms_as(ctx, candidate.user)
+            listed = None if pms is None else {str(section.key) for section in pms.sections()}
         except Exception as exc:
             logger.warning("{}: could not list libraries to verify ({})", candidate.user.username, _why(exc))
+            report.trim_skipped[candidate.user.username] = "read_failed"
+            continue
+        if listed is None:
             report.trim_skipped[candidate.user.username] = "read_failed"
             continue
         keys = {key for key, section_key in section_of.items() if section_key in listed}
@@ -413,9 +429,13 @@ def _record_the_absent(
     still = []
     for candidate, keys in checks:
         try:
-            seen = ctx.pms_for_user(candidate.user).visible_collection_keys()  # type: ignore[misc]
+            pms = _pms_as(ctx, candidate.user)
+            seen = None if pms is None else pms.visible_collection_keys()
         except Exception as exc:
             logger.warning("{}: could not list collections to verify ({})", candidate.user.username, _why(exc))
+            report.trim_skipped[candidate.user.username] = "read_failed"
+            continue
+        if seen is None:
             report.trim_skipped[candidate.user.username] = "read_failed"
             continue
         if keys & seen:
@@ -431,7 +451,9 @@ def _exposed(ctx: EngineContext, user: UserProfile, owned: Mapping[str, OwnedRow
     Counts any listed collection carrying a title marker that is neither the account's own nor a shared row's,
     including one whose labels read empty and so is in no `owned` row."""
     try:
-        pms: PlexClient = ctx.pms_for_user(user)  # type: ignore[misc]
+        pms = _pms_as(ctx, user)
+        if pms is None:
+            return None
         exposed = set(unhidden_rows_visible_to(pms, dict(owned), user.slug))
         marked = ctx.plex.marked_collections()
         if any(account not in (0, user.plex_account_id) for account in marked.values()):
