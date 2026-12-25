@@ -41,7 +41,15 @@ from shortlist.server.db.models import (
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.context_builder import BUILT_FOR, curator_kwargs
 from shortlist.server.services.library_index import library_index
-from shortlist.server.services.theme_author import BUILD_SYSTEM_GUIDANCE, ThemeAuthorError, ThemeDraft, author_theme
+from shortlist.server.services.setup_messages import NO_PLEX, NO_TMDB
+from shortlist.server.services.theme_author import (
+    BUILD_SYSTEM_GUIDANCE,
+    NO_AI_PROVIDER,
+    NO_PROVIDERS,
+    ThemeAuthorError,
+    ThemeDraft,
+    author_theme,
+)
 from shortlist.server.services.theme_models import (
     PICKS_MAX,
     TagNames,
@@ -213,10 +221,8 @@ def authoring_tools(state) -> AuthoringTools:
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         provider = str(store.get("curator.provider") or "").strip().lower()
-        if provider in ("", "none", "null"):
-            return AuthoringTools(
-                unavailable="Writing a theme needs an AI provider. Add one in Settings, then try again.", status=422
-            )
+        if provider in NO_PROVIDERS:
+            return AuthoringTools(unavailable=NO_AI_PROVIDER, status=422)
         try:
             curator = make_curator(provider, **curator_kwargs(store.get))
         except Exception as e:
@@ -227,10 +233,10 @@ def authoring_tools(state) -> AuthoringTools:
             )
     tmdb = state.run_service.build_tmdb_only()
     if tmdb is None:
-        return AuthoringTools(unavailable="Add a TMDB API key in Settings first.")
+        return AuthoringTools(unavailable=NO_TMDB)
     plex = state.run_service.build_plex_reader()
     if plex is None:
-        return AuthoringTools(unavailable="Plex isn't connected yet. Finish setup first.")
+        return AuthoringTools(unavailable=NO_PLEX)
     return AuthoringTools(curator=curator, tmdb=tmdb, plex=plex)
 
 

@@ -2,7 +2,7 @@
 
 The row is made in the UI from its template tile, its sources are checked from the editor, a run
 builds it, and the result is read back from three places: the fake PMS (what landed on Plex and for
-whom), the run's trace ("How we picked"), and the Users page's Requests column.
+whom), the run's trace ("How we picked"), and the Users page's request status.
 """
 
 from __future__ import annotations

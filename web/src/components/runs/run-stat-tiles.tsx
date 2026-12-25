@@ -12,7 +12,7 @@ import type { LucideIcon } from "lucide-react";
 
 import { StatusCell, StatusRow, StatusStrip } from "@/components/status-strip";
 import { Badge } from "@/components/ui/badge";
-import { formatDuration, plural, runElapsedMs, runStatusLabel } from "@/lib/format";
+import { formatDuration, runElapsedMs, runStatusLabel, people } from "@/lib/format";
 import { nameList, runPrivacyVerdict } from "@/lib/run-privacy";
 import { builtRowSlugs } from "@/lib/run-rows";
 import { tokenSteps } from "@/lib/run-format";
@@ -177,13 +177,13 @@ export function RunStatTiles({ run }: { run: RunDetail }) {
           icon={Layers}
           label="Rows built"
           value={rowsBuilt}
-          // A failed or cancelled run that built nothing did not find "nothing due" — it never got that far.
+          // A failed or stopped run that built nothing did not find "nothing due" — it never got that far.
           hint={
             rowsHint ||
             (run.status === "error"
               ? "none were built"
               : run.status === "aborted"
-                ? "cancelled before any were built"
+                ? "stopped before any were built"
                 : undefined)
           }
         />
@@ -196,7 +196,7 @@ export function RunStatTiles({ run }: { run: RunDetail }) {
             s.requests_warnings?.length
               ? s.requests_warnings.join("; ")
               : requested === 0 && run.status === "aborted"
-                ? "the run was cancelled"
+                ? "the run was stopped"
                 : requestHint(s)
           }
         />
@@ -285,7 +285,7 @@ function ResultCell({ run }: { run: RunDetail }) {
             "OK"
           )
         }
-        sub={failed > 0 ? `${plural(failed, "person", "people")} failed` : undefined}
+        sub={failed > 0 ? `${people(failed)} failed` : undefined}
       />
     );
   }
@@ -299,7 +299,7 @@ function ResultCell({ run }: { run: RunDetail }) {
           run.promotion_blockers.length > 0
             ? "Nothing was promoted"
             : failed > 0
-              ? `${plural(failed, "person", "people")} failed`
+              ? `${people(failed)} failed`
               : "Didn’t finish cleanly"
         }
       />

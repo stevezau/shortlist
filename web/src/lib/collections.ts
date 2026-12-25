@@ -209,8 +209,8 @@ export function audienceSummary(collection: Collection, users: User[]): string {
  * Every one of these is editable per row, but a row card that only showed "everyone · 15 titles"
  * made the overrides invisible — an owner couldn't tell a Trakt-only, cinephile-toned row from a
  * stock one without opening the editor. It covers how a row is filled, filtered, ordered, placed and
- * requested for. It leaves out what the row IS (name, size, audience, kind, schedule) and an AI row's
- * over-time settings, so an empty array does not mean every field is at its default.
+ * requested for. It leaves out what the row IS (name, size, audience, kind, schedule), so an empty array
+ * does not mean every field is at its default.
  *
  * `libraries` is null while the library list is still loading or unavailable: a raw section key is
  * not a name an owner recognises, so the libraries part is withheld rather than guessed at.
@@ -401,6 +401,11 @@ export function rowOverrides(
   const requestKeys = (Object.keys(input) as (keyof CollectionInput)[]).filter((key) => key.startsWith("req_"));
   if (shown.has("requests") && requestKeys.some((key) => input[key] !== null)) {
     parts.push("Own request settings");
+  }
+  // One badge for the three over-time settings, which only a row with a theme (an AI row) has.
+  const ownRefresh = input.refresh_share !== null || input.repeat_cooldown_days !== null || Boolean(input.avoid_rows?.length);
+  if (input.theme_id !== null && ownRefresh) {
+    parts.push("Own refresh rules");
   }
 
   // A per-library "Top" set via the Position control. The engine never reads the old row-wide `pin_top`.

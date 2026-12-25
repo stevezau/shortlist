@@ -1150,6 +1150,23 @@ describe("UsersPage — two changes at once, and failures", () => {
     expect(toastError).not.toHaveBeenCalled();
   });
 
+  it("does not say rows are off Plex while their removal is still queued", async () => {
+    getUsers.mockResolvedValue([SARAH]);
+    patchUser.mockResolvedValue({ ...SARAH, enabled: false, queued: true });
+    renderPage();
+
+    await userEvent.click(await toggle("sarah"));
+
+    await waitFor(() =>
+      expect(toastSuccess).toHaveBeenCalledWith(
+        "sarah is off",
+        expect.objectContaining({
+          description: "Their rows come off Plex when Shortlist can write to Plex, for example after the current run.",
+        }),
+      ),
+    );
+  });
+
   it("reports a failure in the toast when the page was left before the answer came", async () => {
     getUsers.mockResolvedValue([SARAH]);
     const settle = holdPatches();

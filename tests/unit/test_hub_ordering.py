@@ -259,9 +259,7 @@ class TestPlaceRows:
             ],
         )
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {11, 12})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {11, 12})])
 
         assert result.verified is True
         assert section.titles() == [
@@ -292,9 +290,7 @@ class TestPlaceRows:
             ],
         )
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {11, 12})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {11, 12})])
 
         assert result.skipped is True and result.reason == "already in place"
         assert [h.moves for h in (anchor, r1, r2, other1, other2)] == [0, 0, 0, 0, 0]
@@ -307,7 +303,7 @@ class TestPlaceRows:
             [kometa, r1], [FakeColl("Picked Sarah", ["shortlist_sarah"], 11), FakeColl("Kometa Genre", ["kometa"], 90)]
         )
 
-        result = client.place_rows(section, label_prefix="shortlist", sequence=[("rows", {11})])
+        result = client.place_rows(section, sequence=[("rows", {11})])
 
         assert result.verified is True
         assert section.titles() == ["Picked Sarah", "Kometa Genre"]
@@ -328,9 +324,7 @@ class TestPlaceRows:
             ],
         )
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {11, 12})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {11, 12})])
 
         assert result.verified is True
         assert section.titles()[:3] == ["Recently Added", "Picked Sarah", "Picked Mike"]
@@ -352,7 +346,7 @@ class TestPlaceRows:
             ],
         )
 
-        result = client.place_rows(section, label_prefix="shortlist", sequence=[("rows", {11, 12}), ("rows", {21, 22})])
+        result = client.place_rows(section, sequence=[("rows", {11, 12}), ("rows", {21, 22})])
 
         assert result.verified is True
         titles = section.titles()
@@ -366,7 +360,7 @@ class TestPlaceRows:
             [FakeColl("Picked Sarah", ["shortlist_sarah"], 11), FakeColl("Kometa Genre", ["kometa"], 90)],
         )
 
-        result = client.place_rows(section, label_prefix="shortlist", sequence=[("rows", {11})])
+        result = client.place_rows(section, sequence=[("rows", {11})])
 
         assert result.moved == ["Picked Sarah"]
         assert section.titles() == ["Picked Sarah", "Kometa Genre"]
@@ -375,7 +369,7 @@ class TestPlaceRows:
         r1 = FakeHub("Picked Sarah", 11)
         client, section = self._client_and_shelf([r1], [FakeColl("Picked Sarah", ["shortlist_sarah"], 11)])
 
-        result = client.place_rows(section, label_prefix="shortlist", sequence=[("anchor", "Gone"), ("rows", {11})])
+        result = client.place_rows(section, sequence=[("anchor", "Gone"), ("rows", {11})])
 
         assert result.skipped is True and result.reason == "anchor not found"
         assert r1.moves == 0
@@ -394,7 +388,7 @@ class TestPlaceRows:
         )
         section = DroppingSection([kometa, r1, genre])
 
-        result = client.place_rows(section, label_prefix="shortlist", sequence=[("rows", {11})])
+        result = client.place_rows(section, sequence=[("rows", {11})])
 
         assert result.verified is False and result.skipped is False
         assert result.moved == ["Picked Sarah"]
@@ -413,9 +407,7 @@ class TestPlaceRows:
             [FakeColl("Picked Sarah", ["shortlist_sarah"], 11), FakeColl("Letzte Chance", ["kometa"], 90)],
         )
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Letzte Chance"), ("rows", {11})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Letzte Chance"), ("rows", {11})])
 
         assert result.skipped is True and result.reason == "anchor not found"
         assert (r1.moves, off_shelf.moves) == (0, 0)
@@ -434,9 +426,7 @@ class TestPlaceRows:
             ],
         )
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {11, 12})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {11, 12})])
 
         assert result.skipped is True and result.reason == "already in place"
         assert dormant.moves == 0
@@ -456,7 +446,7 @@ class TestPlaceRows:
             [FakeColl(titled, [], 11), FakeColl("Kometa Genre", ["kometa"], 90)],  # NO labels at all
         )
 
-        result = client.place_rows(section, label_prefix="shortlist", sequence=[("rows", {11})])
+        result = client.place_rows(section, sequence=[("rows", {11})])
 
         assert result.verified is True
         assert section.titles()[0] == titled
@@ -488,7 +478,7 @@ class TestPlaceRows:
         )
         section = DropsTheFirstMove([kometa, r1, genre])
 
-        result = client.place_rows(section, label_prefix="shortlist", sequence=[("rows", {11})])
+        result = client.place_rows(section, sequence=[("rows", {11})])
 
         assert result.verified is True
         assert section.titles()[0] == "Picked Sarah"
@@ -506,7 +496,7 @@ class TestPlaceRows:
             hubs, [FakeColl(f"Hub {n}", ["shortlist_sarah" if n % 2 else "kometa"], 10 + n) for n in range(6)]
         )
 
-        client.place_rows(section, label_prefix="shortlist", sequence=[("anchor", "Hub 0"), ("rows", {11, 13, 15})])
+        client.place_rows(section, sequence=[("anchor", "Hub 0"), ("rows", {11, 13, 15})])
 
         assert section.halving_moves == 0
         assert section.titles() == ["Hub 0", "Hub 1", "Hub 3", "Hub 5", "Hub 2", "Hub 4"]
@@ -523,9 +513,7 @@ class TestPlaceRows:
             [FakeColl("Picked Sarah", ["shortlist_sarah"], 11), FakeColl("Recently Added", ["kometa"], 90)],
         )
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {11})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {11})])
 
         assert result.verified is True or result.skipped is True
         titles = section.titles()
@@ -548,7 +536,7 @@ class TestPlaceRows:
             ],
         )
 
-        client.place_rows(section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {11})])
+        client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {11})])
 
         assert dormant_foreign.moves == 0
 
@@ -630,9 +618,7 @@ class TestRenamedRow:
             ]
         )
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {11, rating_key, 12})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {11, rating_key, 12})])
 
         assert result.skipped is True, result
         assert result.reason == "already in place"
@@ -648,9 +634,7 @@ class TestRenamedRow:
         section = FakeSection([anchor, kometa, renamed])
         client = _client([FakeColl(current, ["shortlist_sarah"], rating_key), FakeColl("Kometa Genre", ["kometa"], 90)])
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {rating_key})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {rating_key})])
 
         assert result.verified is True
         assert [h.identifier for h in section.managedHubs()] == [
@@ -670,9 +654,7 @@ class TestRenamedRow:
         section = FakeSection([anchor, ours, lookalike])
         client = _client([FakeColl("Picked Sarah", ["shortlist_sarah"], 11), FakeColl("Other", ["kometa"], 90)])
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {11})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {11})])
 
         assert result.skipped is True, result
         assert lookalike.moves == 0
@@ -703,9 +685,7 @@ class TestMovedNamesTheRowsThatWereOutOfPlace:
             [*colls, FakeColl("Picked new", ["shortlist_new"], 50), FakeColl("Kometa Genre", ["kometa"], 90)]
         )
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {10, 11, 12, 50})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {10, 11, 12, 50})])
 
         assert result.verified is True
         assert section.titles() == ["Recently Added", "Picked 0", "Picked 1", "Picked 2", "Picked new", "Kometa Genre"]
@@ -721,9 +701,7 @@ class TestMovedNamesTheRowsThatWereOutOfPlace:
         section = FakeSection([anchor, intruder, *rows])
         client = _client([*colls, FakeColl("Trending", ["agregarr"], 91)])
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {10, 11, 12})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {10, 11, 12})])
 
         assert section.titles() == ["Recently Added", "Picked 0", "Picked 1", "Picked 2", "Trending"]
         assert result.moved == ["Picked 0"]
@@ -740,7 +718,6 @@ class TestMovedNamesTheRowsThatWereOutOfPlace:
 
         preview = client.place_rows(
             section,
-            label_prefix="shortlist",
             sequence=[("anchor", "Recently Added"), ("rows", {10, 11, 12, 50})],
             dry_run=True,
         )
@@ -761,7 +738,6 @@ class TestMovedNamesTheRowsThatWereOutOfPlace:
 
         result = client.place_rows(
             section,
-            label_prefix="shortlist",
             sequence=[("anchor", "Recently Added"), ("rows", {10}), ("anchor", "Trending"), ("rows", {11})],
         )
 
@@ -847,9 +823,7 @@ class TestFloatHealth:
         )
         assert min(section.gaps()) < 1e-8, "precondition: the shelf starts damaged"
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {11, 12})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {11, 12})])
 
         assert section.halving_moves == 0
         assert result.verified is True
@@ -868,9 +842,7 @@ class TestFloatHealth:
         client = _client([FakeColl("Picked Sarah", ["shortlist_sarah"], 11)])
         damaged = section.gaps()
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added"), ("rows", {11})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added"), ("rows", {11})])
 
         assert result.skipped is True
         assert result.repositioned == 0
@@ -904,7 +876,7 @@ class TestAnchorDirection:
             ],
         )
 
-        client.place_rows(section, label_prefix="shortlist", sequence=[("anchor_before", "New Series"), ("rows", {11})])
+        client.place_rows(section, sequence=[("anchor_before", "New Series"), ("rows", {11})])
 
         assert section.titles() == ["Kometa Top", "Kometa Two", "Picked Sarah", "New Series"]
         assert section.halving_moves == 0
@@ -925,7 +897,6 @@ class TestAnchorDirection:
 
         client.place_rows(
             section,
-            label_prefix="shortlist",
             sequence=[
                 ("anchor_before", "New Series"),
                 ("rows", {11}),
@@ -951,9 +922,7 @@ class TestAnchorDirection:
             [FakeColl("Picked Sarah", ["shortlist_sarah"], 11), FakeColl("Kometa Genre", ["kometa"], 12)],
         )
 
-        result = client.place_rows(
-            section, label_prefix="shortlist", sequence=[("anchor", "Recently Added Movies"), ("rows", {11})]
-        )
+        result = client.place_rows(section, sequence=[("anchor", "Recently Added Movies"), ("rows", {11})])
 
         assert result.reason == "anchor not found"
         assert result.refused == ["Recently Added Movies"], "the owner must be told which anchor failed"
@@ -967,7 +936,7 @@ class TestAnchorDirection:
         real = FakeHub("Picked Sarah", 11)
         client, section = self._client_and_shelf([impostor, real], [FakeColl("Picked Sarah", ["shortlist_sarah"], 11)])
 
-        result = client.place_rows(section, label_prefix="shortlist", sequence=[("rows", {11})])
+        result = client.place_rows(section, sequence=[("rows", {11})])
 
         # Claimed by title, the impostor joined our block, the block already matched the shelf, and
         # the pass answered "already in place" — leaving our real row BELOW a hub it should top.
@@ -986,8 +955,8 @@ class TestAnchorDirection:
             [other, row], [FakeColl("Picked Sarah", ["shortlist_sarah"], 11), FakeColl("Kometa Genre", ["kometa"], 12)]
         )
 
-        first = client.place_rows(section, label_prefix="shortlist", sequence=[("rows", {11}), ("rows", {11})])
-        second = client.place_rows(section, label_prefix="shortlist", sequence=[("rows", {11}), ("rows", {11})])
+        first = client.place_rows(section, sequence=[("rows", {11}), ("rows", {11})])
+        second = client.place_rows(section, sequence=[("rows", {11}), ("rows", {11})])
 
         assert first.verified is True
         assert second.skipped is True, f"a second pass still found work: {second}"
@@ -1005,12 +974,8 @@ class TestAnchorDirection:
             FakeColl("Kometa Two", ["kometa"], 13),
         ]
         previewed = [h.clone() for h in hubs]
-        preview = _client(colls).place_rows(
-            FakeSection(previewed), label_prefix="shortlist", sequence=[("rows", {11})], dry_run=True
-        )
-        real = _client(colls).place_rows(
-            FakeSection([h.clone() for h in hubs]), label_prefix="shortlist", sequence=[("rows", {11})]
-        )
+        preview = _client(colls).place_rows(FakeSection(previewed), sequence=[("rows", {11})], dry_run=True)
+        real = _client(colls).place_rows(FakeSection([h.clone() for h in hubs]), sequence=[("rows", {11})])
 
         assert preview.dry_run is True
         assert preview.moved == ["Picked Sarah"]
@@ -1028,8 +993,8 @@ class TestAnchorDirection:
             FakeColl("Kometa Two", ["kometa"], 13),
         ]
         fresh = lambda: FakeSection([h.clone() for h in hubs])  # noqa: E731
-        preview = _client(colls).place_rows(fresh(), label_prefix="shortlist", sequence=[("rows", {11})], dry_run=True)
-        real = _client(colls).place_rows(fresh(), label_prefix="shortlist", sequence=[("rows", {11})])
+        preview = _client(colls).place_rows(fresh(), sequence=[("rows", {11})], dry_run=True)
+        real = _client(colls).place_rows(fresh(), sequence=[("rows", {11})])
 
         assert preview.repositioned == real.repositioned
         assert real.repositioned == 2, "our row is already last, so only the two foreign hubs move"
@@ -1070,7 +1035,7 @@ class TestRetryAudit:
                 return None
 
         section = VanishingRow([foreign, row])
-        result = _client(colls).place_rows(section, label_prefix="shortlist", sequence=[("rows", {11})])
+        result = _client(colls).place_rows(section, sequence=[("rows", {11})])
 
         assert result.repositioned > 0, f"hub moves went to Plex and were reported as none: {result}"
         assert result.skipped is False, "a pass that wrote is not a pass that did nothing"
@@ -1137,7 +1102,6 @@ class TestTopIsNotInheritedFromAnEarlierAnchor:
 
         client.place_rows(
             section,
-            label_prefix="shortlist",
             sequence=[("anchor", "New Series"), ("rows", {11}), ("top", ""), ("rows", {12})],
         )
 
@@ -1163,7 +1127,6 @@ class TestTopIsNotInheritedFromAnEarlierAnchor:
 
         client.place_rows(
             section,
-            label_prefix="shortlist",
             sequence=[
                 ("anchor", "New Series"),
                 ("rows", {11}),
@@ -1205,7 +1168,6 @@ class TestRowChainsOnTheShelf:
 
         result = client.place_rows(
             section,
-            label_prefix="shortlist",
             sequence=[
                 ("anchor", "Kometa Picks"),
                 ("rows", {10}),
@@ -1234,7 +1196,6 @@ class TestRowChainsOnTheShelf:
         # [because, picked] and both carry the head's marker.
         client.place_rows(
             section,
-            label_prefix="shortlist",
             sequence=[
                 ("anchor", "Kometa Picks"),
                 ("rows", {20}),
@@ -1287,7 +1248,7 @@ class TestRowChainsOnTheShelf:
             ],
         )
 
-        result = client.place_rows(section, label_prefix="shortlist", sequence=sequence)
+        result = client.place_rows(section, sequence=sequence)
 
         assert section.titles() == ["Kometa Picks", "Picked", "Because", "Popular"]
         assert result.verified is True
@@ -1321,7 +1282,6 @@ class TestOneBadAnchorDoesNotBlockTheLibrary:
 
         result = client.place_rows(
             section,
-            label_prefix="shortlist",
             sequence=[
                 ("anchor", "Kometa Picks"),
                 ("rows", {10}),
@@ -1355,9 +1315,7 @@ class TestOneBadAnchorDoesNotBlockTheLibrary:
             ("rows", {20}),
         ]
         hubs = [good, off, r_bad, r_ok]
-        preview = _client(colls).place_rows(
-            FakeSection(hubs), label_prefix="shortlist", sequence=sequence, dry_run=True
-        )
+        preview = _client(colls).place_rows(FakeSection(hubs), sequence=sequence, dry_run=True)
 
         assert preview.moved == ["Picked"], preview
         assert preview.refused == ["By Genre"]

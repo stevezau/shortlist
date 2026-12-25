@@ -75,7 +75,7 @@ class Plex:
     def demote_all(self, collection):
         return self._write(collection)
 
-    def delete_owned_collection(self, collection, prefix):
+    def delete_owned_collection(self, collection):
         self._write(collection)
 
 

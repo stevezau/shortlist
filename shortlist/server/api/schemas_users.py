@@ -2,19 +2,20 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import Field, field_validator
 
 from shortlist.engine.placeholders import refusal
+from shortlist.server.schema_base import StrictRequestModel
 
 
-class BlockSeedBody(BaseModel):
+class BlockSeedBody(StrictRequestModel):
     tmdb_id: int
     title: str = ""
     media_type: str = ""  # movie | show; blank on a client that predates it
     year: int | None = None
 
 
-class UserPrefs(BaseModel):
+class UserPrefs(StrictRequestModel):
     # There is no per-person `row_size` or `max_rating` here: a row's own size always wins and a
     # rating cap filtered nothing. Per-person row size lives on the row override
     # (PUT /users/{id}/rows/{collection_id}), which the UI actually exposes.
@@ -45,7 +46,7 @@ class UserPrefs(BaseModel):
         return value
 
 
-class UserPatch(BaseModel):
+class UserPatch(StrictRequestModel):
     enabled: bool | None = None
     # False = never touch this account's Plex sharing settings again, and take back out the excludes
     # already added. The account can then see other people's rows, so the UI says so at the point of

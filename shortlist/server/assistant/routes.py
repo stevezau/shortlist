@@ -2,21 +2,64 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from shortlist.server.assistant_auth import GrantPreset, capabilities_for_preset
+from shortlist.server.assistant_auth import Capability, GrantPreset, capabilities_for_preset
 from shortlist.server.auth import BrowserOwner, require_browser_owner
 from shortlist.server.catalogs.responses import RowTemplateDefinitionOut, SettingDefinitionOut
 from shortlist.server.catalogs.settings import get_settings_catalog
 from shortlist.server.catalogs.templates import get_template_catalog
+from shortlist.server.schema_base import PassthroughModel
 
 from .changes import ChangeError
 from .operation_models import AssistantChange
 
 router = APIRouter(prefix="/assistant", tags=["assistant"], dependencies=[Depends(require_browser_owner)])
 catalog_router = APIRouter(prefix="/catalogs", tags=["catalogs"], dependencies=[Depends(require_browser_owner)])
+
+
+class AssistantStatusOut(PassthroughModel):
+    enabled: bool
+    resource: str | None
+    issuer: str | None
+    configuration_error: str | None
+    configuration_hint: str
+    presets: dict[GrantPreset, list[Capability]]
+    setting_groups: list[str]
+
+
+class ChangeReviewOut(PassthroughModel):
+    """The stored plan the owner is asked to approve."""
+
+    change_id: str
+    grant_id: str
+    client_id: str
+    kind: str
+    summary: dict[str, Any]
+    requirements: dict[str, Any]
+    effects: list[dict[str, Any]]
+    content_hash: str
+    expires_at: str
+    approved: bool
+    operation_id: str | None
+
+
+class ChangeAuthorizationOut(PassthroughModel):
+    can_apply: bool
+    approved: bool
+
+
+class ApprovedChangeOut(PassthroughModel):
+    change_id: str
+    kind: str
+    revision: str
+    expires_at: str
+    summary: dict[str, Any]
+    required_capabilities: list[str]
+    authorization: ChangeAuthorizationOut
+    operation_id: str | None
 
 
 @catalog_router.get("/settings", response_model=list[SettingDefinitionOut])
@@ -29,7 +72,7 @@ def template_catalog() -> list[dict]:
     return [item.model_dump(mode="json") for item in get_template_catalog()]
 
 
-@router.get("/status")
+@router.get("/status", response_model=AssistantStatusOut)
 def status(request: Request) -> dict:
     runtime = getattr(request.app.state, "assistant_auth", None)
     return {
@@ -48,7 +91,7 @@ def status(request: Request) -> dict:
     }
 
 
-@router.get("/changes/{change_id}")
+@router.get("/changes/{change_id}", response_model=ChangeReviewOut)
 def review_change(
     change_id: str, request: Request, owner: Annotated[BrowserOwner, Depends(require_browser_owner)]
 ) -> dict:
@@ -73,7 +116,7 @@ def review_change(
         }
 
 
-@router.post("/changes/{change_id}/approve")
+@router.post("/changes/{change_id}/approve", response_model=ApprovedChangeOut)
 def approve_change(
     change_id: str, request: Request, owner: Annotated[BrowserOwner, Depends(require_browser_owner)]
 ) -> dict:

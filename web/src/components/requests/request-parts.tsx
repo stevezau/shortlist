@@ -38,7 +38,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Link } from "react-router";
 
 import { Select } from "@/components/ui/select";
-import { formatDate } from "@/lib/format";
+import { formatDate, people } from "@/lib/format";
 import { type TitleLink, titleLinks } from "@/lib/title-links";
 import { languageName } from "@/lib/request-language";
 import { sourceShortLabel } from "@/lib/sources";
@@ -83,7 +83,7 @@ function wantedByLabel(
 ): string {
   const names = (item.wanters ?? []).map(nameOf);
   if (names.length === 0) {
-    return `Wanted by ${item.demand} ${item.demand === 1 ? "person" : "people"}`;
+    return `Wanted by ${people(item.demand)}`;
   }
   if (names.length <= 3) return `Wanted by ${names.join(", ")}`;
   return `Wanted by ${names.slice(0, 3).join(", ")} +${names.length - 3} more`;

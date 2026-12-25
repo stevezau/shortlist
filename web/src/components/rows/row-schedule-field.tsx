@@ -51,7 +51,10 @@ export function RowScheduleField({
     setMode(nextMode);
     if (nextMode === "off") onChange("");
     else if (nextMode === "custom") onChange(nextCron.trim());
-    else onChange(cronFromTime(nextTime, nextMode === "weekly"));
+    else {
+      const cron = cronFromTime(nextTime, nextMode === "weekly");
+      if (cron !== null) onChange(cron);
+    }
   };
 
   return (

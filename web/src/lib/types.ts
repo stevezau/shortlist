@@ -15,9 +15,9 @@
  *     user's `diff`/`breakdown`, the whole trace). Their keys vary by DATA, not by branch, they have
  *     changed repeatedly, and they are thinner on legacy rows — so a model would either invent the
  *     absent keys or go stale, and the UI's own account of them is the more useful one.
- *   - Responses whose routes declare no model, so the schema only says "object": acquisition claims,
- *     assistant status, sign-in, credentials and change review, and the support checks. Nothing
- *     catches these drifting from the server.
+ *   - Acquisition claims, assistant status, sign-in, credentials and change review, and the support
+ *     checks. Their routes declare response models; alias them here once the generated schema carries
+ *     those models, because until then nothing catches these drifting from the server.
  *
  *   `RunUserStageEvent` sits among them but isn't really an exception: it's `RunLogEntry`
  *   (already generated) under its SSE-facing name, not a second declaration of it.
@@ -130,7 +130,8 @@ export type Collection = Schemas["CollectionOut"];
 /** What AI web search should look for on a row (#138): the default, added to, or replaced. */
 export type AiInstructions = Collection["ai_instructions"];
 /** POST /api/ai/web-prompt-preview: a row's instructions and/or unsaved server-wide text to preview. */
-export type WebPromptPreviewInput = Schemas["WebPromptPreviewIn"];
+// `recency` is named here until the generated schema carries it.
+export type WebPromptPreviewInput = Schemas["WebPromptPreviewIn"] & { recency?: number | null };
 /** The system prompt AI web search would send, the built-in wording, and whether instructions apply. */
 export type WebPromptPreview = Schemas["WebPromptPreviewOut"];
 /** A season a row can follow (GET /api/seasons): a built-in, or one of the owner's own (#137). */
@@ -248,6 +249,36 @@ export type WatchItem = Schemas["WatchItemOut"];
  *  are filtered against, which is a DIFFERENT source from `WatchItem`'s live Plex read. */
 export type WatchedTitle = Schemas["WatchedTitleOut"];
 export type WatchedPage = Schemas["WatchedPageOut"];
+
+/** DELETE /api/users/{id} */
+export type UserRemoved = Schemas["RemovedOut"];
+/** PATCH /api/users/{id}. `queued`: the change still has to reach Plex. */
+export type PatchedUser = User & { queued: boolean };
+/** POST /api/users/set-enabled. `queued`: the Plex changes are still waiting. */
+export type BulkEnabledResult = Schemas["BulkEnabledOut"] & { queued: boolean };
+/** POST /api/users/sync. `queued`: nothing was read yet, so the counts are zeros. */
+export type UserSyncResult = Schemas["UserSyncOut"] & { queued: boolean };
+export type BlockedSeedsResult = Schemas["BlockedSeedsOut"];
+export type RowOverrideSaved = Schemas["RowOverrideSavedOut"];
+export type RunsDeleted = Schemas["RunsDeletedOut"];
+export type RunCancelled = Schemas["RunCancelledOut"];
+export type CuratorModels = Schemas["CuratorModelsOut"];
+export type Dismissed = Schemas["DismissedOut"];
+export type ClearedDeletedRows = Schemas["ClearedDeletedRowsOut"];
+export type SyncStarted = Schemas["SyncStartedOut"];
+export type LibraryCollection = Schemas["LibraryCollectionOut"];
+export type PosterUploaded = Schemas["PosterUploadOut"];
+export type RequestsRejected = Schemas["RejectedOut"];
+export type RequestsRestored = Schemas["RestoredOut"];
+export type RequestsDeleted = Schemas["DeletedOut"];
+export type RequestsCleared = Schemas["ClearedOut"];
+export type BackupCreated = Schemas["BackupCreatedOut"];
+export type BackupRestored = Schemas["BackupRestoredOut"];
+/** Looked up by path, so they follow the server's response model whatever it is named. */
+export type AssistantGrantRevoked = { revoked: boolean } &
+  paths["/assistant/grants/{grant_id}/revoke"]["post"]["responses"][200]["content"]["application/json"];
+export type AssistantConsentDecided = { redirect_to: string } &
+  paths["/assistant/oauth/consent"]["post"]["responses"][200]["content"]["application/json"];
 
 /** A Plex Home user the owner could move their watching to (GET /api/watching-account/candidates). */
 export type HomeUserCandidate = Schemas["HomeUserOut"];
@@ -473,18 +504,11 @@ export type AssistantGrantPreset = Schemas["GrantPreset"];
 
 export type AssistantGrantConstraints = Schemas["GrantConstraintsOut"];
 
-export type AssistantGrant = {
-  access_role?: "view" | "manage" | null;
-  capabilities: string[];
-  created_at?: string;
-  updated_at?: string;
-  revoked_at?: string | null;
-  last_used_at?: string | null;
-  local_credential_count?: number;
-  provider_call_quota?: Schemas["ProviderCallQuotaOut"];
-} & Schemas["GrantOut"];
+/** GET /assistant/grants: each connection with its activity and call accounting. */
+export type AssistantGrant = Schemas["GrantSummaryOut"];
 
-export type AssistantDestination = Schemas["ConfiguredDestination"];
+/** What POST and PATCH /assistant/grants answer with: the authority alone, without the activity fields. */
+export type AssistantGrantSaved = Schemas["GrantOut"];
 
 export interface AssistantStatus {
   enabled: boolean;
@@ -1120,6 +1144,8 @@ export interface SupportTitleRow {
   counts_as_watched: boolean;
   cap_pct: number;
   cap_source: string;
+  /** The deciding row is a rewatch row, which is built from watched titles. */
+  rewatch: boolean;
   delivered: SupportTitleDelivery[];
   /** Delivered to this person, not counted as watched, and their cap is 0% — the reported bug. */
   problem: boolean;
