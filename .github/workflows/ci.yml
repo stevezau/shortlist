@@ -660,10 +660,9 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # Docker Hub is what the docs tell people to pull from (owner decision 2026-08-12): its
-      # repository pages get indexed by Google where ghcr.io pages don't, and it reports a pull
-      # count, which GHCR doesn't expose. GHCR keeps publishing the identical manifest and is
-      # documented as the alternative for anyone avoiding Docker Hub's anonymous pull limits.
+      # The docs tell people to pull from GHCR, which has no anonymous pull limits. Docker Hub gets
+      # the identical manifest for those who prefer it: Google indexes its repository pages where
+      # ghcr.io pages aren't, and it reports a pull count, which GHCR doesn't expose.
       # The namespace is `stevezzau` (two z's) — it is NOT the GitHub username, which is stevezau.
       # The old single-z account was lost; do not "correct" this to match GitHub.
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
