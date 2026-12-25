@@ -129,7 +129,7 @@ const COUNTED_NOUNS: Record<string, string> = {
  * human terms rather than raw jargon (a "seed" is a watched title the engine searches from, and is
  * never shown as "28 seeds").
  */
-export function countLabel(key: string, value: number | string): string {
+function countLabel(key: string, value: number | string): string {
   if (key === "row") return rowName(value);
   if (key === "library") return String(value);
   const noun = COUNTED_NOUNS[key];

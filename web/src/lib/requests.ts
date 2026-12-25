@@ -11,7 +11,7 @@ type RequestReadiness = {
 };
 
 /**
- * Derives request readiness from the saved settings, for the row editor and Settings › Requests to
+ * Derives request readiness from the saved settings, for the row editor and Settings → Requests to
  * decide which controls can do anything.
  *
  * "Ready" is a URL on file and a key that's actually SAVED (redacted, not a value someone is
