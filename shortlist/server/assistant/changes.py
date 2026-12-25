@@ -625,13 +625,24 @@ class ChangeService:
                 ),
             )
 
+    def _owned_operation(self, session: Session, principal: Principal, operation_id: str) -> AssistantOperation:
+        operation = session.get(AssistantOperation, operation_id)
+        if operation is None or not owns(principal, operation):
+            raise ChangeError("invalid_selection", "The operation is not available to this connection.")
+        return operation
+
+    def run_id_for(self, principal: Principal, operation_id: str) -> int | None:
+        """The run this connection's operation queued, even when the receipt's details are withheld from it."""
+        with self.sessions() as session:
+            self.policy.current_grant(session, principal, _utc(self.clock()))
+            run_id = self._owned_operation(session, principal, operation_id).result.get("run_id")
+        return run_id if isinstance(run_id, int) else None
+
     def get_operation(self, principal: Principal, operation_id: str) -> dict:
         """Return a durable receipt with conservative aggregate job completion status."""
         with self.sessions() as session:
             grant = self.policy.current_grant(session, principal, _utc(self.clock()))
-            operation = session.get(AssistantOperation, operation_id)
-            if operation is None or not owns(principal, operation):
-                raise ChangeError("invalid_selection", "The operation is not available to this connection.")
+            operation = self._owned_operation(session, principal, operation_id)
             disclose = self._can_disclose_receipt(session, operation, grant)
             receipt = self._receipt(operation, disclose=disclose)
             if operation.job_ids and operation.status not in {"outcome_unknown", "failed", "cancelled"}:
@@ -750,21 +761,18 @@ class ChangeService:
 
     @staticmethod
     def _receipt(operation: AssistantOperation, *, disclose: bool = True) -> dict:
-        if not disclose:
-            return {
-                "operation_id": operation.id,
-                "change_id": operation.change_id,
-                "status": operation.status,
-                "committed_at": iso_utc(operation.committed_at),
-                "finished_at": iso_utc(operation.finished_at),
-                "details_available": False,
-            }
-        return {
+        receipt = {
             "operation_id": operation.id,
             "change_id": operation.change_id,
             "status": operation.status,
+            "committed_at": iso_utc(operation.committed_at),
+            "finished_at": iso_utc(operation.finished_at),
+        }
+        if not disclose:
+            return {**receipt, "details_available": False}
+        return {
+            **receipt,
             "authorization_basis": operation.authorization_basis,
             "result": {key: value for key, value in operation.result.items() if not key.startswith("_")},
             "job_ids": operation.job_ids,
-            "committed_at": iso_utc(operation.committed_at),
         }

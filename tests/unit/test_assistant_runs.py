@@ -2,6 +2,8 @@
 
 # ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 
+from unittest.mock import MagicMock
+
 import pytest
 
 from shortlist.server.assistant.changes import ChangeError
@@ -367,3 +369,45 @@ def test_a_run_outcome_says_when_external_work_was_cut_short(run_status, stats, 
     usage = {"outcome_unknown": False, "stopped": False}
 
     assert run_outcome_status(Run(status=run_status, stats=stats), usage) == expected
+
+
+def _cancel_through_the_tool(run_env, monkeypatch, *, lost_capability):
+    """Apply a run, narrow the connection, then call the cancel tool as that connection."""
+    import asyncio
+
+    from mcp.server.mcpserver import MCPServer
+
+    from shortlist.server.assistant import tools
+    from shortlist.server.assistant_auth import StoredGrantIdentity
+    from shortlist.server.assistant_auth.models import AssistantGrant
+
+    _principal, service, receipt = _authorized_run(run_env)
+    with run_env.sessions() as session:
+        grant = session.get(AssistantGrant, "grant-run")
+        grant.capabilities = [name for name in grant.capabilities if name != lost_capability]
+        grant.revision += 1
+        session.commit()
+    narrowed = StoredGrantIdentity(grant_id="grant-run", client_id="test", owner_account_id=42, revision=2)
+    monkeypatch.setattr(tools, "resolve_mcp_principal", lambda _repository: narrowed)
+    run_env.assistant_changes = service
+    run_env.assistant_auth = MagicMock()
+    server = MCPServer("test")
+    tools.register_tools(server, run_env)
+    operation = {"request": {"operation_id": receipt["operation_id"]}}
+    return receipt, asyncio.run(server.call_tool("shortlist_cancel_operation", operation))
+
+
+def test_a_run_is_cancelled_though_its_receipt_details_are_withheld(run_env, monkeypatch):
+    from shortlist.server.db.models import Run
+
+    receipt, _result = _cancel_through_the_tool(run_env, monkeypatch, lost_capability="history.use")
+
+    with run_env.sessions() as session:
+        assert session.get(Run, receipt["result"]["run_id"]).status == "aborted"
+
+
+def test_cancelling_without_the_permission_says_so(run_env, monkeypatch):
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    with pytest.raises(ToolError, match="missing_permission"):
+        _cancel_through_the_tool(run_env, monkeypatch, lost_capability="jobs.cancel")

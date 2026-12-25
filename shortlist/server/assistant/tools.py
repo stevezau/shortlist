@@ -688,9 +688,8 @@ def register_tools(server: MCPServer, state) -> None:
 
         def record() -> tuple[int, dict | None]:
             who = principal()
-            receipt = state.assistant_changes.get_operation(who, request.operation_id)
-            run_id = receipt["result"].get("run_id")
-            if not isinstance(run_id, int):
+            run_id = state.assistant_changes.run_id_for(who, request.operation_id)
+            if run_id is None:
                 raise ChangeError("invalid_selection", "This operation has no cancellable one-shot run.")
             return run_id, record_assistant_cancellation(state, who, run_id)
 
