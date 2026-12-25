@@ -1705,7 +1705,8 @@ Building a row takes four steps:
    discover) and Trakt are plain lookups, free, and need no key beyond the ones you already set up.
    Only the AI web-search source uses your AI provider.
 2. Keep only what you own. Everything found is matched against your library and against what the
-   person has watched. Titles you don't have, or they've seen, are dropped.
+   person has watched. Titles they've seen are dropped. Titles you don't have never go in a row; with
+   [requests](https://shortlistapp.dev/guides/requests/) on, they can be requested.
 3. Balance and rank. Shortlist takes a fair share from each source, so one source can't crowd out
    the rest, and scores the titles.
 4. Deliver and explain. The top titles fill the row, each with a one-line "why" built from the
@@ -3087,7 +3088,6 @@ on Plex Pass servers.
 | Service      | What it adds                                             | What you need                                    |
 | ------------ | -------------------------------------------------------- | ------------------------------------------------ |
 | **Trakt**    | Titles TMDB misses, from its own lists                    | An API key, which now needs Trakt's paid VIP plan |
-| **MDBList**  | Ratings from IMDb, Rotten Tomatoes, Metacritic and Trakt  | A free API key                                    |
 
 ## AI providers
 
@@ -3128,6 +3128,7 @@ once it is on Plex, is described under [Your requests rows](https://shortlistapp
 | Service       | What it does                                                                    |
 | ------------- | -------------------------------------------------------------------------------- |
 | **Tautulli**  | Friendlier display names. Shortlist reads watch history from Plex directly |
+| **MDBList**   | Ratings from IMDb, Rotten Tomatoes, Metacritic and Trakt, with a free API key |
 | **A webhook** | Posts JSON to a URL you choose when a run or job needs attention, so an overnight failure isn't silent |
 
 The webhook works with Discord, Slack, Home Assistant, n8n, ntfy, Gotify or anything that accepts a
@@ -4865,9 +4866,9 @@ including rewatch counts and anything you are part-way through. See
 
 ## Does the AI invent recommendations I don't have?
 
-No. The AI chooses only among titles already confirmed to be in your library and unwatched by that
-person. Anything else it suggests is discarded and logged. With the provider set to **None**, no AI is
-involved.
+No. A row only ever holds titles that are in your library. With AI web search on, the AI can also
+suggest titles you don't have. Those reach your request list only if you turned requests on and they
+pass its rules. With the provider set to **None**, no AI is involved.
 
 ## What does the AI do, and do I have to pay?
 

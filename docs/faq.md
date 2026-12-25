@@ -67,9 +67,9 @@ including rewatch counts and anything you are part-way through. See
 
 ## Does the AI invent recommendations I don't have?
 
-No. The AI chooses only among titles already confirmed to be in your library and unwatched by that
-person. Anything else it suggests is discarded and logged. With the provider set to **None**, no AI is
-involved.
+No. A row only ever holds titles that are in your library. With AI web search on, the AI can also
+suggest titles you don't have. Those reach your request list only if you turned requests on and they
+pass its rules. With the provider set to **None**, no AI is involved.
 
 ## What does the AI do, and do I have to pay?
 

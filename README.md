@@ -55,7 +55,8 @@ nobody sees anyone else's.
 - **AI (optional):** Claude, GPT, Gemini, or a local model through Ollama or LM Studio.
 - **Web search for AI (optional):** your provider's own search, Exa, SearXNG or Keenable.
 - **Requests (optional):** Radarr, Sonarr, Overseerr and Jellyseerr.
-- **More sources (optional):** Trakt and MDBList for candidates, Tautulli for display names.
+- **More sources (optional):** Trakt for more candidates, MDBList for IMDb, Rotten Tomatoes, Metacritic and Trakt
+  ratings, Tautulli for display names.
 - **Works alongside:** Kometa and Agregarr.
 
 ## What it looks like
@@ -84,8 +85,8 @@ nobody sees anyone else's.
   schedule.
 - Works without AI. Add a key for [web search](https://shortlistapp.dev/guides/ai/) that finds new
   releases, and for themed rows you describe in a sentence.
-- Seasonal rows for Halloween, Christmas and twenty other holidays appear on their own and hide
-  between seasons.
+- [Seasonal rows](https://shortlistapp.dev/guides/rows/seasonal/) for Halloween, Christmas and other holidays
+  you pick appear on their own and hide between seasons.
 - Optional requests: picks you don't have go to Radarr, Sonarr or Overseerr, automatically or after
   your OK.
 - A dashboard shows what people watched from their rows.

@@ -21,7 +21,8 @@ Building a row takes four steps:
    discover) and Trakt are plain lookups, free, and need no key beyond the ones you already set up.
    Only the AI web-search source uses your AI provider.
 2. Keep only what you own. Everything found is matched against your library and against what the
-   person has watched. Titles you don't have, or they've seen, are dropped.
+   person has watched. Titles they've seen are dropped. Titles you don't have never go in a row; with
+   [requests](requests.md) on, they can be requested.
 3. Balance and rank. Shortlist takes a fair share from each source, so one source can't crowd out
    the rest, and scores the titles.
 4. Deliver and explain. The top titles fill the row, each with a one-line "why" built from the

@@ -22,7 +22,6 @@ on Plex Pass servers.
 | Service      | What it adds                                             | What you need                                    |
 | ------------ | -------------------------------------------------------- | ------------------------------------------------ |
 | **Trakt**    | Titles TMDB misses, from its own lists                    | An API key, which now needs Trakt's paid VIP plan |
-| **MDBList**  | Ratings from IMDb, Rotten Tomatoes, Metacritic and Trakt  | A free API key                                    |
 
 ## AI providers
 
@@ -63,6 +62,7 @@ once it is on Plex, is described under [Your requests rows](guides/requests.md#y
 | Service       | What it does                                                                    |
 | ------------- | -------------------------------------------------------------------------------- |
 | **Tautulli**  | Friendlier display names. Shortlist reads watch history from Plex directly |
+| **MDBList**   | Ratings from IMDb, Rotten Tomatoes, Metacritic and Trakt, with a free API key |
 | **A webhook** | Posts JSON to a URL you choose when a run or job needs attention, so an overnight failure isn't silent |
 
 The webhook works with Discord, Slack, Home Assistant, n8n, ntfy, Gotify or anything that accepts a
