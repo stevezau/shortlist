@@ -24,7 +24,7 @@ from loguru import logger
 
 from shortlist.engine.clients.arr import ArrError, RadarrClient, SonarrClient, sanitize_tag
 from shortlist.engine.clients.http_retry import describe_error
-from shortlist.engine.clients.seerr import SEERR_MEDIA_KIND, SEERR_MEDIA_TYPE, SeerrClient, SeerrError, int_or_none
+from shortlist.engine.clients.seerr import SEERR_MEDIA_TYPE, SeerrClient, SeerrError, int_or_none
 from shortlist.engine.ledger_rows import is_watched, ledger_picks, record_selection, section_lookup
 from shortlist.engine.models import MediaType, Pick, RequestSources, RowSpec, TitleKey, UserProfile
 from shortlist.engine.timestamps import parse_iso_utc
@@ -343,14 +343,14 @@ def collect_requests(
         if "overseerr" not in t.found_in
     ]
     if tag_only and seerr_client is not None:
-        media_dates: dict[tuple[str, int], dict] = {}
+        media_dates: dict[TitleKey, dict] = {}
         try:
             media_dates = seerr_client.media_dates()
         except Exception as e:
             _note_failure(ledger, "Overseerr media dates", e, SeerrError)
         for by_pattern, pattern in tag_only:
             t = by_pattern[pattern]
-            rec = media_dates.get((SEERR_MEDIA_KIND[t.media_type], t.tmdb_id))
+            rec = media_dates.get(TitleKey(t.tmdb_id, t.media_type))
             if not rec:
                 continue
             landed = parse_iso_utc(rec.get("lastSeasonChange")) if t.media_type is MediaType.SHOW else None

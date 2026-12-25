@@ -268,7 +268,7 @@ DEFAULTS: dict[str, Any] = {
     # tokens+latency, HTTP call timing, cache hits and throttle waits; TRACE adds the full prompts;
     # INFO trims to the stage narration. Live-changeable in Settings → Diagnostics.
     "log.level": "DEBUG",
-    "paused_all": False,  # Danger zone: stop all scheduled + manual runs without disabling users
+    "paused_all": False,  # The pause-all switch: stop all scheduled + manual runs without disabling users
     "setup.completed": False,
     "setup.step": 0,
     "setup.state": {},

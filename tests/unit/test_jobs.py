@@ -19,7 +19,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from shortlist.engine.delivery import row_marker
-from shortlist.engine.models import EngineConfig, RowSpec, RunReport
+from shortlist.engine.models import EngineConfig, RowSpec, RunReport, ShelfRecord
 from shortlist.server.db.models import Event, Job
 from shortlist.server.services import jobs, run_persistence
 from shortlist.server.services.season_catalogue import load_catalogue
@@ -615,7 +615,6 @@ class TestHandlers:
             # Assistant work requires its saved exact operation, target scopes and spend contract.
             "assistant.converge",
             "assistant.run",
-            "assistant.generate_theme",
             "assistant.request_send",
         ):
             assert targeted not in jobs.KINDS, targeted
@@ -701,7 +700,6 @@ class TestHandlers:
             "themes.rotate",
             # RunService owns the run's Plex lock; the other two never write Plex.
             "assistant.run",
-            "assistant.generate_theme",
             "assistant.request_send",
         }
         writers = {e.kind for e in jobs.CATALOG if e.writes_plex}
@@ -1662,7 +1660,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         assert result["orphans"] == ["shortlist_ghost"]
         # Worded as a warning about the future, not a record of a deletion that happened.
         assert "1 orphaned collection(s) to remove" in result["detail"]
-        # "Press Check now and it tells you what it would change without touching anything" — the
+        # "Press Run and it tells you what it would change without touching anything" — the
         # shelf pass is inside that promise too, so it must be asked for as a DRY RUN and worded so.
         ctx = state.contexts[0]
         assert ctx.plex.place_rows.call_args.kwargs["dry_run"] is True
@@ -1820,8 +1818,8 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         monkeypatch.setattr(run_persistence, "add_audit", lambda s, scope, level, **f: audits.append((scope, level, f)))
         report = SimpleNamespace(
             hub_orderings=[
-                {"library": "Movies", "placed": False, "moved": [], "reason": "anchor not found"},
-                {"library": "TV", "moved": ["row"], "verified": False},
+                ShelfRecord("Movies", 0, placed=False, reason="anchor not found"),
+                ShelfRecord("TV", 1, moved=["row"], verified=False),
             ]
         )
 
@@ -1830,9 +1828,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         assert [(a[0], a[1]) for a in audits] == [("shelf.unplaced", "info"), ("shelf.order", "info")]
 
     def test_a_row_with_nothing_built_yet_is_not_reported_as_a_failed_placement(self):
-        report = SimpleNamespace(
-            hub_orderings=[{"library": "TV", "placed": False, "moved": [], "nothing_built": True}] * 2
-        )
+        report = SimpleNamespace(hub_orderings=[ShelfRecord("TV", 0, placed=False, nothing_built=True)] * 2)
 
         assert jobs._shelf_detail(report, False) == "; no row built yet to place in TV"
 
@@ -1945,7 +1941,7 @@ class TestWatchReconcileTellsTheDashboard:
 
         result = jobs._HANDLERS["watch.reconcile"](state, {})
 
-        assert result == {"users_credited": 1}
+        assert result == {"users_credited": 1, "detail": "Credited 1 person"}
         assert published == [("sync.finished", {"kind": "credited", "ok": True, "count": 1})], (
             "its own kind — sent as 'watched' it made the Jobs page announce a sync that never ran"
         )
@@ -1965,7 +1961,7 @@ class TestWatchReconcileTellsTheDashboard:
         published.clear()
         second = jobs._HANDLERS["watch.reconcile"](state, {})
 
-        assert second == {"users_credited": 0}
+        assert second == {"users_credited": 0, "detail": "Nothing new to credit"}
         assert published == []
 
 

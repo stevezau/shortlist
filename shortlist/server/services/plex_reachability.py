@@ -1,9 +1,8 @@
 """Why the saved Plex address did not answer — in words an owner can act on.
 
-A Plex address that stops answering used to reach the owner as a Python exception
-(`ConnectionError: HTTPSConnectionPool(host=...)`), on the run page and on the Connections card alike.
-The two mistakes behind it are both invisible from that text: an address that only works over the
-internet, and `localhost` typed into a container (issue #139).
+A connection error's own text (`ConnectionError: HTTPSConnectionPool(host=...)`) does not tell the owner what
+to change. The two common mistakes are both invisible from it: an address that only works over the internet,
+and `localhost` typed into a container (issue #139).
 """
 
 from __future__ import annotations

@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from functools import cached_property
 
 from loguru import logger
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -789,8 +790,9 @@ def reconcile_watched(
         # or watched before the log existed never generated one. Events run first and win where they
         # have an answer; this catches the rest.
         live = live_picks if live_picks is not None else live_pick_ids(session)
+        users_by_slug = {u.slug: u for u in session.query(User)}
         for profile in profiles:
-            user = session.query(User).filter_by(slug=profile.slug).first()
+            user = users_by_slug.get(profile.slug)
             if user is None:
                 continue
             # Only when this pass actually READ their history: a scoped run (see
@@ -926,6 +928,8 @@ def persist_report(
     with sessions() as session:
         run = session.get(Run, run_id)
         users_by_slug = {u.slug: u for u in session.query(User).all()}
+        # Whoever the live per-user persist already wrote.
+        stored = set(session.scalars(select(RunUser.user_id).where(RunUser.run_id == run_id)))
         # Skipped is its OWN outcome, not a success: a skipped user built nothing, and folding
         # them into `ok` made a run where every single person was skipped report "3 succeeded ·
         # all succeeded" above three rows badged "Skipped".
@@ -957,8 +961,9 @@ def persist_report(
                 ok += 1
             # Skip anyone already written by the live per-user persist — still counted above for
             # the finalize stats. This backstops users the live path missed (e.g. it errored).
-            if session.query(RunUser).filter_by(run_id=run_id, user_id=user.id).first() is None:
+            if user.id not in stored:
                 _persist_user_report(session, run_id, user, user_report, report.dry_run)
+                stored.add(user.id)
         audit_sweep(session, report, dry_run=report.dry_run, run_id=run_id)
         audit_exclusions_skipped(session, report, dry_run=report.dry_run, run_id=run_id)
         audit_filter_writes(session, report, dry_run=report.dry_run, run_id=run_id)
@@ -1653,25 +1658,25 @@ def audit_hub_orderings(
         # facts — a co-managing tool (agregarr, Kometa) reorders the same shelf on its own clock — and an
         # audit that only ever said the first would report a shelf owned by another tool as a
         # successful reorder. An unplaced entry asked Plex for nothing, so it carries no `verified`.
-        verified = entry.get("verified")
-        unplaced = entry.get("placed") is False
-        nothing_built = bool(entry.get("nothing_built"))
+        verified = entry.verified
+        unplaced = not entry.placed
+        nothing_built = entry.nothing_built
         failed = (unplaced and not nothing_built) or verified is False
         # A dry run asked Plex for nothing, so it is a preview either way, never a warning.
         level: Level = "warning" if failed and not dry_run else "info"
         fields = {
-            "library": entry.get("library"),
-            "anchor": entry.get("anchor"),
-            "moved": entry.get("moved", []),
+            "library": entry.library,
+            "anchor": entry.anchor,
+            "moved": entry.moved,
             # How many hubs the pass repositioned in TOTAL. A bottom-build writes to the backbone as
             # well as to our rows, and `moved` names only ours — so without this the feed understates
             # what reached Plex (plex-safety rule 10).
-            "repositioned": entry.get("repositioned"),
+            "repositioned": entry.repositioned,
             "verified": verified,
-            "reason": entry.get("reason"),
+            "reason": entry.reason,
             # The row that could not be placed, when the record is about one. Kept apart from
             # `anchor`, which everywhere else names what we anchored TO (rule 10).
-            "row": entry.get("row"),
+            "row": entry.row,
             **({"nothing_built": True} if nothing_built else {}),
             **origin,
         }

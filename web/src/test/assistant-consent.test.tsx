@@ -142,7 +142,9 @@ describe("two-role OAuth owner consent", () => {
     await user.click(await allowButton());
 
     expect(screen.queryByRole("radio", { name: /Restricted Claude/ })).not.toBeInTheDocument();
-    await waitFor(() => expect(createAssistantGrant).toHaveBeenCalledOnce());
+    await waitFor(() => expect(decideAssistantConsent).toHaveBeenCalledWith(expect.objectContaining({
+      grant_id: null, new_connection: { name: "Claude", access_role: "view" },
+    })));
   });
 
   it("says why a decision was refused and lets the owner choose again", async () => {
