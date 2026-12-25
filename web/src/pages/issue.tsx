@@ -41,7 +41,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api, apiErrorMessage } from "@/lib/api";
 import { queryKeys, useVersion } from "@/lib/queries";
 import { scrollBehavior } from "@/lib/scroll-behavior";
-import { DISCUSSIONS_URL, newBugReportUrl } from "@/lib/support";
+import { DISCUSSIONS_URL, newBugReportUrl, SECURITY_POLICY_URL } from "@/lib/support";
 import { verdictFor } from "@/lib/issue-verdicts";
 import type {
   SupportHealth,
@@ -1084,6 +1084,7 @@ function ReportSection({
               text={api.getSupportBundle}
               label="Copy the summary"
               copiedLabel="Copied. Paste it into the issue."
+              pendingLabel="Building the report…"
               failedLabel="Couldn't copy. Use the download instead."
             />
             <DownloadButton
@@ -1095,6 +1096,19 @@ function ReportSection({
           </>
         )}
       </div>
+
+      <p className="text-xs text-muted-foreground">
+        Can someone see a row or data that isn&rsquo;t theirs? Don&rsquo;t open a public issue.{" "}
+        <a
+          href={SECURITY_POLICY_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Report it privately
+        </a>
+        .
+      </p>
 
       {/* Specific about what IS and ISN'T in there, and honest that it is best effort. "No passwords
           or tokens" was true and misleading — it sat next to a button that posts publicly, so someone
