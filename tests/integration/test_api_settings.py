@@ -247,9 +247,10 @@ class TestSettingsValidation:
         assert client.put("/api/settings", json={"values": {"row.size": 4}}).status_code == 422
 
     def test_request_year_bounds_are_validated(self, client: TestClient):
-        # Both ends of the request year window share the 0..2100 bound (0 = that end disabled).
+        # Both ends of the request year window share the 0..2999 bound a row has (0 = that end disabled).
         assert client.put("/api/settings", json={"values": {"requests.max_year": 3000}}).status_code == 422
         assert client.put("/api/settings", json={"values": {"requests.max_year": 1990}}).status_code == 200
+        assert client.put("/api/settings", json={"values": {"requests.max_year": 2999}}).status_code == 200
         assert client.put("/api/settings", json={"values": {"requests.min_year": 2000}}).status_code == 200
 
     def test_paused_all_must_be_a_real_boolean(self, client: TestClient):
@@ -977,15 +978,12 @@ class TestSettingsApi:
         """The card shows this text as is: no class name, no secret, and the address to check."""
         from shortlist.engine.clients.arr import ArrError
 
-        client.put(
-            "/api/settings",
-            json={
-                "values": {
-                    "requests.radarr.url": "http://user:pw@radarr.lan:7878/some/path?apikey=S3cr3tK3y",
-                    "requests.radarr.apikey": "S3cr3tK3y",
-                }
-            },
-        )
+        # Written straight to the store: an older version could save an address that a save now refuses.
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            store.set("requests.radarr.url", "http://user:pw@radarr.lan:7878/some/path?apikey=S3cr3tK3y")
+            store.set("requests.radarr.apikey", "S3cr3tK3y")
+            session.commit()
 
         def down(service, target):
             raise ArrError("Radarr unreachable (ConnectError)")

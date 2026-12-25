@@ -108,7 +108,8 @@ async def api_token_status(request: Request) -> dict:
     """
     with request.app.state.sessions() as session:
         store = SettingsStore(session, request.app.state.secrets)
-        token = store.get(API_TOKEN_KEY)
+        # One this secret.key cannot read no longer works, so the card offers a new one.
+        token = store.readable_secret(API_TOKEN_KEY)
         return {
             "enabled": bool(token),
             "created_at": store.get(_TOKEN_CREATED_KEY) or None,

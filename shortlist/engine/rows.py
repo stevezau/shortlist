@@ -1418,6 +1418,7 @@ def _gather_pool(
         profile=profile,
         trakt=ctx.trakt,
         search=ctx.search,
+        search_breaker=ctx.search_breaker,
         web_search_mode=ctx.config.web_search_provider,
         web_search_cache=ctx.web_search_cache,
         recent_count=recent_count if recent_count is not None else ctx.config.recent_count,
@@ -1448,8 +1449,11 @@ def _gather_pool(
         in_season = [c for c in pool if season.contains(c.tmdb_id, c.media_type)]
         dropped.extend((c, "not_in_season") for c in pool if not season.contains(c.tmdb_id, c.media_type))
         pool = in_season
+    checkable = candidates_mod.describe_library_titles(
+        ctx.tmdb, pool, library_index, excluded_genres=excluded_genres, dropped=dropped
+    )
     valid = candidates_mod.filter_candidates(
-        pool,
+        checkable,
         library_index,
         watched_tmdb_ids=watched_ids,
         excluded_genres=excluded_genres,

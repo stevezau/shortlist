@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import os
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 
 from cryptography.fernet import Fernet
 
 
-def write_secret_file(path: Path, data: bytes) -> None:
+def write_secret_file(path: Path, data: bytes, *, usable: Callable[[bytes], object] = bool) -> None:
     """Create ``path`` with ``data``, mode 600, so that it never exists half written.
 
-    A file already there with content is kept: the caller reads whatever ``path`` holds afterwards. An
-    empty one holds nothing and is replaced.
+    A file already there that ``usable`` accepts is kept: the caller reads whatever ``path`` holds afterwards.
+    Any other holds nothing worth keeping and is replaced. By default only an empty one is.
     """
     # `mkstemp` creates the file with mode 600, so the secret is never readable at what the umask allows.
     fd, name = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".partial")
@@ -23,7 +24,7 @@ def write_secret_file(path: Path, data: bytes) -> None:
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
-        if path.exists() and path.stat().st_size == 0:
+        if path.exists() and not usable(path.read_bytes()):
             os.replace(partial, path)
             return
         try:
