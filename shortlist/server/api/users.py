@@ -21,13 +21,24 @@ from shortlist.engine.placeholders import refusal
 from shortlist.server.api.serializers import UserOut, UserPickOut, pick_dict, user_dict
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
+    CollectionAudience,
+    CollectionUserOverride,
     Event,
     PickRow,
+    RequestCandidate,
+    RestrictionSnapshotRow,
     RowDeliverySnapshot,
     Run,
+    RunLogLine,
     RunUser,
     SharedRowWatch,
+    ThemeHistory,
     User,
+    WatchedTitle,
+    WatchEvent,
+    WatchSession,
+    WatchStateSnapshot,
+    WatchSyncState,
     iso_utc,
 )
 from shortlist.server.prefs import blocked_entries
@@ -839,6 +850,51 @@ async def sync_users(request: Request) -> dict:
     return result
 
 
+#: Every table keyed to `users.id`, split by what Remove does with it. A new one must join a list.
+ERASED_BY_USER_ID = (
+    RowDeliverySnapshot,
+    PickRow,
+    SharedRowWatch,
+    RunUser,
+    WatchedTitle,
+    WatchSyncState,
+    ThemeHistory,
+    CollectionUserOverride,
+)
+#: Kept: the only copy of their original share filters (plex-safety rule 2), what undoes a history transfer,
+#: and the owner's choice of who a shared row is for.
+KEPT_BY_USER_ID = (RestrictionSnapshotRow, WatchStateSnapshot, CollectionAudience)
+
+
+def _erase_person(session: Session, user: User) -> dict[type, int]:
+    """Delete what was recorded about a departed person, leaving what their rows and uninstall still need.
+
+    The `users` row stays, with the account, slug and group codes that rows and share filters on the server
+    resolve through, and the owner's settings (`manage_sharing`, request tags), so a re-invite keeps them.
+
+    Returns:
+        How many rows went from each table in `ERASED_BY_USER_ID`.
+    """
+    deleted = {
+        model: session.query(model).filter(model.user_id == user.id).delete(synchronize_session=False)
+        for model in ERASED_BY_USER_ID
+    }
+    for model in (WatchEvent, WatchSession):
+        session.query(model).filter(model.plex_account_id == user.plex_account_id).delete(synchronize_session=False)
+    session.query(RunLogLine).filter(RunLogLine.user_slug == user.slug).delete(synchronize_session=False)
+    for candidate in session.query(RequestCandidate):
+        if user.username in candidate.wanters:
+            candidate.wanters = [name for name in candidate.wanters if name != user.username]
+            candidate.demand = len(candidate.wanters)
+        why = [entry for entry in candidate.why if entry.get("user") != user.username]
+        if len(why) != len(candidate.why):
+            candidate.why = why
+    user.nickname = user.friendly_name = user.avatar_url = ""
+    user.prefs = {}
+    user.seerr_user_id, user.seerr_identity = 0, None
+    return deleted
+
+
 class RemovedOut(PassthroughModel):
     """What `DELETE /users/{id}` dropped. `user_id` is still valid: the person is archived, not deleted."""
 
@@ -849,7 +905,7 @@ class RemovedOut(PassthroughModel):
 
 @router.delete("/{user_id}", response_model=RemovedOut)
 async def remove_departed_user(user_id: int, request: Request) -> dict:
-    """Archive someone Plex no longer has: drop their picks and run history and hide them from the list.
+    """Archive someone Plex no longer has: erase their watching and run history and hide them from the list.
 
     The person's record stays, because it anchors their saved share filter snapshot, which uninstall
     restores from. Refused with 409 for anyone still on the share. Their share-filter excludes are not
@@ -869,13 +925,8 @@ async def remove_departed_user(user_id: int, request: Request) -> dict:
                 status_code=409,
                 detail=f"{user.display_name} still shares this server. Turn them off instead of removing them.",
             )
-        session.query(RowDeliverySnapshot).filter_by(user_id=user_id).delete(synchronize_session=False)
-        picks = session.query(PickRow).filter_by(user_id=user_id).delete(synchronize_session=False)
-        # Shared-row watches go with the picks: they are the same fact about the same person for a row
-        # that happens to have no pick rows, and leaving them would keep a departed account in the
-        # engagement report after their history was dropped.
-        session.query(SharedRowWatch).filter_by(user_id=user_id).delete(synchronize_session=False)
-        runs = session.query(RunUser).filter_by(user_id=user_id).delete(synchronize_session=False)
+        deleted = _erase_person(session, user)
+        picks, runs = deleted[PickRow], deleted[RunUser]
         user.removed_at = datetime.now(UTC)
         user.enabled = False
         session.add(
