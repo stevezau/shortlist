@@ -60,6 +60,7 @@ from shortlist.server.services.theme_models import (
     spec_view,
 )
 from shortlist.server.services.theme_store import (
+    THEMES_REMEMBERED,
     RowPaused,
     ThemeStoreError,
     TitleClash,
@@ -72,7 +73,6 @@ from shortlist.server.services.theme_store import (
 #: The next theme is built this many days before it starts, so the owner can look at it and change it.
 NEXT_LEAD_DAYS = 1
 DEFAULT_THEME_DAYS = 7
-_RECENT_NAMES = 6
 _CLASH_NAMES = 3
 _DEFAULT_BRIEF = "Choose a theme this person would love from what they watch."
 TOP_UP_CHANGE = "Add about 40 more titles that fit this theme. Do not repeat any title already on the list."
@@ -262,7 +262,7 @@ def rotating_users(session: Session, collection: Collection) -> list[User]:
     return [u for u in audience_users(session, collection) if u.id not in muted]
 
 
-def recent_theme_names(session: Session, collection_id: int, user_id: int, limit: int = _RECENT_NAMES) -> list[str]:
+def recent_theme_names(session: Session, collection_id: int, user_id: int, limit: int = THEMES_REMEMBERED) -> list[str]:
     """The names of the person's newest themes on this row, newest first, whatever their state."""
     query = (
         select(ThemeHistory.theme_name)

@@ -271,7 +271,8 @@ CATALOG: tuple[JobKind, ...] = (
             "playback sessions recorded for every account) older than six months, or the “Runs kept” limit "
             "if that is longer. Finished background jobs are cleared on the “Runs kept” limit, keeping the "
             "newest of each kind. Cached posters nothing has used lately are dropped too (30 days for text "
-            "posters, 400 for AI ones); images you uploaded are kept. Nothing on Plex changes."
+            "posters, 400 for AI ones); images you uploaded are kept. AI row themes people moved on from are "
+            "deleted too, keeping each person's last six. Nothing on Plex changes."
             "\n\nIt never deletes the figures on your dashboard or the record of which collection "
             "belongs to whom. It also trims the change log to the “Change log kept” limit in the same "
             "place. That limit is Forever by default, so nothing there is deleted until you choose one."
@@ -1721,6 +1722,7 @@ def _maintenance_prune(state, payload: dict) -> dict:
     from shortlist.server.services.poster_service import prune_generated
     from shortlist.server.services.report_cache import invalidate_report_cache
     from shortlist.server.services.run_persistence import prune_events, prune_expired_cache, prune_runs
+    from shortlist.server.services.theme_store import prune_rotated_themes
 
     with state.sessions() as session:
         store = SettingsStore(session)
@@ -1733,6 +1735,7 @@ def _maintenance_prune(state, payload: dict) -> dict:
         runs = prune_runs(session, months if 0 < months <= 24 else 0)
         events = prune_events(session, event_months if 0 < event_months <= 24 else 0)
         cached = prune_expired_cache(session)
+        themes = prune_rotated_themes(session)
         finished_jobs = prune_jobs(session, months if 0 < months <= 24 else 0)
         posters = prune_generated(session)
         # Fixed windows, not owner settings: these rows are working state (codes, tokens, unapplied plans).
@@ -1745,11 +1748,13 @@ def _maintenance_prune(state, payload: dict) -> dict:
         "runs": runs,
         "events": events,
         "cache_rows": cached,
+        "themes": themes,
         "jobs": finished_jobs,
         "posters": posters,
         "assistant": assistant,
         "detail": (
             f"Pruned {runs} run(s), {events} audit event(s), {cached} expired cache row(s), "
+            f"{themes} old AI theme(s), "
             f"{finished_jobs} finished job(s), {posters} unused cached poster(s) and "
             f"{sum(assistant.values())} assistant row(s)"
         ),
