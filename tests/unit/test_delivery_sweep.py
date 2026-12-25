@@ -551,7 +551,18 @@ class TestFindThisRowsCollection:
         # Nothing was even a candidate, so there was nothing to type-check.
         plex.matches_section.assert_not_called()
 
-    def test_sole_row_fallback_requires_both_the_marker_and_being_the_only_owned_row(self):
+    @pytest.mark.parametrize(
+        ("marked", "sole_row", "adopted"),
+        [
+            pytest.param([True], True, True, id="one-marked-row"),
+            pytest.param([False], True, False, id="one-unmarked-row"),
+            pytest.param([True, True], True, False, id="two-marked-rows"),
+            pytest.param([True], False, False, id="not-the-sole-row"),
+        ],
+    )
+    def test_sole_row_fallback_requires_both_the_marker_and_being_the_only_owned_row(
+        self, marked: list[bool], sole_row: bool, adopted: bool
+    ):
         """The legacy fallback (rows delivered before the ledger existed) may rename a row in place
         only when it's unambiguous: exactly one owned collection, and it already carries THIS
         account's marker — otherwise it could be a shared-tag row holding other people's picks too,
@@ -560,18 +571,43 @@ class TestFindThisRowsCollection:
 
         section = _section("Movies", "movie", 1)
         marker = row_marker(1)
-        sole = MagicMock(title="Renamed By Template Change" + marker, ratingKey=999)
-        plex = self._plex()
+        owned = [
+            MagicMock(title=f"Renamed By Template Change {i}" + (marker if has else ""), ratingKey=900 + i)
+            for i, has in enumerate(marked)
+        ]
 
-        matched = _find_this_rows_collection(
-            plex, section, [sole], "✨ Picked for You" + marker, marker, delivered_key=None, sole_row=True, who="alex"
+        found = _find_this_rows_collection(
+            self._plex(),
+            section,
+            owned,
+            "✨ Picked for You" + marker,
+            marker,
+            delivered_key=None,
+            sole_row=sole_row,
+            who="alex",
         )
-        assert matched is sole
 
-        not_matched = _find_this_rows_collection(
-            plex, section, [sole], "✨ Picked for You" + marker, marker, delivered_key=None, sole_row=False, who="alex"
+        assert found is (owned[0] if adopted else None)
+
+    def test_the_ledger_key_never_adopts_an_unmarked_collection(self):
+        """An unmarked collection shares its tag, and so its contents, with other people's rows."""
+        from shortlist.engine.delivery import _find_this_rows_collection
+
+        shared_tag = MagicMock(title="Old Template Name", ratingKey=555)
+        marker = row_marker(1)
+
+        found = _find_this_rows_collection(
+            self._plex(),
+            _section("Movies", "movie", 1),
+            [shared_tag],
+            "New Template Name" + marker,
+            marker,
+            delivered_key=555,
+            sole_row=False,
+            who="alex",
         )
-        assert not_matched is None
+
+        assert found is None
 
 
 class TestRowMarker:
