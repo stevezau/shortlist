@@ -34,23 +34,15 @@ export function ShowSeasonsControl({
   target: "arr" | "overseerr";
   onChange: (next: { mode: SonarrMonitor; count: number }) => void;
 }) {
-  // "Every season" has no start of its own, so the last one chosen is kept while it is ticked —
-  // unticking it returns to where the person was, instead of always snapping to First.
+  // "Every season" has no start of its own, so none is shown pressed while it is ticked. The last one
+  // chosen is kept, so unticking returns to it instead of always snapping to First.
   const [remembered, setRemembered] = useState<Start>(mode === "all" ? "firstSeason" : mode);
   const every = mode === "all";
   const offered = monitorModesFor(target).filter((m) => m !== "all");
   // Unticking must not bring back a choice this route cannot send.
   const restored: Start = monitorModesFor(target).includes(remembered) ? remembered : "firstSeason";
-  const start: SonarrMonitor = every ? restored : mode;
   const notSendable = !monitorModesFor(target).includes(mode);
 
-  const pickStart = (next: SonarrMonitor) => {
-    if (every) {
-      if (next !== "all") setRemembered(next);
-      return;
-    }
-    onChange({ mode: next, count });
-  };
   const toggleEvery = (on: boolean) => {
     if (on) {
       if (mode !== "all") setRemembered(mode);
@@ -70,8 +62,8 @@ export function ShowSeasonsControl({
     <div className="space-y-3">
       <Segmented<SonarrMonitor>
         legend="Start from"
-        value={start}
-        onChange={pickStart}
+        value={mode}
+        onChange={(next) => onChange({ mode: next, count })}
         options={offered.map((m) => ({
           value: m,
           label: SONARR_MONITOR_LABELS[m],

@@ -108,12 +108,17 @@ describe("ShowSeasonsControl", () => {
     expect(onChange).toHaveBeenCalledWith({ mode: "firstSeason", count: 1 });
   });
 
-  it("while Every season is ticked, picking a start is remembered rather than sent", async () => {
-    const onChange = renderControl("all", 1);
-    await userEvent.click(screen.getByRole("button", { name: "Last seasons" }));
-    expect(onChange).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("checkbox", { name: "Every season" }));
-    expect(onChange).toHaveBeenCalledWith({ mode: "lastSeason", count: 1 });
+  it("shows no start as chosen while Every season is ticked, and picking one unticks it", async () => {
+    render(<Stored start="all" target="arr" />);
+    for (const name of ["First seasons", "Last seasons", "Pilot episode", "Add unmonitored"]) {
+      expect(screen.getByRole("button", { name })).toHaveAttribute("aria-pressed", "false");
+    }
+
+    await userEvent.click(screen.getByRole("button", { name: "Pilot episode" }));
+
+    expect(screen.getByLabelText("Stored mode")).toHaveTextContent("pilot");
+    expect(screen.getByRole("checkbox", { name: "Every season" })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Pilot episode" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("describes the count in the hint", () => {
