@@ -1093,7 +1093,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                   />
                   {/* Deliberately not "whose picks it appears in": a missing title can never BE
                       anyone's pick (`filter_candidates` drops everything the library lacks). The
-                      count is the people Shortlist considered it for — `_record_demand`. */}
+                      count is the people Shortlist considered it for — `row_demand.record_demand`. */}
                   <p className="text-sm text-muted-foreground">
                     Minimum people it must match before Shortlist requests it. 1 = anyone.
                   </p>

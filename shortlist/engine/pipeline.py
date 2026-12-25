@@ -689,6 +689,9 @@ def _exclude_first_rows(
     group labels, which it is guaranteed to carry: delivery deletes a row whose group labels do not persist. An account
     whose filter already enforces one of them needs no write; a row whose owner has no code is credited nothing and
     gets its person label everywhere.
+
+    It also runs once before anything is built, with `who` = "rows already on the server", to write any excludes a
+    killed run left missing. There is no new row to credit then.
     """
     started = time.monotonic()
     try:

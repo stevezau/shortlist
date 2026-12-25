@@ -1041,7 +1041,7 @@ def row_schedule(request: Request) -> dict:
             period, period_from = effective_cadence(c, global_days, global_template)
             hold, hold_from = effective_hold(c, global_hold)
             oldest, newest, owners = build_dates.get(c.slug, (None, None, []))
-            # CALENDAR days, the unit `_held_for_idle` and `is_refresh_night` both count in.
+            # CALENDAR days, the unit `row_cadence.held_for_idle` and `is_refresh_night` both count in.
             # `(now - built).days` floors on elapsed 24h periods instead, so a row built later in the
             # UTC day than the moment this is read prints one day younger than the engine believes —
             # a row showing `age 27d` against `hold 28d` reads as "still held" on the night it in
