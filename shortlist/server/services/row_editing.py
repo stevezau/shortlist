@@ -665,8 +665,7 @@ def validate_pairing(*, rewatch: bool, unstarted_only: bool, media: str) -> None
     hands `validate_row` its DEFAULTS for anything the request omitted, so a row already set to rewatch
     could be sent `unstarted_only: true` alone, `body.rewatch` would read as its default False, no
     contradiction would be seen, and the invalid pair would land in the database one field at a time.
-    Same for `unstarted_only` surviving a narrowing to a movies-only row. This used to be written out
-    twice, which is how the two copies could have drifted.
+    Same for `unstarted_only` surviving a narrowing to a movies-only row.
     """
     # Contradictory, and it fails SILENTLY rather than loudly: `unstarted_only` leaves the pool holding
     # only never-opened series, so the rewatch ordering finds nothing finished to lead with and the row
@@ -1286,7 +1285,7 @@ def validate_audience_ids(session: Session, body: CollectionIn) -> None:
 
     Raises:
         HTTPException: 422 naming the unknown ids. `CollectionAudience.user_id` is a foreign key and
-            the connection runs with ``PRAGMA foreign_keys=ON``, so an unknown id otherwise surfaced
+            the connection runs with ``PRAGMA foreign_keys=ON``, so an unknown id otherwise surfaces
             as an `IntegrityError` at commit — an unhandled 500 carrying a SQL string, where every
             other bad input on this router is a 422. And on a SHARED row this list decides who is
             excluded from the share filter, so silently dropping an unrecognised id is the wrong
@@ -1510,8 +1509,8 @@ def merged_template(collection: Collection, body: CollectionIn, sent: set[str]) 
 
     Delivery renders from ``name_template or name``, and a PATCH may send either half — so both are
     taken from the request when the request sent them and off the row when it did not. One
-    definition because the duplicate-title check and the rename plan must agree on the title: they
-    used to compute it separately, and a check that disagrees with the rename is a check of nothing.
+    definition because the duplicate-title check and the rename plan must agree on the title: a check
+    that disagrees with the rename is a check of nothing.
     """
     return (body.name_template if "name_template" in sent else collection.name_template) or (
         body.name if "name" in sent else collection.name

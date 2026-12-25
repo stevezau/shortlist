@@ -1937,6 +1937,8 @@ class TestAHalfReadRequestLedger:
         report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
 
         assert report.users[0].picks == []
+        # Recorded, so an early update does not take this run as having dealt with the request.
+        assert {entry["decision"] for entry in report.users[0].trace["selection"]} == {"sources_unreadable"}
         ctx.plex.create_collection.assert_not_called()
         ctx.plex.set_items.assert_not_called()
         ctx.plex.delete_owned_collection.assert_not_called()
