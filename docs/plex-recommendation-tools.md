@@ -6,9 +6,10 @@ redirect_from:
   - /kometa-per-user-recommendations/
 # Re-checking this page against the projects it names? Change this date. Every tool fact on the page,
 # the release dates in the table included, is meant to be true as of it. A claim a project's README
-# does not make is "Unknown" in the table and left out of the prose.
+# does not make is "Unknown" in the table and left out of the prose. Shortlist's own release cell comes from
+# _config.yml.
 facts_checked: 2026-10-03
-updated: 2026-10-03
+updated: 2026-12-25
 toc: false
 ---
 
@@ -55,7 +56,7 @@ a different row on each person's Home screen. Only the last group can be private
 <td><span class="yes">Yes</span><span class="q">hidden by share filters before the row is shown</span></td>
 <td><span class="yes">Yes</span><span class="q">only after the hiding is in place</span></td>
 <td><span class="yes">Yes</span><span class="q">built-in picker needs no key</span></td>
-<td><span class="yes">Yes</span><span class="q">v1.15.0, 8 Nov 2026</span></td>
+<td><span class="yes">Yes</span><span class="q">v{{ site.stable_version }}, {{ site.stable_released | date: "%-d %b %Y" }}</span></td>
 <td class="compare__pick">each person should get rows nobody else can see</td>
 </tr>
 <tr>

@@ -5397,7 +5397,7 @@ a different row on each person's Home screen. Only the last group can be private
 <td><span class="yes">Yes</span><span class="q">hidden by share filters before the row is shown</span></td>
 <td><span class="yes">Yes</span><span class="q">only after the hiding is in place</span></td>
 <td><span class="yes">Yes</span><span class="q">built-in picker needs no key</span></td>
-<td><span class="yes">Yes</span><span class="q">v1.15.0, 8 Nov 2026</span></td>
+<td><span class="yes">Yes</span><span class="q">v1.18.1, 2026-12-14</span></td>
 <td class="compare__pick">each person should get rows nobody else can see</td>
 </tr>
 <tr>
