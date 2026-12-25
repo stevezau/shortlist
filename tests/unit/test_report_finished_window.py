@@ -13,20 +13,34 @@ tests pin the same rule across the headline, the per-user and the per-row breakd
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from shortlist.server.db.models import Collection, PickRow, User
-from shortlist.server.services.report_service import SETTLING_HOURS, RowNamer, effectiveness, row_effectiveness
+from shortlist.server.db.models import Collection, PickRow, Run, SharedRowWatch, User, WatchSession
+from shortlist.server.services import report_service
+from shortlist.server.services.report_service import (
+    SETTLING_HOURS,
+    RowNamer,
+    _period_is_comparable,
+    effectiveness,
+    engagement,
+    resolve_outcomes,
+    row_effectiveness,
+)
+from tests.conftest import freeze_clock
 from tests.db_helpers import create_schema, disposing_engine
 
-NOW = datetime.now(UTC)
+# A fixed Saturday, away from New Year. The trend groups by Monday-based week, and counting a finish in the
+# week it happened instead of the week it was credited only shows if those two weeks differ for these offsets.
+NOW = datetime(2026, 8, 22, 12, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def _report_read_at_now(monkeypatch):
+    freeze_clock(monkeypatch, report_service, NOW)
 
 
 @pytest.fixture
@@ -41,22 +55,39 @@ def sessions():
         yield factory
 
 
-def seed(sessions, *, tmdb_id: int, delivered_ago: int, watched_ago: int | None, finished_ago: int | None) -> None:
+def seed(
+    sessions,
+    *,
+    tmdb_id: int,
+    delivered_ago: float,
+    watched_ago: float | None = None,
+    finished_ago: float | None = None,
+    user_id: int = 1,
+    slug: str = "picked",
+    media_type: str = "show",
+    section_key: str = "1",
+    library: str = "TV Shows",
+    title: str | None = None,
+    rating_key: int | None = None,
+    max_percent: int | None = None,
+) -> None:
+    """One pick, every `*_ago` in days before NOW."""
     with sessions() as session:
         session.add(
             PickRow(
-                user_id=1,
+                user_id=user_id,
                 tmdb_id=tmdb_id,
-                media_type="show",
-                rating_key=tmdb_id,
+                media_type=media_type,
+                rating_key=tmdb_id if rating_key is None else rating_key,
                 rank=1,
-                collection_slug="picked",
-                section_key="1",
-                library="TV Shows",
-                title=f"S{tmdb_id}",
+                collection_slug=slug,
+                section_key=section_key,
+                library=library,
+                title=title or f"S{tmdb_id}",
                 created_at=NOW - timedelta(days=delivered_ago),
                 watched_at=None if watched_ago is None else NOW - timedelta(days=watched_ago),
                 finished_at=None if finished_ago is None else NOW - timedelta(days=finished_ago),
+                max_percent=max_percent,
             )
         )
         session.commit()
@@ -64,24 +95,22 @@ def seed(sessions, *, tmdb_id: int, delivered_ago: int, watched_ago: int | None,
 
 def seed_in(sessions, *, tmdb_id: int, media_type: str, library: str, watched: bool, finished: bool) -> None:
     """A pick in a named library, old enough to be inside the matured cohort the row panel judges."""
-    with sessions() as session:
-        session.add(
-            PickRow(
-                user_id=1,
-                tmdb_id=tmdb_id,
-                media_type=media_type,
-                rating_key=tmdb_id,
-                rank=1,
-                collection_slug="picked",
-                section_key="1" if media_type == "movie" else "2",
-                library=library,
-                title=f"T{tmdb_id}",
-                created_at=NOW - timedelta(days=60),
-                watched_at=NOW - timedelta(days=55) if watched else None,
-                finished_at=NOW - timedelta(days=50) if finished else None,
-            )
-        )
-        session.commit()
+    seed(
+        sessions,
+        tmdb_id=tmdb_id,
+        media_type=media_type,
+        library=library,
+        section_key="1" if media_type == "movie" else "2",
+        delivered_ago=60,
+        watched_ago=55 if watched else None,
+        finished_ago=50 if finished else None,
+    )
+
+
+def seed_movie(sessions, **overrides) -> None:
+    """Film 550 in the Movies library — the title the outcome tests argue over."""
+    fields = {"tmdb_id": 550, "media_type": "movie", "library": "Movies", "title": "Fight Club"}
+    seed(sessions, **{**fields, **overrides})
 
 
 class TestFinishedNeverExceedsWatchedInAWindow:
@@ -122,29 +151,6 @@ class TestFinishedNeverExceedsWatchedInAWindow:
         assert overall["watched"] == 1
         assert overall["finished"] == 0
 
-    def test_the_landing_cohort_stays_a_subset(self, sessions):
-        """`landing` counts against a matured cohort with its own filters, so it does not route
-        through `_finished_in` and needs its own guard — and its own test."""
-        seed(sessions, tmdb_id=1, delivered_ago=50, watched_ago=40, finished_ago=2)
-
-        landing = self._report(sessions, "30")["overall"]["landing"]
-
-        assert landing["finished"] <= landing["watched"], landing
-
-    def test_the_row_panel_and_its_per_library_split_stay_a_subset(self, sessions):
-        """`row_effectiveness` is a separate query path with the same invariant to keep — the row
-        editor draws finished inside watched exactly as the dashboard does."""
-        seed(sessions, tmdb_id=1, delivered_ago=50, watched_ago=40, finished_ago=2)
-
-        with sessions() as session:
-            panel = row_effectiveness(session, "picked")
-
-        assert panel["finished"] <= panel["watched"], panel
-        if panel["matured"]:
-            assert panel["matured"]["finished"] <= panel["matured"]["watched"], panel["matured"]
-        for lib in panel["per_library"]:
-            assert lib["finished"] <= lib["watched"], lib
-
     def test_a_finished_stamp_without_a_watched_stamp_is_never_counted(self, sessions):
         """The invariant the guards defend, asserted directly rather than assumed from the writer.
 
@@ -166,6 +172,7 @@ class TestFinishedNeverExceedsWatchedInAWindow:
         assert report["overall"]["finished"] == 0
         assert report["overall"]["landing"]["finished"] == 0
         assert panel["finished"] == 0
+        assert panel["matured"]["finished"] == 0
         for line in report["per_row"] + report["per_user"]:
             assert line["finished"] == 0, line
         for lib in panel["per_library"]:
@@ -222,12 +229,16 @@ class TestFinishedNeverExceedsWatchedInAWindow:
         assert by_library["TV Shows"]["finished"] == 1, by_library
         assert panel["finished"] == 3, panel
 
-    def test_the_trend_segment_never_exceeds_its_own_column(self, sessions):
+    def test_the_trend_counts_a_finish_in_the_week_the_watch_was_credited(self, sessions):
         seed(sessions, tmdb_id=1, delivered_ago=50, watched_ago=40, finished_ago=2)
         seed(sessions, tmdb_id=2, delivered_ago=6, watched_ago=5, finished_ago=3)
 
-        for point in self._report(sessions, "all")["trend"]:
-            assert point["finished"] <= point["watched"], point
+        trend = self._report(sessions, "all")["trend"]
+
+        by_week = {point["week"]: (point["watched"], point["finished"]) for point in trend}
+        earlier, recent = ((NOW - timedelta(days=days)).strftime("%Y-%W") for days in (40, 5))
+        assert by_week[earlier] == (1, 1), trend
+        assert by_week[recent] == (1, 1), trend
 
 
 class TestTheRecentFeedSaysWhichKindOfWatchItWas:
@@ -352,8 +363,6 @@ class TestADeltaNeedsAPreviousPeriodToCompareAgainst:
         mutation audit. `_period_is_comparable` exists as a named function so the rule can be asked
         directly.
         """
-        from shortlist.server.services.report_service import _period_is_comparable
-
         opens = datetime(2026, 8, 10, 17, 30, tzinfo=UTC)
 
         assert _period_is_comparable(opens, opens) is True, "started exactly at the window's open"
@@ -364,8 +373,6 @@ class TestADeltaNeedsAPreviousPeriodToCompareAgainst:
 
     def test_no_previous_period_and_no_evidence_are_both_not_comparable(self):
         """The `all` window has no previous period; an empty database has no start."""
-        from shortlist.server.services.report_service import _period_is_comparable
-
         when = datetime(2026, 8, 10, tzinfo=UTC)
         assert _period_is_comparable(when, None) is False
         assert _period_is_comparable(None, when) is False
@@ -386,8 +393,6 @@ class TestADeltaNeedsAPreviousPeriodToCompareAgainst:
         """The anchor is when Shortlist was RUNNING, not when it first delivered. A server whose
         early runs produced no picks is still a server that was installed, and suppressing its runs
         comparison would be the opposite error."""
-        from shortlist.server.db.models import Run
-
         with sessions() as session:
             session.add(Run(trigger="schedule", status="ok", started_at=NOW - timedelta(days=70)))
             session.commit()
@@ -429,30 +434,12 @@ class TestTheRowLabelIsStable:
         that inserts the expected winner first passes with the tie-break deleted. Both orders are
         exercised below.
         """
-        from shortlist.server.db.models import Collection, PickRow
-
-        watched = NOW - timedelta(days=1)
         delivered = {"picked": 20, "because": 10}
         with sessions() as session:
             session.add(Collection(slug="because", name="Because you watched", enabled=True))
-            for slug in order:
-                delivered_ago = delivered[slug]
-                session.add(
-                    PickRow(
-                        user_id=1,
-                        tmdb_id=550,
-                        media_type="movie",
-                        rating_key=550,
-                        rank=1,
-                        collection_slug=slug,
-                        section_key="1",
-                        library="Movies",
-                        title="Fight Club",
-                        created_at=NOW - timedelta(days=delivered_ago),
-                        watched_at=watched,
-                    )
-                )
             session.commit()
+        for slug in order:
+            seed_movie(sessions, slug=slug, delivered_ago=delivered[slug], watched_ago=1)
 
     @pytest.mark.parametrize("order", [("picked", "because"), ("because", "picked")])
     def test_the_row_that_delivered_it_first_gets_the_credit(self, sessions, order):
@@ -461,8 +448,6 @@ class TestTheRowLabelIsStable:
         The `("because", "picked")` case is the one with teeth: `because` is returned first and would
         win by default, so it fails the moment the tie-break stops deciding.
         """
-        from shortlist.server.services.report_service import resolve_outcomes
-
         self._two_rows_showing_one_title(sessions, order)
         with sessions() as session:
             entry = resolve_outcomes(session, None)[(1, 550, "movie")]
@@ -479,8 +464,6 @@ class TestTwoSharedRowsCarryingOneTitle:
     """
 
     def _both_rows_credit(self, sessions, order):
-        from shortlist.server.db.models import SharedRowWatch
-
         watched = NOW - timedelta(days=1)
         with sessions() as session:
             for slug in order:
@@ -498,8 +481,6 @@ class TestTwoSharedRowsCarryingOneTitle:
 
     @pytest.mark.parametrize("order", [("a_row", "z_row"), ("z_row", "a_row")])
     def test_the_same_pair_always_resolves_to_the_same_row(self, sessions, order):
-        from shortlist.server.services.report_service import resolve_outcomes
-
         self._both_rows_credit(sessions, order)
         with sessions() as session:
             entry = resolve_outcomes(session, None)[(1, 550, "movie")]
@@ -516,27 +497,10 @@ class TestASharedRowIsNotLabelledWithAPersonalRowsLibrary:
         a Movies heading. The clearing was commented but never tested — a mutation that kept the
         personal library left the suite green.
         """
-        from shortlist.server.db.models import PickRow, SharedRowWatch
-        from shortlist.server.services.report_service import resolve_outcomes
-
+        # A personal row in Movies, watched LATER...
+        seed_movie(sessions, delivered_ago=20, watched_ago=1)
+        # ...and a shared row watched EARLIER, so the shared row wins the outcome.
         with sessions() as session:
-            # A personal row in Movies, watched LATER...
-            session.add(
-                PickRow(
-                    user_id=1,
-                    tmdb_id=550,
-                    media_type="movie",
-                    rating_key=550,
-                    rank=1,
-                    collection_slug="picked",
-                    section_key="1",
-                    library="Movies",
-                    title="Fight Club",
-                    created_at=NOW - timedelta(days=20),
-                    watched_at=NOW - timedelta(days=1),
-                )
-            )
-            # ...and a shared row watched EARLIER, so the shared row wins the outcome.
             session.add(
                 SharedRowWatch(
                     user_id=1,
@@ -560,26 +524,7 @@ class TestTheEngagementDetailSurvivesARosterChange:
     def test_a_pick_belonging_to_a_deleted_user_does_not_break_the_page(self, sessions):
         """`users[user_id]` with no guard raises KeyError and 500s the endpoint. Picks outlive the
         person: `remove_departed_user` clears the account while their rows are still on record."""
-        from shortlist.server.db.models import PickRow
-        from shortlist.server.services.report_service import engagement
-
-        with sessions() as session:
-            session.add(
-                PickRow(
-                    user_id=999,  # nobody
-                    tmdb_id=550,
-                    media_type="movie",
-                    rating_key=550,
-                    rank=1,
-                    collection_slug="picked",
-                    section_key="1",
-                    library="Movies",
-                    title="Fight Club",
-                    created_at=NOW - timedelta(days=5),
-                    watched_at=NOW - timedelta(days=1),
-                )
-            )
-            session.commit()
+        seed_movie(sessions, user_id=999, delivered_ago=5, watched_ago=1)  # nobody
 
         with sessions() as session:
             report = engagement(session, "30")
@@ -592,8 +537,6 @@ class TestTheRowPanelReportsFirstDeliveryNotLatest:
         """It is what tells "never run" apart from "ran last night" on the row editor. `func.max`
         instead of `func.min` reports the most recent delivery and the panel says a long-running row
         started yesterday."""
-        from shortlist.server.services.report_service import row_effectiveness
-
         seed(sessions, tmdb_id=1, delivered_ago=60, watched_ago=None, finished_ago=None)
         seed(sessions, tmdb_id=2, delivered_ago=1, watched_ago=None, finished_ago=None)
 
@@ -602,38 +545,6 @@ class TestTheRowPanelReportsFirstDeliveryNotLatest:
 
         assert panel["first_delivered_at"].startswith((NOW - timedelta(days=60)).strftime("%Y-%m-%d")), (
             f"reported {panel['first_delivered_at']} — the latest delivery, not the first"
-        )
-
-    def test_finished_can_never_exceed_watched_on_the_panel(self, sessions):
-        """`finished` is drawn INSIDE `watched`, so its query carries both conditions. Dropping the
-        watched one lets a pick finished-but-not-credited inflate the segment past its own bar."""
-        from shortlist.server.db.models import PickRow
-        from shortlist.server.services.report_service import row_effectiveness
-
-        with sessions() as session:
-            session.add(
-                PickRow(
-                    user_id=1,
-                    tmdb_id=7,
-                    media_type="movie",
-                    rating_key=7,
-                    rank=1,
-                    collection_slug="picked",
-                    section_key="1",
-                    library="Movies",
-                    title="Orphan",
-                    created_at=NOW - timedelta(days=40),
-                    watched_at=None,  # never credited...
-                    finished_at=NOW - timedelta(days=2),  # ...but carries a completion
-                )
-            )
-            session.commit()
-
-        with sessions() as session:
-            panel = row_effectiveness(session, "picked")
-
-        assert panel["finished"] <= panel["watched"], (
-            f"finished ({panel['finished']}) outran watched ({panel['watched']})"
         )
 
 
@@ -647,30 +558,16 @@ class TestAWatchIsNotJudgedTheMomentItStarts:
     """
 
     def _started(self, sessions, *, watched_ago_hours: float, percent: int, tmdb_id: int = 550):
-        from shortlist.server.db.models import PickRow
-
-        with sessions() as session:
-            session.add(
-                PickRow(
-                    user_id=1,
-                    tmdb_id=tmdb_id,
-                    media_type="movie",
-                    rating_key=tmdb_id,
-                    rank=1,
-                    collection_slug="picked",
-                    section_key="1",
-                    library="Movies",
-                    title="Moxie",
-                    created_at=NOW - timedelta(days=5),
-                    watched_at=NOW - timedelta(hours=watched_ago_hours),
-                    max_percent=percent,
-                )
-            )
-            session.commit()
+        seed_movie(
+            sessions,
+            tmdb_id=tmdb_id,
+            title="Moxie",
+            delivered_ago=5,
+            watched_ago=watched_ago_hours / 24,
+            max_percent=percent,
+        )
 
     def _outcome(self, sessions) -> str:
-        from shortlist.server.services.report_service import resolve_outcomes
-
         with sessions() as session:
             return resolve_outcomes(session, None)[(1, 550, "movie")]["outcome"]
 
@@ -682,8 +579,6 @@ class TestAWatchIsNotJudgedTheMomentItStarts:
         green — which is exactly what happened to the first version of this test. Someone who paused
         a film yesterday and left the client open is past the window and still has not given up.
         """
-        from shortlist.server.db.models import WatchSession
-
         self._started(sessions, watched_ago_hours=SETTLING_HOURS + 6, percent=1)
         with sessions() as session:
             session.add(
@@ -712,8 +607,6 @@ class TestAWatchIsNotJudgedTheMomentItStarts:
         from the LAST time they were seen watching, so the clock restarts every time they touch it.
         Measured on a real server: 92% of resumes land within an hour, 96% within six.
         """
-        from shortlist.server.db.models import WatchSession
-
         self._started(sessions, watched_ago_hours=24 * 7, percent=55)  # first play a week ago
         with sessions() as session:
             session.add(
@@ -758,8 +651,6 @@ class TestAWatchIsNotJudgedTheMomentItStarts:
 
     def test_finishing_beats_the_settling_rule(self, sessions):
         """A completion is known the moment it happens; there is nothing to wait for."""
-        from shortlist.server.db.models import PickRow
-
         self._started(sessions, watched_ago_hours=0.02, percent=100)
         with sessions() as session:
             session.query(PickRow).update({"finished_at": NOW - timedelta(minutes=1)})
@@ -777,49 +668,38 @@ class TestRowNamerLabel:
     stopping mid-clause that read as a truncation bug.
     """
 
-    @contextmanager
-    def _namer(self, tmp_path: Path, template: str) -> Iterator[RowNamer]:
-        from shortlist.server.db.models import Collection
-        from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
+    def label(self, sessions, template: str, library: str = "Movies") -> str:
+        with sessions() as session:
+            session.add(Collection(slug="row", name="row", name_template=template, enabled=True))
+            session.commit()
+            return RowNamer(session, "✨ Picked for You").label("row", library)
 
-        run_migrations(tmp_path)
-        with disposing_engine(make_engine(tmp_path)) as engine:
-            sessions = make_session_factory(engine)
-            with sessions() as session:
-                session.add(Collection(slug="row", name="row", name_template=template, enabled=True))
-                session.commit()
-                yield RowNamer(session, "✨ Picked for You")
+    def test_the_library_placeholder_becomes_the_library(self, sessions):
+        assert self.label(sessions, "👥 Popular {library_name} on Home Server") == "👥 Popular Movies on Home Server"
 
-    def label(self, tmp_path: Path, template: str, library: str = "Movies") -> str:
-        with self._namer(tmp_path, template) as namer:
-            return namer.label("row", library)
-
-    def test_the_library_placeholder_becomes_the_library(self, tmp_path):
-        assert self.label(tmp_path, "👥 Popular {library_name} on Home Server") == "👥 Popular Movies on Home Server"
-
-    def test_a_blank_library_leaves_no_double_space(self, tmp_path):
+    def test_a_blank_library_leaves_no_double_space(self, sessions):
         """The shared-row call site passes an empty library."""
         assert (
-            self.label(tmp_path, "👥 Popular {library_name} on Home Server", library="") == "👥 Popular on Home Server"
+            self.label(sessions, "👥 Popular {library_name} on Home Server", library="") == "👥 Popular on Home Server"
         )
 
-    def test_a_trailing_per_person_placeholder_becomes_an_ellipsis(self, tmp_path):
+    def test_a_trailing_per_person_placeholder_becomes_an_ellipsis(self, sessions):
         """The case this exists for — and no space before it."""
-        assert self.label(tmp_path, "🎯 Because you watched {top_seed}") == "🎯 Because you watched…"
+        assert self.label(sessions, "🎯 Because you watched {top_seed}") == "🎯 Because you watched…"
 
-    def test_a_mid_template_placeholder_keeps_what_follows_it(self, tmp_path):
-        assert self.label(tmp_path, "Because you watched {top_seed} lately") == "Because you watched… lately"
+    def test_a_mid_template_placeholder_keeps_what_follows_it(self, sessions):
+        assert self.label(sessions, "Because you watched {top_seed} lately") == "Because you watched… lately"
 
-    def test_a_template_that_is_only_a_placeholder_falls_back(self, tmp_path):
+    def test_a_template_that_is_only_a_placeholder_falls_back(self, sessions):
         """A row named "…" names nothing. The ellipsis shows a name was shortened; it is not a name."""
-        assert self.label(tmp_path, "{top_seed}") == "Picked for You"
+        assert self.label(sessions, "{top_seed}") == "Picked for You"
 
-    def test_a_seasonal_row_reads_as_seasonal(self, tmp_path):
+    def test_a_seasonal_row_reads_as_seasonal(self, sessions):
         """A report spans seasons, so no one season names the row — but two ellipses in a row name nothing."""
-        assert self.label(tmp_path, "{season_emoji} {season} picks") == "Seasonal picks"
+        assert self.label(sessions, "{season_emoji} {season} picks") == "Seasonal picks"
 
-    def test_several_placeholders_all_render(self, tmp_path):
-        assert self.label(tmp_path, "{library_name}: because you watched {top_seed}") == (
+    def test_several_placeholders_all_render(self, sessions):
+        assert self.label(sessions, "{library_name}: because you watched {top_seed}") == (
             "Movies: because you watched…"
         )
 
@@ -834,62 +714,32 @@ class TestEngagementPerPersonTruncation:
     counting those very drops.
     """
 
-    def test_a_drop_survives_a_person_with_forty_bounces(self, tmp_path):
-        from datetime import UTC, datetime, timedelta
+    def test_a_drop_survives_a_person_with_forty_bounces(self, sessions):
+        # Three days back: an outcome is only settled after 24h with no further play, so a watch
+        # stamped NOW is "watching", not "bounced"/"dropped", and would not exercise the order.
+        # 40 bounces, then the one drop that actually matters.
+        for i in range(40):
+            seed_movie(
+                sessions,
+                tmdb_id=1000 + i,
+                title=f"Bounce {i}",
+                rating_key=0,
+                delivered_ago=3,
+                watched_ago=3,
+                max_percent=2,
+            )
+        seed_movie(
+            sessions,
+            tmdb_id=9999,
+            title="Real Drop",
+            rating_key=0,
+            delivered_ago=3,
+            watched_ago=3,
+            max_percent=60,
+        )
 
-        from shortlist.server.db.models import Collection, PickRow, User
-        from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
-        from shortlist.server.services.report_service import engagement
-
-        run_migrations(tmp_path)
-        with disposing_engine(make_engine(tmp_path)) as engine:
-            sessions = make_session_factory(engine)
-            now = datetime.now(UTC)
-            # Three days back: an outcome is only settled after 24h with no further play, so a watch
-            # stamped `now` is "watching", not "bounced"/"dropped", and would not exercise the order.
-            settled = now - timedelta(days=3)
-            with sessions() as session:
-                # Migration 0003 seeds the default row, so it already exists.
-                if session.query(Collection).filter_by(slug="picked").first() is None:
-                    session.add(Collection(slug="picked", name="Picked", enabled=True))
-                session.add(User(id=1, plex_account_id=10, username="steve", slug="steve", enabled=True))
-                session.flush()
-                # 40 bounces, then the one drop that actually matters.
-                for i in range(40):
-                    session.add(
-                        PickRow(
-                            user_id=1,
-                            collection_slug="picked",
-                            section_key="1",
-                            tmdb_id=1000 + i,
-                            media_type="movie",
-                            rating_key=0,
-                            rank=i,
-                            title=f"Bounce {i}",
-                            created_at=settled,
-                            watched_at=settled,
-                            max_percent=2,
-                        )
-                    )
-                session.add(
-                    PickRow(
-                        user_id=1,
-                        collection_slug="picked",
-                        section_key="1",
-                        tmdb_id=9999,
-                        media_type="movie",
-                        rating_key=0,
-                        rank=99,
-                        title="Real Drop",
-                        created_at=settled,
-                        watched_at=settled,
-                        max_percent=60,
-                    )
-                )
-                session.commit()
-
-            with sessions() as session:
-                people = engagement(session, "all")["people"]
+        with sessions() as session:
+            people = engagement(session, "all")["people"]
 
         assert people, "no people in the engagement payload"
         titles = [p["title"] for p in people[0]["picks"]]
@@ -907,22 +757,8 @@ class TestADisabledPersonIsNotCountedAmongThoseWatching:
         seed(sessions, tmdb_id=1, delivered_ago=3, watched_ago=2, finished_ago=2)
         with sessions() as session:
             session.add(User(id=2, plex_account_id=8, username="sam", slug="sam", enabled=second_enabled))
-            session.add(
-                PickRow(
-                    user_id=2,
-                    tmdb_id=2,
-                    media_type="show",
-                    rating_key=2,
-                    rank=1,
-                    collection_slug="picked",
-                    section_key="1",
-                    library="TV Shows",
-                    title="S2",
-                    created_at=NOW - timedelta(days=3),
-                    watched_at=NOW - timedelta(days=2),
-                )
-            )
             session.commit()
+        seed(sessions, user_id=2, tmdb_id=2, delivered_ago=3, watched_ago=2)
 
     def test_users_watched_counts_enabled_people_only(self, sessions):
         self._two_watchers(sessions, second_enabled=False)
@@ -948,22 +784,8 @@ class TestADisabledPersonIsNotCountedAmongThoseWatching:
         seed(sessions, tmdb_id=1, delivered_ago=40, watched_ago=10, finished_ago=10)
         with sessions() as session:
             session.add(User(id=2, plex_account_id=8, username="sam", slug="sam", enabled=False))
-            session.add(
-                PickRow(
-                    user_id=2,
-                    tmdb_id=2,
-                    media_type="show",
-                    rating_key=2,
-                    rank=1,
-                    collection_slug="picked",
-                    section_key="1",
-                    library="TV Shows",
-                    title="S2",
-                    created_at=NOW - timedelta(days=40),
-                    watched_at=NOW - timedelta(days=10),
-                )
-            )
             session.commit()
+        seed(sessions, user_id=2, tmdb_id=2, delivered_ago=40, watched_ago=10)
         seed(sessions, tmdb_id=3, delivered_ago=40, watched_ago=2, finished_ago=2)
         with sessions() as session:
             report = effectiveness(session, "7")
