@@ -16,7 +16,7 @@ interface Activity {
   text: string;
   tone: "active" | "ok" | "error";
   /** Set while a run step shows: the run it belongs to, and who or what it is about, as sent. */
-  step?: { runId: number; who: string };
+  step?: { runId?: number; who: string };
 }
 
 const LINGER_MS = 8_000;
@@ -66,7 +66,7 @@ export function ActivityPill({ compact = false }: { compact?: boolean }) {
       show({
         text: describeStage(event.stage, event.counts ?? {}),
         tone: "active",
-        step: { runId: event.run_id, who: event.user },
+        step: { runId: event.run_id ?? undefined, who: event.user },
       }),
     onRunFinished: (event) =>
       show(
