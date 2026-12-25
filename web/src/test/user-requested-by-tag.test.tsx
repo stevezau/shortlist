@@ -1,10 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UserRequestedByTag } from "@/components/user-detail/user-requested-by-tag";
 import type { User, UserPatch } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
 
 const { patchUser } = vi.hoisted(() => ({ patchUser: vi.fn() }));
 
@@ -25,14 +25,7 @@ const USER = {
 } as unknown as User;
 
 function renderField(user: User = USER) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={client}>
-      <UserRequestedByTag user={user} />
-    </QueryClientProvider>,
-  );
+  return renderWithProviders(<UserRequestedByTag user={user} />);
 }
 
 describe("UserRequestedByTag", () => {

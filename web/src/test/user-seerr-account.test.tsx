@@ -1,5 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -7,6 +6,7 @@ import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import { UserSeerrAccount } from "@/components/user-detail/user-seerr-account";
 import type { SeerrOptions, User, UserPatch } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
 import { makeUser } from "@/test/user-fixtures";
 
 const { getSeerrOptions, getUsers, getSettings, patchUser } = vi.hoisted(() => ({
@@ -47,12 +47,7 @@ const SARAH: User = makeUser({ id: 4, username: "sarah", display_name: "Sarah", 
 const MIKE: User = makeUser({ id: 5, username: "mike", display_name: "Mike", plex_account_id: 777 });
 
 function renderPicker(user: User = SARAH) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={client}>
-      <UserSeerrAccount user={user} />
-    </QueryClientProvider>,
-  );
+  return renderWithProviders(<UserSeerrAccount user={user} />);
 }
 
 describe("UserSeerrAccount", () => {

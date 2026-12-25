@@ -3,38 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useSSE } from "@/lib/sse";
 import type { RunUserStageEvent } from "@/lib/types";
-
-type Listener = (event: MessageEvent<string>) => void;
-
-class FakeEventSource {
-  static instances: FakeEventSource[] = [];
-
-  readonly url: string;
-  readonly listeners = new Map<string, Listener[]>();
-  onopen: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  closed = false;
-
-  constructor(url: string) {
-    this.url = url;
-    FakeEventSource.instances.push(this);
-  }
-
-  addEventListener(name: string, listener: Listener): void {
-    const existing = this.listeners.get(name) ?? [];
-    this.listeners.set(name, [...existing, listener]);
-  }
-
-  close(): void {
-    this.closed = true;
-  }
-
-  emit(name: string, data: string): void {
-    for (const listener of this.listeners.get(name) ?? []) {
-      listener({ data } as MessageEvent<string>);
-    }
-  }
-}
+import { FakeEventSource } from "@/test/fake-event-source";
 
 function latestSource(): FakeEventSource {
   const source = FakeEventSource.instances.at(-1);
@@ -72,7 +41,7 @@ describe("useSSE", () => {
       stage: "curating",
       counts: { candidates: 40 },
     };
-    act(() => latestSource().emit("run.user.stage", JSON.stringify(stage)));
+    act(() => latestSource().emit("run.user.stage", stage));
 
     expect(onRunUserStage).toHaveBeenCalledExactlyOnceWith(stage);
     expect(onRunFinished).not.toHaveBeenCalled();
@@ -82,7 +51,7 @@ describe("useSSE", () => {
     const onRunUserStage = vi.fn();
     renderHook(() => useSSE({ onRunUserStage }));
 
-    act(() => latestSource().emit("run.user.stage", "not json"));
+    act(() => latestSource().emitRaw("run.user.stage", "not json"));
 
     expect(onRunUserStage).not.toHaveBeenCalled();
   });
@@ -93,12 +62,12 @@ describe("useSSE", () => {
     renderHook(() => useSSE({ onSyncProgress, onSyncFinished }));
 
     const progress = { kind: "watched", done: 2, total: 5 };
-    act(() => latestSource().emit("sync.progress", JSON.stringify(progress)));
+    act(() => latestSource().emit("sync.progress", progress));
     expect(onSyncProgress).toHaveBeenCalledExactlyOnceWith(progress);
     expect(onSyncFinished).not.toHaveBeenCalled();
 
     const finished = { kind: "watched", ok: true, count: 5 };
-    act(() => latestSource().emit("sync.finished", JSON.stringify(finished)));
+    act(() => latestSource().emit("sync.finished", finished));
     expect(onSyncFinished).toHaveBeenCalledExactlyOnceWith(finished);
   });
 
@@ -106,12 +75,12 @@ describe("useSSE", () => {
     const onReconnect = vi.fn();
     renderHook(() => useSSE({ onReconnect }));
 
-    act(() => latestSource().emit("hello", "{}"));
+    act(() => latestSource().emit("hello", {}));
     expect(onReconnect).not.toHaveBeenCalled();
 
     act(() => latestSource().onerror?.());
     act(() => vi.advanceTimersByTime(1000));
-    act(() => latestSource().emit("hello", "{}"));
+    act(() => latestSource().emit("hello", {}));
     expect(onReconnect).toHaveBeenCalledOnce();
   });
 
@@ -120,7 +89,7 @@ describe("useSSE", () => {
     renderHook(() => useSSE({ onRunProgress }));
 
     const progress = { run_id: 3, status: "running" };
-    act(() => latestSource().emit("run.progress", JSON.stringify(progress)));
+    act(() => latestSource().emit("run.progress", progress));
 
     expect(onRunProgress).toHaveBeenCalledExactlyOnceWith(progress);
   });
@@ -137,10 +106,7 @@ describe("useSSE", () => {
 
     rerender({ onRunFinished: second });
     act(() =>
-      latestSource().emit(
-        "run.finished",
-        JSON.stringify({ run_id: 1, status: "ok" }),
-      ),
+      latestSource().emit("run.finished", { run_id: 1, status: "ok" }),
     );
 
     expect(FakeEventSource.instances).toHaveLength(1);
@@ -186,7 +152,7 @@ describe("useSSE", () => {
     renderHook(() => useSSE({ onRunFinished: second }));
 
     expect(FakeEventSource.instances).toHaveLength(1);
-    act(() => latestSource().emit("run.finished", JSON.stringify({ run_id: 1, status: "ok" })));
+    act(() => latestSource().emit("run.finished", { run_id: 1, status: "ok" }));
     expect(first).toHaveBeenCalledOnce();
     expect(second).toHaveBeenCalledOnce();
   });
@@ -198,7 +164,7 @@ describe("useSSE", () => {
 
     leaving.unmount();
     expect(latestSource().closed).toBe(false);
-    act(() => latestSource().emit("run.finished", JSON.stringify({ run_id: 1, status: "ok" })));
+    act(() => latestSource().emit("run.finished", { run_id: 1, status: "ok" }));
     expect(stays).toHaveBeenCalledOnce();
 
     remaining.unmount();
@@ -217,7 +183,7 @@ describe("useSSE", () => {
     );
     renderHook(() => useSSE({ onRunFinished: second }));
 
-    act(() => latestSource().emit("run.finished", JSON.stringify({ run_id: 1, status: "ok" })));
+    act(() => latestSource().emit("run.finished", { run_id: 1, status: "ok" }));
 
     expect(second).toHaveBeenCalledOnce();
     expect(logged).toHaveBeenCalledOnce();

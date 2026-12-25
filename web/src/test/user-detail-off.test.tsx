@@ -1,11 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UserDetailBody } from "@/pages/user-detail";
 import type * as ApiModule from "@/lib/api";
 import type { PrivacyStatus, User, UserRow } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
 import { accountPrivacy, privacyReading, userPick, userRow } from "@/test/user-detail-fixtures";
 import { makeUser } from "@/test/user-fixtures";
 
@@ -38,14 +37,7 @@ const KID = makeUser({
 });
 
 function renderBody(user: User) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <UserDetailBody user={user} />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  return renderWithProviders(<UserDetailBody user={user} />);
 }
 
 const kidReading = (state: string, missing: string[]) =>

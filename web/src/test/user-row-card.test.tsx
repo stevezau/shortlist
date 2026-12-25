@@ -1,7 +1,6 @@
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { useQuery } from "@tanstack/react-query";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UserRowsSection } from "@/components/user-detail/user-row-card";
@@ -9,6 +8,7 @@ import type * as ApiModule from "@/lib/api";
 import { api, ApiError } from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
 import type { RowOverridePatch, User } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
 import { userRow as row } from "@/test/user-detail-fixtures";
 import { makeUser } from "@/test/user-fixtures";
 
@@ -51,16 +51,7 @@ function FromUsers() {
 }
 
 function renderSection() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <FromUsers />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  renderWithProviders(<FromUsers />);
 }
 
 const muteSwitch = () =>
