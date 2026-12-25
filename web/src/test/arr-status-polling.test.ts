@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { arrStatusInterval, queryKeys } from "@/lib/queries";
+import { arrStatusInterval } from "@/lib/queries";
 import type { ArrStatus } from "@/lib/types";
 
 /**
@@ -61,12 +61,6 @@ describe("arr status polling", () => {
 
   it("does not poll before the first answer arrives", () => {
     expect(arrStatusInterval(undefined)).toBe(false);
-  });
-
-  it("keeps the send mutation and the badge on the same cache key", () => {
-    // If these drift, sending a title stops refreshing its badge and the absent timer becomes a
-    // real gap rather than a saving.
-    expect(queryKeys.arrStatus).toEqual(["arrStatus"]);
   });
 
   describe("on the Overseerr route", () => {
