@@ -48,12 +48,10 @@ def provider_destination(store: SettingsStore) -> str:
     """Pin the configured endpoint, including when an SDK supports environment overrides."""
     provider = str(store.get("curator.provider") or "")
     destinations = {"anthropic": ANTHROPIC_API, "openai": OPENAI_API, "google": GOOGLE_API}
-    if provider in ("openai_compatible", "ollama"):
+    if provider == "openai_compatible":
         from shortlist.engine.curator.openai_compatible import normalize_base_url
 
-        destination = normalize_base_url(
-            str(store.get("curator.openai_base_url") or store.get("curator.ollama_url") or "")
-        )
+        destination = normalize_base_url(str(store.get("curator.openai_base_url") or ""))
     else:
         destination = destinations.get(provider, "")
     if not is_plain_http_url(destination):
@@ -82,9 +80,7 @@ def configured_destinations(session: Session) -> list[ConfiguredDestination]:
             )
 
     provider = str(store.get("curator.provider") or "")
-    if provider_configured(provider) and (
-        provider in {"ollama", "openai_compatible"} or store.has_secret("curator.api_key")
-    ):
+    if provider_configured(provider) and (provider == "openai_compatible" or store.has_secret("curator.api_key")):
         with suppress(ValueError):
             add("curator", "AI provider", ["ai", "image", "search"], provider_destination(store))
     if store.has_secret("exa.apikey"):

@@ -648,21 +648,6 @@ class TestReportApi:
         names = [(r["name"], r["library"]) for r in per_row]
         assert len(names) == len(set(names))
 
-    def test_report_still_names_legacy_blank_slug_picks_as_the_default_row(self, client: TestClient):
-        """Pre-0004 picks predate multi-row and carry a blank slug — they ARE the default row, so the
-        deleted-row fallback above must not relabel them as a row called ""."""
-
-        with client.app.state.sessions() as session:
-            uid = session.query(User).filter_by(slug="sarah").first().id
-            run = add_run(session)
-            session.add(pick_row(run, uid, 1, collection_slug="", section_key="10", library="Movies", title="Dune"))
-            session.commit()
-
-        per_row = client.get("/api/report").json()["per_row"]
-        assert len(per_row) == 1
-        assert per_row[0]["name"] == "✨ Movies Picked for You"
-        assert per_row[0]["slug"] == "picked" and per_row[0]["deleted"] is False
-
     def test_report_tracks_a_title_moving_rows_and_a_second_watcher(self, client: TestClient):
         """The full lifecycle: a title watched in one row, later moved to another row (no re-credit,
         the watch predates it), then watched by a DIFFERENT person in that other row. Overall must not

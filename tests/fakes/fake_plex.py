@@ -1841,7 +1841,6 @@ def make_fake_plextv(state: FakePlexState) -> FastAPI:
                 userID=user.id,
                 username=user.username,
                 accessToken=f"server-{user.id}",
-                machineIdentifier=machine_id,
             )
         return _xml(root)
 

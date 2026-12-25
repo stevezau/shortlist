@@ -42,8 +42,8 @@ def _profile(name: str = "Alex") -> UserProfile:
 class TestBuildPosterSpec:
     """ContextBuilder._build_poster turns a row's stored poster config into the spec delivery applies.
 
-    Regression (2026-07-21): only 'upload' and the legacy 'generate' were handled, so the current
-    'text'/'ai' modes fell through to None and no poster was ever applied to the collection.
+    Regression (2026-07-21): the 'text'/'ai' modes fell through to None and no poster was ever applied to the
+    collection.
     """
 
     def _spec(self, poster: dict, session=None):
@@ -60,9 +60,6 @@ class TestBuildPosterSpec:
     def test_ai_mode_builds_a_spec(self):
         spec = self._spec({"mode": "ai", "title": "Hi", "subtitle": "", "style": "neon"})
         assert spec is not None and spec.mode == "ai" and spec.style == "neon"
-
-    def test_legacy_generate_still_builds_a_spec(self):
-        assert self._spec({"mode": "generate", "title": "Hi"}).mode == "generate"
 
     def test_upload_mode_carries_this_rows_stored_bytes(self, sessions):
         with sessions() as session:
@@ -129,22 +126,6 @@ class TestApplyPoster:
             plex,
             "COLL",
             PosterSpec(mode="ai", title="Hi"),
-            _profile(),
-            [],
-            library_name="Movies",
-            artist=artist,
-            dry_run=False,
-        )
-        assert artist.render.call_args.kwargs["engine"] == "ai"
-
-    def test_legacy_generate_mode_still_maps_to_ai(self):
-        plex = MagicMock()
-        artist = MagicMock()
-        artist.render.return_value = b"IMG"
-        apply_poster(
-            plex,
-            "COLL",
-            PosterSpec(mode="generate", title="Hi"),
             _profile(),
             [],
             library_name="Movies",
@@ -245,7 +226,7 @@ class TestImageProviderStatus:
         ("values", "capable"),
         [
             pytest.param({"curator.provider": "anthropic", "curator.api_key": "k"}, False, id="anthropic"),
-            pytest.param({"curator.provider": "ollama"}, False, id="ollama"),
+            pytest.param({"curator.provider": "openai_compatible"}, False, id="local"),
             pytest.param({"curator.provider": ""}, False, id="no-provider"),
             pytest.param({"curator.provider": "openai", "curator.api_key": ""}, False, id="openai-without-key"),
             pytest.param({"curator.provider": "google", "curator.api_key": ""}, False, id="google-without-key"),
@@ -786,7 +767,7 @@ class TestPersonalTextIsNeverSentToTheImageProvider:
         "poster",
         [
             PosterSpec(mode="ai", title="{user}'s picks", style="noir"),
-            PosterSpec(mode="generate", title="Hi", subtitle="Because you watched {top_seed}", style="noir"),
+            PosterSpec(mode="ai", title="Hi", subtitle="Because you watched {top_seed}", style="noir"),
         ],
     )
     def test_only_the_style_is_sent_and_one_artwork_serves_everyone(self, sessions, poster):

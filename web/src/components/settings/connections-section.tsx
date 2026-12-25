@@ -490,7 +490,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
               showIf: (v) =>
                 // A local server needs no key, but a hosted gateway (OpenRouter) does — so the
                 // field stays and the backend substitutes a placeholder when it's left blank.
-                !["none", "ollama"].includes(v["curator.provider"] ?? ""),
+                (v["curator.provider"] ?? "") !== "none",
               // Link straight to the selected provider's key page (Anthropic/OpenAI/Google console).
               helpUrl: (v) => findProvider(v["curator.provider"] ?? "")?.keyUrl,
             },
@@ -501,10 +501,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
               label: "Server URL",
               kind: "text",
               placeholder: "http://localhost:11434",
-              showIf: (v) =>
-                ["openai_compatible", "ollama"].includes(
-                  v["curator.provider"] ?? "",
-                ),
+              showIf: (v) => v["curator.provider"] === "openai_compatible",
             },
           ]}
         />

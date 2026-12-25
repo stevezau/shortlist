@@ -1181,7 +1181,7 @@ async def get_poster_image(collection_id: int, request: Request) -> Response:
             stored = poster_service.load_upload(session, collection_id)
             if stored is not None:
                 return Response(stored[0], media_type=stored[1])
-        elif mode in ("text", "ai", "generate"):
+        elif mode in ("text", "ai"):
             # Off the event loop: a personal AI poster's text is drawn onto its artwork here.
             cached = await run_in_threadpool(
                 poster_service.load_preview,

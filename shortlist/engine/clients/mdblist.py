@@ -28,9 +28,9 @@ KNOWN_SOURCES = ("imdb", "trakt", "tmdb", "tomatoes", "metacritic")
 # Sources whose `votes` is a real audience-vote count worth enforcing a floor on. Rotten Tomatoes and
 # Metacritic are CRITIC scores (a handful of reviews), so a large min_votes must not filter them out.
 VOTE_SOURCES = frozenset({"imdb", "trakt", "tmdb"})
-# Sources MDBList reports on a 0..100 scale; the rest are already 0..10. Scaled per-source (not by
-# magnitude) so a genuinely low RT/Metacritic score — e.g. RT 8% — normalises to 0.8, not 8.0.
-SCALE_100 = frozenset({"tomatoes", "metacritic"})
+# Sources MDBList reports out of 100 (tests/fixtures/mdblist_ratings.json); IMDb is already out of 10. Scaled
+# per source, not by size, so a genuinely low score such as RT 8% becomes 0.8 and not 8.0.
+SCALE_100 = frozenset({"trakt", "tmdb", "tomatoes", "metacritic"})
 
 
 class MdbListError(RuntimeError):
@@ -88,7 +88,7 @@ class MdbListClient:
         A score still above 10 after scaling is also None, so a source on an unexpected scale cannot pass
         every title through the request gate.
         """
-        key = f"{media_type.value}:{tmdb_id}"
+        key = _cache_key(tmdb_id, media_type)
         cached = self._cache.get(key)
         if cached is not None:
             by_source = json.loads(cached)
@@ -127,7 +127,7 @@ class MdbListClient:
         and does not want to pay to re-ask soon — see ``requests._gate_by_source``. A title with
         nothing cached is left alone (there is no verdict to hold on to).
         """
-        key = f"{media_type.value}:{tmdb_id}"
+        key = _cache_key(tmdb_id, media_type)
         cached = self._cache.get(key)
         if cached is not None:
             self._cache.set(key, cached, ttl_s)
@@ -247,10 +247,13 @@ class MdbListClient:
         return (used or 0, limit) if limit is not None else None
 
 
+def _cache_key(tmdb_id: int, media_type: MediaType) -> str:
+    """The `v2` leaves behind scores cached while Trakt and TMDB were read as out of 10."""
+    return f"v2:{media_type.value}:{tmdb_id}"
+
+
 def _normalise(value: object, source: str) -> float | None:
-    """A rating on a 0..10 scale. RT/Metacritic are 0..100 in MDBList (divide by 10); IMDb/Trakt/TMDB
-    are already 0..10. Scaled by SOURCE, not magnitude — a real RT 8% must land at 0.8, not 8.0, or a
-    panned title would clear the floor."""
+    """A rating out of 10, scaled by source: a real RT 8% must land at 0.8, or a panned title clears the floor."""
     try:
         rating = float(str(value))
     except (TypeError, ValueError):

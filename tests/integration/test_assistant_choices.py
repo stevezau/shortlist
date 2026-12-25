@@ -267,7 +267,6 @@ def _saved_curator(client: TestClient, provider: str = "openai_compatible") -> N
     ("provider", "destination"),
     [
         ("openai_compatible", "https://models.example.test/v1"),
-        ("ollama", "https://models.example.test/v1"),
         ("openai", "https://api.openai.com/v1"),
         ("anthropic", "https://api.anthropic.com"),
         ("google", "https://generativelanguage.googleapis.com"),

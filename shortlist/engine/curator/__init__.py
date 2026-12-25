@@ -30,9 +30,7 @@ def _curator_class(provider: str) -> type:
         from shortlist.engine.curator.openai import OpenAICurator
 
         return OpenAICurator
-    # "ollama" is the pre-merge name for the same thing — kept so an instance configured before the
-    # merge keeps working without the owner having to touch their settings.
-    if name in ("openai_compatible", "openai-compatible", "local", "ollama"):
+    if name in ("openai_compatible", "openai-compatible", "local"):
         from shortlist.engine.curator.openai_compatible import OpenAICompatibleCurator
 
         return OpenAICompatibleCurator

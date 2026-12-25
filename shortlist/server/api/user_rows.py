@@ -103,7 +103,7 @@ async def user_rows(user_id: int, request: Request) -> list[dict]:
         picks_by_row_lib: dict[tuple[str, str], list[dict]] = {}
         if live_ids:
             for pick in session.query(PickRow).filter(PickRow.id.in_(live_ids)).order_by(PickRow.rank).all():
-                key = (pick.collection_slug or DEFAULT_SLUG, pick.section_key or "")
+                key = (pick.collection_slug, pick.section_key or "")
                 picks_by_row_lib.setdefault(key, []).append(pick_dict(pick))
 
         overrides = {o.collection_id: o for o in session.query(CollectionUserOverride).filter_by(user_id=user.id).all()}

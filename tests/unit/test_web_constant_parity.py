@@ -172,7 +172,7 @@ def test_the_spa_offers_exactly_the_engines_options(
 
 
 def test_the_web_app_lists_the_providers_the_engine_can_search_with() -> None:
-    providers = ("anthropic", "openai", "openai_compatible", "google", "ollama", "none")
+    providers = ("anthropic", "openai", "openai_compatible", "google", "none")
     native = {provider for provider in providers if supports_native_web_search(provider)}
 
     assert set(_strings("lib/sources.ts", "NATIVE_WEB_SEARCH_PROVIDERS")) == native

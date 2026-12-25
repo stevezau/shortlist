@@ -114,7 +114,7 @@ describe("RecommendationsSection", () => {
   it("AI web search: 'AI provider's own' on a provider that can't self-search (Ollama) warns loudly", () => {
     // Regression: this cell used to show the toggle ON with no prompt while the engine did nothing.
     renderSection({
-      "curator.provider": "ollama",
+      "curator.provider": "openai_compatible",
       "candidates.sources": ["llm_web"],
       "llm_web.search_provider": "native",
     });
@@ -137,7 +137,7 @@ describe("RecommendationsSection", () => {
     // The picker and the credential fields moved to the Connections card, so this section must not
     // render a second copy of either — but it still has to say what the source will use.
     renderSection({
-      "curator.provider": "ollama",
+      "curator.provider": "openai_compatible",
       "candidates.sources": ["llm_web"],
       "llm_web.search_provider": "searxng",
       "searxng.url": "http://searx.local:8080",

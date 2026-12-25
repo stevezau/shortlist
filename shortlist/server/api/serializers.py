@@ -6,7 +6,7 @@ Anything two routers render belongs here, so that neither imports the other's pr
 from __future__ import annotations
 
 from shortlist.engine.models import UserType
-from shortlist.server.db.models import DEFAULT_SLUG, PickRow, User, iso_utc
+from shortlist.server.db.models import PickRow, User, iso_utc
 from shortlist.server.schema_base import PassthroughModel
 
 
@@ -126,7 +126,7 @@ def pick_dict(pick: PickRow) -> dict:
     return {
         **run_pick_dict(pick),
         "media_type": pick.media_type,
-        "collection_slug": pick.collection_slug or DEFAULT_SLUG,  # legacy blank rows are the default row
+        "collection_slug": pick.collection_slug,
         "library": pick.library or "",
         "section_key": pick.section_key or "",
     }

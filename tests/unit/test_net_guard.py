@@ -207,7 +207,7 @@ class TestTheGuardsAreWired:
                 json={
                     "values": {
                         "requests.radarr.url": "http://192.168.1.50:7878",
-                        "curator.ollama_url": "http://ollama:11434",
+                        "curator.openai_base_url": "http://ollama:11434",
                     }
                 },
             )

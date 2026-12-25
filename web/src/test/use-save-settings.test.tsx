@@ -39,7 +39,7 @@ describe("useSaveSettings", () => {
   });
 
   it("re-reads what the AI provider can do when the provider is saved", async () => {
-    expect(await saveThenStale({ "curator.provider": "ollama" })).toEqual([false, false, false, true, true]);
+    expect(await saveThenStale({ "curator.provider": "openai_compatible" })).toEqual([false, false, false, true, true]);
   });
 
   it("leaves those reads alone for an ordinary setting", async () => {

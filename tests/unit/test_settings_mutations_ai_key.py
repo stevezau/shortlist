@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from shortlist.server.services.secrets import SecretBox
@@ -27,7 +28,6 @@ def session(seeded_session: Session, tmp_path: Path) -> tuple[Session, SecretBox
     [
         ({"curator.provider": "openai"}, ()),
         ({"curator.openai_base_url": "http://elsewhere.example/v1"}, ()),
-        ({}, ("curator.openai_base_url",)),
         ({}, ("curator.provider",)),
     ],
 )
@@ -40,10 +40,17 @@ def test_moving_the_destination_without_a_key_clears_it(session, values: dict, r
     assert mutation.changed["curator.api_key"] == {"from": "<redacted>", "to": "<redacted>"}
 
 
+def test_resetting_the_address_of_a_local_provider_is_refused_rather_than_moving_the_key(session) -> None:
+    db, box = session
+
+    with pytest.raises(HTTPException, match="server URL"):
+        prepare_settings_in_session(db, box, {}, resets=("curator.openai_base_url",))
+
+
 @pytest.mark.parametrize(
     "values",
     [
-        {"curator.provider": "ollama"},
+        {"curator.provider": "openai_compatible"},
         {"curator.openai_base_url": "http://llm.example/v1/"},
         {"curator.provider": "openai", "curator.api_key": "another-made-up-key"},
     ],

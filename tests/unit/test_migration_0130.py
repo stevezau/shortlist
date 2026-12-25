@@ -1,4 +1,4 @@
-"""0129 classifies the inbox reasons already stored, so a failed send keeps its protection."""
+"""0130 classifies the inbox reasons already stored, so a failed send keeps its protection."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ _ROWS = [
 
 
 def test_stored_failures_are_marked_and_notes_are_not(tmp_path: Path):
-    upgrade_to(alembic_config(tmp_path), "0128")
+    upgrade_to(alembic_config(tmp_path), "0129")
     with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
         columns = {row[1]: row for row in con.execute("PRAGMA table_info(request_candidates)")}
         # Every column the schema insists on and has no default for, whatever it is.

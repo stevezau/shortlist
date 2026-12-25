@@ -402,19 +402,6 @@ class TestBuildContext:
         assert "could not reach Plex at http://pms:32400" in str(raised.value)
         assert str(raised.value).endswith(" Change the address under Settings → Connections.")
 
-    def test_an_instance_still_stored_as_ollama_keeps_its_url(self):
-        """Ollama was merged into the one local/OpenAI-compatible provider. An instance configured
-        before that merge still has `ollama` and the OLD url key stored, and must keep working
-        without the owner touching anything.
-
-        Asserted on `curator_kwargs` rather than a built context because constructing the curator
-        needs the `openai` extra — present in the shipped image, absent from a plain dev install."""
-        from shortlist.server.services.context_builder import curator_kwargs
-
-        stored = {"curator.provider": "ollama", "curator.ollama_url": "http://ollama.local:11434"}
-
-        assert curator_kwargs(lambda k: stored.get(k, "")) == {"base_url": "http://ollama.local:11434"}
-
     def test_a_local_server_passes_its_url_and_needs_no_key(self):
         from shortlist.server.services.context_builder import curator_kwargs
 

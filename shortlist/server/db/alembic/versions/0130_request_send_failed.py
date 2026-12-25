@@ -5,8 +5,8 @@ in use when this was written, so a failure already in the inbox keeps its protec
 note about why nothing was sent. A sent row's `detail` is the app's answer to a send that worked, so those are left
 False.
 
-Revision ID: 0129
-Revises: 0128
+Revision ID: 0130
+Revises: 0129
 """
 
 from __future__ import annotations
@@ -14,8 +14,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0129"
-down_revision = "0128"
+revision = "0130"
+down_revision = "0129"
 branch_labels = None
 depends_on = None
 

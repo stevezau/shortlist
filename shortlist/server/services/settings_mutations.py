@@ -38,11 +38,10 @@ class SettingsMutation:
 def _ai_key_destination(get: Callable[[str], object]) -> tuple[str, str]:
     """Where the saved AI key may be sent: the provider, plus the server address for a self-hosted one."""
     provider = str(get("curator.provider") or DEFAULTS["curator.provider"]).lower()
-    if provider not in ("openai_compatible", "ollama"):
+    if provider != "openai_compatible":
         return provider, ""
-    url = str(get("curator.openai_base_url") or get("curator.ollama_url") or "")
-    # "ollama" is the pre-merge name of the same provider.
-    return "openai_compatible", url.strip().rstrip("/")
+    url = str(get("curator.openai_base_url") or "")
+    return provider, url.strip().rstrip("/")
 
 
 def ai_key_moves(saved: Callable[[str], object], proposed: Callable[[str], object]) -> bool:
@@ -104,6 +103,16 @@ def plan_settings_in_session(
             # A schedule's stored default is blank, which also reads as "off"; record the time it goes back to.
             built_in = DEFAULT_CRONS.get(key, DEFAULTS.get(key))
             changed[key] = {**audit_change(key, stored_value(store, key), built_in), "reset": True}
+
+    ai_server_keys = {"curator.provider", "curator.openai_base_url"}
+    if (
+        ai_server_keys & (set(normalized) | reset_keys)
+        and proposed("curator.provider") == "openai_compatible"
+        and not str(proposed("curator.openai_base_url") or "").strip()
+    ):
+        raise HTTPException(
+            status_code=422, detail="Enter the server URL to use a local or OpenAI-compatible AI provider."
+        )
 
     default_row = session.query(Collection).filter_by(slug=DEFAULT_SLUG).first()
     old_name = str(store.get("row.name_template") or "")

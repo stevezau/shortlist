@@ -38,7 +38,7 @@ class TestConfiguredServiceAddresses:
         assert cleaned == "GET <host> → 200; radarr unreachable"
 
     def test_a_loopback_default_is_left_readable(self, seeded_sessions: sessionmaker, tmp_path):
-        found = _identifiers(seeded_sessions, tmp_path, {"curator.ollama_url": "http://localhost:11434"})
+        found = _identifiers(seeded_sessions, tmp_path, {"curator.openai_base_url": "http://localhost:11434"})
 
         assert redact_all("GET localhost → 200", found) == "GET localhost → 200"
 
