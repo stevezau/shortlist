@@ -12,6 +12,9 @@ Labels:
     waiting response  the bot asked the issue's author for details. The author's next comment swaps it for
                       needs reply; `.github/workflows/stale.yml` closes the issue if they never answer.
 
+The workflow's jobs can overlap for one issue, and a newer comment cancels a waiting run, so each run reads the
+issue as it is now and makes good what an earlier run missed.
+
 Usage (from .github/workflows/triage.yml):
     issue_bot.py new      env RESULT (the model's JSON), NUMBER, REPO, AUTHOR_ASSOCIATION
     issue_bot.py comment  env NUMBER, REPO, AUTHOR_ASSOCIATION (the comment author's), ISSUE_AUTHOR,
@@ -164,7 +167,16 @@ def _unique(items: list) -> list:
     return list(dict.fromkeys(items))
 
 
-def plan_new_issue(result: dict, *, number: int, is_owner: bool, known_issues: set[int]) -> Actions:
+def plan_new_issue(
+    result: dict,
+    *,
+    number: int,
+    is_owner: bool,
+    known_issues: set[int],
+    is_closed: bool = False,
+    owner_replied: bool = False,
+    author_replied: bool = False,
+) -> Actions:
     """Turn the model's answer for a new issue into label changes and at most one comment.
 
     Args:
@@ -172,17 +184,20 @@ def plan_new_issue(result: dict, *, number: int, is_owner: bool, known_issues: s
         number: This issue's number.
         is_owner: The repository owner opened it. Owner issues get topic labels only.
         known_issues: Every issue number in the repository (pull requests excluded).
+        is_closed: The issue was closed while the model ran. Topic labels only.
+        owner_replied: The owner has already commented. Topic labels only.
+        author_replied: The author has commented since opening it, so they are not asked for details.
 
     Returns:
         The changes to make.
     """
     labels = _unique([name for name in _strings(result.get("labels")) if name in TOPIC_LABELS])[:MAX_TOPIC_LABELS]
     actions = Actions(add_labels=list(labels))
-    if is_owner:
+    if is_owner or is_closed or owner_replied:
         return actions
 
     missing = _unique([key for key in _strings(result.get("missing")) if key in MISSING_ASKS])
-    asking = "bug" in labels and bool(missing)
+    asking = "bug" in labels and bool(missing) and not author_replied
     actions.add_labels.append(WAITING if asking else NEEDS_REPLY)
 
     parts: list[str] = []
@@ -204,23 +219,22 @@ def plan_new_issue(result: dict, *, number: int, is_owner: bool, known_issues: s
     return actions
 
 
-def plan_comment(*, is_owner: bool, is_issue_author: bool, labels: set[str]) -> Actions:
+def plan_comment(*, is_owner: bool, is_issue_author: bool, labels: set[str], author_replied: bool = False) -> Actions:
     """Move the reply labels when a person comments on an open issue.
 
     Args:
         is_owner: The repository owner wrote the comment.
         is_issue_author: The comment's author opened the issue.
         labels: The issue's current label names.
+        author_replied: The issue's author has commented since the bot started waiting on them.
 
     Returns:
         The changes to make. Never a comment.
     """
+    answered = [name for name in (WAITING, STALE) if name in labels] if is_issue_author or author_replied else []
     if is_owner:
-        return Actions(remove_labels=[NEEDS_REPLY] if NEEDS_REPLY in labels else [])
-    return Actions(
-        add_labels=[] if NEEDS_REPLY in labels else [NEEDS_REPLY],
-        remove_labels=[name for name in (WAITING, STALE) if name in labels] if is_issue_author else [],
-    )
+        return Actions(remove_labels=([NEEDS_REPLY] if NEEDS_REPLY in labels else []) + answered)
+    return Actions(add_labels=[] if NEEDS_REPLY in labels else [NEEDS_REPLY], remove_labels=answered)
 
 
 def plan_closed(*, labels: set[str]) -> Actions:
@@ -252,25 +266,40 @@ def gh_commands(actions: Actions, *, repo: str, number: int) -> list[tuple[list[
     return commands
 
 
+def _read(*args: str) -> str:
+    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
+
+
 def _known_issues(repo: str) -> set[int]:
-    out = subprocess.run(
-        ["gh", "issue", "list", "-R", repo, "--state", "all", "--limit", "5000", "--json", "number"],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
+    out = _read("issue", "list", "-R", repo, "--state", "all", "--limit", "5000", "--json", "number")
     return {item["number"] for item in json.loads(out)}
 
 
 def _current_labels(repo: str, number: int) -> set[str]:
     # Read now, not from the event: a queued run's payload can predate the run that just moved the labels.
-    out = subprocess.run(
-        ["gh", "issue", "view", str(number), "-R", repo, "--json", "labels", "--jq", "[.labels[].name]"],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
+    out = _read("issue", "view", str(number), "-R", repo, "--json", "labels", "--jq", "[.labels[].name]")
     return set(json.loads(out))
+
+
+def _replies_so_far(repo: str, number: int) -> dict[str, bool]:
+    """What has happened to a new issue while the model ran, as plan_new_issue's keyword arguments."""
+    issue = json.loads(_read("issue", "view", str(number), "-R", repo, "--json", "state,author,comments"))
+    return {
+        "is_closed": issue["state"] == "CLOSED",
+        "owner_replied": any(c["authorAssociation"] == "OWNER" for c in issue["comments"]),
+        "author_replied": any(c["author"]["login"] == issue["author"]["login"] for c in issue["comments"]),
+    }
+
+
+def _author_replied_since_waiting(repo: str, number: int, author: str) -> bool:
+    issue = f"repos/{repo}/issues/{number}"
+    waited = f'.[] | select(.event == "labeled" and .label.name == "{WAITING}") | .created_at'
+    since = max(_read("api", "--paginate", f"{issue}/events", "--jq", waited).split(), default=None)
+    if since is None:
+        return False
+    rows = _read("api", "--paginate", f"{issue}/comments", "--jq", ".[] | [.created_at, .user.login] | @tsv")
+    # Both timestamps are GitHub's UTC form (2020-01-02T10:00:00Z), which sorts as text.
+    return any(login == author and at > since for at, login in (row.split("\t") for row in rows.splitlines()))
 
 
 def main(argv: list[str]) -> int:
@@ -289,12 +318,20 @@ def main(argv: list[str]) -> int:
             result = {}
         if not isinstance(result, dict):
             result = {}
-        actions = plan_new_issue(result, number=number, is_owner=is_owner, known_issues=_known_issues(repo))
+        actions = plan_new_issue(
+            result, number=number, is_owner=is_owner, known_issues=_known_issues(repo), **_replies_so_far(repo, number)
+        )
     elif argv[1] == "closed":
         actions = plan_closed(labels=_current_labels(repo, number))
     else:
-        is_issue_author = os.environ.get("ISSUE_AUTHOR", "") == os.environ.get("COMMENT_AUTHOR", "-")
-        actions = plan_comment(is_owner=is_owner, is_issue_author=is_issue_author, labels=_current_labels(repo, number))
+        author = os.environ.get("ISSUE_AUTHOR", "")
+        labels = _current_labels(repo, number)
+        actions = plan_comment(
+            is_owner=is_owner,
+            is_issue_author=author == os.environ.get("COMMENT_AUTHOR", "-"),
+            labels=labels,
+            author_replied=WAITING in labels and _author_replied_since_waiting(repo, number, author),
+        )
 
     print(f"#{number}: add {actions.add_labels}, remove {actions.remove_labels}, {len(actions.comments)} comment(s)")
     for command, stdin in gh_commands(actions, repo=repo, number=number):
