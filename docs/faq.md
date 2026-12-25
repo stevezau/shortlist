@@ -60,7 +60,7 @@ You see everyone's rows in the library's **Collections** tab, and on its **Recom
 leave _Everyone else → Recommended shelf_ on for a row. Rows are hidden through the share each person has
 with your server, and you have no share with yourself, so there is nothing to hide them behind.
 
-Under **Users → You see everyone's rows** you can take the rows off the library shelf, leave it alone, or
+Under **Users → You see everyone's rows** you can take the rows off the Recommended shelf, leave it alone, or
 move your own watching to a separate Plex Home account. The last option copies your watch history across,
 including rewatch counts and anything you are part-way through. See
 [the reference](reference/concepts.md#why-you-see-everyones-rows-and-the-watching-account).

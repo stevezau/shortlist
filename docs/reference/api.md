@@ -94,7 +94,7 @@ Per-person, per-row settings. `recent_count` (1-25) overrides how many recent wa
 - `GET /api/users/{id}/outcomes` -> `[{tmdb_id, media_type, title, row, outcome, percent, watched_at, finished_at}]`. What became of each pick delivered to this person. `outcome` is `finished|dropped|bounced|watching`, resolved as on the dashboard.
 - `GET /api/users/{id}/history`: recent watches read live from Plex. Each item has `title`, `tmdb_id` (null when Plex knows none), `media_type`, `watched_at` and `year`. 502 if it cannot be read in full.
 - `GET /api/users/search/titles?q=&media_type=movie|show` -> `[{tmdb_id, title, media_type, year}]`. TMDB's best guess, for the "block a title" picker.
-- `POST /api/users/{id}/blocked-seeds {tmdb_id, title?, media_type?, year?}` and `DELETE /api/users/{id}/blocked-seeds/{tmdb_id}?media_type=movie|show` -> `{blocked_seeds: [{tmdb_id, title, media_type, year}]}`. A movie and a show can share a `tmdb_id`, so send `media_type` to act on one of them; without it a block or unblock covers both. Blocked titles stop shaping this person's picks. The watch stays in their history.
+- `POST /api/users/{id}/blocked-seeds {tmdb_id, title?, media_type?, year?}` and `DELETE /api/users/{id}/blocked-seeds/{tmdb_id}?media_type=movie|show` -> `{blocked_seeds: [{tmdb_id, title, media_type, year}]}`. A movie and a show can share a `tmdb_id`, so send `media_type` (`movie` or `show`) to act on one of them; without it a block or unblock covers both. Blocked titles stop shaping this person's picks. The watch stays in their history.
 
 `GET /api/users/{id}/watched?q=&media_type=movie|show&library=&limit=&offset=` -> `{items, total, libraries, last_full_sync_at, synced_titles, dislike_threshold, ratings_trusted, rated_count}`. It searches this person's cached watched set, the same set recommendations are filtered against, so it answers "I watched that, why was it recommended?". Unlike `/history` it never touches Plex and searches the whole set.
 
@@ -167,7 +167,7 @@ Selection:
 - `min_watchers` (int, 2 or more, default 2): on a shared row, how many different people in its audience must have watched a title before that watch can shape the row.
 - `max_seeds`: how many watched titles the row is built from (1-100; null inherits `recommendations.max_seeds`).
 - `max_runtime`: longest title in minutes (1-600; a film's runtime, a show's episode runtime).
-- `min_year` and `max_year`: release-year range (1870-2100, either end optional). `min_year` later than `max_year` is refused with 422, and a PATCH is checked against the stored other end too. A show's year is its first-air year.
+- `min_year` and `max_year`: release-year range (1850-2200, either end optional). `min_year` later than `max_year` is refused with 422, and a PATCH is checked against the stored other end too. A show's year is its first-air year.
 - `min_rating`: lowest TMDB rating (0-10; 0 is no limit).
 - All four limits above are null (no limit) by default, and PATCH null clears one. A title whose value TMDB doesn't know (or whose lookup failed) is kept. A title TMDB has no votes for is dropped once `min_rating` is above 0. Changing one rebuilds the row on its next run. They also apply to watch-again rows and newcomer fallback picks. Request demand follows year and rating, not runtime. The editor offers them on picked, because-you-watched and watch-again rows only.
 - `favourite_count` and `older_count`: how many long-time favourites and older watches the row's AI web search draws on besides the recent ones (0-10 each; null inherits `recommendations.favourite_count` and `recommendations.older_count`).
@@ -577,7 +577,7 @@ GET  /api/support/sharing -> {accounts[{user, shortlist_excludes[], other_condit
 GET  /api/support/surfaces -> {rows[{library, title, label, marked, rating_key, recommended, own_home, shared_home}], owner_label, on_owner_home[], on_owner_shelf[], unlabelled[], error, text}
 GET  /api/support/drift -> {ledger_count, plex_count, marked_count, missing_on_plex[], orphans_on_plex[], error, text}
 GET  /api/support/pick?user=&title= -> {picks[{row, rank, seed_title, sources, affinity, reason}], past[{title, row, until}], text}
-GET  /api/support/missing?user=&title= -> {verdict, hits[], run_id, text}
+GET  /api/support/missing?user=&title= -> {verdict, in_row, hits[], run_id, text}
 GET  /api/support/funnel?user= -> {stages[{pool, pooled, partial, disposition{}}], delivered, run_id, text}
 GET  /api/support/ai?user= -> {provider, model, llm_tokens, by_step{}, error, text}
 GET  /api/support/timeline?user= -> {entries[{at_utc, at_local, kind, what}], text}
@@ -590,7 +590,7 @@ GET  /api/support/errors -> {lines[], total_matched, log_file, text}
 GET  /api/support/runs -> {runs[{id, status, trigger, dry_run, started_at, finished_at, stats, people, failed[{user, error}]}], text}
 GET  /api/support/bundle.txt
 GET  /api/support/report.zip
-GET  /api/support/suggestions -> {people[{slug, display_name, enabled}], titles[]}
+GET  /api/support/suggestions -> {people[{slug, display_name, username, enabled}], titles[]}
 ```
 
 - `health`: Plex, libraries, tokens, TMDB, AI provider, database, clocks, last run. Each is probed independently, so one failure shows as a result.
@@ -599,6 +599,9 @@ GET  /api/support/suggestions -> {people[{slug, display_name, enabled}], titles[
 - `read-as`: `endpoint` is one of `libraries`, `watched-movies`, `watched-shows`, `home-rows`. `section` is validated against the keys the PMS just reported, and a URL can't be supplied. It refuses (409) when a person has no share token and never falls back to the owner's token.
 - `person` and `connection` set `error` when plex.tv or Plex could not be read. Without the library list, `never_read` can be short.
 - `connection` lists people with no share token in `problems` and people with a library never read in `unread`. `has_token` is null when plex.tv could not be asked.
+- `missing` sets `in_row` when every title the search matched is in one of their rows now.
+- The last run cell in `health` ignores dry runs, and stays bad until the people and rows of a failed run have been rebuilt.
+- `read-as` refuses (400) a watched read of a library of the other kind.
 - `pick` lists titles in the person's rows now in `picks`, and titles that have since left them in `past`.
 - `funnel` counts the titles the last run recorded. `partial` is true when a source returned more than that.
 - `drift` only reports, and reports nothing missing when the Plex read itself failed. `marked_count` counts rows by their invisible title marker, which tells "the rows were deleted" apart from "their labels are unreadable".

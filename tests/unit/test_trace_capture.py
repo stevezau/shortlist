@@ -168,7 +168,7 @@ class TestRecordHistoryTrace:
         report = _report()
         history = [self._watch("Old", 1), self._watch("Newer", 10), self._watch("Newest", 20)]
         spec = _row_spec()
-        seeds = [seed(1, "A", weight=0.4), seed(2, "B", weight=0.9)]
+        seeds = [seed(1, "A", weight=0.4), seed(2, "B", weight=0.87654)]
 
         rows_mod._record_history_trace(
             report,
@@ -187,7 +187,7 @@ class TestRecordHistoryTrace:
         assert [w["title"] for w in hist["recent"]] == ["Newest", "Newer", "Old"]
         # Seeds strongest-first, with the weight rounded for display.
         assert [s["title"] for s in report.trace["seeds"]] == ["B", "A"]
-        assert report.trace["seeds"][0]["weight"] == 0.9
+        assert report.trace["seeds"][0]["weight"] == 0.877
 
     def test_a_seed_says_how_long_before_the_RUN_it_was_watched(self):
         """`recency_days` counts back from their newest watch, not from the run, so someone whose last
@@ -416,8 +416,9 @@ class TestRecordGatherTrace:
 class TestStampDisposition:
     """rows._stamp_disposition: stamps each recorded return with its FATE and tallies per source.
 
-    Covers every fate cell in one pass (bug shape 8 — the key-derivation branches, especially the
-    movie/show media hint and the ranked-vs-in_library relationship, must each be exercised)."""
+    One pass over what the function branches on, for films and shows: kept, lost the cut, a drop reason passed
+    through, and never pooled. The movie/show media hint and the ranked-vs-in_library relationship both feed
+    the key a fate is looked up by."""
 
     def test_stamps_every_fate_including_the_show_media_branch(self):
         def cand(tmdb_id: int, media: MediaType = MediaType.MOVIE) -> Candidate:

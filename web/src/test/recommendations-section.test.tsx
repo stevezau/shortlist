@@ -257,7 +257,7 @@ describe("RecommendationsSection", () => {
   });
 
   it("warns that a hold does nothing on rows that never rebuild", () => {
-    // Cadence 0 is "Never" — a one-click preset. `_is_refresh_night` returns False at 0, so the row
+    // Cadence 0 is "Never" — a one-click preset. `is_refresh_night` returns False at 0, so the row
     // never comes due and the hold can never fire. The field said only "rebuilds anyway after 30
     // days, so a row never goes stale", which is false for a row that never rebuilds — and the docs
     // promised all three surfaces warn while only the support endpoint did.

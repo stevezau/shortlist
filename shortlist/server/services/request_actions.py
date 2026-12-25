@@ -12,7 +12,7 @@ from sqlalchemy import or_, select, text
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import without_url_credentials
-from shortlist.engine.models import MediaType, MissingTitle, RequestConfig
+from shortlist.engine.models import MediaType, MissingTitle, RequestConfig, TitleKey
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests import STANDING_REFUSALS, Refusal, SendSetup
 from shortlist.engine.timestamps import as_utc
@@ -511,19 +511,19 @@ class AutomaticRequestGuard:
         return claim()
 
 
-def durable_handled_requests(session: Session) -> set[tuple[str, int]]:
+def durable_handled_requests(session: Session) -> set[TitleKey]:
     from shortlist.server.assistant.operation_models import AssistantRequestDispatch
 
     bodies = session.scalars(
         select(AssistantRequestDispatch.request_body).where(AssistantRequestDispatch.status.in_(_CLAIM_STATUS_PRIORITY))
     )
-    return {(body["title"]["media_type"], body["title"]["tmdb_id"]) for body in bodies}
+    return {TitleKey(body["title"]["tmdb_id"], MediaType(body["title"]["media_type"])) for body in bodies}
 
 
 REFUSAL_HOLD = timedelta(days=7)
 
 
-def recently_refused_requests(session: Session) -> dict[tuple[str, int], Refusal]:
+def recently_refused_requests(session: Session) -> dict[TitleKey, Refusal]:
     """Titles whose latest send in the last week was refused in a way that will repeat, with the reason.
 
     A refused claim releases the title, which is right for a blip; but a refusal that will say the same
@@ -540,11 +540,11 @@ def recently_refused_requests(session: Session) -> dict[tuple[str, int], Refusal
         .where(AssistantRequestDispatch.finished_at >= cutoff - timedelta(days=1))
         .order_by(AssistantRequestDispatch.finished_at)
     )
-    latest: dict[tuple[str, int], AssistantRequestDispatch] = {}
+    latest: dict[TitleKey, AssistantRequestDispatch] = {}
     for claim in claims:
         if as_utc(claim.finished_at) >= cutoff:
             title = claim.request_body["title"]
-            latest[(title["media_type"], title["tmdb_id"])] = claim
+            latest[TitleKey(title["tmdb_id"], MediaType(title["media_type"]))] = claim
     return {
         key: Refusal(
             (claim.result or {}).get("detail") or "",

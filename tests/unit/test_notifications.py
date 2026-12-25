@@ -1104,7 +1104,7 @@ class TestRowsWithNoNameForNewcomers:
         assert "nothing watched yet" in got["title"]
         assert got["dismissable"] is True
         # Says what to DO, and what happens if they do nothing.
-        assert "Name for people with nothing watched yet" in got["body"]
+        assert "Name for new people" in got["body"]
         assert "Without it" in got["body"]
 
     def test_the_title_names_the_row_without_its_placeholder_braces(self, session):
@@ -1273,7 +1273,7 @@ class TestRestrictionsRestoredNotice:
         assert card["dismissable"] is True
         assert str(latest.id) in card["id"], "a later repair must not hide behind an earlier dismissal"
         assert "mike and sarah" in card["body"]
-        assert card["action_url"] == "/sharing"
+        assert card["action_url"] == "/privacy"
 
     def test_the_copy_says_an_allow_listed_persons_row_can_be_short(self, session):
         """An allow-list still lets the person's own row through, but it only holds titles the list allows."""
@@ -1328,7 +1328,7 @@ class TestScheduledJobMissed:
         assert "busy" in card["body"]
         assert "next scheduled time" in card["body"]
         assert "watch-sync" not in card["body"], "never show the owner a raw job id"
-        assert (card["action_url"], card["action_label"]) == ("/jobs", "Open Jobs")
+        assert (card["action_url"], card["action_label"]) == ("/activity?tab=jobs", "Open Jobs")
 
     def test_several_missed_jobs_make_one_item_keyed_to_the_newest(self, session):
         self._missed(session, "watch-sync", at=datetime.now(UTC) - timedelta(hours=3), name="Sync watch history")
@@ -1577,11 +1577,14 @@ class TestEveryNotificationIsRenderable:
                 "filters_not_enforced": {"sarah": [22]},
                 "unreadable_filters": {"avery": "a label with an ampersand"},
                 "slow_smart_collections": [TestSlowSmartCollections._entry()],
+                "failed_sources": {"trakt": 1},
             },
         )
         session.add(run)
         session.add(Job(kind="user.cleanup", status="failed"))
         session.add(Event(scope="requests.rate_limited", level="warning", ts=now))
+        session.add(Event(scope="requests.ratings_unavailable", level="warning", ts=now))
+        session.add(Event(scope=notif.SCHEDULE_FAILED_SCOPE, level="warning", ts=now, message={}))
         session.add(Event(scope="settings.save", level="error", ts=now))
         session.add_all(
             [
@@ -1598,11 +1601,15 @@ class TestEveryNotificationIsRenderable:
     def test_every_alert_is_one_the_api_can_serve(self, session, tmp_path: Path, monkeypatch):
         store = self._seed_every_alert(session, tmp_path, monkeypatch)
 
-        alerts = notif.build_notifications(session, store, "1.0.0")
+        candidates = notif._candidates(session, store, "1.0.0", set())
 
-        # One per builder. A builder this seed does not reach is not checked, so seed every new one.
-        assert len({alert["id"] for alert in alerts}) == 19, sorted(alert["id"] for alert in alerts)
+        # A builder this seed does not reach is not checked, so seed every new one.
+        assert all(candidates), [i for i, alert in enumerate(candidates) if alert is None]
+        alerts = notif.build_notifications(session, store, "1.0.0")
+        assert len(alerts) == len(candidates)
         for alert in alerts:
             assert set(alert) <= set(NotificationOut.model_fields), f"{alert['id']} carries keys nothing renders"
             NotificationOut.model_validate(alert)
+            # Retired pages, which only the web app's redirects still serve.
+            assert not alert["action_url"].startswith(("/jobs", "/logs", "/sharing")), alert["id"]
         assert [alert["id"] for alert in alerts if alert.get("call_to_action")] == ["star-on-github"]

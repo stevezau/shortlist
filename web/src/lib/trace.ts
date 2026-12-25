@@ -19,6 +19,12 @@ import type {
   TraceWeb,
 } from "@/lib/types";
 
+/** One gather's AI web search: what it did, beside its llm_web source row (status and contribution). */
+export interface WebSearch {
+  trace: TraceWeb | null;
+  source: TraceSource | null;
+}
+
 export interface LibraryView {
   key: string;
   label: string;
@@ -31,12 +37,11 @@ export interface LibraryView {
   watchedMovies: number;
   watchedShows: number;
   seeds: TraceSeed[];
-  /** Every source EXCEPT llm_web, which is rendered on its own from `web`/`webSource` (it has a
-   *  richer story than a contribution count — the web searches and the AI's proposals). */
+  /** Every source EXCEPT llm_web, which is rendered on its own from `web` (it has a richer story than
+   *  a contribution count — the web searches and the AI's proposals). */
   sources: TraceSource[];
-  web: TraceWeb | null;
-  /** The llm_web source row (its status/contribution), paired with `web` in the AI-search card. */
-  webSource: TraceSource | null;
+  /** One AI web search per gather that ran one: two pools have two prompts and cannot be joined. */
+  web: WebSearch[];
   discoverGenres: Record<string, string[]>;
   delivered: RunLibraryBreakdown[];
   /** True when search is shared with other libraries of the same media type (be honest about it). */
@@ -180,8 +185,11 @@ export function buildLibraries(data: RunUserTraceResponse): LibraryView[] {
     // it ran + the titles the AI proposed), so showing it twice — once as a bare "Contributed N"
     // row and once as the detailed card — is the confusing duplication we're removing.
     const sources = merged.filter((s) => s.source !== "llm_web");
-    const webSource = merged.find((s) => s.source === "llm_web") ?? null;
-    const web = relevant.map((g) => g.web).find(Boolean) ?? null;
+    const web = relevant.flatMap((g) => {
+      const own = (g.sources ?? []).filter((s) => s.source === "llm_web");
+      const source = mergeSourcesForMedia(own, medias)[0] ?? null;
+      return g.web || source ? [{ trace: g.web ?? null, source }] : [];
+    });
     const discoverGenres: Record<string, string[]> = {};
     for (const g of relevant) {
       for (const [m, names] of Object.entries(g.discover_genres ?? {})) {
@@ -217,7 +225,6 @@ export function buildLibraries(data: RunUserTraceResponse): LibraryView[] {
       seeds: libSeeds,
       sources,
       web,
-      webSource,
       discoverGenres,
       delivered: breakdown.filter((b) => b.library_title === label),
       sharedSearch,
@@ -432,7 +439,7 @@ export function shortlistBreakdown(lib: LibraryView): {
 } {
   const seen = new Map<string, { fate: TraceFate; title: ShortlistTitle }>();
   let sampled = false;
-  const sources = [...lib.sources, ...(lib.webSource ? [lib.webSource] : [])];
+  const sources = [...lib.sources, ...lib.web.flatMap((search) => search.source ?? [])];
   for (const source of sources) {
     for (const query of source.queries ?? []) {
       // A capped return list is the one signal that says this view is partial.

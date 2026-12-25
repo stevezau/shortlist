@@ -8,7 +8,6 @@ guarantees that depend on it.
 
 from __future__ import annotations
 
-import contextvars
 import json
 import time
 from collections import Counter
@@ -50,6 +49,7 @@ from shortlist.engine.models import (
     RequestReport,
     RowSpec,
     RunReport,
+    TitleKey,
     UserProfile,
     UserRunReport,
     UserType,
@@ -75,6 +75,7 @@ from shortlist.engine.privacy import (
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests_row import collect_requests
 from shortlist.engine.themes import ThemeSpec, load_theme
+from shortlist.engine.threads import map_in_context
 from shortlist.engine.watchlist_row import collect_watchlists, distrust_an_all_empty_read
 
 #: How many accounts of one type the filter-enforcement spot-check may try before giving up.
@@ -677,7 +678,9 @@ def _read_server(
         ctx.discover_watched = DiscoverWatched()
     # What the delivery libraries now hold — so the server can drop inbox candidates that have since
     # arrived on the server (grabbed elsewhere) instead of leaving them to linger forever.
-    report.library_present = {(media_type, tmdb_id) for media_type, idx in library_index.items() for tmdb_id in idx}
+    report.library_present = {
+        TitleKey(tmdb_id, media_type) for media_type, idx in library_index.items() for tmdb_id in idx
+    }
     return seed_index, library_index, ctx.plex.owned_collections()
 
 
@@ -704,7 +707,7 @@ def _sweep_phase(ctx: EngineContext, report: RunReport) -> bool:
     sweep to `users` would let one click of "pause" — or `paused_all`, which makes `users` empty
     — turn a live leak into a permanent one, silently, with every run reporting green.
 
-    It also runs before anything that can fail. TMDB rate-limits, Tautulli disappears, the PMS
+    It also runs before anything that can fail. TMDB rate-limits, plex.tv stops answering, the PMS
     times out; none of that may leave a row visible to everyone for another night. So it runs ahead of the
     library indexes and the Discover read.
     """
@@ -931,16 +934,11 @@ def _deliver_phase(
 
     # Users are independent, so their READ + LLM work overlaps across a bounded pool while every Plex
     # and plex.tv WRITE is serialized inside run_user by ctx.write_lock — the leak-safe ordering is
-    # untouched. `pool.map` preserves order, so report.users and to_promote read exactly as they would
+    # untouched. `map_in_context` preserves order, so report.users and to_promote read exactly as they would
     # sequentially; concurrency=1 (the default) skips the pool entirely and stays fully sequential.
     if ctx.concurrency > 1 and len(users) > 1:
-        # Each person runs in a copy of THIS thread's contextvars. A pool thread starts with an empty
-        # context, and the server scopes a run's activity log by a loguru contextvar — without the copy
-        # every warning raised on the pool lost its run. One copy per call: a context can be entered
-        # by only one thread at a time.
-        contexts = [contextvars.copy_context() for _ in users]
         with ThreadPoolExecutor(max_workers=ctx.concurrency) as pool:
-            results = list(pool.map(lambda context, user: context.run(process, user), contexts, users))
+            results = map_in_context(pool, process, users)
     else:
         results = [process(user) for user in users]
     for user, user_report, delivered in results:

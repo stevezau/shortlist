@@ -145,3 +145,30 @@ describe("two-role OAuth owner consent", () => {
     expect(screen.getByRole("button", { name: "Allow connection" })).toBeEnabled();
   });
 });
+
+describe("where an approval sends the access", () => {
+  beforeEach(() => {
+    getAssistantStatus.mockResolvedValue(status);
+    getAssistantGrants.mockResolvedValue([]);
+  });
+
+  it("names an unfamiliar host, and that the app chose its own name, above the approve button", async () => {
+    beginAssistantConsent.mockResolvedValue({
+      ...flow(["instance.read"]), redirect: { host: "callbacks.example.net", loopback: false },
+    });
+    renderConsent();
+
+    const allow = await screen.findByRole("button", { name: "Allow connection" });
+    const host = screen.getByText("callbacks.example.net");
+    expect(host.compareDocumentPosition(allow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText(/The app chose its own name/)).toBeVisible();
+  });
+
+  it("reads a loopback callback as this computer", async () => {
+    beginAssistantConsent.mockResolvedValue(flow(["instance.read"]));
+    renderConsent();
+
+    expect(await screen.findByText("this computer")).toBeVisible();
+    expect(screen.queryByText("localhost")).not.toBeInTheDocument();
+  });
+});

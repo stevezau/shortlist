@@ -16,6 +16,7 @@ from sqlalchemy import String, and_, cast, func, or_
 from sqlalchemy.orm import Session, defer
 
 from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.tmdb import release_year
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE, MediaType
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.api.offload import MAX_SEARCH_CHARS, off_loop, service_error_detail, tmdb_or_503
@@ -522,13 +523,12 @@ async def search_titles(
     found = await off_loop(lambda: tmdb.search(query, media_type), "TMDB title search")
     if not found:
         return []
-    date = found.get("release_date") or found.get("first_air_date") or ""
     return [
         {
             "tmdb_id": found.get("id"),
             "title": found.get("title") or found.get("name") or query,
             "media_type": media_type,
-            "year": int(date[:4]) if date[:4].isdigit() else None,
+            "year": release_year(found),
         }
     ]
 
@@ -821,7 +821,7 @@ class RemovedOut(PassthroughModel):
 
 @router.delete("/{user_id}", response_model=RemovedOut)
 async def remove_departed_user(user_id: int, request: Request) -> dict:
-    """Archive someone Plex no longer has: drop their picks and run history and hide them from the list.
+    """Archive someone Plex no longer has: erase their watching and run history and hide them from the list.
 
     The person's record stays, because it anchors their saved share filter snapshot, which uninstall
     restores from. Refused with 409 for anyone still on the share. Their share-filter excludes are not

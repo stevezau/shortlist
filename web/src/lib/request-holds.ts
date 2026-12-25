@@ -1,3 +1,4 @@
+import { readOptionalNumber } from "@/lib/requests";
 import type { SeasonTag } from "@/lib/types";
 
 /** The server's own cap (`_MAX_HOLD_TAGS`), for tags and studios alike. */
@@ -76,14 +77,8 @@ export function writeHoldTags(tags: readonly { id: number; name: string }[]): Re
   return Object.fromEntries(tags.map((tag) => [String(tag.id), tag.name]));
 }
 
-export function readHoldGenres(raw: unknown): number[] {
+function readHoldGenres(raw: unknown): number[] {
   return Array.isArray(raw) ? raw.filter((g): g is number => typeof g === "number") : [];
-}
-
-function readRating(raw: unknown): number | null {
-  if (raw === null || raw === undefined || raw === "") return null;
-  const n = Number(raw);
-  return Number.isFinite(n) ? n : null;
 }
 
 export function readHolds(settings: Record<string, unknown>, media: HoldMedia): HoldDraft {
@@ -92,7 +87,7 @@ export function readHolds(settings: Record<string, unknown>, media: HoldMedia): 
     genres: readHoldGenres(settings[`${prefix}genres`]),
     tags: readHoldTags(settings[`${prefix}tags`]),
     companies: readHoldTags(settings[`${prefix}except_companies`]),
-    minRating: readRating(settings[`${prefix}except_min_rating`]),
+    minRating: readOptionalNumber(settings[`${prefix}except_min_rating`]),
   };
 }
 

@@ -319,10 +319,10 @@ def build_web_prompt(
     """
     liked = [getattr(s, "title", "") for s in seeds if getattr(s, "title", "")][:RECENT_TITLES_MAX]
     now = year if year is not None else datetime.now(UTC).year
-    wide = taste is not None and taste.wide
-    system = _web_system(_WEB, k=k, year=now, guidance=guidance, wide=wide)
+    wide = taste if taste is not None and taste.wide else None
+    system = _web_system(_WEB, k=k, year=now, guidance=guidance, wide=wide is not None)
     if wide:
-        watched = taste.text
+        watched = wide.text
     elif liked:
         # A recent-list taste is ignored here: the seeds are already scoped to the row.
         watched = "They recently enjoyed:\n" + "\n".join(f"- {t}" for t in liked)

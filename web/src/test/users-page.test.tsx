@@ -463,7 +463,7 @@ describe("UsersPage — pulling the roster again", () => {
   });
 
   it("says a sync is queued when a run is holding Plex, rather than looking like nothing happened", async () => {
-    // Sync from Plex is a WRITER (it renames collections when a nickname drifts), so it defers to an
+    // Add people is a WRITER (it renames collections when a nickname drifts), so it defers to an
     // in-flight run. The page shows no counts, so without this the button would simply stop spinning
     // and the roster would be unchanged — indistinguishable from a broken button.
     getUsers.mockResolvedValue([SARAH]);
@@ -1044,10 +1044,10 @@ describe("UsersPage — one state vocabulary and the privacy column", () => {
     renderPage();
 
     const link = await screen.findByRole("link", { name: /kid can see 3 rows that aren’t theirs/ });
-    expect(link).toHaveTextContent("Fix in Plex");
+    expect(link).toHaveTextContent("How to fix in Plex");
     expect(link).toHaveAttribute("href", `/users/${KID.id}`);
     const cell = link.closest("td") as HTMLElement;
-    expect(cell).toHaveTextContent("Sees 3 rows not theirs · Fix in Plex");
+    expect(cell).toHaveTextContent("Sees 3 rows not theirs · How to fix in Plex");
     expect(cell.className).toMatch(/bg-warning/);
   });
 
