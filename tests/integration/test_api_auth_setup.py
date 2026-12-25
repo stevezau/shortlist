@@ -147,14 +147,14 @@ class TestAuthBoundary:
         assert sorted(name for name, gated in gates.items() if not gated) == ["GET /system/health"], gates
         # …and the set is non-trivial, so a walk that found nothing can't pass vacuously.
         assert len(gates) > 15
-        for worst in ("POST /system/uninstall", "GET /system/debug", "GET /system/api-token"):
+        for worst in ("POST /system/uninstall", "GET /system/version", "GET /system/api-token"):
             assert gates[worst] is True
 
         # The same three, behaviourally, so the assertion above can never be true of a route table
         # that the app does not actually serve.
         anonymous = TestClient(client.app)
         assert anonymous.get("/api/system/health").status_code == 200
-        assert anonymous.get("/api/system/debug").status_code == 401
+        assert anonymous.get("/api/system/version").status_code == 401
         assert anonymous.get("/api/system/api-token").status_code == 401
         # 403, not 401: a mutation without a session fails the CSRF check first. Either way it
         # is refused before the handler — which is the whole point of this endpoint being gated.

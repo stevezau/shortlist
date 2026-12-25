@@ -59,19 +59,25 @@ def test_no_async_route_writes_to_the_database_on_the_event_loop(module):
 
 @pytest.mark.parametrize(
     "path",
-    ["/api/notifications", "/api/notifications/dismiss", "/api/runs/{run_id}", "/api/users/{user_id}/blocked-seeds"],
+    [
+        "/api/notifications",
+        "/api/notifications/dismiss",
+        "/api/runs/{run_id}",
+        "/api/users/{user_id}/blocked-seeds",
+        "/api/system/version",
+    ],
 )
 def test_handlers_that_can_block_run_in_a_worker_thread(path, tmp_path, monkeypatch):
-    """The notifications poll can fetch GitHub, and these others read or write under SQLite's lock."""
+    """The notifications poll and the version check can fetch GitHub; the others wait on SQLite's lock."""
     import inspect
 
     from fastapi.routing import APIRoute
 
-    from shortlist.server.api import notifications, runs, users
+    from shortlist.server.api import notifications, runs, system, users
 
     routes = [
         route
-        for module in (notifications, runs, users)
+        for module in (notifications, runs, system, users)
         for route in module.router.routes
         if isinstance(route, APIRoute) and f"/api{route.path}" == path
     ]
