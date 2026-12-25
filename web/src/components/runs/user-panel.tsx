@@ -2,8 +2,8 @@ import { CircleSlash, Clock3, Telescope } from "lucide-react";
 import { Fragment, useState } from "react";
 import { Link } from "react-router";
 
-import { CopyButton } from "@/components/copy-button";
 import { PickList } from "@/components/pick-list";
+import { FailureDetails } from "@/components/runs/failure-details";
 import { LiveStateBadge } from "@/components/runs/person-status-icon";
 import { PersonSteps } from "@/components/runs/person-steps";
 import { TitlePoster } from "@/components/title-poster";
@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { provenanceLabel } from "@/lib/pick-provenance";
 import { titleLinks } from "@/lib/title-links";
 import {
-  friendlyError,
   rankClass,
   rowTimingTitle,
   tokenStepBreakdown,
@@ -20,7 +19,6 @@ import {
 } from "@/lib/run-format";
 import { formatDuration, runStatusLabel, runStatusVariant } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
-import { githubIssueSnippet } from "@/lib/github";
 import { RATING_LABELS, type RatingSource } from "@/lib/rating-sources";
 import { cn } from "@/lib/utils";
 import type {
@@ -221,10 +219,7 @@ function LibraryPicks({ entry }: { entry: RunLibraryBreakdown }) {
       )}
       {entry.removed.length > 0 && (
         <p className="pt-1 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground/70">
-            −{entry.removed.length} removed
-          </span>
-          . The row keeps its size, so these made room for the new picks above:{" "}
+          <span className="font-medium text-foreground/70">−{entry.removed.length} removed:</span>{" "}
           <span className="line-through">{entry.removed.join(", ")}</span>
         </p>
       )}
@@ -289,12 +284,12 @@ function ResultsLegend() {
         Kept from last run
       </span>
       {/* The `{" "}` is load-bearing. JSX drops the newline between a tag and the text after it, so
-          without it the accessible text and any copy-paste read "TitleRotated out for variety" —
-          flexbox `gap` spaces the two apart visually, which is why this survived review, but a
-          screen reader announces the run-together string. The sibling entries above are unaffected
-          because their first child is an aria-hidden dot, not a word. */}
+          without it the accessible text and any copy-paste read "TitleRemoved this run". Flexbox
+          `gap` spaces the two apart only visually. The sibling entries above are unaffected because
+          their first child is an aria-hidden dot, not a word. */}
       <span className="inline-flex items-center gap-1.5">
-        <span className="line-through">Title</span> Rotated out for variety
+        <span className="line-through">Title</span>{" "}
+        Removed this run
       </span>
       <span className="inline-flex items-center gap-1.5">
         <span className="font-semibold tabular-nums text-foreground">#1-3</span>{" "}
@@ -304,7 +299,6 @@ function ResultsLegend() {
   );
 }
 
-/** The selected user's result: an error, or their rows grouped from the per-(row, library) breakdown. */
 /**
  * One person's result, with their trace button.
  *
@@ -387,17 +381,14 @@ export function UserPanel({
               // owner acts on, and neither guessable. The AI-token and web-search figures stay
               // visible: those are money, not internals.
               //
-              // Left as a `title` on purpose, unlike the remedies elsewhere in this audit that were
-              // moved out of one. The difference is what the text IS: those were the only statement
-              // of how to fix an alarming thing, so hover-only made them unreachable. This is a
-              // glossary for a number nobody acts on, and making every row of a run's timing line a
-              // tab stop costs more than the gap it closes.
+              // A `title`, not visible text: it only explains a number nobody acts on, and making every
+              // row's timing line a tab stop would cost more than hover-only does.
               <p
                 className="text-right text-sm text-muted-foreground"
                 title={
                   rowTimingTitle(
                     cost.duration_ms,
-                    // Same floor as before: a row whose every source `continue`s in microseconds
+                    // A row whose every source `continue`s in microseconds
                     // truncates BOTH numbers to 0, and 0 >= 0 * 0.1 would otherwise claim it spent
                     // its time waiting when it did no work at all.
                     cost.blocked_ms >= cost.duration_ms * 0.1
@@ -442,6 +433,7 @@ export function UserPanel({
   );
 }
 
+/** The selected person's result: an error, or their rows grouped from the per-(row, library) breakdown. */
 function UserPanelBody({
   run,
   result,
@@ -455,26 +447,10 @@ function UserPanelBody({
   started: boolean;
 }) {
   if (result.error !== null) {
-    return (
-      <div role="alert" className="space-y-3 rounded-md bg-destructive/10 p-3">
-        <p className="text-sm font-medium text-foreground">
-          {friendlyError(result.error)}
-        </p>
-        {/* Raw detail is contained: it scrolls inside its own box and wraps long tokens (the encoded
-            Plex uri) so it can never push the page sideways. */}
-        <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-background/60 p-2.5 font-mono text-xs text-destructive-text">
-          {result.error}
-        </pre>
-        <CopyButton
-          text={() => githubIssueSnippet(run, result)}
-          label="Copy for GitHub issue"
-          failedLabel="Couldn’t copy. Try again."
-        />
-      </div>
-    );
+    return <FailureDetails run={run} failure={{ ...result, error: result.error }} kind="person" />;
   }
-  // A skip is a configuration outcome, not a failure — so it explains itself rather than sitting
-  // on "Working on this person…" forever, which is how it read to the beta user who filed issue #3.
+  // A skip is a configuration outcome, not a failure, so it explains itself rather than sitting
+  // on "Working on this person…" forever.
   if (result.status === "skipped") {
     return (
       <div className="flex gap-3 rounded-md bg-muted/40 p-3 text-sm">
@@ -482,11 +458,8 @@ function UserPanelBody({
           className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
           aria-hidden="true"
         />
-        {/* No heading. `RunUser.reason` is one of eight specific sentences, and two of them are
-            cancellations ("The run was cancelled before this person's turn") — under a heading
-            reading "Nothing to build for this person" the page contradicted itself: there WAS
-            something to build, the run stopped. The reasons are already complete sentences and are
-            already rendered heading-free on the cold-start path below, which reads better. */}
+        {/* No heading: each `RunUser.reason` is a complete sentence, and some are cancellations, which
+            a "nothing to build" heading would contradict. */}
         <div>
           <p className="text-foreground">
             {result.reason ??

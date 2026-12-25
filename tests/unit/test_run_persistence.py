@@ -517,6 +517,7 @@ class TestTheZeroRequestedEventSaysWhetherItWasReachable:
         report = SimpleNamespace(
             requests=requests,
             dry_run=False,
+            mdblist_rate_limited=False,
             users=[UserRunReport(username=f"u{i}", slug=f"u{i}") for i in range(users)],
         )
         with patch.object(rp, "add_audit", lambda session, scope, level, **f: seen.append((scope, level, f))):
@@ -542,6 +543,55 @@ class TestTheZeroRequestedEventSaysWhetherItWasReachable:
         assert self._emit(users=1, demand_floor=1)["demand_unreachable"] is False
 
 
+class TestRunLevelFailuresAreRecorded:
+    @staticmethod
+    def _emit(emitter: str, **report_fields) -> list[tuple[str, str, dict]]:
+        from unittest.mock import patch
+
+        from shortlist.server.services import run_persistence as rp
+
+        seen: list[tuple] = []
+        report = RunReport(started_at=datetime.now(UTC), **report_fields)
+        with patch.object(rp, "add_audit", lambda session, scope, level, **f: seen.append((scope, level, f))):
+            if emitter == "requests":
+                rp._emit_request_events(None, 7, report)
+            else:
+                getattr(rp, emitter)(None, report, dry_run=False, run_id=7)
+        return seen
+
+    def test_a_failed_request_pass_is_an_error_event_with_no_made_up_title(self):
+        events = self._emit("requests", requests=RequestReport(error="RuntimeError: no client"))
+
+        assert [(scope, level, f["detail"]) for scope, level, f in events] == [
+            ("requests.failed", "error", "RuntimeError: no client")
+        ]
+
+    def test_the_run_stats_say_why_beside_the_settings_warnings(self):
+        from shortlist.server.services.run_persistence import _requests_warnings
+
+        report = RequestReport(warnings=["Sonarr not configured"], error="RuntimeError: no client")
+
+        assert _requests_warnings(report) == [
+            "Sonarr not configured",
+            "The request pass failed: RuntimeError: no client",
+        ]
+
+    def test_a_spent_quota_is_reported_with_requests_off(self):
+        events = self._emit("requests", mdblist_rate_limited=True)
+
+        assert [(scope, level) for scope, level, _ in events] == [("requests.rate_limited", "warning")]
+
+    def test_a_converge_pass_that_could_not_finish_is_recorded(self):
+        events = self._emit("audit_converge_failures", converge_failures=2)
+
+        assert [(scope, level, f["failed"]) for scope, level, f in events] == [
+            ("run.converge_incomplete", "warning", 2)
+        ]
+
+    def test_a_converge_pass_that_finished_records_nothing(self):
+        assert self._emit("audit_converge_failures") == []
+
+
 class TestTheRequestsEventIsWrittenWheneverThePassDidAnything:
     """`run.requests` used to be written only when something was auto-SENT, and `outcomes` holds only
     sends — so a night that queued 51 titles for the owner's approval left no audit event at all."""
@@ -554,7 +604,7 @@ class TestTheRequestsEventIsWrittenWheneverThePassDidAnything:
         from shortlist.server.services import run_persistence as rp
 
         seen: list[tuple] = []
-        report = SimpleNamespace(requests=requests, dry_run=False, users=[])
+        report = SimpleNamespace(requests=requests, dry_run=False, users=[], mdblist_rate_limited=False)
         with patch.object(rp, "add_audit", lambda session, scope, level, **f: seen.append((scope, level, f))):
             rp._emit_request_events(None, 7, report, **kwargs)
         return [(level, fields) for scope, level, fields in seen if scope == "run.requests"]

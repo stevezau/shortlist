@@ -35,7 +35,8 @@ from loguru import logger
 from shortlist.engine.clients import http_retry
 from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, ProviderCallRefused, provider_call
 
-EXA_SEARCH_URL = "https://api.exa.ai/search"
+EXA_DESTINATION = "https://api.exa.ai"
+EXA_SEARCH_URL = f"{EXA_DESTINATION}/search"
 KEENABLE_DESTINATION = "https://api.keenable.ai"
 KEENABLE_SEARCH_URL = f"{KEENABLE_DESTINATION}/v1/search"
 KEENABLE_PUBLIC_SEARCH_URL = f"{KEENABLE_DESTINATION}/v1/search/public"
@@ -130,6 +131,10 @@ class WebSearchProvider(Protocol):
     # How many results to pull per per-title search. A per-provider number rather than one constant
     # because the right depth follows the provider's economics AND its result quality: see each class.
     results_per_query: int
+
+    #: What its results are cached under: the name, plus any setting that changes what a search returns.
+    @property
+    def cache_identity(self) -> str: ...
 
     def search(self, query: str, *, num_results: int = _DEFAULT_RESULTS) -> list[SearchResult]: ...
 
@@ -227,6 +232,9 @@ class ExaClient:
         self._search_type = search_type if search_type in EXA_SEARCH_TYPES else DEFAULT_EXA_SEARCH_TYPE
         if self._search_type != search_type:
             logger.warning("exa: unknown search type {!r}; using {!r}", search_type, self._search_type)
+        # The default depth keeps the plain name, so the entries already cached under it are not bought again.
+        deep = self._search_type != DEFAULT_EXA_SEARCH_TYPE
+        self.cache_identity = f"{self.name}-{self._search_type}" if deep else self.name
         # Per mode, not one number: a `deep-lite` search legitimately runs far longer than an `instant`
         # one, so a single timeout either cuts the slow mode off or leaves the fast mode
         # waiting half a minute on a search that has already hung. See `_EXA_TIMEOUTS`.
@@ -272,7 +280,7 @@ class ExaClient:
             ProviderCall(
                 kind="external_search",
                 provider=self.name,
-                destination="https://api.exa.ai",
+                destination=EXA_DESTINATION,
                 model=self._search_type,
             ),
         ):
@@ -386,6 +394,7 @@ class SearxngClient:
     """
 
     name = "searxng"
+    cache_identity = name
     # It costs nothing to ask: SearXNG returns a whole page per search either way, so this only changes
     # how much of that page we keep. The depth is worth having because `content` is an upstream engine's
     # SNIPPET (~150-400 chars measured) rather than page text. It cannot crowd other seeds out of the RAG
@@ -544,6 +553,7 @@ class KeenableClient:
     """
 
     name = "keenable"
+    cache_identity = name
     # Snippets run a few hundred characters, so take as wide a slice as SearXNG does; `_interleave`
     # shares the RAG prompt's cap across seeds, so this cannot crowd other seeds out.
     results_per_query = 10

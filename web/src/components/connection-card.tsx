@@ -538,7 +538,7 @@ export function ConnectionCard({
           <TestResult error={test.error} />
         ) : null}
         {footnote && !editing && (
-          <p className="mt-2 text-xs text-muted-foreground">{footnote}</p>
+          <div className="mt-2 text-xs text-muted-foreground">{footnote}</div>
         )}
       </CardContent>}
     </Card>

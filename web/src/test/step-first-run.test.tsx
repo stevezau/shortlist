@@ -7,13 +7,13 @@ import { StepFirstRun } from "@/pages/setup/step-first-run";
 import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import type { SSEHandlers } from "@/lib/sse";
-const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn(), useRun: vi.fn() }));
+const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn(), useRun: vi.fn(), usersUnread: false }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
   api: { startRun: () => state.start() },
 }));
 vi.mock("@/lib/queries", () => ({
-  useUsers: () => ({ data: [{ id: 1, slug: "sam", username: "sam", display_name: "Sam", enabled: true }] }),
+  useUsers: () => ({ data: state.usersUnread ? undefined : [{ id: 1, slug: "sam", username: "sam", display_name: "Sam", enabled: true }] }),
   useRun: (id: number, enabled: boolean) => {
     state.useRun(id, enabled);
     return { data: state.run, refetch: state.refetch };
@@ -28,7 +28,7 @@ function mount(id?: number) {
   render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><StepFirstRun data={{ first_run_id: id }} update={update} next={vi.fn()} complete={vi.fn()} setHeader={state.header} /></MemoryRouter></QueryClientProvider>);
   return update;
 }
-beforeEach(() => { state.header.mockReset(); state.run = undefined; state.start.mockReset(); state.refetch.mockReset(); state.useRun.mockReset(); });
+beforeEach(() => { state.header.mockReset(); state.run = undefined; state.start.mockReset(); state.refetch.mockReset(); state.useRun.mockReset(); state.usersUnread = false; });
 it("resumes the recorded run after reload and preserves each person's skipped result", () => {
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "skipped", picks: [], reason: "No row was due" }] };
   mount(42);
@@ -149,6 +149,13 @@ it("names an account whose hide rules could not be saved or checked", () => {
   expect(note).toHaveTextContent("Couldn’t save share filters for Sam");
   expect(note).toHaveTextContent("Couldn’t check what pat can see");
   expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ badge: { text: "OK · 2 warnings", variant: "warning" } }));
+});
+
+it("names the run's own people by display name when the users list could not be read", () => {
+  state.usersUnread = true;
+  state.run = { ...OK_RUN, privacy: { can_see_others: [], write_failed: ["sam"], unchecked: [] } };
+  mount(42);
+  expect(screen.getByTestId("first-run-privacy")).toHaveTextContent("Couldn’t save share filters for Sam");
 });
 
 it("keeps the success badge and shows no privacy note when nothing was flagged", () => {

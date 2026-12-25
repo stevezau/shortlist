@@ -11,7 +11,7 @@ import { ChosenItem, SearchResultRow, SeasonSearch } from "./season-search";
 
 /** #137 D5: a collection is referenced by library and title, never ratingKey, because Kometa deletes its
  *  seasonal collections out of season and makes them again, with new keys, each year. */
-export const MISSING_COLLECTION =
+const MISSING_COLLECTION =
   "Not in your library now. Kometa creates it only in season; other sources fill the gap.";
 
 const sameCollection = (a: Pick<SeasonCollection, "section_key" | "title">, b: Pick<SeasonCollection, "section_key" | "title">) =>

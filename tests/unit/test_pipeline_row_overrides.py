@@ -20,6 +20,7 @@ from shortlist.engine.models import (
     RowSpec,
 )
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
+from tests.unit.candidates_support import FakeCurator
 from tests.unit.pipeline_support import (
     _ranked,
     ctx,  # noqa: F401,
@@ -996,11 +997,11 @@ class TestSharedRowsAndRunControl:
         source's tokens into the user total AND under its own step bucket. Ranking/pick selection is
         code (picker.build_picks) with no LLM, so there is no 'curate' step and no per-row token spend."""
 
-        class _WebCurator:
+        class _WebCurator(FakeCurator):
             supports_native_web_search = True
             last_tokens = 0
 
-            def recommend_web(self, profile, seeds, k, *, guidance=None):
+            def recommend_web(self, profile, seeds, k, *, guidance=None, taste=None):
                 # Set BY the call, as every real provider does. A value left over from before the call
                 # is exactly what a failed call reads back, and it is no longer billed.
                 self.last_tokens = 50
@@ -1228,6 +1229,30 @@ class TestRequestsWiring:
         assert called == []  # requests is None on the config -> no bookkeeping, no pass
         assert report.requests is None
 
+    def test_a_pass_that_raises_reports_why_and_no_title(self, ctx: EngineContext, mock_plextv, monkeypatch):
+        from shortlist.engine.models import ArrTarget, RequestConfig
+
+        sarah = make_profile("sarah", account_id=100)
+        mock_plextv.users = [plextv_user(100, "sarah")]
+        self._suggest_a_missing_title(ctx)
+        ctx.config.requests = RequestConfig(
+            enabled=True,
+            radarr=ArrTarget(url="http://radarr.test", api_key="k", quality_profile_id=1, root_folder="/m"),
+        )
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("no client")
+
+        monkeypatch.setattr(pipeline_mod.requests_mod, "request_missing", boom)
+        ctx.mdblist_quota_spent = True
+
+        report = pipeline_mod.run(ctx, [sarah])
+
+        assert "no client" in report.requests.error
+        assert report.requests.outcomes == []
+        assert report.mdblist_rate_limited, "rows that spent the quota are reported whatever the requests pass did"
+        assert report.ok
+
     def test_enabled_run_feeds_missing_titles_to_the_request_pass(self, ctx: EngineContext, mock_plextv, monkeypatch):
         from shortlist.engine.models import ArrTarget, RequestConfig, RequestReport
 
@@ -1301,7 +1326,7 @@ class TestRequestsWiring:
         monkeypatch.setattr(
             pipeline_mod.requests_mod,
             "request_missing",
-            lambda cfg, tmdb, demand, **kw: captured.setdefault("demand", demand) or RequestReport(),
+            lambda cfg, tmdb, demand, **kw: captured.setdefault("demand", demand) and RequestReport(),
         )
 
         report = pipeline_mod.run(ctx, [sarah])
@@ -1421,7 +1446,7 @@ class TestRequestsWiring:
                 RowSpec(slug="picked", name_template="Picked", size=5, media="both", request_overrides=overrides)
             ]
             pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
-            return {row.slug: {k[0] for k in row.demand} for row in captured["demand"]}.get("picked", set())
+            return {row.slug: {k[1] for k in row.demand} for row in captured["demand"]}.get("picked", set())
 
         assert demand_with(None) == {30, 40, 50}
         assert demand_with(RequestOverrides(skip_library_keys=("2",))) == {30, 50}
@@ -1475,7 +1500,7 @@ class TestAutoUserTag:
         monkeypatch.setattr(
             pipeline_mod.requests_mod,
             "request_missing",
-            lambda cfg, tmdb, demand, **kw: captured.setdefault("demand", demand) or RequestReport(),
+            lambda cfg, tmdb, demand, **kw: captured.setdefault("demand", demand) and RequestReport(),
         )
 
         pipeline_mod.run(ctx, [sarah])

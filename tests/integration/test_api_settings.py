@@ -9,10 +9,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
+from shortlist.engine.curator.base import CuratorError
 from shortlist.server.db.models import User
 from shortlist.server.settings_store import REDACTED_PLACEHOLDER, SettingsStore
 
 pytestmark = pytest.mark.integration
+
+
+def _web_search_fails(self, profile, seeds, k, **_kwargs):
+    raise CuratorError("BadRequestError")
 
 
 class TestSettingsValidation:
@@ -808,14 +813,12 @@ class TestSettingsApi:
         assert "Exa" in body["message"] and "SearXNG" in body["message"]  # names the way out
 
     def test_native_search_test_reports_a_failed_call_as_a_failed_call(self, client: TestClient, monkeypatch):
-        """All three native curators swallow provider errors and return `[]`, so an empty list means
-        EITHER "the search found nothing" OR "the call failed". Reading it as the former told an
-        owner with a revoked key to go and sign up for a paid search vendor — on the one button whose
-        whole purpose is telling them what is actually wrong."""
+        """A revoked key fails the search and the ping alike. Blaming the web-search tool would tell its owner to
+        go and sign up for a paid search vendor, on the one button whose whole purpose is saying what is wrong."""
         client.put("/api/settings", json={"values": {"curator.provider": "anthropic", "curator.api_key": "k"}})
         monkeypatch.setattr(
             "shortlist.engine.curator.anthropic.AnthropicCurator.recommend_web",
-            lambda self, profile, seeds, k: [],
+            _web_search_fails,
         )
 
         def _boom(self):
@@ -827,6 +830,18 @@ class TestSettingsApi:
         assert body["ok"] is False
         assert "invalid x-api-key" in body["message"]  # the real cause
         assert "Exa" not in body["message"]  # NOT "go and buy a search vendor"
+
+    def test_native_search_test_names_the_web_search_tool_when_only_the_search_fails(
+        self, client: TestClient, monkeypatch
+    ):
+        client.put("/api/settings", json={"values": {"curator.provider": "anthropic", "curator.api_key": "k"}})
+        monkeypatch.setattr("shortlist.engine.curator.anthropic.AnthropicCurator.recommend_web", _web_search_fails)
+        monkeypatch.setattr("shortlist.engine.curator.anthropic.AnthropicCurator.ping", lambda self: "pong")
+
+        body = client.post("/api/settings/test/native_search").json()
+
+        assert body["ok"] is False
+        assert "BadRequestError" in body["message"] and "Exa" in body["message"]
 
     def test_native_search_test_refuses_a_provider_that_cannot_search(self, client: TestClient):
         client.put("/api/settings", json={"values": {"curator.provider": "ollama"}})
