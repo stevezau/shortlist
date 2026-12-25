@@ -43,6 +43,7 @@ import shortlist
 from shortlist.engine.models import SHARED_LABEL_PREFIX, EngineConfig, RowSpec
 from shortlist.engine.placeholders import names_a_seed
 from shortlist.engine.rows import effective_idle_hold_days
+from shortlist.server.api.users import CURRENT_PERSON
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
     DEFAULT_SLUG,
@@ -572,7 +573,7 @@ def _probe_tokens(session) -> tuple[bool, str]:
     and a live probe for every share would be a burst of plex.tv traffic every time someone opens
     the page. A person with no `watch_sync_state` row at all has never been read successfully.
     """
-    enabled = session.query(User).filter(User.enabled.is_(True)).all()
+    enabled = session.query(User).filter(User.enabled.is_(True), CURRENT_PERSON).all()
     if not enabled:
         return True, "no enabled users"
     synced = {row.user_id for row in session.query(WatchSyncState).all()}
@@ -1994,7 +1995,7 @@ def connection(request: Request) -> dict:
     state = request.app.state
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
-        users = session.query(User).filter(User.enabled.is_(True)).order_by(User.slug).all()
+        users = session.query(User).filter(User.enabled.is_(True), CURRENT_PERSON).order_by(User.slug).all()
         synced: dict[int, set[str]] = {}
         for row in session.query(WatchSyncState).all():
             synced.setdefault(row.user_id, set()).add(row.section_key)

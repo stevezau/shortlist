@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from loguru import logger
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import String, cast, func
+from sqlalchemy import String, and_, cast, func, or_
 from sqlalchemy.orm import Session, defer
 
 from shortlist.engine.clients.http_retry import redact
@@ -38,6 +38,9 @@ from shortlist.server.services.history_mix import NotFoundError, row_history_mix
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/users", tags=["users"], dependencies=[Depends(require_owner)])
+
+#: Still on the server: neither gone from the Plex share nor removed by the owner.
+CURRENT_PERSON = and_(User.departed_at.is_(None), User.removed_at.is_(None))
 
 
 class BlockSeedBody(BaseModel):
@@ -363,34 +366,42 @@ def _preview_titles(session: Session) -> dict[int, list[str]]:
     return previews
 
 
+def _user_payloads(session: Session, users: list[User]) -> list[dict]:
+    """The `UserOut` payload of each user, so the list and a single edit cannot report different activity.
+
+    Each metric is one grouped query for everyone, never one per person.
+    """
+    depths = _watch_depths(session)
+    exposed = _unhidden_row_counts(session)
+    pick_watching = _pick_watching(session)
+    last_runs = _last_runs(session)
+    previews = _preview_titles(session)
+    out = []
+    for user in users:
+        picks_watched_30d, last_pick_watched_at = pick_watching.get(user.id, (None, None))
+        last = last_runs.get(user.id)
+        out.append(
+            user_dict(
+                user,
+                depths.get(user.id, 0),
+                last[1] if last else None,
+                picks_watched_30d,
+                last_pick_watched_at,
+                previews.get(user.id, []),
+                exposed.get(user.username, 0),
+            )
+        )
+    return out
+
+
 @router.get("", response_model=list[UserOut])
 def list_users(request: Request) -> list[dict]:
     """Every person with their badges, watch depth, picks watched in 30 days and a pick preview."""
     # A plain def, not async def: a handful of synchronous queries would stall SSE and other requests on the event
-    # loop. Each metric is one grouped query for everyone, never one per person.
+    # loop.
     with request.app.state.sessions() as session:
-        depths = _watch_depths(session)
-        exposed = _unhidden_row_counts(session)
-        pick_watching = _pick_watching(session)
-        last_runs = _last_runs(session)
-        previews = _preview_titles(session)
-        out = []
-        for user in session.query(User).filter(User.removed_at.is_(None)).order_by(User.username).all():
-            watched = pick_watching.get(user.id)
-            picks_watched_30d, last_pick_watched_at = watched if watched else (None, None)
-            last = last_runs.get(user.id)
-            out.append(
-                user_dict(
-                    user,
-                    depths.get(user.id, 0),
-                    last[1] if last else None,
-                    picks_watched_30d,
-                    last_pick_watched_at,
-                    previews.get(user.id, []),
-                    exposed.get(user.username, 0),
-                )
-            )
-        return out
+        users = session.query(User).filter(User.removed_at.is_(None)).order_by(User.username).all()
+        return _user_payloads(session, users)
 
 
 @router.post("/set-enabled", response_model=BulkEnabledOut)
@@ -409,7 +420,10 @@ async def set_all_users_enabled(body: BulkEnabled, request: Request) -> dict:
     def save() -> tuple[int, int, bool]:
         with state.sessions() as session:
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-            users = session.query(User).all()
+            # Enabling is for people still on the server. Disabling also reaches anyone who left while still
+            # enabled, because their rows are still to be removed.
+            covered = CURRENT_PERSON if body.enabled else or_(CURRENT_PERSON, User.enabled.is_(True))
+            users = session.query(User).filter(covered).all()
             mutations = [prepare_person_in_session(session, user.id, UserPatch(enabled=body.enabled)) for user in users]
             cleaned = sum(bool(user.enabled and not body.enabled) for user in users)
             steps = []
@@ -492,15 +506,7 @@ async def patch_user(user_id: int, patch: UserPatch, request: Request) -> dict:
             if mutation.steps:
                 queue_convergence_in_session(session, mutation.steps, domain="people")
             session.commit()
-            result = user_dict(
-                user,
-                _watch_depths(session).get(user.id, 0),
-                None,
-                None,
-                None,
-                unhidden_rows=_unhidden_row_counts(session).get(user.username, 0),
-            )
-            return result, bool(mutation.steps)
+            return _user_payloads(session, [user])[0], bool(mutation.steps)
 
     result, queued = await asyncio.to_thread(save)
     if queued:
@@ -717,7 +723,7 @@ async def user_history(user_id: int, request: Request, limit: int = Query(25, ge
     try:
         rows = await asyncio.get_running_loop().run_in_executor(None, fetch)
     except Exception as e:
-        # A PMS/Tautulli error can carry a tokened URL — redact before it reaches the response (rule 9).
+        # A PMS or plex.tv error can carry a tokened URL — redact before it reaches the response (rule 9).
         logger.warning("user-history fetch failed for user {} ({})", user_id, type(e).__name__)
         raise HTTPException(status_code=502, detail=redact(f"{type(e).__name__}: {e}")) from e
     if rows is None:
@@ -819,6 +825,11 @@ async def sync_users(request: Request) -> dict:
         # factory, not of this code, and one that would turn into a DetachedInstanceError the day it
         # changed. `job` is never None (we just enqueued it), but reading it here says so.
         status = job.status if job is not None else "queued"
+        error = job.error
+    # A failed attempt leaves the job queued for a retry with its error set, so the status alone reads as
+    # "waiting for a run".
+    if error:
+        raise HTTPException(status_code=502, detail=redact(error))
     # Still queued means a run holds the writer lock. The row stays, the worker retries — say so
     # rather than reporting a sync that has not happened yet.
     result.setdefault("added", 0)
