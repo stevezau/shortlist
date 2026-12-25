@@ -1,0 +1,6 @@
+# Blank issues stay on: the app's "Report a bug on GitHub" link opens one with the build details filled in.
+blank_issues_enabled: true
+contact_links:
+  - name: Privacy or security problem
+    url: https://github.com/stevezau/shortlist/security/policy
+    about: Someone can see a row or data that isn't theirs. Report it privately, never in a public issue.

@@ -1,7 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RowEditor } from "@/components/rows/row-editor";
@@ -16,6 +14,7 @@ import {
   sentenceCaseHighlights,
 } from "@/lib/row-templates";
 import { CONNECTED } from "@/test/row-source-fixtures";
+import { renderWithProviders } from "@/test/render-app";
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
@@ -309,20 +308,8 @@ describe("RowEditor seeded from a template", () => {
   ];
 
   function renderEditor(templateId: string) {
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    render(
-      <MemoryRouter>
-        <QueryClientProvider client={client}>
-          <RowEditor
-            collection={null}
-            template={findRowTemplate(templateId) ?? null}
-            users={[]}
-            onClose={() => {}}
-          />
-        </QueryClientProvider>
-      </MemoryRouter>,
+    renderWithProviders(
+      <RowEditor collection={null} template={findRowTemplate(templateId) ?? null} users={[]} onClose={() => {}} />,
     );
   }
 
@@ -384,16 +371,7 @@ describe("RowEditor seeded from a template", () => {
   });
 
   it("says nothing about templates when editing from scratch", () => {
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-    render(
-      <MemoryRouter>
-        <QueryClientProvider client={client}>
-          <RowEditor collection={null} users={[]} onClose={() => {}} />
-        </QueryClientProvider>
-      </MemoryRouter>,
-    );
+    renderWithProviders(<RowEditor collection={null} users={[]} onClose={() => {}} />);
 
     expect(screen.queryByText(/Started from/)).toBeNull();
     expect(screen.getByLabelText(/^Name$/i)).toHaveValue("");
