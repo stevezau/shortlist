@@ -679,7 +679,7 @@ describe("RunDetailPage — grouped by library", () => {
   }
 
   it("tells you what a person's row is getting while it is being written", async () => {
-    // An in-place update on a big library runs for minutes (Plex removes titles one at a time).
+    // An in-place update on a big library can run for minutes when it removes several titles.
     // "writing the row to Plex" alone could not say whether that was a new row or ten titles being
     // swapped, so the panel reads the pending change off the live log.
     sarahMidRun({
