@@ -363,6 +363,7 @@ def run_user(
     # and it is visible to everyone (the leak we exist to fix).
     all_picks: list[Pick] = []
     delivered_any = False
+    name_clashes: list[str] = []  # the titles of libraries where a row was held back by another row's name
 
     for spec in specs:
         with row_timer(user_report, spec.slug):
@@ -398,6 +399,7 @@ def run_user(
                 )
                 break
             emit(ctx, user.slug, "delivering", {"row": _row_log_name(spec), "picks": len(picks)})
+            unwritten: set[str] = set()
             if not deliver_row(
                 policy,
                 spec,
@@ -407,11 +409,14 @@ def run_user(
                 stored_labels=stored_labels,
                 order_work=order_work,
                 on_first_row=on_first_row,
+                unwritten=unwritten,
             ):
                 # Cancelled while this row waited its turn for the write-lock — see `deliver_row`.
                 break
             # Only once the row is on the server: `picks` is the record of what this person was actually
-            # recommended, and a row a cancel stopped is not that.
+            # recommended, and a row a cancel stopped is not that, nor is a library left for a name clash.
+            picks = [pick for pick in picks if pick.section_key not in unwritten]
+            name_clashes += [section.title for section in targets if str(section.key) in unwritten]
             all_picks.extend(picks)
             delivered_any = delivered_any or bool(picks)
 
@@ -432,7 +437,7 @@ def run_user(
     all_picks = [with_resolved_rating_key(ctx, pick) for pick in all_picks]
     user_report.picks = all_picks
     user_report.counts.picks = len(all_picks)
-    _explain_empty_user(policy, specs, all_picks, swept)
+    _explain_empty_user(policy, specs, all_picks, swept, name_clashes)
     return delivered_any or owes_hiding  # nothing delivered and nothing to hide -> nothing to promote
 
 
@@ -615,6 +620,7 @@ def _explain_empty_user(
     specs: list[RowSpec],
     all_picks: list[Pick],
     swept: int,
+    name_clashes: list[str],
 ) -> None:
     """Set the reason a person got nothing, and log the line an operator is asked about most."""
     ctx, user, cfg, user_report = policy.ctx, policy.user, policy.cfg, policy.report
@@ -630,6 +636,11 @@ def _explain_empty_user(
         several = len(empty) > 1
         reasons = [why for spec in empty if (why := why_season_row_empty(ctx, spec, seen=seen, several=several))]
         reasons += [f"Their row was left as it was. {why}" for why in policy.held_for_setup.values()]
+        reasons += [
+            f"A row was not built in {library} because another of their rows still has its name there. "
+            "Give one of the two rows a different name."
+            for library in name_clashes
+        ]
         user_report.reason = " ".join(dict.fromkeys(reasons)) or None
     if user_report.reason is None:
         user_report.reason = why_nothing_rebuilt(user_report.trace.get("selection") or [])

@@ -587,6 +587,7 @@ def deliver_rows(
     written_details: dict[str, WrittenDetails] | None = None,
     retry_state: RowDeliveryRetry | None = None,
     plex_sort: str | None = None,
+    unwritten: set[str] | None = None,
 ) -> None:
     """Deliver one row's picks as one collection per targeted library.
 
@@ -622,6 +623,9 @@ def deliver_rows(
     `written_details` is {section key -> what Shortlist last wrote to that collection's summary and sort
     title}, from the ledger; each breakdown entry reports the record after this run. Empty is safe: a
     cleared field then hands nothing back.
+
+    `unwritten` collects the key of each library left for another run because another of this user's rows still
+    has this row's name there.
 
     `stored_labels` and `diff` are caller-owned accumulators, written the moment the PMS confirms
     each library's row. A user gets a row per library, so delivery can half-succeed: if the second
@@ -706,6 +710,8 @@ def deliver_rows(
             removals=retry_state.removals if retry_state is not None else None,
         )
         if written is None:  # left for another run: nothing of this row's is there to record
+            if unwritten is not None:
+                unwritten.add(str(section.key))
             continue
         one, stored, collection = written
         logger.debug(

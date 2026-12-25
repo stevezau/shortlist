@@ -677,7 +677,7 @@ class TestWhatDecidesARebuild:
 class TestRequestsFromASeasonalRow:
     def test_the_inbox_names_the_row_as_it_reads_in_its_season(self, ctx, monkeypatch):
         """A request is labelled with the row that surfaced it. The label is filled by hand in
-        `_record_demand`, apart from the renderer, so it has to get the season filled too."""
+        `record_demand`, apart from the renderer, so it has to get the season filled too."""
         from shortlist.engine.models import ArrTarget, RequestConfig, RequestReport
 
         ctx.tmdb.suggestions.return_value = [

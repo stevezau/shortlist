@@ -1146,15 +1146,22 @@ def mark_shared_genres(
 
     Run once every source has added its seeds. The record's detail is those genres as the reason words them,
     empty when the two share none or the watch's genres could not be read. Compared normalised, because a
-    candidate Trakt found first carries Trakt's slugs ("science-fiction").
+    candidate Trakt found first carries Trakt's slugs ("science-fiction"). Each watch is read once, and after
+    repeated failures no more are: a failed read is not cached and costs its full retry time.
     """
+    guard = LookupGuard()
+    watched: dict[tuple[int, MediaType], list[int]] = {}
     for candidate in pool:
         seed = candidate.top_seed
         if seed is None:
             continue
         candidate.attributions = [a for a in candidate.attributions if a.signal != "genre"]
         names = genres_for(seed.media_type)
-        theirs = {title_words(names[gid]): names[gid] for gid in _seed_genre_ids(tmdb, seed) if gid in names}
+        watch = (seed.tmdb_id, seed.media_type)
+        if watch not in watched:
+            got = guard.call(seed.title, partial(tmdb.genre_ids_for, *watch))
+            watched[watch] = got[0] if got else []
+        theirs = {title_words(names[gid]): names[gid] for gid in watched[watch] if gid in names}
         shared = [theirs[key] for genre in candidate.genres if (key := title_words(genre)) in theirs]
         detail = " and ".join(shared[:_REASON_MAX_GENRES]).lower()
         candidate.attributions.append(Attribution("genre", seed.title, seed.tmdb_id, detail))

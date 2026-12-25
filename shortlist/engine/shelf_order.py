@@ -119,7 +119,6 @@ def _shelf_sequence(
         # NO entry means the shipped default: on, at the top. Not "leave it alone" — Plex appends a
         # new hub at the BOTTOM, so a new row nothing positions starts out of sight. Opting out is
         # `enabled=False`, which the owner sets deliberately per row.
-        #
         entry = spec.hub_anchors.get(key) or HubAnchor(to_top=True)
         if not entry.enabled:
             continue

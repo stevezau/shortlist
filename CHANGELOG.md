@@ -36,7 +36,7 @@ All notable changes to this project are documented here. This project follows
 ### Fixed
 
 - A count of one reads in the singular, such as "1 collection" or "1 rating".
-- Deleting, muting, renaming or resetting the poster of a row no longer touches another row's collection that still has the same name, for example after a rename that failed on Plex.
+- Deleting, muting, renaming or resetting the poster of a row no longer touches another row's collection that still has the same name, for example after a rename that failed on Plex. A row held back this way is no longer listed as delivered, and the run says why when the person got nothing else.
 - AI posters work again. OpenAI and Google shut down the image models Shortlist used.
 - Choosing Trakt as the rating source for requests now works. Trakt scores were read as out of 10 instead of 100, so every title passed your minimum rating.
 - When Plex or plex.tv doesn't answer, a person's existing rows are left alone instead of being replaced with popular titles or removed.
@@ -63,7 +63,7 @@ All notable changes to this project are documented here. This project follows
 - Radarr, Sonarr and Overseerr addresses with a username and password now work, and a mistyped address or port gives a clear message.
 - When MDBList is down, rows are ordered by TMDB ratings and only titles it has already rated are requested. When its daily lookups run out, both use TMDB ratings. The run says so.
 - An AI model list that can't be read now shows **Couldn't list models**. Claude no longer offers a built-in list in its place.
-- Blocking a movie no longer blocks the show with the same TMDB number. Rows of people who have blocked a title rebuild once.
+- Blocking a movie no longer blocks the show with the same TMDB number. Rows of people who have blocked a title or have excluded genres rebuild once.
 - A film and its remake now count as two titles, a title rotated out of a row no longer comes straight back, and picks for new people respect excluded genres and what they have watched.
 - Excluded genres now apply to titles only Trakt suggested, genre avoidance weighs recent watches more and no longer marks film genres because of TV watching, and a pick's reason names only genres it really shares.
 - TMDB discover suggests titles from any of a person's top genres, and AI web search credits titles with non-Latin or accented names.

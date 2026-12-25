@@ -1340,7 +1340,7 @@ class TestIdleHoldInARun:
     def test_a_row_whose_seed_moved_is_never_held(self, ctx: EngineContext, mock_plextv):
         """The one thing that CAN move a `{top_seed}` row's seed while nobody is watching: an
         un-watch. `last_watch_at` then moves BACKWARDS onto an older watch, which is `<=` the build,
-        so the hold engages — and `_seed_moved`, which would have caught the stale title, is only
+        so the hold engages — and `has_seed_moved`, which would have caught the stale title, is only
         consulted on the refresh branch. The row goes on claiming "Because you watched X" about a
         title the owner has un-watched, for up to the ceiling. Without the hold this is impossible,
         because a `{top_seed}` row is forced to a nightly cadence.

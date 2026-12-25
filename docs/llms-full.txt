@@ -2531,7 +2531,7 @@ A row set to **Only on these days** is hidden on the other days. Check its **Hid
 Rows page. See [Show a row only on some days](https://shortlistapp.dev/guides/rows/placement/#show-a-row-only-on-some-days).
 
 A new row is also skipped for a person while another of their rows still has its name in that library. The log
-names both. Give one of the two rows a different name.
+names both, and the run says so when the person got nothing else. Give one of the two rows a different name.
 
 ### Rows sit at the bottom of the Recommended shelf and never move
 

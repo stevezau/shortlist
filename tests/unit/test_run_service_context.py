@@ -969,7 +969,7 @@ class TestRequestTag:
     """`UserProfile.request_tag` carries only the tag the owner TYPED on a person.
 
     The automatic alternative — their slug, under `requests.auto_user_tag` — is applied in the engine
-    instead (`rows.py` `_record_demand`), because a row may override it either way and one value baked
+    instead (`row_demand.record_demand`), because a row may override it either way and one value baked
     in here would be shared by every row."""
 
     def test_the_profile_carries_only_the_explicit_tag(self, seeded_sessions, tmp_path):
