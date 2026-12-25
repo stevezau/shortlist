@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from shortlist.engine.clients.plex_pms import SENTINEL_TITLE_PREFIX, PlexClient
+from tests.plex_doubles import plex_client
 
 
 class _Unreadable:
@@ -22,7 +23,7 @@ def test_a_collection_without_the_sentinel_title_costs_no_label_read():
         title=f"{SENTINEL_TITLE_PREFIX}abc",
         labels=[SimpleNamespace(tag="Shortlistgroup_0_0"), SimpleNamespace(tag="Shortlistgroup_0_1")],
     )
-    client = PlexClient.__new__(PlexClient)
+    client = plex_client()
     client.sections = lambda: [SimpleNamespace(key="1")]
     client._section_collections = lambda _section: [_Unreadable(), ours]
 
@@ -30,7 +31,7 @@ def test_a_collection_without_the_sentinel_title_costs_no_label_read():
 
 
 def _client_with(*collections) -> PlexClient:
-    client = PlexClient.__new__(PlexClient)
+    client = plex_client()
     client.sections = lambda: [SimpleNamespace(key="1")]
     client._section_collections = lambda _section: list(collections)
     return client

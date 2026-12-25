@@ -18,6 +18,7 @@ from shortlist.engine import placeholders
 from shortlist.engine.clients.plex_pms import (
     CollectionRejectedItems,
     PlexClient,
+    create_or_remove_stray,
     failure_summary,
     is_smart,
     section_kind,
@@ -194,8 +195,12 @@ def _reclaim_orphaned_name(
     helper = None
     labelled = False
     try:
-        helper = _create_or_remove_stray(
-            plex, section, title, lambda: plex.create_collection(section, title, [spare_item])
+        helper = create_or_remove_stray(
+            plex,
+            section,
+            title,
+            create=lambda: plex.create_collection(section, title, [spare_item]),
+            delete=lambda stray: plex.delete_owned_collection(stray, LABEL_PREFIX),
         )
         freed = f"{FREED_NAME_PREFIX}{uuid.uuid4().hex[:12]}{marker}"
         helper.editTitle(freed)
@@ -1420,56 +1425,6 @@ def _apply_shortlist_label(plex: PlexClient, collection, username: str, *, group
         )
 
 
-def _create_or_remove_stray(plex: PlexClient, section, title: str, create: Callable[[], Any]) -> Any:
-    """Run one collection create; if it raises, delete what Plex made anyway and let the error out.
-
-    A create Plex applies but answers with a timeout or a 5xx hands back nothing to label, and an
-    unlabelled collection is hidden by no share filter. What was there beforehand is noted by ratingKey,
-    so only a collection this create made can be taken: a rebuild creates under a title the old row still
-    holds. The later sweep still covers a create that lands after this re-read.
-
-    A listing that cannot be read beforehand does not stop the create: the clean-up then takes any unlabelled
-    collection of this exact marked title, which is what the sweep would delete anyway.
-    """
-    try:
-        before = {_rating_key(c) for c in section.collections()}
-    except Exception as exc:
-        logger.debug("could not list '{}' before a create ({})", section.title, type(exc).__name__)
-        before = set()
-    try:
-        return create()
-    except Exception:
-        _delete_stray_create(plex, section, title, before)
-        raise
-
-
-def _delete_stray_create(plex: PlexClient, section, title: str, before: set[int]) -> None:
-    """Delete the unlabelled collection titled `title` that appeared since `before`. Never raises: the
-    create's own error is the one the caller has to see."""
-    try:
-        for collection in section.collections():
-            if _rating_key(collection) in before or collection.title != title:
-                continue
-            if not plex.confirm_unlabelled(collection, LABEL_PREFIX):
-                continue
-            plex.delete_owned_collection(collection, LABEL_PREFIX)
-            logger.warning(
-                "'{}' in '{}': the create failed but Plex had made the collection (ratingKey {}); deleted it, "
-                "because it has no label and no share filter could hide it",
-                log_title(title),
-                section.title,
-                _rating_key(collection),
-            )
-    except Exception as exc:
-        logger.error(
-            "'{}' in '{}': the create failed and Shortlist could not check for or delete what it left ({}). "
-            "If Plex made it, other people may see it until the next sweep deletes it.",
-            log_title(title),
-            section.title,
-            failure_summary(exc),
-        )
-
-
 def _create_labelled_collection(row: _RowWrite) -> tuple[str, object, list[int]]:
     """Create the collection, apply its label, and delete it if the label doesn't stick.
 
@@ -1518,15 +1473,16 @@ def _create_labelled_collection(row: _RowWrite) -> tuple[str, object, list[int]]
         )
     if row.on_write is not None:
         row.on_write({"row": display, "library": section.title, "creating": len(items)})
-    collection = _create_or_remove_stray(
+    collection = create_or_remove_stray(
         plex,
         section,
         title,
-        lambda: (
+        create=lambda: (
             plex.create_smart_collection(section, title, [item.ratingKey for item in items], plex_sort)
             if plex_sort is not None
             else plex.create_collection(section, title, items)
         ),
+        delete=lambda stray: plex.delete_owned_collection(stray, LABEL_PREFIX),
     )
     try:
         # BOTH labels in one PUT. A label write costs ~9.3s on a big library whatever it carries,

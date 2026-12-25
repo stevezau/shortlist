@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextvars
 import json
 from concurrent.futures import ThreadPoolExecutor
+from itertools import zip_longest
 from typing import ClassVar, Protocol
 from urllib.parse import urlencode
 
@@ -12,6 +13,7 @@ from loguru import logger
 
 from shortlist.engine.clients import http_retry
 from shortlist.engine.models import MediaType
+from shortlist.engine.title_match import title_words
 
 API = "https://api.themoviedb.org/3"
 CACHE_TTL_S = 7 * 24 * 3600  # design: (tmdb_id, endpoint) cached 7 days
@@ -21,6 +23,7 @@ DISCOVER_MIN_VOTES = 200
 #: TMDB serves at most this many pages of a list: page 501 answers HTTP 400
 #: (tests/fixtures/tmdb_discover_paged.json).
 MAX_DISCOVER_PAGES = 500
+_PAGE_SIZE = 20  # titles on one page of a TMDB list
 #: Pages of one list read at once. Each read is its own `httpx.request`, so they share no client state.
 _LIST_PAGE_WORKERS = 4
 #: What `discover_all` keeps of each title: the fields `candidates.gather_candidates` builds a candidate
@@ -340,21 +343,34 @@ class TmdbClient:
         return [c["name"] for c in cast[:limit] if isinstance(c, dict) and c.get("name")]
 
     def discover(self, media_type: MediaType, genre_ids: list[int]) -> list[dict]:
-        """Popular, well-reviewed titles in the given genres — the 'discover by taste' source.
+        """Popular, well-reviewed titles in any of the given genres — the 'discover by taste' source.
 
-        Params go through ``_get(params=…)``, which keys the cache on path + query — so two discover
-        queries that differ only by genre cache separately, and the api_key never lands in a key.
+        One query per genre, taking one title from each in turn: a comma-joined ``with_genres`` means "all of
+        them" to TMDB, and a single "any of them" query sorted by popularity gives everyone with a common genre
+        the same page. At most one page's worth comes back, as from a single query.
+
+        Params go through ``_get(params=…)``, which keys the cache on path + query — so each genre is cached
+        once for everyone who leans toward it, and the api_key never lands in a key.
         """
-        if not genre_ids:
-            return []
         kind = _kind(media_type)
-        params = {
-            "with_genres": ",".join(str(g) for g in genre_ids),
-            "sort_by": "popularity.desc",
-            "vote_count.gte": DISCOVER_MIN_VOTES,
-            "page": 1,
-        }
-        return self._get(f"/discover/{kind}", params=params).get("results", [])
+        pages = [
+            self._get(
+                f"/discover/{kind}",
+                params={
+                    "with_genres": str(genre_id),
+                    "sort_by": "popularity.desc",
+                    "vote_count.gte": DISCOVER_MIN_VOTES,
+                    "page": 1,
+                },
+            ).get("results", [])
+            for genre_id in genre_ids
+        ]
+        titles: dict[int, dict] = {}
+        for turn in zip_longest(*pages):
+            for item in turn:
+                if item is not None:
+                    titles.setdefault(item["id"], item)
+        return list(titles.values())[:_PAGE_SIZE]
 
     def discover_all(self, media_type: MediaType, params: dict, *, workers: int = _LIST_PAGE_WORKERS) -> list[dict]:
         """Every title a discover query matches, read to its last page and cached as ONE entry.
@@ -502,16 +518,6 @@ def _keyword_map(keywords: object) -> dict[int, str]:
     return {k["id"]: str(k.get("name") or k["id"]) for k in keywords}
 
 
-def _normalise(title: str) -> str:
-    """A title reduced to letters and digits, lowercased.
-
-    So "Marvel's Daredevil", the same with a curly apostrophe (what a copy-paste out of an article
-    actually contains) and "marvels daredevil" all compare equal. Deliberately crude: this decides
-    which of TMDB's own results to prefer, not whether two titles are the same work.
-    """
-    return "".join(c for c in title.lower() if c.isalnum())
-
-
 def _match_score(result: dict, query: str, year: int | None) -> tuple[int, int]:
     """Rank one TMDB search result against the title (and year) that was asked for.
 
@@ -524,8 +530,10 @@ def _match_score(result: dict, query: str, year: int | None) -> tuple[int, int]:
     time and quietly wrong for remakes and shared titles — searching "Poor Things (2023)" ahead of
     an unrelated more-popular entry is exactly the case that produced a wrong row.
     """
-    name = _normalise(str(result.get("title") or result.get("name") or ""))
-    wanted = _normalise(query)
+    # Words run together, so "Marvel's", the same with a curly apostrophe and "marvels" compare equal. Deliberately
+    # crude: this decides which of TMDB's own results to prefer, not whether two titles are the same work.
+    name = title_words(str(result.get("title") or result.get("name") or "")).replace(" ", "")
+    wanted = title_words(query).replace(" ", "")
     if name == wanted:
         title_score = 2
     elif wanted and (wanted in name or name in wanted):

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.history import derive_seeds, ratings_policy
 from shortlist.engine.models import MediaType, RowSpec, Seed, UserProfile
-from shortlist.engine.rows import media_filter, seed_cycle_offset, wide_taste_applies
+from shortlist.engine.rows import effective_max_seeds, media_filter, seed_cycle_offset, wide_taste_applies
 from shortlist.engine.taste import HistoryMix, history_mix
 from shortlist.server.db.models import Collection, CollectionUserOverride, User
 from shortlist.server.services.context_builder import ContextBuilder, dislike_threshold
@@ -104,7 +104,7 @@ def row_history_mix(
     seeds = derive_seeds(
         history,
         lambda item: item.tmdb_id,
-        max_seeds=spec.max_seeds if spec.max_seeds is not None else default_max_seeds,
+        max_seeds=effective_max_seeds(spec, default_max_seeds),
         blocked=profile.blocked_seeds,
         window=window,
         cycle_offset=seed_cycle_offset(row.slug, user.slug, moment.toordinal()) if window > 1 else 0,

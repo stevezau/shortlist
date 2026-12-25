@@ -137,6 +137,11 @@ MIN_EPISODES_FOR_SLOW_RULE = 20_000
 _NON_CONDITION_KEYS = frozenset({"type", "sort", "limit"})
 
 
+#: Titles asked of each library by `PlexClient.search_titles`. More than are shown: Plex cuts its answer before
+#: an exact name can be ranked first.
+_TITLE_SEARCH_PAGE = 50
+
+
 def is_unnarrowed_episode_unwatched(content: str) -> bool:
     """Whether a smart collection's ``content`` URI is a show rule whose only condition is ``episode.unwatched=1``.
 
@@ -480,6 +485,43 @@ class ShelfPlan:
     #: Names of the anchors actually placed against, and of the ones that could not be used.
     anchors: list[str]
     refused: list[str]
+
+
+@dataclass(frozen=True)
+class ShelfPlacement:
+    """What one `PlexClient.place_rows` pass did to a library's shelf."""
+
+    #: Names of the hubs placed against, or ``TOP``.
+    anchor: str
+    #: Titles of our rows that were put back, or would be in a preview.
+    moved: list[str]
+    #: Every hub repositioned, ours or not.
+    repositioned: int
+    #: Nothing was written.
+    skipped: bool
+    #: Anchors that could not be used; the rows pointed at them were left where they are.
+    refused: list[str]
+    #: Why it was skipped.
+    reason: str | None = None
+    #: Whether a re-read found the wanted order after the moves. None when nothing was moved.
+    verified: bool | None = None
+    dry_run: bool = False
+
+    def report_entry(self) -> dict:
+        """The pass as run stats and the events feed store it. ``refused`` gets an entry of its own there."""
+        entry: dict = {
+            "anchor": self.anchor,
+            "moved": self.moved,
+            "repositioned": self.repositioned,
+            "skipped": self.skipped,
+        }
+        if self.reason is not None:
+            entry["reason"] = self.reason
+        if self.verified is not None:
+            entry["verified"] = self.verified
+        if self.dry_run:
+            entry["dry_run"] = True
+        return entry
 
 
 def _row_keys(value: object) -> frozenset[object]:
@@ -979,11 +1021,6 @@ def _stamps(entries: list) -> list[int]:
 class PlexClient:
     """PMS operations, restricted to collections Shortlist owns (label-gated)."""
 
-    # Class-level fallback ONLY for test doubles built via `PlexClient.__new__` (see
-    # `tests/conftest.py`'s `mock_plex`, which skips `__init__`); every real instance overrides this
-    # in `__init__` below with the operator's configured `plex.timeout_s`.
-    _timeout: int = 20
-
     def __init__(self, base_url: str, token: str, *, timeout: int = 20, follow_redirects: bool = True):
         # This 20s default is for the fast-fail connection probes (setup/test-connection/section list).
         # The RUN's client is built by context_builder with the configurable `plex.timeout_s` (default
@@ -1023,6 +1060,12 @@ class PlexClient:
         # every cold user, so a cold-heavy night (a Tautulli outage pushes many users below min_history)
         # otherwise repeats the same search O(cold_users x sections). Keyed (section.key, limit).
         self._top_rated_cache: dict[tuple[str, int], list[tuple[int, object]]] = {}
+        # Each library's Agregarr trailers, and the lock that makes one thread read them.
+        self._placeholder_memo: dict[str, dict[int, str] | None] = {}
+        self._placeholder_locks: dict[str, threading.Lock] = {}
+        # What has already been warned about, so a fault every person's read meets is logged once.
+        self._warned_future_stamps: set[str] = set()
+        self._warned_unmatched: set[str] = set()
 
     def close(self) -> None:
         """Close the HTTP connections this client holds, for a client used once and dropped."""
@@ -1152,25 +1195,23 @@ class PlexClient:
         The guid rides inline on every item of the listing the keys come from, so this costs no request
         beyond them. None under the same conditions as `placeholder_keys`.
         """
-        memo: dict[str, dict[int, str] | None] = self.__dict__.setdefault("_placeholder_memo", {})
         key = str(section_key)
         # Locked because a sync reads every person at once on a thread pool: unlocked, each would miss
         # together, read the library again, and one failing read would leave people in the same pass with
         # different answers. One lock per library, so a slow TV read never holds up the films.
         # `setdefault` is atomic, so the locks themselves need no lock.
-        locks: dict[str, threading.Lock] = self.__dict__.setdefault("_placeholder_locks", {})
-        with locks.setdefault(key, threading.Lock()):
-            if key not in memo:
+        with self._placeholder_locks.setdefault(key, threading.Lock()):
+            if key not in self._placeholder_memo:
                 try:
-                    memo[key] = self._read_placeholders(key, media_type)
+                    self._placeholder_memo[key] = self._read_placeholders(key, media_type)
                 except Exception as e:
                     logger.warning(
                         "placeholder read: section {} failed ({}), so Agregarr trailers count as titles this pass",
                         key,
                         type(e).__name__,
                     )
-                    memo[key] = None
-            return memo[key]
+                    self._placeholder_memo[key] = None
+            return self._placeholder_memo[key]
 
     def _read_placeholders(self, section_key: str, media_type: MediaType) -> dict[int, str] | None:
         url = self._server.url(f"/library/sections/{section_key}/all", includeToken=False)
@@ -1317,7 +1358,7 @@ class PlexClient:
                 logger.warning(
                     "smart collection check skipped for library {}: {}",
                     section.title,
-                    http_retry.redact(f"{type(exc).__name__}: {exc}"),
+                    http_retry.describe_error(exc),
                 )
                 continue
             if episodes <= MIN_EPISODES_FOR_SLOW_RULE:
@@ -1374,16 +1415,18 @@ class PlexClient:
         """Titles in the movie and TV libraries whose name contains ``query`` — the season editor's film search.
 
         Plex's ``title=`` is a substring match (tests/fixtures/pms_section_title_search.xml.txt). Every library
-        is asked for at most ``limit``, then an exact name is listed first and a name starting with ``query`` next,
-        so one library full of looser matches cannot push them out. A title two libraries hold (a 4K one and an
-        HD one) is listed once.
+        is asked for `_TITLE_SEARCH_PAGE` (or ``limit``, if more), then an exact name is listed first and a name
+        starting with ``query`` next, so looser matches cannot push them out before the cut to ``limit``. A title
+        two libraries hold (a 4K one and an HD one) is listed once.
         """
         query = query.strip()
         if not query:
             return []
         found: dict[tuple[int, MediaType], LibraryTitle] = {}
         for section in self.sections():
-            for title in _library_titles(section.search(title=query, maxresults=limit), section):
+            for title in _library_titles(
+                section.search(title=query, maxresults=max(limit, _TITLE_SEARCH_PAGE)), section
+            ):
                 found.setdefault((title.tmdb_id, title.media_type), title)
         wanted = query.casefold()
 
@@ -1551,7 +1594,7 @@ class PlexClient:
                     except Exception as e:
                         # One unreadable hub must not cost the whole walk — this is the tool someone
                         # reaches for when the server is already misbehaving.
-                        row["error"] = http_retry.redact(f"{type(e).__name__}: {e}")
+                        row["error"] = http_retry.describe_error(e)
                 out.append(row)
         return out
 
@@ -1933,7 +1976,7 @@ class PlexClient:
         sequence: list[tuple[str, object]],
         dry_run: bool = False,
         attempts: int = _HUB_ORDER_ATTEMPTS,
-    ) -> dict:
+    ) -> ShelfPlacement:
         """Arrange this library's Recommended shelf so our rows sit where the owner asked.
 
         ``sequence`` is the wanted arrangement of OUR rows and the landmarks they are placed against,
@@ -2033,17 +2076,17 @@ class PlexClient:
                 )
             audit_anchor = ", ".join(plan.anchors) or TOP
             if not spliced:
-                return {
-                    "anchor": audit_anchor,
-                    "moved": list(moved.values()),
+                return ShelfPlacement(
+                    anchor=audit_anchor,
+                    moved=list(moved.values()),
                     # `writes`, not 0 — a retry can reach here having already moved hubs, and
                     # reporting none lost them from the audit (plex-safety rule 10).
-                    "repositioned": writes,
-                    "skipped": not writes,
+                    repositioned=writes,
+                    skipped=not writes,
                     # Every block we had was refused, so say THAT rather than "nothing delivered here".
-                    "reason": "anchor not found" if refused else "no rows in this library",
-                    "refused": refused,
-                }
+                    reason="anchor not found" if refused else "no rows in this library",
+                    refused=refused,
+                )
 
             # Compare only the hubs this call is arranging. A hub left OUT — a paused person's row,
             # or anyone's hub promoted nowhere — sits on no shelf, so where it falls is not a reason
@@ -2053,14 +2096,14 @@ class PlexClient:
             current = [i for i in idents if i in in_play]
             if current == wanted:
                 if not writes:
-                    return {
-                        "anchor": audit_anchor,
-                        "moved": [],
-                        "repositioned": 0,
-                        "skipped": True,
-                        "reason": "already in place",
-                        "refused": refused,
-                    }
+                    return ShelfPlacement(
+                        anchor=audit_anchor,
+                        moved=[],
+                        repositioned=0,
+                        skipped=True,
+                        reason="already in place",
+                        refused=refused,
+                    )
                 logger.info(
                     "hub order: arranged {} hub(s) in {} — {} move(s) over {} attempt(s), verified",
                     len(wanted),
@@ -2068,31 +2111,31 @@ class PlexClient:
                     writes,
                     attempt - 1,
                 )
-                return {
-                    "anchor": audit_anchor,
-                    "moved": list(moved.values()),
-                    "repositioned": writes,
-                    "skipped": False,
-                    "verified": True,
-                    "refused": refused,
-                }
+                return ShelfPlacement(
+                    anchor=audit_anchor,
+                    moved=list(moved.values()),
+                    repositioned=writes,
+                    skipped=False,
+                    verified=True,
+                    refused=refused,
+                )
             if attempt > attempts:
                 break
             if dry_run:
                 logger.info("[dry-run] hub order: would arrange {} hub(s) in {}", len(wanted), section.title)
-                return {
-                    "anchor": audit_anchor,
+                return ShelfPlacement(
+                    anchor=audit_anchor,
                     # `spliced`, not `ours_here` — the same accounting the real pass uses. Keyed on
                     # ownership, the preview credited a row whose anchor was REFUSED as one it would
                     # move, next to a record saying it could not be placed.
-                    "moved": [row_title[i] for i in displaced_rows(current, wanted, spliced)],
+                    moved=[row_title[i] for i in displaced_rows(current, wanted, spliced)],
                     # The preview must state what a real pass would WRITE, backbone included — an
                     # owner told to trust it should not be shown a smaller number than the truth.
-                    "repositioned": sum(1 for n, i in enumerate(wanted) if not (n == 0 and i == idents[-1])),
-                    "skipped": False,
-                    "dry_run": True,
-                    "refused": refused,
-                }
+                    repositioned=sum(1 for n, i in enumerate(wanted) if not (n == 0 and i == idents[-1])),
+                    skipped=False,
+                    dry_run=True,
+                    refused=refused,
+                )
 
             if not writes:
                 # Judged once, on the shelf as we found it. A retry starts from our own half-finished
@@ -2119,14 +2162,14 @@ class PlexClient:
             attempts,
             writes,
         )
-        return {
-            "anchor": audit_anchor,
-            "moved": list(moved.values()),
-            "repositioned": writes,
-            "skipped": False,
-            "verified": False,
-            "refused": refused,
-        }
+        return ShelfPlacement(
+            anchor=audit_anchor,
+            moved=list(moved.values()),
+            repositioned=writes,
+            skipped=False,
+            verified=False,
+            refused=refused,
+        )
 
     def set_items(self, collection: Collection, existing_items: list, add_items: list, wanted_keys: list[int]) -> None:
         """Add/remove to make the collection exactly ``wanted_keys``, and pin it to custom sort — but do
@@ -2632,7 +2675,7 @@ class PlexClient:
                 logger.warning("watch state: section {} is not shared with this token — read is PARTIAL", section_key)
                 unreadable.append(str(section_key))
         # Keyed by the read: it spans several libraries, so there is no single section to key by.
-        rejected.warn(self.__dict__.setdefault("_warned_future_stamps", set()), "watch state", "watch state")
+        rejected.warn(self._warned_future_stamps, "watch state", "watch state")
         return WatchState(items=items, unreadable=tuple(unreadable))
 
     def _leaf_rows(
@@ -2799,7 +2842,9 @@ class PlexClient:
             logger.warning(
                 "play history did not finish paging in {} pages, so older plays are missing", self._EPISODE_PAGE_LIMIT
             )
-        rejected.warn(self.__dict__.setdefault("_warned_future_stamps", set()), "play history", "play history")
+        if rows_read >= limit:
+            logger.warning("play history stopped at its limit of {} rows, so any older plays were not read", limit)
+        rejected.warn(self._warned_future_stamps, "play history", "play history")
         return out[:limit]
 
     @staticmethod
@@ -3044,17 +3089,12 @@ class PlexClient:
             if full_read
             else (sort_honoured and ((reached_cutoff and order_observed) or read_whole_library))
         )
-        # `warned` is per instance, created lazily: `tests/conftest.py`'s `mock_plex` builds this
-        # class via `__new__` and never runs `__init__`, and a mutable CLASS attribute would leak one
-        # test's suppressions into the next. A client lives for one sync or one run, which is the
-        # right lifetime for "already said once".
-        warned = self.__dict__.setdefault("_warned_unmatched", set())
-        if filtered_out > len(items) and filtered_out > 10 and str(section_key) not in warned:
+        if filtered_out > len(items) and filtered_out > 10 and str(section_key) not in self._warned_unmatched:
             # More thrown away than kept: the server is not applying the show filter, so every
             # sync pages the whole library instead of the watched part of it. Correctness is
             # unaffected — the filter is applied here too — but on a real server this is 4,880 rows
             # against 491, per person, per sync, with nothing else to show for it.
-            warned.add(str(section_key))
+            self._warned_unmatched.add(str(section_key))
             logger.warning(
                 "watched read: section {} — the server returned {} shows nobody watched "
                 "alongside {} watched ones, so it is ignoring the show filter and this read is "
@@ -3064,7 +3104,7 @@ class PlexClient:
                 filtered_out,
                 len(items),
             )
-        if dropped and str(section_key) not in warned:
+        if dropped and str(section_key) not in self._warned_unmatched:
             # ONCE per library per client, not once per person. What it reports is a property of the
             # LIBRARY — its metadata agent — and it is invariant across users and across nights,
             # while this method runs per (person, library). Unguarded it produced one identical line
@@ -3073,7 +3113,7 @@ class PlexClient:
             #
             # WARNING, not debug: every one of these is a title the person has watched that Shortlist
             # will keep recommending back to them, and the only cure is fixing the match in Plex.
-            warned.add(str(section_key))
+            self._warned_unmatched.add(str(section_key))
             agent = "TheTVDB" if media_type is MediaType.SHOW else "the legacy Movie"
             logger.warning(
                 "watched read: section {} — Plex returned {} watched title(s) with no tmdb:// guid, "
@@ -3097,9 +3137,7 @@ class PlexClient:
         # Once per library per client, like the no-guid warning above: a host whose clock runs ahead
         # refuses stamps for every person in every library, so unguarded this is one line per person
         # per library every night. The count and newest are those of the read that logged it.
-        rejected.warn(
-            self.__dict__.setdefault("_warned_future_stamps", set()), str(section_key), f"section {section_key}"
-        )
+        rejected.warn(self._warned_future_stamps, str(section_key), f"section {section_key}")
         return WatchedRead(
             items=items, covers_window=covers_window, dropped_no_guid=dropped, dropped_keys=frozenset(dropped_keys)
         )
@@ -3188,10 +3226,9 @@ class PlexClient:
         if not show_keys:
             return {}
         rejected = _FutureStamps()
-        warned = self.__dict__.setdefault("_warned_future_stamps", set())
         if len(show_keys) > self._PER_SHOW_DATE_LIMIT:
             stamps = self._newest_episode_stamps(section_key, token, rejected)
-            rejected.warn(warned, str(section_key), f"section {section_key}")
+            rejected.warn(self._warned_future_stamps, str(section_key), f"section {section_key}")
             if stamps is None:
                 return {}
             return {k: datetime.fromtimestamp(v, tz=UTC) for k, v in stamps.items() if k in show_keys and v > 0}
@@ -3206,7 +3243,7 @@ class PlexClient:
                 continue
             if stamp:
                 out[key] = datetime.fromtimestamp(stamp, tz=UTC)
-        rejected.warn(warned, str(section_key), f"section {section_key}")
+        rejected.warn(self._warned_future_stamps, str(section_key), f"section {section_key}")
         return out
 
     def _newest_leaf_stamp(self, show_rating_key: int, token: str, rejected: _FutureStamps | None = None) -> int:
@@ -3478,4 +3515,72 @@ class PlexClient:
             viewed_leaf_count=viewed_leaf_count,
             leaf_count=int(leaf) if leaf else None,
             user_rating=user_rating,
+        )
+
+
+def create_or_remove_stray(
+    plex: PlexClient,
+    section,
+    title: str,
+    *,
+    create: Callable[[], Collection],
+    delete: Callable[[Collection], None],
+) -> Collection:
+    """Run one collection create; if it raises, delete what Plex made anyway and let the error out.
+
+    A create Plex applies but answers with a timeout or a 5xx hands back nothing to label, and an
+    unlabelled collection is hidden by no share filter. What was there beforehand is noted by ratingKey,
+    so only a collection this create made can be taken: a rebuild creates under a title the old row still
+    holds. The later sweep still covers a create that lands after this re-read. Call it inside the hold of
+    the write lock that covers the create.
+
+    A listing that cannot be read beforehand does not stop the create: the clean-up then takes any unlabelled
+    collection of this exact title, which is one of ours (a marked row title or a privacy check's unique name)
+    and what the sweep would delete anyway.
+
+    Args:
+        plex: The client the create goes through.
+        section: The library the collection is created in.
+        title: The exact title `create` uses.
+        create: Makes the collection.
+        delete: The guarded delete for this kind of collection.
+    """
+    try:
+        before = {_rating_key(c) for c in section.collections()}
+    except Exception as exc:
+        logger.debug("could not list '{}' before a create ({})", section.title, type(exc).__name__)
+        before = set()
+    try:
+        return create()
+    except Exception:
+        _delete_stray_create(plex, section, title, before, delete)
+        raise
+
+
+def _delete_stray_create(
+    plex: PlexClient, section, title: str, before: set[int], delete: Callable[[Collection], None]
+) -> None:
+    """Delete the unlabelled collection titled `title` that appeared since `before`. Never raises: the
+    create's own error is the one the caller has to see."""
+    try:
+        for collection in section.collections():
+            if _rating_key(collection) in before or collection.title != title:
+                continue
+            if not plex.confirm_unlabelled(collection, LABEL_PREFIX):
+                continue
+            delete(collection)
+            logger.warning(
+                "'{}' in '{}': the create failed but Plex had made the collection (ratingKey {}); deleted it, "
+                "because it has no label and no share filter could hide it",
+                log_title(title),
+                section.title,
+                _rating_key(collection),
+            )
+    except Exception as exc:
+        logger.error(
+            "'{}' in '{}': the create failed and Shortlist could not check for or delete what it left ({}). "
+            "If Plex made it, other people may see it until the next sweep deletes it.",
+            log_title(title),
+            section.title,
+            failure_summary(exc),
         )

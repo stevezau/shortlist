@@ -13,6 +13,7 @@ from shortlist.engine.delivery import _reclaim_orphaned_name, deliver_rows, row_
 from shortlist.engine.models import LABEL_PREFIX, EngineConfig, MediaType, Pick
 from shortlist.engine.privacy import row_group_labels
 from tests.conftest import make_profile
+from tests.plex_doubles import plex_client
 from tests.unit.delivery_support import (
     _labelling_plex_mock,
     _section,
@@ -155,7 +156,7 @@ class TestTheOwnerPrefixIsLoadBearing:
         Shortlist can write that exclude and then neither see nor remove it. Only a snapshot restore
         would clear it.
         """
-        client = PlexClient.__new__(PlexClient)
+        client = plex_client()
         # The constant label FIRST, so a loosened prefix would match it before the owner's.
         ours = SimpleNamespace(
             title="✨ Movies Picked for You",
@@ -297,7 +298,7 @@ class TestMarkedAccountIds:
 
     @staticmethod
     def _client(titles_by_section: list[list[str]]) -> PlexClient:
-        client = PlexClient.__new__(PlexClient)
+        client = plex_client()
         sections = [SimpleNamespace(title=f"S{i}", type="movie") for i in range(len(titles_by_section))]
         by_title = {
             s.title: [SimpleNamespace(title=t) for t in titles]

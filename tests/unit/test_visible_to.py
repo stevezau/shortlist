@@ -16,13 +16,12 @@ from shortlist.engine.clients import plex_pms
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.models import Candidate, EngineConfig, MediaType, UserProfile, UserType
 from shortlist.engine.rows import RowPolicy, _visible_candidates
+from tests.plex_doubles import plex_client
 
 
 def _client() -> PlexClient:
-    client = PlexClient.__new__(PlexClient)
-    client._server = MagicMock()
+    client = plex_client()
     client._server.url.side_effect = lambda path, includeToken=False: f"http://pms{path}"
-    client._timeout = 20
     return client
 
 

@@ -24,6 +24,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.pipeline import _promote_phase
 from tests.conftest import make_profile, make_watched, plextv_user
+from tests.plex_doubles import placement
 from tests.unit.pipeline_support import (
     _ranked,
     ctx,  # noqa: F401
@@ -833,7 +834,7 @@ class TestShelfOrderFailureIsAudited:
 
         from shortlist.engine.pipeline import _apply_placement
 
-        result = {"anchor": "top", "moved": [], "repositioned": 3, "skipped": False, "verified": True}
+        result = placement(anchor="top", moved=[], repositioned=3, skipped=False, verified=True)
         ctx = placement_ctx(lambda *a, **k: result)
         report = run_report()
 
@@ -849,7 +850,7 @@ class TestShelfOrderFailureIsAudited:
 
         from shortlist.engine.pipeline import _apply_placement
 
-        result = {"anchor": "top", "moved": [], "repositioned": 9, "skipped": False, "verified": False}
+        result = placement(anchor="top", moved=[], repositioned=9, skipped=False, verified=False)
         ctx = placement_ctx(lambda *a, **k: result)
         report = run_report()
 
@@ -865,7 +866,7 @@ class TestShelfOrderFailureIsAudited:
 
         from shortlist.engine.pipeline import _apply_placement
 
-        result = {"anchor": "top", "moved": [], "repositioned": 0, "skipped": True, "reason": "already in place"}
+        result = placement(anchor="top", moved=[], repositioned=0, skipped=True, reason="already in place")
         ctx = placement_ctx(lambda *a, **k: result)
         report = run_report()
 

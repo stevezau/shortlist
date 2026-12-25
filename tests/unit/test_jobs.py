@@ -24,6 +24,7 @@ from shortlist.server.db.models import Event, Job
 from shortlist.server.services import jobs
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore
+from tests.plex_doubles import placement
 
 
 @pytest.fixture
@@ -1608,7 +1609,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         def build_context(dry_run: bool, plex_only: bool = False):
             plex = MagicMock()
             plex.sections.return_value = list(sections or [])
-            plex.place_rows.return_value = {"skipped": False, "moved": ["row"], "verified": True}
+            plex.place_rows.return_value = placement(skipped=False, moved=["row"], verified=True)
             ctx = SimpleNamespace(
                 config=EngineConfig(
                     dry_run=dry_run or forced_dry_run,
@@ -1707,12 +1708,12 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
 
         def build(dry_run: bool, plex_only: bool = False):
             ctx = original(dry_run=dry_run, plex_only=plex_only)
-            ctx.plex.place_rows.return_value = {
-                "skipped": False,
-                "moved": ["row"],
-                "repositioned": 94,
-                "verified": True,
-            }
+            ctx.plex.place_rows.return_value = placement(
+                skipped=False,
+                moved=["row"],
+                repositioned=94,
+                verified=True,
+            )
             return ctx
 
         state.run_service.build_context = build
@@ -1754,7 +1755,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
 
         def unverified_context(dry_run: bool, plex_only: bool = False):
             ctx = original(dry_run, plex_only)
-            ctx.plex.place_rows.return_value = {"skipped": False, "moved": ["row"], "verified": False}
+            ctx.plex.place_rows.return_value = placement(skipped=False, moved=["row"], verified=False)
             return ctx
 
         state.run_service.build_context = unverified_context
@@ -1783,14 +1784,14 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
             ctx = original(dry_run, plex_only)
             # The real shape: `place_rows` NAMES the anchors it refused, so the audit can report each
             # one on its own. It used to return for the whole library on the first bad anchor.
-            ctx.plex.place_rows.return_value = {
-                "anchor": "Archive 2019",
-                "moved": [],
-                "repositioned": 0,
-                "skipped": True,
-                "reason": "anchor not found",
-                "refused": ["Archive 2019"],
-            }
+            ctx.plex.place_rows.return_value = placement(
+                anchor="Archive 2019",
+                moved=[],
+                repositioned=0,
+                skipped=True,
+                reason="anchor not found",
+                refused=["Archive 2019"],
+            )
             return ctx
 
         state.run_service.build_context = unplaceable_context
