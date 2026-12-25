@@ -232,6 +232,27 @@ class TestAWatchSurvivesAnUnsharedLibrary:
         assert film.rating_key in {key for section, key, _title in _cached(sessions)[1] if section == "1"}
 
 
+class TestAPartialReadServesTheCache:
+    def test_a_library_that_stops_answering_keeps_what_was_cached_from_it(self, sessions):
+        (profile,) = _people(sessions, 1)
+        pms = FakePms([1])
+        watch_sync = WatchSync(sessions, EventBus())
+        ctx = _ctx(pms, concurrency=1)
+        watch_sync.refresh_watched(ctx, profile, force_full=True)
+        read = pms.watched_titles
+
+        def watched_titles(section_key, media_type, token, *, since=None):
+            if str(section_key) == "1":
+                raise TimeoutError("library 1 is down")
+            return read(section_key, media_type, token, since=since)
+
+        pms.watched_titles = watched_titles
+        profile.take_history(watch_sync.refresh_watched(ctx, profile, force_full=True))
+
+        assert _held(profile) == _own(1)
+        assert (profile.history_read_failed, profile.history_complete) == (False, False)
+
+
 class TestParallelSync:
     def test_each_person_caches_exactly_their_own_history_when_reads_interleave(self, sessions):
         profiles = _people(sessions, 6)

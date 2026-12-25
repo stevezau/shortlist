@@ -49,7 +49,7 @@ function renderPage() {
   );
 }
 
-const approveButton = () => screen.queryByRole("button", { name: "Approve exact change" });
+const approveButton = () => screen.queryByRole("button", { name: "Approve this change" });
 
 describe("AssistantChangePage", () => {
   beforeEach(() => {
@@ -74,7 +74,7 @@ describe("AssistantChangePage", () => {
     approveChange.mockResolvedValue({});
     renderPage();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Approve exact change" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Approve this change" }));
 
     expect(approveChange).toHaveBeenCalledWith("chg1");
     expect(await screen.findByText("Approved")).toBeInTheDocument();
@@ -93,11 +93,27 @@ describe("AssistantChangePage", () => {
     expect(approveButton()).toBeNull();
   });
 
+  it("shows what an owner is approving in everyday words, with every stored field", async () => {
+    getChange.mockResolvedValue({
+      ...PENDING,
+      kind: "settings.update",
+      summary: { description: "Change the row size", row_size: { before: 10, after: 15 } },
+      requirements: { permissions: ["settings.write"] },
+    });
+    renderPage();
+
+    expect(await screen.findByText("Change the row size")).toBeInTheDocument();
+    expect(screen.getByText("settings update")).toBeInTheDocument();
+    expect(screen.getByText("before: 10, after: 15")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Permissions it needs" })).toBeInTheDocument();
+    expect(screen.queryByText(/content hash|grant revision|mint credentials/i)).not.toBeInTheDocument();
+  });
+
   it("shows the server's reason for refusing, and records nothing", async () => {
     approveChange.mockRejectedValue(new ApiError(409, "This plan has already been applied."));
     renderPage();
 
-    await userEvent.click(await screen.findByRole("button", { name: "Approve exact change" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Approve this change" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("This plan has already been applied.");
     expect(screen.queryByText(/Approval recorded/)).toBeNull();

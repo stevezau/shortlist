@@ -15,7 +15,7 @@ from unittest.mock import MagicMock
 import pytest
 from loguru import logger
 
-from shortlist.engine.clients.plex_pms import PlexClient, WatchedRead
+from shortlist.engine.clients.plex_pms import PlexClient, SectionNotShared, WatchedRead
 from shortlist.engine.history import (
     NoWatchToken,
     ShareTokenWatchSource,
@@ -807,3 +807,35 @@ class TestOneTitleIsOneTmdbId:
         [seed] = derive_seeds(history, lambda w: 949)
 
         assert (seed.watch_count, seed.title) == (2, "Heat (Director's Cut)")
+
+
+class TestAReadThatCouldNotFinishSaysSo:
+    """ "Watched nothing" and "could not be read" have to stay apart: a run acts on the first."""
+
+    def _fetch(self, mock_plex, mock_plextv, *, read=None, user_type=UserType.SHARED, shared=None):
+        mock_plex._server.library.sections.return_value = [_section("1", "movie")]
+        mock_plex.watched_titles = MagicMock(side_effect=read, return_value=WatchedRead(items=[], covers_window=True))
+        mock_plextv.shared_server_tokens.return_value = {100: "TOK"} if shared is None else shared
+        profile = make_profile(username="sarah", account_id=100, user_type=user_type)
+        profile.history_read_failed = True
+        ShareTokenWatchSource(mock_plex, mock_plextv, owner_token="OWNER").fetch(profile)
+        return profile.history_read_failed
+
+    def test_a_complete_read_clears_the_mark(self, mock_plex, mock_plextv):
+        assert self._fetch(mock_plex, mock_plextv) is False
+
+    def test_a_library_that_raises_is_a_failed_read(self, mock_plex, mock_plextv):
+        assert self._fetch(mock_plex, mock_plextv, read=TimeoutError("slow")) is True
+
+    def test_a_library_not_shared_with_them_is_not(self, mock_plex, mock_plextv):
+        assert self._fetch(mock_plex, mock_plextv, read=SectionNotShared("403")) is False
+
+    @pytest.mark.parametrize(
+        ("error", "failed"),
+        [(PermissionError("PIN"), False), (LookupError("not a Home user"), False), (TimeoutError("plex.tv"), True)],
+        ids=["pin-protected", "not-a-home-user", "plex-tv-down"],
+    )
+    def test_no_token_is_a_failed_read_only_when_plex_tv_did_not_answer(self, mock_plex, mock_plextv, error, failed):
+        mock_plextv.home_user_server_token.side_effect = error
+
+        assert self._fetch(mock_plex, mock_plextv, user_type=UserType.MANAGED, shared={}) is failed

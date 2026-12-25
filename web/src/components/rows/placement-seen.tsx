@@ -42,6 +42,8 @@ export function PlacementSeen({
         <p className="text-sm font-medium text-muted-foreground">What you see (owner)</p>
         <p className="text-sm">
           {yours ? `Your own row on ${yours}.` : "Your row doesn’t claim a shelf."}{" "}
+          {/* Their Recommended flag puts their rows on the shelf the owner looks at too. */}
+          {hasLibrary(placementFriends) && "Everyone else’s rows show on your Recommended shelf too. "}
           Plex shows you every person’s row in the library’s Collections tab, and never on your Home screen.
         </p>
       </div>

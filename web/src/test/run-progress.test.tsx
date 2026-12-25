@@ -34,6 +34,8 @@ describe("Live run progress", () => {
   it("explains slow Plex writes only while someone is writing to Plex", () => {
     show(fixture());
     expect(screen.getByText("Why is this slow?")).toBeVisible();
+    // The engine removes several titles at once, so the note must not say one at a time.
+    expect(screen.getByText(/removing several titles from a row/)).not.toHaveTextContent(/one at a time/);
   });
   it("leaves out the slow-write explainer while nobody touches Plex", () => {
     render(<MemoryRouter><RunProgress run={fixture()} entries={[{ seq: 1, user: "active", stage: "curating", counts: { row: "Picked" } }] as RunLogEntry[]} /></MemoryRouter>);

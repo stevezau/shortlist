@@ -15,6 +15,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from sqlalchemy.orm import Session
 
+from shortlist.logging_config import LogLevel
 from shortlist.server.db.models import Collection, Job
 from shortlist.server.services import jobs
 from shortlist.server.services.local_effects import LOCAL_STEP_KINDS, apply_local_step, without_local_steps
@@ -72,7 +73,7 @@ class _PosterPayload(_StrictModel):
 
 
 class _LogPayload(_StrictModel):
-    level: Literal["TRACE", "DEBUG", "INFO", "WARNING", "ERROR"]
+    level: LogLevel
 
 
 class _PrivacySyncStep(_StrictModel):

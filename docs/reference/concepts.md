@@ -151,9 +151,9 @@ so a well-rated but distant title doesn't beat an obviously similar one. Four
 
 Each source also gets a fair share of the titles that go forward, so one source cannot crowd out the rest.
 
-A row is allowed to come up short. Padding a partly filled row only draws from candidates with an
-affinity of at least 0.35. The run log says
-so when that happens and names the closest rejected title.
+A row is allowed to come up short. Every time it is built, refreshed or topped up, it leaves out titles
+with an affinity under 0.35. A title that another source, a season or a theme also names is kept. The run
+log says when a row comes up short and names the closest rejected title.
 
 Each delivered pick records its sources and affinity (returned by `GET /api/users` and the run detail),
 and the UI shows them under the title, for example "suggested by TMDB · loosely related". At DEBUG, the

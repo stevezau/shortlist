@@ -316,7 +316,12 @@ class WatchSync:
             # would let credit withdrawal read "absent" as "un-watched" and permanently clear the credit on
             # every pick in the unreadable library.
             profile.history_complete = False
-            history = ctx.history_source.fetch(profile)
+            cached, history = history, ctx.history_source.fetch(profile)
+            if profile.history_read_failed and cached:
+                # The direct read failed too. The cache holds what each library last answered, which is a
+                # history to build from; a short one is not.
+                profile.history_read_failed = False
+                return cached
             if not history and on_unread is not None:
                 on_unread()
             return history

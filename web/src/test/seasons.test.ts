@@ -1,3 +1,7 @@
+import offloadHelpers from "../../../shortlist/server/api/offload.py?raw";
+import seasonRules from "../../../shortlist/server/services/season_rules.py?raw";
+import editorDialog from "@/components/rows/seasons/season-editor-dialog.tsx?raw";
+import seasonDraft from "@/lib/season-draft.ts?raw";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -161,5 +165,28 @@ describe("isNightly", () => {
     expect(isNightly("30 3 * * *")).toBe(true);
     expect(isNightly("30 3 * * 0")).toBe(false);
     expect(isNightly("")).toBe(false);
+  });
+});
+
+// The editor tells these refusals apart by their words: which get a Settings link instead of Retry, and
+// which belong under the Name field. A reworded server sentence would change that with nothing failing.
+describe("the season editor's patterns for the server's refusals", () => {
+  const pattern = (source: string, name: string) => {
+    const literal = source.match(new RegExp(`const ${name} = /(.+)/;`))?.[1];
+    expect(literal, name).toBeDefined();
+    return new RegExp(literal!);
+  };
+  const message = (source: string, found: RegExp) => {
+    const text = source.match(found)?.[1];
+    expect(text, String(found)).toBeDefined();
+    return text!;
+  };
+
+  it("still match what the server sends", () => {
+    expect(message(offloadHelpers, /^_NO_TMDB = "(.+)"$/m)).toMatch(pattern(seasonDraft, "NO_TMDB_KEY"));
+    expect(message(offloadHelpers, /^_NO_PLEX = "(.+)"$/m)).toMatch(pattern(seasonDraft, "NO_PLEX"));
+    expect(message(seasonRules, /detail=f"(There's already a season[^"]+)"/)).toMatch(
+      pattern(editorDialog, "NAME_CLASH"),
+    );
   });
 });
