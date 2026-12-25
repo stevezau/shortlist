@@ -1477,12 +1477,9 @@ class TestSurfacesAnswersWhoCanSeeWhichRow:
         )
 
     @staticmethod
-    def _owner(client, slug="mike"):
+    def _owner(client):
         with client.app.state.sessions() as session:
-            user = session.query(User).filter(User.slug == slug).one_or_none()
-            if user is None:
-                user = User(plex_account_id=1, username=slug, slug=slug)
-                session.add(user)
+            user = session.query(User).filter(User.slug == "mike").one()
             user.user_type, user.enabled = "owner", True
             session.commit()
 
@@ -1966,10 +1963,7 @@ class TestSharingCountsLabelsNotClauses:
         """The OWNER is the real case: they have a row, and `list_users` never returns them. Counting
         `len(accounts) - 1` reported a correctly-configured server as short by exactly one."""
         with client.app.state.sessions() as session:
-            owner = session.query(User).filter(User.slug == "mike").one_or_none()
-            if owner is None:
-                owner = User(plex_account_id=999, username="mike", slug="mike")
-                session.add(owner)
+            owner = session.query(User).filter(User.slug == "mike").one()
             owner.enabled, owner.user_type, owner.plex_account_id = True, "owner", 999
             session.query(User).filter(User.slug == "sarah").one().plex_account_id = 1000
             session.commit()
@@ -2113,11 +2107,8 @@ class TestSharingCountsLabelsNotClauses:
         }
         monkeypatch.setattr(support, "_plex_client", lambda _store: _fake(PlexClient, owned_collections=lambda: owned))
         with client.app.state.sessions() as session:
-            existing = session.query(User).filter(User.slug == "mike").one_or_none()
-            if existing is None:
-                session.add(User(plex_account_id=1001, username="mike", slug="mike", enabled=True))
-            else:
-                existing.plex_account_id, existing.enabled = 1001, True
+            mike = session.query(User).filter(User.slug == "mike").one()
+            mike.plex_account_id, mike.enabled = 1001, True
             session.query(User).filter(User.slug == "sarah").one().plex_account_id = 1000
             session.commit()
         self._accounts(monkeypatch, {"sarah": {"filterMovies": "label!=shortlist_mike"}})
@@ -2257,7 +2248,7 @@ class TestTheReportCarriesWhatABugReportActuallyNeeds:
         assert "=== Shortlist support · recent runs ===" in text
         assert "THIS SECTION FAILED" not in text
 
-    def test_a_logged_error_reaches_the_report(self, client, tmp_path):
+    def test_a_logged_error_reaches_the_report(self, client):
         """Read through `log_reader`, which redacts with `http_retry.redact` — a wider net than this
         module's own scrubber."""
         logs = client.app.state.config_dir / "logs"
@@ -2700,7 +2691,7 @@ class TestKnownIdentifiersAreRedactedAsLiterals:
             server.url = "http://192.168.1.10:32400"
             session.commit()
 
-    def test_a_url_encoded_machine_id_is_redacted(self, client, monkeypatch):
+    def test_a_url_encoded_machine_id_is_redacted(self, client):
         """Percent-escapes either side leave no word boundary. Escaped twice, no pattern matches, so this passes
         only if the gate handed the tool the server's known values."""
         self._link(client)
@@ -2732,7 +2723,7 @@ class TestKnownIdentifiersAreRedactedAsLiterals:
         assert "192.168.1.10" not in text
         assert "<host>" in text
 
-    def test_a_version_string_is_not_mistaken_for_an_address(self, client):
+    def test_a_version_string_is_not_mistaken_for_an_address(self):
         """`1.43.3.10861` must survive — over-redaction that eats the PMS version costs a diagnostic."""
         from shortlist.server.api.support import _scrub
 

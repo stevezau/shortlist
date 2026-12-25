@@ -23,7 +23,6 @@ from tests.integration.api_collections_support import (  # noqa: F401
     plain_row,
 )
 from tests.integration.api_writers_support import _requests_to, _wanted
-from tests.integration.conftest import client  # noqa: F401  (the shared app + owner-session fixture)
 from tests.integration.requests_support import FakeTmdb
 
 _LOCAL = "http://192.168.1.50:1234"

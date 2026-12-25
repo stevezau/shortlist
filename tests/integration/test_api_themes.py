@@ -3,7 +3,6 @@
 The AI call, TMDB and Plex are faked at the module boundary; nothing touches the network.
 """
 
-# ruff: noqa: F811 -- a test requests the imported `client` fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 import dataclasses
@@ -29,7 +28,6 @@ from shortlist.server.services.theme_author import (
 from shortlist.server.services.theme_store import spec_from_row
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.api_collections_context_support import build_rows, engine_config
-from tests.integration.conftest import client  # noqa: F401  (the shared app + owner-session fixture)
 
 SECRET = "sk-never-in-an-event"
 
@@ -653,9 +651,6 @@ class TestTokensReachTheRowThatFollowsTheTheme:
 class TestTryItOnASwitchedOffRow:
     """An AI row the owner switched off still needs its "Try it" to reach it: a DRY run that names it builds it."""
 
-    def _config(self, client: TestClient, row_id: int, *, dry_run: bool, collection_ids: list[int] | None):
-        return engine_config(client, dry_run=dry_run, collection_ids=collection_ids)
-
     def _disabled_row(self, client: TestClient) -> dict:
         row = _ai_row(client, _save(client)["id"], enabled=False)
         assert row["enabled"] is False
@@ -664,7 +659,7 @@ class TestTryItOnASwitchedOffRow:
     def test_a_dry_run_that_names_the_row_builds_it_and_does_not_retire_it(self, client: TestClient):
         row = self._disabled_row(client)
 
-        config = self._config(client, row["id"], dry_run=True, collection_ids=[row["id"]])
+        config = engine_config(client, dry_run=True, collection_ids=[row["id"]])
 
         assert row["slug"] in [spec.slug for spec in config.rows]
         assert config.build_only == frozenset({row["slug"]})
@@ -674,7 +669,7 @@ class TestTryItOnASwitchedOffRow:
     def test_a_real_run_that_names_the_same_row_still_skips_it_and_retires_it(self, client: TestClient):
         row = self._disabled_row(client)
 
-        config = self._config(client, row["id"], dry_run=False, collection_ids=[row["id"]])
+        config = engine_config(client, dry_run=False, collection_ids=[row["id"]])
 
         assert row["slug"] not in [spec.slug for spec in config.rows]
         assert config.build_only == frozenset()
@@ -683,7 +678,7 @@ class TestTryItOnASwitchedOffRow:
     def test_an_unscoped_dry_run_skips_a_switched_off_row(self, client: TestClient):
         row = self._disabled_row(client)
 
-        config = self._config(client, row["id"], dry_run=True, collection_ids=None)
+        config = engine_config(client, dry_run=True, collection_ids=None)
 
         assert row["slug"] not in [spec.slug for spec in config.rows]
         assert config.build_only is None
@@ -692,7 +687,7 @@ class TestTryItOnASwitchedOffRow:
     def test_a_dry_run_naming_another_row_leaves_this_one_out(self, client: TestClient):
         row = self._disabled_row(client)
 
-        config = self._config(client, row["id"], dry_run=True, collection_ids=[999])
+        config = engine_config(client, dry_run=True, collection_ids=[999])
 
         assert row["slug"] not in [spec.slug for spec in config.rows]
 
