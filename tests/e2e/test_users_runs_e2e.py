@@ -13,7 +13,7 @@ from playwright.sync_api import Page, expect
 
 from shortlist.engine.privacy import row_group_labels
 from tests.e2e.conftest import ShortlistApp, build_real_rows, group_code_of
-from tests.fakes.fake_plex import DEMO_MOVIES, DEMO_SHOWS
+from tests.fakes.fake_plex import DEMO_MOVIES, DEMO_SHOWS, FakePlexState
 
 pytestmark = pytest.mark.e2e
 
@@ -34,6 +34,32 @@ def open_rows(page) -> None:
 
 LOAD = 20_000
 SLOW = 90_000
+
+
+def _rotate_every_night(app: ShortlistApp) -> None:
+    """A refresh every run, in rows small enough to leave spare candidates to swap in. The fake can suggest
+    only 10 titles per library, so a default-sized row holds them all and could never change.
+
+    The size is the global setting because the default row follows it, not its own.
+    """
+    app.put_settings({"row.size": 5})
+    picked = app.row("picked")
+    app.api_ok("PATCH", f"/api/collections/{picked['id']}", json={"name": picked["name"], "refresh_days": 1})
+
+
+def _row_sizes(state: FakePlexState) -> dict[str, int]:
+    """How many titles each person's rows hold on the fake server."""
+    sizes: dict[str, int] = {}
+    for collection in state.collections.values():
+        for label in collection.labels:
+            if label.lower().startswith("shortlist_"):
+                sizes[label.lower()] = sizes.get(label.lower(), 0) + len(collection.item_keys)
+    return sizes
+
+
+def _diffs(app: ShortlistApp, run_id: int) -> dict[str, dict]:
+    """What the run changed for each person: the "added", "removed" and "kept" titles."""
+    return {user["slug"]: user["diff"] for user in app.api_ok("GET", f"/api/runs/{run_id}").json()["users"]}
 
 
 class TestTheOwnerIsAUserToo:
@@ -231,9 +257,10 @@ class TestRuns:
     def test_a_run_started_from_the_ui_lands_in_runs_and_its_detail_shows_what_changed(
         self, page: Page, app: ShortlistApp, reset_fake_plex
     ):
-        """The diff is the audit trail (rule 10): everything Added on the first run, and on the
-        next run the staleness guard rotates fresh titles in — without ever shrinking a row."""
+        """The diff is the audit trail (rule 10): everything Added on the first run, and on a refresh
+        night some titles swapped for new ones — without ever shrinking a row."""
         state = reset_fake_plex
+        _rotate_every_night(app)
 
         page.goto("/runs")
         expect(page.get_by_text("No run history")).to_be_visible(timeout=LOAD)
@@ -279,32 +306,32 @@ class TestRuns:
         delivered = next(p["title"] for u in run["users"] for b in u["breakdown"] for p in b["picks"])
         expect(page.locator("body")).to_contain_text(delivered)
 
-        def row_sizes() -> dict[str, int]:
-            sizes: dict[str, int] = {}
-            for collection in state.collections.values():
-                for label in collection.labels:
-                    if label.lower().startswith("shortlist_"):
-                        sizes[label.lower()] = sizes.get(label.lower(), 0) + len(collection.item_keys)
-            return sizes
-
-        before = row_sizes()
+        before = _row_sizes(state)
         second = build_real_rows(app)
         page.goto(f"/runs/{second['id']}")
         expect(page.get_by_role("heading", name=f"Run #{second['id']}")).to_be_visible(timeout=LOAD)
         open_rows(page)
 
-        # "Don't repeat the last 3 runs' picks" rotates the row; it must never leave it short.
-        # When fresh candidates run out, held-back titles backfill — a row shrinking (or being
-        # pruned) because the pool was thin for one night would be a regression, not variety.
-        assert row_sizes() == before, "a re-run must keep every row exactly as full as it was"
+        assert _row_sizes(state) == before, "a re-run must keep every row exactly as full as it was"
 
-        for user in app.api("GET", f"/api/runs/{second['id']}").json()["users"]:
-            diff = user["diff"]
-            assert len(diff.get("added", [])) == len(diff.get("removed", [])), (
-                f"{user['slug']}: a rotated-out title must be replaced, not simply dropped"
-            )
+        diffs = _diffs(app, second["id"])
+        for slug in ("sarah", "mike"):  # jess has no history: the popular-titles fallback has no spares
+            assert diffs[slug]["added"], f"{slug}: a refresh night swapped nothing in"
+        for slug, diff in diffs.items():
+            assert len(diff["added"]) == len(diff["removed"]), f"{slug}: a rotated-out title must be replaced"
         # The second run's page renders its users (the per-user nav), so its results are reachable.
         expect(page.get_by_role("tab").first).to_be_visible(timeout=LOAD)
+
+    def test_a_row_that_never_refreshes_keeps_its_titles(self, app: ShortlistApp):
+        picked = app.row("picked")
+        app.api_ok("PATCH", f"/api/collections/{picked['id']}", json={"name": picked["name"], "refresh_days": 0})
+        build_real_rows(app)
+
+        second = build_real_rows(app)
+
+        for slug, diff in _diffs(app, second["id"]).items():
+            assert diff["added"] == [] and diff["removed"] == [], f"{slug}: a frozen row changed"
+            assert diff["kept"], f"{slug}: nothing was compared"
 
     def test_a_users_picks_explain_themselves(self, page: Page, app: ShortlistApp):
         """Every pick carries its "Because you watched …" reason — the product's whole promise."""
@@ -340,7 +367,7 @@ class TestRuns:
         # Ranked, and the rank the engine chose is the rank shown.
         expect(page.get_by_text(sarah_picks[0]["title"], exact=True).first).to_be_visible()
 
-    def test_the_jess_gets_the_cold_start_row_and_says_so(self, page: Page, app: ShortlistApp):
+    def test_a_person_with_no_history_gets_the_cold_start_row_and_says_so(self, page: Page, app: ShortlistApp):
         """No history -> the popular-titles fallback, labelled honestly rather than faked."""
         build_real_rows(app)
         jess_id = app.users_by_name()["jess"]["id"]

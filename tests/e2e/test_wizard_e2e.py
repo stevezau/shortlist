@@ -25,9 +25,8 @@ from tests.fakes.fake_plex import DEMO_MOVIES, DEMO_SHOWS, FakePlexState
 
 pytestmark = pytest.mark.e2e
 
-# The engine run does history -> TMDB -> curate -> deliver -> filter-merge for every user, and the
-# share-filter writes hit plex.tv with a 1s throttle. Seconds, not milliseconds — so every wait
-# here is an expect() with a generous ceiling, never a sleep.
+# The engine run does history -> TMDB -> curate -> deliver -> filter-merge for every user. Seconds, not
+# milliseconds — so every wait here is an expect() with a generous ceiling, never a sleep.
 SLOW = 90_000
 LOAD = 20_000
 
@@ -110,8 +109,9 @@ def _choose_no_curator(page: Page) -> None:
     expect(page.get_by_text("Built-in picker ready. No AI provider needed.")).to_be_visible(timeout=LOAD)
 
 
-#: Everyone step 4 offers: the three accounts plex.tv shares the server with, plus the owner —
-#: whom plex.tv's user list never returns and Shortlist has to add itself (issue #1).
+#: The people step 4 is checked for: three of the accounts plex.tv shares the server with, plus the
+#: owner — whom plex.tv's user list never returns and Shortlist has to add itself (issue #1). Step 4
+#: also lists kid, the account with a parental profile, which these tests leave as it arrives.
 WIZARD_USERS = ("sarah", "mike", "jess", "steve")
 
 
@@ -168,7 +168,7 @@ def test_full_wizard_builds_real_rows(fresh_page: Page, fresh_app: ShortlistApp,
     _connect_plex(page, pms_url)
     _skip_history(page)
     _choose_no_curator(page)
-    # Enable the jess too: with no watch history they exercise the cold-start path, where the row
+    # Enable jess too: with no watch history they exercise the cold-start path, where the row
     # falls back to the default "✨ Picked for You" title (asserted below).
     _pick_users(page, "sarah", "mike", "jess")
 
@@ -235,8 +235,8 @@ def test_full_wizard_builds_real_rows(fresh_page: Page, fresh_app: ShortlistApp,
             if label.lower().startswith("shortlist_"):
                 rows.setdefault(label.lower(), []).append(collection)
 
-    # The jess has NO watch history, and this wizard set the row name to "Because you watched
-    # {top_seed}" — a name that needs a watch. Since issue #84 Shortlist will not invent one, so the
+    # jess has NO watch history, and this wizard set the row name to "Because you watched
+    # {top_seed}" — a name that needs a watch. Since issue #84 Shortlist will not invent one, so
     # jess gets no row rather than one titled something the operator never wrote. The two people who
     # HAVE watched are unaffected, which is the line this asserts: the rule costs exactly the rows it
     # cannot name honestly, and no others.
@@ -276,7 +276,7 @@ def test_full_wizard_builds_real_rows(fresh_page: Page, fresh_app: ShortlistApp,
     # mike only watches TV, so his row must be named after a show and never after a film.
     seeded_by = seed_of(rows["shortlist_mike"][0].title)
     assert seeded_by in shows, f"mike's row is seeded by {seeded_by!r}, which is not a show"
-    # And the jess — no watch history, so nothing to fill {top_seed} with — gets NO row rather than
+    # And jess — no watch history, so nothing to fill {top_seed} with — gets NO row rather than
     # one Shortlist named for itself (issue #84). It used to land as the hardcoded English
     # "✨ Picked for You", which on a server with a row name in another language read as a stray row
     # appearing from nowhere, and claimed a watch that never happened over a list of merely popular
@@ -301,9 +301,9 @@ def test_full_wizard_builds_real_rows(fresh_page: Page, fresh_app: ShortlistApp,
         assert len(titles) == len(set(titles)), f"two rows share a collection tag in library {library}"
 
     # Every user's share now excludes the OTHER users' labels — the whole point of the product.
-    # The jess is excluded from nobody's filter, because the jess HAS no row — excludes are built
+    # jess is excluded from nobody's filter, because jess HAS no row — excludes are built
     # from the rows that exist on the server, not from the roster, so a person Shortlist could not
-    # name has nothing to hide. 203 is the jess: they are still excluded from both of the others.
+    # name has nothing to hide. 203 is jess: they are still excluded from both of the others.
     # Plus the account's seven group excludes. Order within the clause is the order the labels were merged in.
     sarah_filter = split_exclude_filter(state.users[201].filters["filterMovies"])
     assert sarah_filter == (["Shortlist_mike"], group_excludes(group_code_of(fresh_app, "sarah")))
