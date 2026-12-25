@@ -2590,10 +2590,9 @@ class PlexClient:
     # already-watched filter — the very 200-row bug the share-token read exists to end).
     _WATCHED_PAGE = 500
 
-    # Safety stop for the episode roll-up, which pages until the server returns an EMPTY page rather
-    # than trusting a short one (see `_newest_episode_stamps`). At 500 a page this is 100,000 watched
-    # episodes — an order of magnitude past the largest library measured (9,563) — so reaching it
-    # means the server is not terminating, not that someone watches a lot.
+    # Safety stop for every paged read (`_page_through` and `watched_titles`). At 500 a page this is
+    # 100,000 rows — an order of magnitude past the largest library measured (9,563 watched episodes) — so
+    # reaching it means the server is not terminating, not that someone watches a lot.
     _EPISODE_PAGE_LIMIT = 200
     #: History pages. Both container headers are required — see `play_history`.
     _HISTORY_PAGE = 1000
@@ -2829,7 +2828,7 @@ class PlexClient:
         # cutoff stop trusts the ORDER, so it may only prove coverage once the order has actually
         # been seen holding. Reaching a reported total needs no such evidence — it counts rows.
         order_observed = False
-        while True:
+        for _ in range(self._EPISODE_PAGE_LIMIT):
             root = self._read_watched_page(section_key, plex_type, token, start, since=since)
             entries = list(root)
             # Validate the ORDER before trusting the early stop, not while walking it. The stop is
@@ -2919,6 +2918,11 @@ class PlexClient:
                     "PMS gave no totalSize for section {} — paging on short-page detection alone",
                     section_key,
                 )
+        else:
+            # A server ignoring the paging headers, with no totalSize, answers a full page for ever.
+            logger.warning(
+                "watched read: section {} did not finish paging in {} pages", section_key, self._EPISODE_PAGE_LIMIT
+            )
         # Did this read definitely return everything at or after `since`?
         #
         # This is the difference between an under-read and DELETED WATCH HISTORY. The cache drops
