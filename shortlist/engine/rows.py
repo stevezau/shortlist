@@ -3049,7 +3049,7 @@ def _cold_start(
 
 def _warm_start(
     policy: RowPolicy,
-    demand: requests_mod.DemandMap | None,
+    demand: requests_mod.RowDemand | None,
     library_of_watch: Callable[[WatchedItem], str],
     library_of_seed: Callable[[object], str],
 ) -> None:
@@ -4074,7 +4074,7 @@ def run_user(
     library_index: dict[MediaType, dict[int, int]],
     stored_labels: dict[str, str],
     user_report: UserRunReport,
-    demand: requests_mod.DemandMap | None = None,
+    demand: requests_mod.RowDemand | None = None,
     order_work: list[tuple] | None = None,
     swept: int = 0,
     on_first_row: Callable[[], None] | None = None,

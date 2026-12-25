@@ -147,11 +147,6 @@ def ingest_play_history(session: Session, plex, store, *, limit: int = 20000) ->
     # logs "0 new play(s)" as though all were well, and `if not events: return 0` means the cursor is
     # never re-examined. There is no UI to reset it.
     cursor = min(max(e.viewed_at for e in events), datetime.now(UTC))
-    if len(events) >= limit:
-        logger.warning(
-            "watch-events: the play log returned a full page ({}) — older history beyond this window is not backfilled",
-            limit,
-        )
     store.set(CURSOR_KEY, cursor.isoformat())
     logger.info("watch-events: {} new play(s) from the history log, cursor at {}", added, cursor.isoformat())
     return added

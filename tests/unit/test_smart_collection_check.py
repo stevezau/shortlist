@@ -15,6 +15,7 @@ from shortlist.engine.clients.plex_pms import (
     SlowSmartCollection,
     is_unnarrowed_episode_unwatched,
 )
+from tests.plex_doubles import plex_client
 
 FIXTURE = json.loads((Path(__file__).parents[1] / "fixtures" / "pms_smart_collection_rules.json").read_text())
 SLOW = FIXTURE["episode_unwatched_only_before_fix"]
@@ -66,7 +67,7 @@ def _collection(rating_key: str, title: str, content: str, smart: bool = True):
 
 
 def _client(by_section: dict[FakeSection, list]) -> PlexClient:
-    client = PlexClient.__new__(PlexClient)  # bypass __init__ (no real PlexServer)
+    client = plex_client()
     client.sections = lambda types=("movie", "show"): list(by_section)
     client._section_collections = lambda section: by_section[section]
     return client

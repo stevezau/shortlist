@@ -2717,8 +2717,7 @@ def _apply_placement(ctx: EngineContext, report: RunReport, section, sequence: l
         # pointed at that anchor and places the rest, so several can be refused in one pass and the
         # owner needs to know WHICH of their settings is doing nothing — the single joined `anchor`
         # string could not say.
-        refused = result.pop("refused", None) or []
-        for title in refused:
+        for title in result.refused:
             report.hub_orderings.append(
                 {
                     "library": section.title,
@@ -2735,8 +2734,8 @@ def _apply_placement(ctx: EngineContext, report: RunReport, section, sequence: l
         # those unaudited, including the `verified: False` shape this whole change exists to fix
         # (plex-safety rule 10). Both facts can hold at once — hubs moved AND a placement refused —
         # so this runs alongside the loop above rather than instead of it.
-        if not result.get("skipped") and (result.get("moved") or result.get("repositioned")):
-            report.hub_orderings.append({"library": section.title, **result})
+        if not result.skipped and (result.moved or result.repositioned):
+            report.hub_orderings.append({"library": section.title, **result.report_entry()})
     except Exception as e:
         logger.warning("{}: hub ordering failed ({}) — left Plex's order", section.title, _error_text(e))
         # A raise can land MID-SEQUENCE: some hubs moved, the rest not. Recorded, because the events

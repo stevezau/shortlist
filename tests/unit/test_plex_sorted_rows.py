@@ -12,6 +12,7 @@ import pytest
 from shortlist.engine.clients import plex_pms
 from shortlist.engine.clients.plex_pms import PlexClient, is_smart, smart_row_sort
 from shortlist.engine.models import PLEX_SORTS, RowSpec, plex_sort
+from tests.plex_doubles import plex_client
 from tests.unit.clients_support import FIXTURES
 
 RECORDED = json.loads((FIXTURES / "pms_smart_id_list_row.json").read_text())
@@ -92,10 +93,8 @@ class TestRecordedSmartRow:
     @staticmethod
     def _created_uri(monkeypatch, machine_id: str, section, keys: list[int], sort: str) -> str:
         monkeypatch.setattr(plex_pms, "Collection", MagicMock())
-        client = PlexClient.__new__(PlexClient)
         server = MagicMock(machineIdentifier=machine_id)
-        client._server = server
-        client._collections_cache = {}
+        client = plex_client(server)
         client.create_smart_collection(section, "Row", keys, sort)
         return unquote(server.query.call_args.args[0].split("uri=", 1)[1].split("&type=", 1)[0])
 
@@ -119,10 +118,8 @@ class TestSmartWrites:
     content = RECORDED["create"]["created"]["content"]
 
     def _client(self) -> tuple[PlexClient, MagicMock]:
-        client = PlexClient.__new__(PlexClient)
         server = MagicMock()
-        client._server = server
-        client._collections_cache = {}
+        client = plex_client(server)
         return client, server
 
     def _collection(self, server: MagicMock) -> SimpleNamespace:
