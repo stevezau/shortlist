@@ -383,6 +383,7 @@ export const api = {
     csrf_token: string;
     approved: boolean;
     grant_id: string | null;
+    new_connection?: { name: string; access_role: "view" | "manage" };
   }): Promise<AssistantConsentDecided> =>
     request("/assistant/oauth/consent", {
       method: "POST",

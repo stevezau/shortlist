@@ -176,11 +176,11 @@ describe("one Webhook, and the switch that moved", () => {
     expect(seen).toBe(1);
   });
 
-  it("no longer offers 'Disabled users see nothing' on any tab — it lives on Privacy", async () => {
+  it("no longer offers 'Disabled people see no rows at all' on any tab — it lives on Privacy", async () => {
     renderAt("/settings/system");
     await screen.findByRole("tab", { name: "System", selected: true });
-    expect(screen.queryByRole("switch", { name: /disabled users/i, hidden: true })).toBeNull();
-    expect(screen.queryByText("Disabled users see nothing")).toBeNull();
+    expect(screen.queryByRole("switch", { name: /disabled people/i, hidden: true })).toBeNull();
+    expect(screen.queryByText("Disabled people see no rows at all")).toBeNull();
   });
 });
 
@@ -201,11 +201,11 @@ describe("Search settings", () => {
     expect(search).toHaveValue("");
   });
 
-  it("says 'Disabled users see nothing' moved to Privacy, and goes there", async () => {
+  it("says 'Disabled people see no rows at all' moved to Privacy, and goes there", async () => {
     renderAt("/settings/connections");
     const search = await screen.findByRole("combobox", { name: /search settings/i });
     await userEvent.type(search, "disabled users");
-    const option = screen.getByRole("option", { name: /Disabled users see nothing/ });
+    const option = screen.getByRole("option", { name: /Disabled people see no rows at all/ });
     expect(option).toHaveTextContent("Moved to Privacy");
     await userEvent.keyboard("{Enter}");
     await waitFor(() => expect(address()).toBe("/privacy"));

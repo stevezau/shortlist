@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 from alembic import command
+from loguru import logger
 
 from shortlist.server import sso_store
 from shortlist.server.db.models import Event, Job
@@ -99,6 +100,19 @@ class TestEveryBackupKeepsTheOwnersNumber:
         _manual(tmp_path)
 
         assert _count(tmp_path) == backup_mod.DEFAULT_MAX_BACKUPS
+
+    @pytest.mark.parametrize("stored", [500, 0, True, "30"])
+    def test_a_stored_limit_that_is_ignored_is_logged(self, tmp_path: Path, stored):
+        _install(tmp_path, keep=stored)
+        warnings: list[str] = []
+        sink = logger.add(warnings.append, level="WARNING")
+        try:
+            _manual(tmp_path)
+        finally:
+            logger.remove(sink)
+
+        assert _count(tmp_path) == backup_mod.DEFAULT_MAX_BACKUPS
+        assert [line for line in warnings if "backup.max_keep" in line and repr(stored) in line]
 
     def test_a_limit_that_cannot_be_read_deletes_nothing(self, tmp_path: Path):
         _install(tmp_path, keep=5)
