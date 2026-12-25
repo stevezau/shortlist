@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextvars
 import json
 from concurrent.futures import ThreadPoolExecutor
+from itertools import zip_longest
 from typing import ClassVar, Protocol
 from urllib.parse import urlencode
 
@@ -22,6 +23,7 @@ DISCOVER_MIN_VOTES = 200
 #: TMDB serves at most this many pages of a list: page 501 answers HTTP 400
 #: (tests/fixtures/tmdb_discover_paged.json).
 MAX_DISCOVER_PAGES = 500
+_PAGE_SIZE = 20  # titles on one page of a TMDB list
 #: Pages of one list read at once. Each read is its own `httpx.request`, so they share no client state.
 _LIST_PAGE_WORKERS = 4
 #: What `discover_all` keeps of each title: the fields `candidates.gather_candidates` builds a candidate
@@ -341,21 +343,34 @@ class TmdbClient:
         return [c["name"] for c in cast[:limit] if isinstance(c, dict) and c.get("name")]
 
     def discover(self, media_type: MediaType, genre_ids: list[int]) -> list[dict]:
-        """Popular, well-reviewed titles in the given genres — the 'discover by taste' source.
+        """Popular, well-reviewed titles in any of the given genres — the 'discover by taste' source.
 
-        Params go through ``_get(params=…)``, which keys the cache on path + query — so two discover
-        queries that differ only by genre cache separately, and the api_key never lands in a key.
+        One query per genre, taking one title from each in turn: a comma-joined ``with_genres`` means "all of
+        them" to TMDB, and a single "any of them" query sorted by popularity gives everyone with a common genre
+        the same page. At most one page's worth comes back, as from a single query.
+
+        Params go through ``_get(params=…)``, which keys the cache on path + query — so each genre is cached
+        once for everyone who leans toward it, and the api_key never lands in a key.
         """
-        if not genre_ids:
-            return []
         kind = _kind(media_type)
-        params = {
-            "with_genres": ",".join(str(g) for g in genre_ids),
-            "sort_by": "popularity.desc",
-            "vote_count.gte": DISCOVER_MIN_VOTES,
-            "page": 1,
-        }
-        return self._get(f"/discover/{kind}", params=params).get("results", [])
+        pages = [
+            self._get(
+                f"/discover/{kind}",
+                params={
+                    "with_genres": str(genre_id),
+                    "sort_by": "popularity.desc",
+                    "vote_count.gte": DISCOVER_MIN_VOTES,
+                    "page": 1,
+                },
+            ).get("results", [])
+            for genre_id in genre_ids
+        ]
+        titles: dict[int, dict] = {}
+        for turn in zip_longest(*pages):
+            for item in turn:
+                if item is not None:
+                    titles.setdefault(item["id"], item)
+        return list(titles.values())[:_PAGE_SIZE]
 
     def discover_all(self, media_type: MediaType, params: dict, *, workers: int = _LIST_PAGE_WORKERS) -> list[dict]:
         """Every title a discover query matches, read to its last page and cached as ONE entry.

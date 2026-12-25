@@ -50,17 +50,31 @@ class TestTmdbClient:
         assert affinities[10] == 1.0 and affinities[30] == pytest.approx(0.3)
 
     @respx.mock
-    def test_discover_queries_genres_and_returns_results(self):
+    def test_discover_asks_once_per_genre_and_takes_turns(self):
+        """A comma between genre ids means "all of them" to TMDB, so each genre is its own query (F4a407e0)."""
+        pages = {"18": [{"id": 1}, {"id": 2}, {"id": 3}], "28": [{"id": 4}, {"id": 1}]}
         route = respx.get("https://api.themoviedb.org/3/discover/movie").mock(
-            return_value=httpx.Response(200, json={"results": [{"id": 7}, {"id": 8}]})
+            side_effect=lambda request: httpx.Response(200, json={"results": pages[request.url.params["with_genres"]]})
         )
         results = TmdbClient("k").discover(MediaType.MOVIE, [18, 28])
-        assert [r["id"] for r in results] == [7, 8]
-        # The genre/sort/vote filters must reach TMDB (they're the whole point of discover).
+        assert [r["id"] for r in results] == [1, 4, 2, 3]
+        assert [call.request.url.params["with_genres"] for call in route.calls] == ["18", "28"]
+        # The sort and vote filters must reach TMDB (they're the whole point of discover).
         params = route.calls.last.request.url.params
-        assert params.get("with_genres") == "18,28"
         assert params.get("sort_by") == "popularity.desc"
         assert params.get("vote_count.gte") == "200"
+
+    @respx.mock
+    def test_discover_returns_no_more_than_one_page_across_genres(self):
+        respx.get("https://api.themoviedb.org/3/discover/movie").mock(
+            side_effect=lambda request: httpx.Response(
+                200,
+                json={"results": [{"id": int(request.url.params["with_genres"]) * 100 + n} for n in range(20)]},
+            )
+        )
+        results = TmdbClient("k").discover(MediaType.MOVIE, [1, 2, 3])
+        assert len(results) == 20
+        assert [r["id"] for r in results[:4]] == [100, 200, 300, 101]
 
     @respx.mock
     def test_discover_all_sorts_shows_by_first_air_date(self):
