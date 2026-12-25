@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, update
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.assistant import changes as changes_module
@@ -24,7 +24,7 @@ from shortlist.server.assistant.changes import (
 from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
 from shortlist.server.assistant.runtime import build_change_service
 from shortlist.server.assistant_auth import GrantConstraints
-from shortlist.server.db.models import Event, Job, Setting
+from shortlist.server.db.models import Collection, Event, Job, Run, Setting
 from tests.db_helpers import create_schema, disposing_engine
 
 NOW = datetime(2026, 10, 5, tzinfo=UTC)
@@ -405,3 +405,95 @@ def test_an_expired_change_that_was_never_applied_is_refused(env):
 
     with pytest.raises(ChangeError, match="expired"):
         env.service.get_change(env.principal, change["change_id"])
+
+
+def test_an_adapter_cannot_claim_an_existing_row_as_one_it_created(env):
+    with env.sessions() as session:
+        session.add(Collection(id=5, slug="theirs", name="Theirs"))
+        session.commit()
+    plan, apply = env.adapter.prepare, env.adapter.apply
+    env.adapter.prepare = lambda session, intent: replace(
+        plan(session, intent), requirements=AccessRequirements(capabilities=("rows.create",))
+    )
+    env.adapter.apply = lambda session, intent: replace(apply(session, intent), created_row_ids=(5,))
+    change = env.service.prepare(env.principal, "test.setting", {"value": 9})
+
+    with pytest.raises(ChangeError, match="claim an existing"):
+        env.service.apply(env.principal, change["change_id"], "claim-row")
+
+    with env.sessions() as session:
+        assert session.get(Setting, "test.value") is None
+
+
+def test_an_adapter_cannot_claim_an_existing_run_as_one_it_created(env):
+    with env.sessions() as session:
+        session.add(Run(id=5, trigger="assistant"))
+        session.commit()
+    apply = env.adapter.apply
+    env.adapter.apply = lambda session, intent: replace(apply(session, intent), created_run_ids=(5,))
+    change = env.service.prepare(env.principal, "test.setting", {"value": 9})
+
+    with pytest.raises(ChangeError, match="claim an existing run"):
+        env.service.apply(env.principal, change["change_id"], "claim-run")
+
+    with env.sessions() as session:
+        assert session.get(Setting, "test.value") is None
+
+
+def test_a_planner_cannot_run_a_write_statement(env):
+    original = env.adapter.prepare
+
+    def writing_planner(session, intent):
+        session.execute(update(Setting).values(value={"v": 0}))
+        return original(session, intent)
+
+    env.adapter.prepare = writing_planner
+
+    with pytest.raises(ChangeError, match="typed reads"):
+        env.service.prepare(env.principal, "test.setting", {"value": 9})
+
+
+def _nested(depth: int) -> object:
+    return [_nested(depth - 1)] if depth else 0
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"effects": tuple(EffectIntent("privacy.sync", {}, f"e{n}") for n in range(65))}, "too many"),
+        ({"dependencies": {f"d{n}": "x" for n in range(1025)}}, "too many"),
+        ({"requirements": AccessRequirements(batch_size=-1)}, "bounded counts"),
+        ({"requirements": AccessRequirements(work_units=1_000_001)}, "bounded counts"),
+        ({"effects": (EffectIntent("privacy.sync", {}, "a"), EffectIntent("privacy.sync", {}, "a"))}, "unique"),
+        ({"effects": (EffectIntent("privacy.sync", {}, "a", max_attempts=21),)}, "retry limits"),
+        ({"requirements": AccessRequirements(capabilities=("made.up",))}, "unrecognized capability"),
+        ({"summary": {"text": "x" * 262_144}}, "too large"),
+        ({"summary": {"nested": _nested(20)}}, "nested too deeply"),
+        ({"summary": {1: "x"}}, "string keys"),
+        ({"summary": {"when": NOW}}, "not JSON data"),
+        ({"summary": {"ratio": float("nan")}}, "not valid JSON"),
+    ],
+)
+def test_a_plan_outside_its_bounds_is_refused(env, overrides, message):
+    original = env.adapter.prepare
+    env.adapter.prepare = lambda session, intent: replace(original(session, intent), **overrides)
+
+    with pytest.raises(ChangeError, match=message):
+        env.service.prepare(env.principal, "test.setting", {"value": 9})
+
+
+@pytest.mark.parametrize(
+    ("job_status", "expected"), [("failed", "partially_applied"), (None, "outcome_unknown"), ("done", "completed")]
+)
+def test_an_operation_reports_how_its_follow_up_job_ended(env, job_status, expected):
+    change = env.service.prepare(env.principal, "test.setting", {"value": 9})
+    receipt = env.service.apply(env.principal, change["change_id"], "request-a")
+    with env.sessions() as session:
+        job = session.scalars(select(Job)).one()
+        if job_status is None:
+            session.delete(job)
+        else:
+            job.status = job_status
+        session.commit()
+
+    assert env.service.get_operation(env.principal, receipt["operation_id"])["status"] == expected
