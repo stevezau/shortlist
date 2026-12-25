@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import ClassVar
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode
 
 from authlib.oauth2.rfc6749 import (
     AuthorizationServer,
@@ -35,6 +35,9 @@ from .repository import OAuthTokenIssuanceDenied
 from .types import Capability, GrantContext
 
 
+_MAX_FORM_BYTES = 16_384
+
+
 class InvalidTargetError(OAuth2Error):
     """The RFC 8707 resource indicator is absent or does not match."""
 
@@ -53,13 +56,14 @@ class PreparedOAuthRequest:
 
     @classmethod
     async def from_starlette(cls, request: Request, *, canonical_url: str) -> PreparedOAuthRequest:
-        body = await request.body()
-        if len(body) > 16_384:
-            raise InvalidRequestError("OAuth form is too large")
+        # Read in pieces so the limit bounds memory: these endpoints are open to anyone.
+        body = bytearray()
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > _MAX_FORM_BYTES:
+                raise InvalidRequestError("OAuth form is too large")
         form: dict[str, list[str]] = {}
         if body:
-            from urllib.parse import parse_qs
-
             try:
                 form = parse_qs(body.decode("ascii"), keep_blank_values=True, max_num_fields=20)
             except (UnicodeDecodeError, ValueError) as error:

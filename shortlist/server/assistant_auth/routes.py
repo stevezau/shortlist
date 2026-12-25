@@ -620,6 +620,8 @@ def create_oauth_router(
             raise HTTPException(status_code=400, detail="unsupported OAuth client metadata")
         if any(not _safe_redirect_uri(uri) for uri in body.redirect_uris):
             raise HTTPException(status_code=400, detail="redirect URIs must be exact HTTPS or loopback HTTP URLs")
+        if len(set(body.redirect_uris)) != len(body.redirect_uris):
+            raise HTTPException(status_code=400, detail="redirect URIs must be unique")
         current_repository = repository or _runtime(request).repository
         if current_repository.oauth_client_count() >= _MAX_OAUTH_CLIENTS:
             # Free the slots held by clients that never authorized before refusing a new one.
