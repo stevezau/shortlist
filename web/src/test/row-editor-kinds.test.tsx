@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -715,6 +715,12 @@ describe("Because you watched: Based on", () => {
   it("says it picks new titles every night only when it follows a watch", () => {
     renderEditor(row({ ...named(BYW_NAME), max_seeds: 2 }));
     expect(screen.getByText(/Picks new titles every night/)).toBeInTheDocument();
+    cleanup();
+
+    // The same watch count under a plain name follows no watch, so nothing changes nightly.
+    renderEditor(row({ max_seeds: 2 }));
+    expect(screen.getByRole("radio", { name: /A blend of their last/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Picks new titles every night/)).toBeNull();
   });
 
   it("keeps the name for someone new with the row's own settings and the cold-start choice in the server defaults", () => {
@@ -744,9 +750,9 @@ describe("wording", () => {
   it("hides a kind's heading when every setting under it moved to the server-defaults list", () => {
     renderEditor(row());
     const section = screen.getByRole("region", { name: "How picks are chosen" });
-    // Its inheritable settings render in the defaults list, so only the heading is left in place.
-    expect(section.querySelector("[data-setting]")).toBeNull();
-    expect(section.className).toContain("[&:not(:has(h3+*))]:hidden");
+    // Its inheritable settings render in the defaults list, so the heading is all that is left, which
+    // is the condition the section's CSS hides it on (jsdom applies none of it).
+    expect([...section.children].map((child) => child.tagName)).toEqual(["H3"]);
   });
 
   it("groups a Watch it again row's fill-up settings under their own heading", () => {
@@ -765,7 +771,9 @@ describe("requests", () => {
   it("drops the request tag when Overseerr files the requests", async () => {
     settingsData.current = { "requests.target": "overseerr", "requests.enabled": true };
     renderEditor(row());
-    await waitFor(() => expect(screen.queryByLabelText(/Request tag/)).toBeNull());
+    // Requests are off until the settings load, and there is no tag field then either.
+    expect(await screen.findByText("How many this row may ask for")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Request tag/)).toBeNull();
   });
 
   it("keeps the request tag for Radarr and Sonarr", async () => {
@@ -1237,9 +1245,12 @@ describe("a Because you watched blend named after a watch", () => {
     expect(body.seed_window).toBe(1);
   });
 
-  it("isn't offered on a row whose name doesn't follow a watch, where following a large global reads as Picked for You", () => {
+  it("isn't offered on a row whose name doesn't follow a watch, where following a large global reads as Picked for You", async () => {
+    settingsData.current = { "recommendations.max_seeds": 30, "recommendations.refresh_days": 8 };
     renderEditor(row({ max_seeds: 2 }));
-    expect(screen.queryByRole("switch", { name: /Use the global default \(/ })).toBeNull();
+    // The inherited cadence shows the settings have loaded.
+    expect(await screen.findByText(/every 8 days/i)).toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: /Use the global default/ })).toBeNull();
   });
 
   it("explains a blend in neutral words, without telling the owner to change it", () => {

@@ -510,12 +510,12 @@ describe("RowEditor — inherited globals", () => {
   });
 
   it("says nothing about the global on a field that overrides it", async () => {
-    settingsData.current = { "recommendations.watched_pct": 0.4 };
+    settingsData.current = { "recommendations.watched_pct": 0.4, "recommendations.refresh_days": 8 };
     renderEditor(row({ watched_pct: 0.25 }));
 
-    await waitFor(() =>
-      expect(screen.queryByText(/40%: up to 40% already watched/)).toBeNull(),
-    );
+    // The inherited cadence shows the settings have loaded; before that no global is said anywhere.
+    expect(await screen.findByText(/every 8 days/i)).toBeInTheDocument();
+    expect(screen.queryByText(/40%: up to 40% already watched/)).toBeNull();
   });
 });
 
