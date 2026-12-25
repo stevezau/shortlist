@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from shortlist.engine.rows import SHARED_AI_ROW_REASON
 from shortlist.server.assistant_auth import AuthorizationDenied, Capability, require_authorized
-from shortlist.server.db.models import Collection, Event, RequestCandidate, Run, RunSharedRow, RunUser, User, iso_utc
+from shortlist.server.db.models import Collection, Event, RequestCandidate, Run, RunSharedRow, RunUser, iso_utc
 
 from .contracts import ToolResult
 from .discovery import paginate, restrict_to_ids
@@ -82,9 +82,8 @@ class MonitoringService:
         self.state = state
 
     @staticmethod
-    def _allowed(session, principal) -> tuple[set[int], set[str]]:
-        people = set(session.scalars(select(User.id)))
-        rows = set(
+    def _allowed(session, principal) -> set[str]:
+        return set(
             session.scalars(
                 restrict_to_ids(
                     select(Collection.slug),
@@ -94,12 +93,11 @@ class MonitoringService:
                 )
             )
         )
-        return people, rows
 
     @staticmethod
-    def _report(session, run: Run, people: set[int], rows: set[str]) -> dict | None:
+    def _report(session, run: Run, rows: set[str]) -> dict | None:
         person_results = []
-        for result in session.scalars(select(RunUser).where(RunUser.run_id == run.id, RunUser.user_id.in_(people))):
+        for result in session.scalars(select(RunUser).where(RunUser.run_id == run.id)):
             considered = {slug: value for slug, value in (result.rows_considered or {}).items() if slug in rows}
             if not considered:
                 continue
@@ -138,20 +136,20 @@ class MonitoringService:
             "people": person_results,
             "shared_rows": shared,
             "expected_row_slugs": selected_expected,
-            "scope": "Only permitted row and person outcomes are shown.",
+            "scope": "Only outcomes for permitted rows are shown; people are not restricted per connection.",
         }
 
     def runs(self, principal, *, limit: int = 25, offset: int = 0) -> ToolResult:
         require_authorized(principal, [Capability.ACTIVITY_READ])
         with self.state.sessions() as session:
-            people, rows = self._allowed(session, principal)
+            rows = self._allowed(session, principal)
             reports = [
                 view
                 for run in session.scalars(select(Run).order_by(Run.id.desc()).limit(1000))
-                if (view := self._report(session, run, people, rows)) is not None
+                if (view := self._report(session, run, rows)) is not None
             ]
         return ToolResult(
-            summary="Recent run outcomes restricted to permitted people and rows.",
+            summary="Recent run outcomes limited to permitted rows.",
             data=paginate(reports, limit, offset),
             warnings=[
                 "At most the newest 1,000 runs are scanned. Raw logs, watched titles and history traces are omitted."
@@ -161,9 +159,9 @@ class MonitoringService:
     def run(self, principal, run_id: int) -> ToolResult:
         require_authorized(principal, [Capability.ACTIVITY_READ])
         with self.state.sessions() as session:
-            people, rows = self._allowed(session, principal)
+            rows = self._allowed(session, principal)
             run = session.get(Run, run_id)
-            report = self._report(session, run, people, rows) if run is not None else None
+            report = self._report(session, run, rows) if run is not None else None
             if report is None:
                 raise AuthorizationDenied("run report is not available to this connection")
         return ToolResult(
@@ -207,7 +205,7 @@ class MonitoringService:
     def requests(self, principal, *, limit: int = 25, offset: int = 0) -> ToolResult:
         require_authorized(principal, [Capability.REQUESTS_READ])
         with self.state.sessions() as session:
-            _people, rows = self._allowed(session, principal)
+            rows = self._allowed(session, principal)
             entries = []
             for candidate in session.scalars(
                 select(RequestCandidate)

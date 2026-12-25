@@ -198,12 +198,10 @@ class ResourceSelection:
     """Resources and bounded work an operation resolved server-side."""
 
     row_ids: frozenset[int] = frozenset()
-    person_ids: frozenset[int] = frozenset()
     library_keys: frozenset[str] = frozenset()
     setting_groups: frozenset[str] = frozenset()
     destination_ids: frozenset[str] = frozenset()
     dynamic_rows: bool = False
-    dynamic_audience: bool = False
     dynamic_libraries: bool = False
     batch_size: int | None = None
     work_units: int | None = None

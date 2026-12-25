@@ -349,7 +349,8 @@ class DiscoveryService:
                 for person in session.scalars(query)
             ]
         return ToolResult(
-            summary="Permitted people and operational readiness; no watch history.", data=paginate(items, limit, offset)
+            summary="Everyone on the server and their operational readiness; no watch history.",
+            data=paginate(items, limit, offset),
         )
 
     def person_row_settings(self, principal: GrantContext, person_id: int, row_id: int) -> ToolResult:
@@ -452,7 +453,7 @@ class DiscoveryService:
             require_authorized(
                 principal,
                 [],
-                ResourceSelection(person_ids=frozenset(audience), library_keys=frozenset(row.library_keys or [])),
+                ResourceSelection(library_keys=frozenset(row.library_keys or [])),
             )
             fields["ai_paused"] = bool(row.ai_paused)
             fields["ai_instructions"] = ai_instructions_view(row.prompt)
@@ -547,7 +548,7 @@ class DiscoveryService:
                 }
                 for row in session.scalars(query)
             ]
-        return ToolResult(summary="Themes used by permitted rows and people.", data=paginate(items, limit, offset))
+        return ToolResult(summary="Themes used by permitted rows.", data=paginate(items, limit, offset))
 
     def theme(self, principal: GrantContext, theme_id: int) -> ToolResult:
         require_authorized(principal, [Capability.CONFIG_READ])

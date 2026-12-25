@@ -285,7 +285,7 @@ def register_tools(server: MCPServer, state) -> None:
     @tool(
         "shortlist_list_people",
         (
-            "List only people in this connection's directory scope, with enabled, sharing and "
+            "List everyone on the server, with enabled, sharing and "
             "account readiness flags. IDs identify recipients for later plans. No "
             "viewing history, preference profile, Plex token or email is returned."
         ),
@@ -651,7 +651,7 @@ def register_tools(server: MCPServer, state) -> None:
     @tool(
         "shortlist_list_runs",
         (
-            "List recent runs with only permitted row and person outcomes. Includes "
+            "List recent runs with outcomes for permitted rows only. Includes "
             "queue/start/finish timestamps and whether a run was a preview. Raw logs, prompts, "
             "viewing history and unrelated personal results are omitted. Use get_run_report for "
             "one result."
@@ -663,7 +663,7 @@ def register_tools(server: MCPServer, state) -> None:
     @tool(
         "shortlist_get_run_report",
         (
-            "Read a bounded run report filtered to this connection's rows and people. Returns "
+            "Read a bounded run report filtered to this connection's rows. Returns "
             "outcome categories, whether an error occurred and execution timestamps, without "
             "titles people watched, generated prompts or raw logs. A queued or running report is "
             "incomplete. Status is the run's own word (ok, error, aborted), or outcome_unknown or "
@@ -699,7 +699,7 @@ def register_tools(server: MCPServer, state) -> None:
     @tool(
         "shortlist_list_requests",
         (
-            "List acquisition candidates attributable to permitted rows and people. Returns title "
+            "List acquisition candidates attributable to permitted rows. Returns title "
             "metadata and recorded pending/sent/rejected state, without personal demand provenance"
             " or watched titles. Reading this list does not send a download request or contact "
             "Sonarr/Radarr/Overseerr."

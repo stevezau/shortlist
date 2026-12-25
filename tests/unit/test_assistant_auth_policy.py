@@ -116,7 +116,7 @@ class TestGrantConstraints:
             require_authorized(
                 grant,
                 {Capability.AUDIENCES_WRITE},
-                ResourceSelection(person_ids=frozenset({1, 2}), dynamic_audience=False),
+                ResourceSelection(),
             )
 
     def test_legacy_connection_allows_only_explicit_metadata(self) -> None:
@@ -138,7 +138,7 @@ class TestGrantConstraints:
         require_authorized(
             grant,
             {Capability.AUDIENCES_WRITE},
-            ResourceSelection(person_ids=frozenset({2}), dynamic_audience=True),
+            ResourceSelection(),
         )
 
     def test_without_the_all_people_marker_the_same_target_is_denied(self) -> None:
@@ -151,7 +151,7 @@ class TestGrantConstraints:
             require_authorized(
                 grant,
                 {Capability.AUDIENCES_WRITE},
-                ResourceSelection(person_ids=frozenset({2}), dynamic_audience=True),
+                ResourceSelection(),
             )
 
     def test_batch_and_work_limits_can_only_narrow_instance_limits(self) -> None:
