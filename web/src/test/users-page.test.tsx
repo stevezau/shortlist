@@ -97,7 +97,7 @@ const SARAH: User = makeUser({ id: 4, history_depth: 120 });
 const MIKE: User = { ...SARAH, id: 5, username: "mike", slug: "mike" };
 
 /** GET /api/privacy/status with one account per entry, matched to a person by `user_id`. */
-function privacy(accounts: { user_id: number; state: string; missing?: string[] }[]): PrivacyStatus {
+function privacy(accounts: { user_id: number; state: AccountPrivacy["state"]; missing?: string[] }[]): PrivacyStatus {
   return {
     accounts: accounts.map(
       ({ user_id, state, missing = [] }) =>

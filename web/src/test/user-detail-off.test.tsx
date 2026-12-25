@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UserDetailBody } from "@/pages/user-detail";
 import type * as ApiModule from "@/lib/api";
-import type { PrivacyStatus, User, UserRow } from "@/lib/types";
+import type { AccountPrivacy, PrivacyStatus, User, UserRow } from "@/lib/types";
 import { accountPrivacy, privacyReading, userPick, userRow } from "@/test/user-detail-fixtures";
 import { makeUser } from "@/test/user-fixtures";
 
@@ -48,7 +48,7 @@ function renderBody(user: User) {
   );
 }
 
-const kidReading = (state: string, missing: string[]) =>
+const kidReading = (state: AccountPrivacy["state"], missing: string[]) =>
   privacyReading({ accounts: [accountPrivacy({ user_id: 2, user: "kid", state, missing })] });
 
 beforeEach(() => {
