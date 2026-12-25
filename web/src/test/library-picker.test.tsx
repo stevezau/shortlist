@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -179,6 +179,33 @@ describe("LibraryPicker — a saved library that is no longer on the server", ()
     await userEvent.click(await screen.findByRole("checkbox", { name: /4K Movies/ }));
 
     expect(onChange).toHaveBeenCalledWith({ library_keys: ["1", "3"], media: "movie" });
+  });
+
+  it("says why the last ticked box cannot be unticked", async () => {
+    getLibraries.mockResolvedValue([
+      { key: "1", title: "Movies", type: "movie" },
+      { key: "3", title: "4K Movies", type: "movie" },
+    ]);
+    renderPicker(["1"], "movie");
+
+    const last = await screen.findByRole("checkbox", { name: /^Movies/ });
+    expect(last).toBeDisabled();
+    expect(last).toHaveAccessibleDescription("A row needs at least one library.");
+    expect(screen.getByRole("checkbox", { name: /4K Movies/ })).toBeEnabled();
+  });
+
+  it("says when a saved library is no longer on Plex, and only then", async () => {
+    getLibraries.mockResolvedValue([
+      { key: "1", title: "Movies", type: "movie" },
+      { key: "3", title: "4K Movies", type: "movie" },
+    ]);
+    renderPicker(["9", "1"], "movie");
+    expect(await screen.findByText("A library this row was set to is no longer on Plex.")).toBeInTheDocument();
+
+    cleanup();
+    renderPicker(["1"], "movie");
+    await screen.findByRole("checkbox", { name: /4K Movies/ });
+    expect(screen.queryByText(/no longer on Plex/)).toBeNull();
   });
 
   it("does not let the last real library be unticked", async () => {

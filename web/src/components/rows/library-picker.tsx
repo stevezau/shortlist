@@ -1,8 +1,10 @@
 import { RefreshCw } from "lucide-react";
+import { useId } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiErrorMessage } from "@/lib/api";
+import { targetsLibrary } from "@/lib/placement";
 import { useLibraries } from "@/lib/queries";
 import type { PlexLibrary } from "@/lib/types";
 
@@ -55,6 +57,7 @@ export function LibraryPicker({
   onChange: (next: { library_keys: string[]; media: Media }) => void;
 }) {
   const query = useLibraries();
+  const lastId = useId();
 
   return (
     <div className="border-t pt-4">
@@ -100,17 +103,16 @@ export function LibraryPicker({
             const allKeys = libraries.map((l) => l.key);
             // Libraries this row can actually deliver into. [] means "all of them", which for a
             // typed row means all of THAT type — never the ones it would skip.
-            const inScope = (key: string) =>
-              media === "both" ||
-              libraries.find((l) => l.key === key)?.type === media;
-            const scopedKeys = allKeys.filter(inScope);
+            const keysOfType = (type: Media) =>
+              libraries.filter((l) => targetsLibrary(l, [], type)).map((l) => l.key);
+            const scopedKeys = keysOfType(media);
             // A saved key can name a library since removed from Plex. It has no checkbox, so it must not
             // count: the next tick drops it. Only a row with no keys at all follows the server.
             const selected =
               libraryKeys.length === 0 ? scopedKeys : libraryKeys.filter((key) => allKeys.includes(key));
+            const missing = libraryKeys.some((key) => !allKeys.includes(key));
             const toggle = (key: string) => {
               const has = selected.includes(key);
-              if (has && selected.length === 1) return; // a row must target at least one library
               const next = has
                 ? selected.filter((k) => k !== key)
                 : [...selected, key];
@@ -118,11 +120,7 @@ export function LibraryPicker({
               // Every library of the row's (new) type ticked -> store [] so the row follows the
               // server and picks up libraries added later. Compared against that type's libraries,
               // not against all of them, or a movies-only row could never store the "follow" form.
-              const nextScoped = allKeys.filter(
-                (key) =>
-                  nextMedia === "both" ||
-                  libraries.find((l) => l.key === key)?.type === nextMedia,
-              );
+              const nextScoped = keysOfType(nextMedia);
               const all = next.length === nextScoped.length && nextScoped.every((k) => next.includes(k));
               const keys = all ? [] : next;
               onChange({ library_keys: keys, media: nextMedia });
@@ -132,6 +130,8 @@ export function LibraryPicker({
                 <div className="flex flex-wrap gap-2">
                   {libraries.map((lib) => {
                     const checked = selected.includes(lib.key);
+                    // A row must target at least one library.
+                    const last = checked && selected.length === 1;
                     return (
                       <label
                         key={lib.key}
@@ -140,6 +140,8 @@ export function LibraryPicker({
                         <input
                           type="checkbox"
                           checked={checked}
+                          disabled={last}
+                          aria-describedby={last ? lastId : undefined}
                           onChange={() => toggle(lib.key)}
                           className="h-4 w-4 accent-foreground"
                         />
@@ -151,6 +153,14 @@ export function LibraryPicker({
                     );
                   })}
                 </div>
+                {selected.length === 1 && (
+                  <p id={lastId} className="text-sm text-muted-foreground">
+                    A row needs at least one library.
+                  </p>
+                )}
+                {missing && (
+                  <p className="text-sm text-warning">A library this row was set to is no longer on Plex.</p>
+                )}
                 {/* Every library ticked is stored as []; the editor says what that means, so say it once. */}
                 {libraryKeys.length > 0 && (
                   <p className="text-sm text-muted-foreground">
