@@ -257,7 +257,8 @@ CATALOG: tuple[JobKind, ...] = (
         description=(
             "Deletes Shortlist's old records so the database doesn't grow without limit: run history "
             "older than the “Runs kept” limit in Settings → System (three months by default), and "
-            "expired saved lookups from TMDB and your libraries. Nothing on Plex changes."
+            "expired saved lookups from TMDB and your libraries. Finished background jobs are cleared on the "
+            "same limit, keeping the newest of each kind. Nothing on Plex changes."
             "\n\nIt never deletes the figures on your dashboard or the record of which collection "
             "belongs to whom. It also trims the change log to the “Change log kept” limit in the same "
             "place. That limit is Forever by default, so nothing there is deleted until you choose one."
@@ -1647,6 +1648,7 @@ def _maintenance_prune(state, payload: dict) -> dict:
         runs = prune_runs(session, months if 0 < months <= 24 else 0)
         events = prune_events(session, event_months if 0 < event_months <= 24 else 0)
         cached = prune_expired_cache(session)
+        finished_jobs = prune_jobs(session, months if 0 < months <= 24 else 0)
         # Fixed windows, not owner settings: these rows are working state (codes, tokens, unapplied plans).
         assistant = prune_assistant_state(session, now=datetime.now(UTC))
         session.commit()
@@ -1657,12 +1659,44 @@ def _maintenance_prune(state, payload: dict) -> dict:
         "runs": runs,
         "events": events,
         "cache_rows": cached,
+        "jobs": finished_jobs,
         "assistant": assistant,
         "detail": (
-            f"Pruned {runs} run(s), {events} audit event(s), {cached} expired cache row(s) "
-            f"and {sum(assistant.values())} assistant row(s)"
+            f"Pruned {runs} run(s), {events} audit event(s), {cached} expired cache row(s), "
+            f"{finished_jobs} finished job(s) and {sum(assistant.values())} assistant row(s)"
         ),
     }
+
+
+def prune_jobs(session: Session, retention_months: int) -> int:
+    """Delete finished jobs older than the run history limit, returning how many went. 0 = keep them all.
+
+    Job payloads, details and results name people, and a busy server queues hundreds a day. Kept whatever
+    their age, because something still reads them:
+
+    * queued and running jobs, which are owed work;
+    * the newest job of each kind, and the newest of each kind in each finished state: the Jobs page's last
+      run, the privacy sync's standing warnings, and the bell's alert for a failure nothing has repaired;
+    * an assistant operation's jobs, whose receipt reads a missing one as an unknown outcome;
+    * a job a watch-state snapshot names, which is how an undo's snapshot is told from a copy's.
+    """
+    if retention_months <= 0:
+        return 0
+    finished = Job.status.in_(("done", "failed"))
+    rank = func.row_number().over(partition_by=(Job.kind, Job.status), order_by=(Job.finished_at.desc(), Job.id.desc()))
+    ranked = select(Job.id, rank.label("rank")).where(finished).subquery()
+    return (
+        session.query(Job)
+        .filter(
+            finished,
+            Job.finished_at < datetime.now(UTC) - timedelta(days=retention_months * 30),
+            Job.operation_id.is_(None),
+            Job.id.not_in(select(ranked.c.id).where(ranked.c.rank == 1)),
+            Job.id.not_in(select(func.max(Job.id)).group_by(Job.kind)),
+            Job.id.not_in(select(WatchStateSnapshot.job_id).where(WatchStateSnapshot.job_id.is_not(None))),
+        )
+        .delete(synchronize_session=False)
+    )
 
 
 @handler("user.cleanup")
@@ -1671,18 +1705,37 @@ def _user_cleanup(state, payload: dict) -> dict:
     the bug: if Plex was down at the moment of disabling, nothing ever revisited them, because no
     run touches a disabled user."""
     from shortlist.engine.delivery import remove_row_collections
+    from shortlist.server.db.models import User
     from shortlist.server.services.collection_reconcile import forget_user_deliveries
 
     slug = payload["slug"]
-    # Through the chokepoint, not `force_dry_run()` here: calling the safe-mode helper
-    # here is the one idiom `build_context` exists to make unnecessary — and the only way the
-    # value the handler logs can drift from the value the writes actually used.
-    requested = payload.get("dry_run", False)
-    ctx = state.run_service.build_context(dry_run=requested, plex_only=True)
-    dry_run = ctx.config.dry_run or requested
-    removed = remove_row_collections(
-        ctx.plex, ctx.config, label=f"{LABEL_PREFIX}_{slug}", displays=None, dry_run=dry_run
-    )
+    ctx, dry_run = _job_context(state, payload, plex_only=True)
+    # Read now, not when it was queued: the job may have waited out a run or an outage while the owner
+    # switched them back on. A person Shortlist no longer knows is still cleaned up. A preview writes
+    # nothing, so it still shows what the job would touch.
+    if not dry_run:
+        with state.sessions() as session:
+            user = session.query(User).filter_by(slug=slug).first()
+            if user is not None and user.enabled and user.departed_at is None and user.removed_at is None:
+                return {"removed": [], "dry_run": False, "detail": f"{slug} is switched on again. Nothing removed."}
+    removed: list[str] = []
+    # A destructive Plex write, so it has its own audit row. `dry_run` is recorded because a preview fills
+    # `removed` too.
+    with _audited_writes(
+        state, "user.disable.cleanup", "warning", lambda: {"user": slug, "removed": removed, "dry_run": dry_run}
+    ):
+        # One library at a time, so a failure in a later one still leaves a record of the earlier ones.
+        for section in ctx.plex.sections():
+            removed.extend(
+                remove_row_collections(
+                    ctx.plex,
+                    ctx.config,
+                    label=f"{LABEL_PREFIX}_{slug}",
+                    displays=None,
+                    dry_run=dry_run,
+                    in_sections={str(section.key)},
+                )
+            )
     if not dry_run:
         # Their whole label just came off the server, so every ledger row naming it is now a pointer to
         # nothing. Only after a real removal — a dry run changed nothing and must leave the ledger able
