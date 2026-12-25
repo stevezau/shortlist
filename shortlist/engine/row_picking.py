@@ -12,7 +12,6 @@ from shortlist.engine import limits as limits_mod
 from shortlist.engine import picker
 from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.plex_pms import UNDATED, is_undated, section_kind
-from shortlist.engine.clients.tmdb import release_year
 from shortlist.engine.context import EngineContext
 from shortlist.engine.history import (
     FAVOURITE_RATING,
@@ -43,6 +42,7 @@ from shortlist.engine.row_settings import effective_idle_hold_days
 from shortlist.engine.row_trace import cold_origin, log_row_provenance
 from shortlist.engine.row_watched import rewatchable_titles
 from shortlist.engine.timestamps import as_utc
+from shortlist.engine.title_match import release_year
 
 
 def _apply_watched_cap(

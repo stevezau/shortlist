@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 
 from loguru import logger
 
-from shortlist.engine.clients.tmdb import TmdbClient, release_year
+from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.limits import apply_limits, apply_runtime_limit
 from shortlist.engine.models import Candidate, MediaType, RowLimits, TitleKey
 from shortlist.engine.seasons import (
@@ -23,6 +23,7 @@ from shortlist.engine.seasons import (
     SeasonTitles,
     read_sources,
 )
+from shortlist.engine.title_match import release_year
 
 __all__ = [
     "GENRE_IDS_BY_NAME",

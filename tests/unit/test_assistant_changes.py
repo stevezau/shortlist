@@ -207,6 +207,20 @@ def test_expired_plan_cannot_write(env):
     assert error.value.code == "stale_plan"
 
 
+def test_an_approved_plan_cannot_be_applied_once_what_it_was_based_on_has_changed(env):
+    env.adapter.require_approval = True
+    change = env.service.prepare(env.principal, "test.setting", {"value": 9})
+    env.service.approve(change["change_id"], owner_account_id=42)
+    with env.sessions() as session:
+        session.add(Setting(key="test.value", value={"v": 7}))
+        session.commit()
+    with pytest.raises(ChangeError) as error:
+        env.service.apply(env.principal, change["change_id"], "request-a")
+    assert error.value.code == "stale_plan"
+    with env.sessions() as session:
+        assert session.get(Setting, "test.value").value == {"v": 7}
+
+
 def test_exact_owner_approval_allows_only_the_prepared_plan(env):
     env.adapter.require_approval = True
     change = env.service.prepare(env.principal, "test.setting", {"value": 9})

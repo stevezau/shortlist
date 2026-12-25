@@ -11,9 +11,10 @@ import respx
 from shortlist.engine.breaker import TRIP_AFTER
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.tautulli import TautulliClient
-from shortlist.engine.clients.tmdb import TmdbClient, TmdbError, release_year
+from shortlist.engine.clients.tmdb import TmdbClient, TmdbError
 from shortlist.engine.clients.trakt import TraktClient, TraktError
 from shortlist.engine.models import MediaType
+from shortlist.engine.title_match import release_year
 from tests.log_support import captured_logs
 from tests.unit.candidates_support import DictCache
 from tests.unit.clients_support import FIXTURES

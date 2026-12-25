@@ -14,6 +14,7 @@ from shortlist.server.api.setup import LinkRequest
 from shortlist.server.db.models import Server
 from shortlist.server.services.server_link import save_link
 from shortlist.server.settings_store import SettingsStore
+from tests.integration.conftest import OWNER_ID
 
 SERVERS = "/api/setup/servers"
 RESOURCES = "https://plex.tv/api/v2/resources"
@@ -118,3 +119,20 @@ class TestLinkIsOneCommit:
 
         assert read("plex.url") != "http://10.0.0.9:32400"
         assert read("plex.token") == "owner-token"
+
+    def test_the_address_being_linked_is_not_allowed_to_redirect(self, client: TestClient, answering_pms):
+        """The address is only the caller's word, so a 302 from it must not lead the server onto a blocked one."""
+        with client.app.state.sessions() as session:
+            machine_id = session.query(Server).one().machine_id
+        asked = answering_pms(machine_id)
+        owned = [{**_server(machine_id), "owned": True}]
+        with respx.mock:
+            respx.get(RESOURCES).mock(return_value=httpx.Response(200, json=owned))
+
+            response = client.post(
+                "/api/setup/link",
+                json={"plex_url": "http://10.0.0.9:32400", "machine_id": machine_id, "owner_account_id": OWNER_ID},
+            )
+
+        assert response.status_code == 200, response.text
+        assert asked == [("http://10.0.0.9:32400", "owner-token", False)]
