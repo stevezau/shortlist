@@ -19,12 +19,12 @@ from contextlib import contextmanager
 from loguru import logger
 
 from shortlist.engine.clients import http_retry
-from shortlist.engine.clients.keyed_api import KeyedApiClient
+from shortlist.engine.clients.keyed_api import KeyedApiClient, NotSentError, RefusedError
 from shortlist.engine.models import SONARR_MONITOR_MODES, ArrTarget
 from shortlist.engine.show_seasons import aired_sonarr_seasons, describe_seasons, pick_season_numbers
 
 
-def _sanitize_tag(label: str | None) -> str:
+def sanitize_tag(label: str | None) -> str:
     """Normalise a tag to Radarr/Sonarr's allowed charset: lowercase ``a-z``, ``0-9`` and ``-``.
 
     A tag with anything else (a capital, space, dot, or ``+`` — e.g. from a username or a row name)
@@ -60,12 +60,16 @@ class ArrError(RuntimeError):
     """
 
 
-class ArrNotSentError(ArrError):
-    """An add failed before the add itself was posted, so the title certainly was not sent.
+class ArrNotSentError(ArrError, NotSentError):
+    """An add failed without reaching the app, so the title certainly was not sent.
 
-    The distinction is what the request claim needs: a failure after the POST may have landed and is
-    never retried, while one before it can safely be tried again next run.
+    The distinction is what the request claim needs: a write that may have landed is never retried, while
+    one that did not can safely be tried again next run.
     """
+
+
+class ArrRefusedError(ArrError, RefusedError):
+    """Sonarr/Radarr refused a write, such as a root folder that no longer exists."""
 
 
 @contextmanager
@@ -103,6 +107,8 @@ class _ArrClient(KeyedApiClient[ArrTarget]):
 
     app_name = "Arr"
     error = ArrError
+    not_sent = ArrNotSentError
+    refused = ArrRefusedError
 
     _existing_tags: dict[str, int] | None = None  # lowercased label -> id, fetched once per run
 
@@ -119,8 +125,7 @@ class _ArrClient(KeyedApiClient[ArrTarget]):
 
     def _post(self, path: str, body: dict) -> dict:
         r = self._send_post(path, body, self._headers())
-        # Radarr/Sonarr answer a duplicate add with 400 and a validation body; treat every non-2xx
-        # as an error the caller records, with the app's own message.
+        # `_send_post` has raised for a 4xx; what is left of a non-2xx is a redirect or a server error.
         if r.status_code >= 300:
             raise ArrError(f"{self.app_name} refused the request (HTTP {r.status_code}): {http_retry.error_text(r)}")
         try:
@@ -212,7 +217,7 @@ class _ArrClient(KeyedApiClient[ArrTarget]):
         """
         # Sanitize to the Arr's tag charset (a-z 0-9 -) BEFORE resolving, or a tag with a capital/
         # space/dot (from a username or row name) 400s the whole add — the Evangelion send that failed.
-        labels = {tag for label in ({self._target.tag} | (extra or set())) if (tag := _sanitize_tag(label))}
+        labels = {tag for label in ({self._target.tag} | (extra or set())) if (tag := sanitize_tag(label))}
         ids = {self._resolve_tag(label) for label in labels}
         return sorted(i for i in ids if i is not None)
 
@@ -306,8 +311,9 @@ class RadarrClient(_ArrClient):
         status is one of: would_request (dry-run), requested, skipped_present, skipped_not_found.
 
         Raises:
-            ArrNotSentError: The add failed before it was posted, so the title certainly was not sent.
-            ArrError: The add was posted and refused, or its outcome is unknown.
+            ArrNotSentError: The title certainly was not sent.
+            ArrRefusedError: The app refused the add.
+            ArrError: The outcome of the add is unknown.
         """
         with _nothing_sent_yet():
             resource = self._get("/api/v3/movie/lookup/tmdb", tmdbId=tmdb_id)
@@ -411,8 +417,9 @@ class SonarrClient(_ArrClient):
         over an announced one, as the Overseerr route does (see `aired_sonarr_seasons`).
 
         Raises:
-            ArrNotSentError: The add failed before it was posted, so the title certainly was not sent.
-            ArrError: The add was posted and refused, or its outcome is unknown.
+            ArrNotSentError: The title certainly was not sent.
+            ArrRefusedError: The app refused the add.
+            ArrError: The outcome of the add is unknown.
         """
         with _nothing_sent_yet():
             results = self._get("/api/v3/series/lookup", term=f"tvdb:{tvdb_id}")

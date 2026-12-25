@@ -29,7 +29,7 @@ than built from site.url/site.baseurl.
 
 Run the container, log in with Plex and pick your users. Every night each person
 gets their own rows (such as "Picked for You") built from their watch history, hidden from other
-accounts with Plex share filters. Use the in-app uninstall to restore your share filters before
+accounts with Plex share filters. Use the in-app uninstall to clean up your share filters before
 removing the container.
 
 ## Checking the website

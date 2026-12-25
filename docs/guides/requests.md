@@ -184,10 +184,14 @@ when rated** (8.0 by default). A 7.9 wanted by twenty people still waits. Other 
   rest wait.
 - The run never rated it: when **Judge titles by** is anything other than TMDB, a run rates only as
   many titles as its rating-lookup budget allows (see below).
-- A refusal that would repeat: when Sonarr or Radarr can't find a title, or TMDB lists no seasons for a
-  show yet, the title stays in the inbox with the reason, and auto-send leaves it alone for a week so
-  it doesn't take a nightly slot from the titles below it. Changing where requests go, or how much of
-  a show to grab, lifts the wait. You can send it from the inbox at any time.
+- A refusal that would repeat: when Sonarr or Radarr can't find a title, TMDB lists no seasons for a show
+  yet, or the app refuses the request (a root folder that no longer exists, a missing permission, a spent
+  quota), the title stays in the inbox with the reason, and auto-send leaves it alone for a week so it
+  doesn't take a nightly slot from the titles below it. Changing where requests go, the quality profile,
+  root folder or request-as account, or how much of a show to grab, lifts the wait. You can send it from the
+  inbox at any time.
+- The app didn't get it: it couldn't be reached, rejected the API key, or asked Shortlist to slow down.
+  Nothing was sent, so the next run tries again.
 - Already in Radarr/Sonarr: the card shows a **Downloaded / Downloading / Searching / Not monitored**
   badge if either app already tracks it, which normally means someone added it by hand after it
   landed here. A show added under **Add unmonitored** reads as Not monitored. Films drop off the list on the next

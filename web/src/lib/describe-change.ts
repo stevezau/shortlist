@@ -307,7 +307,8 @@ function requestsSentence(message: Message, dry: boolean): string {
   // `waiting`, not `queued`: queued also counts titles already requested or already in the library,
   // which wait nowhere. An event from before `waiting` existed says nothing rather than guess.
   const waiting = num(message.waiting);
-  const failed = titlesWith("error").length;
+  // An add the app refused or never received failed too; it is only safe to send again.
+  const failed = ["error", "skipped_not_sent", "skipped_refused"].flatMap(titlesWith).length;
   const asked = titlesWith(dry ? "would_request" : "requested");
   const askedCount = asked.length || num(message.sent);
   const parts = [
@@ -588,13 +589,13 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
       return { who: personName(str(m.user)), what: "Resumed", change };
     }
     case "uninstall.user": {
-      // api/system.py `uninstall` — `user` is the Plex username. Two shapes: restored, or written but unverified.
+      // api/system.py `uninstall` — `user` is the Plex username. Two shapes: written, or written but unverified.
       const change =
         m.verified === false
-          ? `Restore not confirmed: ${str(m.error) || "plex.tv did not read back the old filter"}`
+          ? `Restore not confirmed: ${str(m.error) || "plex.tv did not read back the new filter"}`
           : dry
-            ? "Would put the share filter back the way it was before Shortlist"
-            : "Share filter put back the way it was before Shortlist";
+            ? "Would take Shortlist's entries out of the share filter"
+            : "Shortlist's entries taken out of the share filter";
       return { who: str(m.user), what: "Uninstall", change };
     }
     case "system.uninstall":

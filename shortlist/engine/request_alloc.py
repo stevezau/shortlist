@@ -5,9 +5,8 @@ is never divided *away* — rows compete for it. They split it evenly; a row tha
 (because its own ``max_per_row`` binds, or because it simply has fewer qualifying titles) hands the
 surplus back to the rows that can use it, repeatedly, until the ceiling is met or nothing is left.
 
-Before this, one flat demand-ranked list decided everything, so whichever row happened to hold the
-highest-demand titles took every slot — every night, since the ranking barely moves. A row could be
-starved indefinitely with nothing anywhere saying so.
+The split is per row because one flat demand-ranked list would give every slot to whichever row holds the
+highest-demand titles, every night, and starve the others with nothing saying so.
 """
 
 from __future__ import annotations

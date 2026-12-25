@@ -68,8 +68,8 @@ Multi-arch: `linux/amd64` and `linux/arm64`.
 - Optional Radarr/Sonarr or Overseerr requests for strong picks that aren't in your library, with an
   approval inbox.
 - A Your requests row shows what each person asked for once it is on Plex, until they watch it.
-- Only collections Shortlist created are modified. Uninstall restores share filters from a snapshot
-  taken before the first change.
+- Only collections Shortlist created are modified. Uninstall removes only what Shortlist added to your
+  share filters.
 
 ## Configuration
 

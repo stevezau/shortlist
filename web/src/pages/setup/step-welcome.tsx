@@ -11,7 +11,7 @@ export function StepWelcome({ next }: StepProps) {
           Each person gets a Picked for You row on their Home screen, built from their watch history.
         </p>
         <p>
-          Shortlist saves your current sharing settings before it changes them. Uninstall restores them.
+          Shortlist saves your current sharing settings before it changes them. Uninstall removes only what Shortlist added.
         </p>
         <p>You need a Plex server and a free TMDB key. An AI provider is optional.</p>
       </div>
