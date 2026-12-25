@@ -14,16 +14,7 @@ from shortlist.engine.clients.arr import RadarrClient
 from shortlist.engine.models import ArrTarget, MediaType, MissingTitle
 from shortlist.server.services.request_actions import AutomaticRequestGuard, recently_refused_requests
 from tests.unit.assistant_fixtures import request_env  # noqa: F401
-from tests.unit.test_requests import (
-    RADARR,
-    SONARR,
-    FakeArr,
-    FakeMdbList,
-    FakeTmdb,
-    _cand,
-    _cfg,
-    _request_missing,
-)
+from tests.unit.requests_support import RADARR, SONARR, FakeArr, FakeMdbList, FakeTmdb, _cand, _cfg, _request_missing
 
 
 def _movies(*ids: int) -> dict:

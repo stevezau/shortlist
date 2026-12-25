@@ -8,7 +8,7 @@ import pytest
 
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.db.models import Theme, ThemeHistory, utcnow
-from tests.unit.test_assistant_discovery import principal, service  # noqa: F401
+from tests.unit.assistant_discovery_support import principal, service  # noqa: F401
 
 
 def test_history_export_covers_only_the_rows_the_connection_holds(service, principal):

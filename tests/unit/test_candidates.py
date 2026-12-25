@@ -44,9 +44,6 @@ from tests.unit.candidates_support import (
     web_profile,
 )
 
-# test_web_search_outage.py imports these two from here under these names.
-_NonNativeCurator = TextCurator
-
 
 class _FakeTrakt:
     def __init__(self, items):

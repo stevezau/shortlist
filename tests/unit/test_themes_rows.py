@@ -37,18 +37,7 @@ from tests.conftest import (
 )
 from tests.db_helpers import create_schema, disposing_engine
 from tests.log_support import captured_messages
-from tests.unit.themes_support import TAG, theme_spec
-
-
-def theme_row(theme: ThemeSpec | None = None, **overrides) -> RowSpec:
-    values = {
-        "slug": "ai-twists",
-        "name_template": "{theme_emoji} {theme}",
-        "size": 5,
-        "media": "movie",
-        "theme": theme or theme_spec(),
-    }
-    return RowSpec(**{**values, **overrides})
+from tests.unit.themes_support import TAG, theme_row, theme_spec
 
 
 @pytest.fixture

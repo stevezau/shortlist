@@ -13,9 +13,10 @@ import re
 import pytest
 from playwright.sync_api import Page, Route, expect
 
-from tests.e2e.conftest import FAKE_TMDB_TAGS, THANKSGIVING_DINNER_TAG, THANKSGIVING_TAG, ShortlistApp
+from tests.e2e.conftest import ShortlistApp
 from tests.e2e.e2e_support import pick_row_kind
 from tests.fakes.fake_plex import FakePlexState
+from tests.fakes.fake_tmdb import FAKE_TMDB_TAGS, THANKSGIVING_DINNER_TAG, THANKSGIVING_TAG
 
 pytestmark = pytest.mark.e2e
 

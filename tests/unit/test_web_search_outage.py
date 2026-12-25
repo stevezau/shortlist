@@ -7,8 +7,7 @@ those hid that title's suggestions for 24 hours — into the next night's run.
 
 from shortlist.engine.candidates import _THIN_CACHE_TTL_S, gather_candidates
 from shortlist.engine.clients.search import SearchResult, SearxngClient
-from tests.unit.candidates_support import DictCache
-from tests.unit.test_candidates import _NonNativeCurator, seed, web_profile
+from tests.unit.candidates_support import DictCache, TextCurator, seed, web_profile
 
 
 class _Searx:
@@ -39,7 +38,7 @@ def _gather(mock_tmdb, search, cache, seeds):
         mock_tmdb,
         seeds,
         sources=["llm_web"],
-        curator=_NonNativeCurator("[]"),
+        curator=TextCurator("[]"),
         profile=web_profile(),
         search=search,
         web_search_mode="searxng",
