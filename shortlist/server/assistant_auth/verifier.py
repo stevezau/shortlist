@@ -9,7 +9,8 @@ from datetime import UTC, datetime
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 
-from .credentials import as_utc
+from shortlist.engine.timestamps import as_utc
+
 from .oauth import OAuthService
 from .policy import AuthorizationDenied
 from .repository import AssistantAuthRepository

@@ -11,8 +11,8 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
-from typing import Protocol, overload
+from datetime import datetime
+from typing import Protocol
 
 from loguru import logger
 from plexapi.library import LibrarySection
@@ -27,6 +27,7 @@ from shortlist.engine.clients.plex_pms import (
 )
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.models import MediaType, Seed, UserProfile, UserType, WatchedItem, is_human_rating
+from shortlist.engine.timestamps import as_utc
 
 #: A Plex rating (0..10) at or above this marks a favourite: four stars or more.
 FAVOURITE_RATING = 8.0
@@ -436,17 +437,6 @@ def ratings_policy(history: list[WatchedItem], threshold: float | None) -> Ratin
         rated=sum(1 for item in history if item.user_rating is not None),
         rated_human=sum(1 for item in history if item.is_human_rating),
     )
-
-
-@overload
-def as_utc(value: datetime) -> datetime: ...
-@overload
-def as_utc(value: None) -> None: ...
-def as_utc(value: datetime | None) -> datetime | None:
-    """``value`` with UTC named where it carries no zone; an aware value and None pass through unchanged."""
-    if value is None or value.tzinfo is not None:
-        return value
-    return value.replace(tzinfo=UTC)
 
 
 def _without_future_date(item: WatchedItem, now: datetime) -> WatchedItem:

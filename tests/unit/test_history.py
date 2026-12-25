@@ -19,13 +19,13 @@ from shortlist.engine.clients.plex_pms import PlexClient, WatchedRead
 from shortlist.engine.history import (
     NoWatchToken,
     ShareTokenWatchSource,
-    as_utc,
     derive_seeds,
     disliked_seed_keys,
     distinct_recent,
     ratings_are_trustworthy,
 )
 from shortlist.engine.models import MediaType, UserType
+from shortlist.engine.timestamps import as_utc
 from tests.conftest import NOW, make_profile, make_watched
 
 

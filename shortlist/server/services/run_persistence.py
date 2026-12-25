@@ -25,6 +25,7 @@ from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.delivery import FREED_NAME_HELPER_KEY
 from shortlist.engine.models import SHARED_SLUG_PREFIX, RunReport
 from shortlist.engine.requests import QUEUE_REASON_PREFIXES
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import (
     Collection,
     CollectionAudience,
@@ -51,7 +52,6 @@ from shortlist.server.services.delivery_snapshots import (
     record_delivery_boundaries,
     record_snapshots,
 )
-from shortlist.server.services.delivery_snapshots import utc as _as_utc
 from shortlist.server.services.plex_reachability import log_failure
 from shortlist.server.services.watch_events import (
     RowMembership,
@@ -392,7 +392,7 @@ def _apply_outcomes(session: Session, user: User, desired: dict[tuple[int, str],
             before = (pick.watched_at, pick.finished_at, pick.max_percent)
             eligible = (
                 out.watched_at is not None
-                and _as_utc(pick.created_at) <= out.watched_at
+                and as_utc(pick.created_at) <= out.watched_at
                 and (not out.slugs or pick.collection_slug in out.slugs)
             )
             if eligible and pick.watched_at is None:
@@ -401,7 +401,7 @@ def _apply_outcomes(session: Session, user: User, desired: dict[tuple[int, str],
             # one — a series finished months after the row dropped it still finished.
             if out.finished_at is not None and pick.finished_at is None and (eligible or pick.watched_at is not None):
                 # Never before this row's own credit.
-                pick.finished_at = max(out.finished_at, _as_utc(pick.watched_at or out.finished_at))
+                pick.finished_at = max(out.finished_at, as_utc(pick.watched_at or out.finished_at))
             # Progress is monotonic and applies to any row of the title, credited or not: retention
             # deletes old sessions, so the maximum a session can report SHRINKS over time, and a fresh
             # short session must never overwrite a real earlier one.
@@ -512,7 +512,7 @@ def _apply_shared(
             row.watched_at = out.watched_at
         # Only onto a credited watch, and never before its own credit.
         if out.finished_at is not None and row.finished_at is None and row.watched_at is not None:
-            row.finished_at = max(out.finished_at, _as_utc(row.watched_at))
+            row.finished_at = max(out.finished_at, as_utc(row.watched_at))
         # Monotonic, same as `picks.max_percent`: retention deletes old sessions, so the maximum a
         # session can report shrinks over time and a fresh short one must not overwrite a real
         # earlier one.
@@ -808,7 +808,7 @@ def reconcile_watched(
                 if item.tmdb_id is None:
                     continue
                 key = (item.tmdb_id, str(item.media_type))
-                when = _as_utc(item.watched_at)
+                when = as_utc(item.watched_at)
                 if key not in latest_watch or when > latest_watch[key]:
                     latest_watch[key] = when
                 if item.is_finished:
