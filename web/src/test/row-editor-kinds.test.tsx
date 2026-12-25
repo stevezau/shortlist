@@ -352,7 +352,7 @@ describe("explicit Per person / Shared choice", () => {
     renderEditor(row({ slug: "picked", name: "" }));
     await waitFor(() => expect(buildRadio("Shared")).toBeDisabled());
     expect(buildRadio("Shared")).toHaveAccessibleDescription(/Change it in Settings first/);
-    expect(screen.getAllByRole("link", { name: "Settings › Row defaults" }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("link", { name: "Settings → Row defaults" }).length).toBeGreaterThan(0);
   });
 
   it("Discard forgets an unsaved personal fill when reopening the saved shared draft", async () => {

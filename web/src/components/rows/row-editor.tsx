@@ -48,10 +48,10 @@ import { Label } from "@/components/ui/label";
 import { RowSizeField } from "@/components/row-size-field";
 import { apiErrorMessage } from "@/lib/api";
 import { blankInput, hasUnsavedChanges, OVER_TIME_DEFAULTS, toInput } from "@/lib/collections";
+import { DEFAULT_ROW_SLUG } from "@/lib/constants";
 import { LIBRARY_NAME } from "@/lib/placeholders";
 import { showDaysSummary } from "@/lib/show-days";
 import { hasHome, hasLibrary } from "@/lib/placement";
-import { describeCron } from "@/lib/cron";
 import { settingString } from "@/lib/format";
 import {
   queryKeys,
@@ -95,6 +95,7 @@ import {
   type RowKindContext,
   type RowFill,
 } from "@/lib/row-kinds";
+import { nextRunWords, titlesChangeWords } from "@/lib/row-schedule-words";
 import { sentenceCaseHighlights, type RowTemplate } from "@/lib/row-templates";
 import { selectsNothing, toSaveBody, useSaveTheme, type PendingTheme } from "@/lib/themes";
 import {
@@ -112,10 +113,21 @@ import {
 } from "@/lib/rating-sources";
 import type { Collection, CollectionInput, User } from "@/lib/types";
 import { personName } from "@/lib/user-names";
-import { dayAndTime } from "@/lib/when";
 
 /** The global `row.name_template` every install ships with, until Settings says otherwise. */
 const DEFAULT_ROW_NAME = "✨ {library_name} Picked for You";
+
+/** Fields a single control writes together with another, each mapped to the one that stands for the control. */
+const SAME_CONTROL: Partial<Record<keyof CollectionInput, keyof CollectionInput>> = {
+  older_count: "favourite_count",
+  max_year: "min_year",
+  req_max_year: "req_min_year",
+  req_preferred_languages: "req_language_mode",
+  req_min_rating_other: "req_language_mode",
+  req_radarr_quality_profile_id: "req_radarr_root_folder",
+  req_sonarr_quality_profile_id: "req_sonarr_root_folder",
+  req_season_count: "req_sonarr_monitor",
+};
 
 /** What each pick order actually does, in the row editor's voice: says what happens, not what it is.
  *
@@ -199,44 +211,6 @@ function EditorSection({
   );
 }
 
-/** "today at 02:30", "tomorrow at 02:30", "Sun 5 Oct at 02:30": a run time in the reader's own clock. */
-function runTime(iso: string, now: Date = new Date()): string {
-  const parts = dayAndTime(iso, now);
-  if (!parts) return "—";
-  const day = /^(Today|Tomorrow|Yesterday)$/.test(parts.day) ? parts.day.toLowerCase() : parts.day;
-  return `${day} at ${parts.time}`;
-}
-
-/** When the row next runs. The scheduler's own answer when the schedule on screen is the saved one;
- *  otherwise the cron in words, since nothing is scheduled for a schedule that isn't saved yet. */
-function nextRunWords(cron: string, nextRun: string | null): string {
-  if (!cron.trim()) return "It only runs when you press Run now.";
-  if (nextRun && !Number.isNaN(Date.parse(nextRun))) return `It runs ${runTime(nextRun)}.`;
-  const words = describeCron(cron);
-  return words ? `It runs ${words.charAt(0).toLowerCase()}${words.slice(1)} (server time).` : "It runs on its own schedule.";
-}
-
-/** How often the titles change, from the same cadence the engine uses (`effective_refresh_days`). */
-function titlesChangeWords({
-  followsAWatch,
-  hasCadence,
-  cadence,
-  inheriting,
-}: {
-  followsAWatch: boolean;
-  hasCadence: boolean;
-  cadence: number | null;
-  inheriting: boolean;
-}): string {
-  if (followsAWatch) return "Its titles change every night, because it follows their latest watch.";
-  if (!hasCadence) return "Its titles are picked again every time it runs.";
-  const from = inheriting ? " (the global default)" : "";
-  if (cadence === null) return "Its titles change as often as the global default says.";
-  if (cadence <= 0) return `Its titles never change once it is built${from}.`;
-  if (cadence === 1) return `Its titles change every night${from}.`;
-  return `Its titles change on a cycle of ${cadence} days${from}.`;
-}
-
 export function RowEditor({
   collection,
   template = null,
@@ -295,7 +269,7 @@ export function RowEditor({
   // they were first given (the schedule's mode, the poster's upload), which a reset `input` alone
   // would leave showing the discarded edit.
   const [draftVersion, setDraftVersion] = useState(0);
-  const isDefault = collection?.slug === "picked";
+  const isDefault = collection?.slug === DEFAULT_ROW_SLUG;
   // Where the inheritable settings' one-line rows are collected (see `OverridesList`).
   const [overridesList, setOverridesList] = useState<HTMLElement | null>(null);
 
@@ -495,7 +469,7 @@ export function RowEditor({
     if (kind === current.kind) return null;
     const reason = kindDisabledReason(kind, draft, kindCtx);
     if (reason !== SEED_NAME_IN_SETTINGS) return reason;
-    return <>{reason}{" "}<Link to={DEFAULT_ROW_NAME_SETTINGS} className="not-italic underline underline-offset-2 hover:text-foreground">Settings › Row defaults</Link></>;
+    return <>{reason}{" "}<Link to={DEFAULT_ROW_NAME_SETTINGS} className="not-italic underline underline-offset-2 hover:text-foreground">Settings → Row defaults</Link></>;
   };
 
   // "[]" means every library OF THIS ROW'S TYPE. Saying "every library" on a movies row
@@ -635,8 +609,13 @@ export function RowEditor({
     setPendingTheme(null);
     setPendingKind(null);
     setPendingRename(null);
+    // A refused save described the draft that is being thrown away.
+    save.reset();
+    saveTheme.reset();
     setDraftVersion((version) => version + 1);
   };
+
+  const saving = save.isPending || saveTheme.isPending;
 
   const openRename = () => {
     setRenameDraft(savedName);
@@ -652,7 +631,16 @@ export function RowEditor({
     onRename?.(renameDraft.trim());
   };
 
-  const whatGoesInHint = overridesHint(input, [
+  // One field per control that is set, so the counts below count controls rather than stored fields.
+  const setControls = (keys: (keyof CollectionInput)[]) => {
+    const byControl = new Map(
+      keys
+        .filter((key) => input[key] !== null && input[key] !== undefined)
+        .map((key) => [SAME_CONTROL[key] ?? key, key]),
+    );
+    return [...byControl.values()];
+  };
+  const whatGoesInHint = overridesHint(input, setControls([
     "refresh_days",
     "idle_hold_days",
     "watched_pct",
@@ -666,7 +654,7 @@ export function RowEditor({
     "max_year",
     "min_rating",
     "max_runtime",
-  ]);
+  ]));
   const requestKeys = (Object.keys(input) as (keyof CollectionInput)[]).filter((key) => key.startsWith("req_"));
   const sections: RowSection[] = [
     { id: "name-and-look", label: "Name & look" },
@@ -680,7 +668,7 @@ export function RowEditor({
     // never asks either.
     ...(input.requests_row || input.watchlist_row || aiRow
       ? []
-      : [{ id: "requests", label: "Requests", hint: overridesHint(input, requestKeys) ?? "server default" }]),
+      : [{ id: "requests", label: "Requests", hint: overridesHint(input, setControls(requestKeys)) ?? "server default" }]),
     // A row being created has nothing on Plex to remove yet.
     ...(collection ? [{ id: "danger-zone", label: "Danger zone" }] : []),
   ];
@@ -1313,9 +1301,8 @@ export function RowEditor({
             <div data-setting="hub_anchor" className="space-y-2 border-t pt-4">
               <span className="text-sm font-medium">Position in the Recommended shelf</span>
               <p className="text-sm text-muted-foreground">
-                Where this row sits on the shelf: the default from Settings →
-                Row placement, the <strong>Top</strong>, or beside one of your
-                own collections.
+                Where this row sits on the shelf: the <strong>Top</strong>, right
+                before or after a collection or another row, or not placed.
               </p>
               <RowShelfPlacement
                 value={input.hub_anchor}
@@ -1421,8 +1408,10 @@ export function RowEditor({
       <RowSaveBar
         changes={changes}
         isNew={!collection}
-        saving={save.isPending || saveTheme.isPending}
-        busyMessage={addingSeason ? "Adding season… wait before saving this row." : undefined}
+        saving={saving}
+        // A save in flight holds Discard too: resetting it there would drop what follows it (the page
+        // closing, and an AI row's own save after its list).
+        busyMessage={addingSeason ? "Adding season… wait before saving this row." : saving ? "Saving…" : undefined}
         saveDisabled={
           !input.name.trim() || pendingProblem !== null || enableSaving || aiBlocked !== null || plexOrderMissing
         }

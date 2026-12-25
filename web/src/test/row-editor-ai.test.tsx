@@ -285,6 +285,20 @@ describe("a saved AI row", () => {
     expect(api.previewTheme).not.toHaveBeenCalled();
   });
 
+  it("Discard takes away the message about a list that could not be saved", async () => {
+    api.updateTheme.mockRejectedValueOnce(new ApiError(422, "Add at least one tag, genre or title."));
+    renderEditor({ collection: aiRow() });
+    await userEvent.type(await screen.findByLabelText("What should this row be?"), " again");
+    await userEvent.click(screen.getByRole("button", { name: "Rewrite the list" }));
+    await screen.findByText("Not saved yet");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Add at least one tag, genre or title.")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+
+    await waitFor(() => expect(screen.queryByText("Add at least one tag, genre or title.")).not.toBeInTheDocument());
+  });
+
   it("Discard drops a list that wasn't saved", async () => {
     renderEditor({ collection: aiRow() });
     await userEvent.type(await screen.findByLabelText("What should this row be?"), " again");

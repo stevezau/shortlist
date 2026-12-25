@@ -19,7 +19,7 @@ import { fullCollection } from "@/test/collection-builders";
 import { BUILTINS } from "@/test/season-fixtures";
 import { makeUser } from "@/test/user-fixtures";
 
-const { updateCollection, settingsData, settingsPending, startRun, scheduleData, privacyData, effectivenessData, librariesData } = vi.hoisted(() => ({
+const { updateCollection, putSettings, settingsData, settingsPending, startRun, scheduleData, privacyData, effectivenessData, librariesData } = vi.hoisted(() => ({
   librariesData: { current: [] as unknown[] },
   // null = that endpoint fails, which is what every test that doesn't set one gets.
   scheduleData: { current: null as unknown },
@@ -29,6 +29,7 @@ const { updateCollection, settingsData, settingsPending, startRun, scheduleData,
     Promise.resolve({ ...(body as object), id }),
   ),
   startRun: vi.fn((_body: unknown) => Promise.resolve({ run_id: 42 })),
+  putSettings: vi.fn((body: Record<string, unknown>) => Promise.resolve(body)),
   // Mutable so a test can serve a real server's globals; empty = "settings haven't loaded".
   settingsData: { current: {} as Record<string, unknown> },
   // A settings read that never answers, so "still loading" is a state the test holds rather than hopes for.
@@ -50,6 +51,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getImageProvider: () =>
         Promise.resolve({ capable: false, provider: "", reason: "" }),
       startRun: (body: unknown) => startRun(body),
+      putSettings: (body: Record<string, unknown>) => putSettings(body),
       getSchedule: () =>
         scheduleData.current ? Promise.resolve(scheduleData.current) : Promise.reject(new Error("no schedule")),
       getPrivacyStatus: () =>
@@ -2499,5 +2501,166 @@ describe("RowEditor — the overview a row opens with", () => {
     expect(within(placement).getByText("What sarah sees")).toBeInTheDocument();
     expect(within(placement).getByText(/Their own row on the Home screen\./)).toBeInTheDocument();
     expect(within(placement).getByText(/Your own row on the Recommended shelf\./)).toBeInTheDocument();
+  });
+});
+
+describe("RowEditor — the rating source, saved outside the page's Save", () => {
+  beforeEach(() => {
+    settingsData.current = {};
+    putSettings.mockClear();
+    updateCollection.mockClear();
+  });
+
+  it("writes the chosen source to the server-wide setting at once, and says so", async () => {
+    renderEditor(row({ pick_order: "rating" }));
+
+    await userEvent.selectOptions(screen.getByLabelText("Rated by · global setting"), "imdb");
+
+    expect(putSettings).toHaveBeenCalledWith({ "recommendations.rating_source": "imdb" });
+    expect(await screen.findByText("Global rating source saved.")).toBeInTheDocument();
+    expect(updateCollection).not.toHaveBeenCalled();
+  });
+
+  it("says when the source could not be saved", async () => {
+    putSettings.mockRejectedValueOnce(new Error("boom"));
+    renderEditor(row({ pick_order: "rating" }));
+
+    await userEvent.selectOptions(screen.getByLabelText("Rated by · global setting"), "imdb");
+
+    expect(await screen.findByText("Couldn’t save the global rating source. Try again.")).toBeInTheDocument();
+  });
+});
+
+describe("RowEditor — Discard and a save", () => {
+  beforeEach(() => {
+    settingsData.current = {};
+    updateCollection.mockClear();
+  });
+
+  it("takes a refused save's message away with the draft it was about", async () => {
+    updateCollection.mockRejectedValueOnce(new Error("boom"));
+    renderEditor(row());
+    await userEvent.type(screen.getByLabelText("Description"), "Picked nightly");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Couldn’t save this row. Try again.")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Discard" }));
+
+    await waitFor(() => expect(screen.queryByText("Couldn’t save this row. Try again.")).toBeNull());
+  });
+
+  it("holds Discard while a save is running", async () => {
+    updateCollection.mockReturnValueOnce(new Promise(() => {}));
+    renderEditor(row());
+    await userEvent.type(screen.getByLabelText("Description"), "Picked nightly");
+
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
+  });
+});
+
+describe("RowEditor — an override is counted once, however many fields it writes", () => {
+  beforeEach(() => {
+    settingsData.current = {};
+  });
+
+  it.each<[string, RegExp, Partial<Collection>, string]>([
+    ["a history mix", /What goes in/, { favourite_count: 4, older_count: 2 }, "1 override"],
+    ["a release year range", /What goes in/, { min_year: 1990, max_year: 2000 }, "1 override"],
+    ["release years to request", /Requests/, { req_min_year: 1990, req_max_year: 2000 }, "1 override"],
+    [
+      "a request language",
+      /Requests/,
+      { req_language_mode: "prefer", req_preferred_languages: ["en"], req_min_rating_other: 7 },
+      "1 override",
+    ],
+    ["how much of a show to grab", /Requests/, { req_sonarr_monitor: "firstSeason", req_season_count: 1 }, "1 override"],
+    ["a Radarr folder and profile", /Requests/, { req_radarr_root_folder: "/films", req_radarr_quality_profile_id: 4 }, "1 override"],
+    ["a Sonarr folder and profile", /Requests/, { req_sonarr_root_folder: "/tv", req_sonarr_quality_profile_id: 4 }, "1 override"],
+    ["two separate request settings", /Requests/, { req_min_demand: 2, req_max_per_row: 3 }, "2 overrides"],
+  ])("counts %s", (_what, section, patch, hint) => {
+    renderEditor(row(patch));
+
+    const nav = screen.getByRole("navigation", { name: "Row settings sections" });
+    expect(within(nav).getByRole("link", { name: section })).toHaveTextContent(hint);
+  });
+});
+
+describe("RowEditor — what Save sends for the shelf position", () => {
+  beforeEach(() => {
+    settingsData.current = {};
+    updateCollection.mockClear();
+  });
+
+  /** An entry as the server returns it: all five fields, the unused ones empty. */
+  const stored = (patch: Partial<Collection["hub_anchor"][string]>) => ({
+    enabled: true,
+    top: false,
+    row: "",
+    anchor: "",
+    before: false,
+    ...patch,
+  });
+
+  it.each([
+    ["keeps “don’t place this row”, which would otherwise go back to the top", stored({ enabled: false }), { enabled: false }],
+    ["keeps the top of the shelf", stored({ top: true }), { top: true }],
+    ["sends a row anchor without its empty collection twin", stored({ row: "gems", before: true }), { row: "gems", before: true }],
+    ["sends a collection anchor without its empty row twin", stored({ anchor: "Trending", before: true }), { anchor: "Trending", before: true }],
+    ["drops a position with nothing chosen yet", stored({ before: true }), undefined],
+  ])("%s", async (_what, entry, sent) => {
+    renderEditor(row({ hub_anchor: { "1": entry } }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(updateCollection).toHaveBeenCalled());
+    const body = updateCollection.mock.calls[0]?.[1] as Collection;
+    expect(body.hub_anchor).toStrictEqual(sent === undefined ? {} : { "1": sent });
+  });
+});
+
+describe("RowEditor — renaming over unsaved settings", () => {
+  beforeEach(() => {
+    settingsData.current = {};
+    updateCollection.mockClear();
+  });
+
+  it("discards them and hands the new name on, leaving the page before the rename starts", async () => {
+    const calls: string[] = [];
+    const rename = vi.fn((name: string) => void calls.push(`rename ${name}`));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <MemoryRouter>
+        <QueryClientProvider client={client}>
+          <RowEditor collection={row()} users={[]} onClose={() => calls.push("close")} onRename={rename} />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+    await userEvent.type(screen.getByLabelText("Description"), "a draft description");
+    await userEvent.click(screen.getByRole("button", { name: "Rename on Plex…" }));
+    await userEvent.type(screen.getByLabelText("New name"), " updated ");
+    await userEvent.click(screen.getByRole("button", { name: "Rename on Plex" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Discard settings and rename" }));
+
+    // The page's onClose goes to /rows and onRename to the rename screen, so the rename must be last.
+    expect(calls).toEqual(["close", "rename Hidden Gems updated"]);
+    expect(updateCollection).not.toHaveBeenCalled();
+  });
+
+  it("says the people are still loading rather than showing an empty audience", () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <MemoryRouter>
+        <QueryClientProvider client={client}>
+          <RowEditor collection={row()} users={[]} audienceState="loading" onClose={() => {}} />
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+
+    expect(
+      within(screen.getByRole("region", { name: "Who gets it" })).getByRole("status"),
+    ).toHaveTextContent("Loading people…");
   });
 });
