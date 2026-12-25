@@ -1,10 +1,9 @@
-"""Every migration must be re-runnable after a crash.
+"""Every migration must survive a container that stops partway through it.
 
-SQLite auto-commits DDL. A migration interrupted after its statements ran but before Alembic bumped
-`alembic_version` (the container is killed, two deployers race — as happened live on a large production server) leaves
-the schema change committed and the version stamp behind it. Alembic re-runs that revision on the
-next boot, so every revision has to survive being applied to a database that already has its
-changes: a re-run must FINISH the job, not fail on "table already exists" / "duplicate column".
+`env.py` runs each revision in one transaction with its version stamp, so an interrupted one leaves
+nothing behind and the next boot applies it whole. Databases written by versions that did not do that
+can still hold a committed schema change with no stamp, so every revision must also survive being
+applied to a database that already has its changes.
 
 This is not a tidiness rule. A revision that cannot be re-run bricks the container permanently —
 it fails on every boot, and there is no state to roll back to.
@@ -12,6 +11,8 @@ it fails on every boot, and there is no state to roll back to.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -100,14 +101,92 @@ class _Crash(Exception):
     pass
 
 
+@contextmanager
+def _crashing_at(wanted: Callable[[str], bool]) -> Iterator[None]:
+    """Raise instead of running the first statement, on any engine, that `wanted` picks."""
+
+    def _stop(conn, cursor, statement, parameters, context, executemany):
+        if wanted(statement.lstrip()):
+            raise _Crash(statement)
+
+    sa.event.listen(sa.engine.Engine, "before_cursor_execute", _stop)
+    try:
+        yield
+    finally:
+        sa.event.remove(sa.engine.Engine, "before_cursor_execute", _stop)
+
+
+def _is_stamp(statement: str) -> bool:
+    """The version stamp is each revision's last write."""
+    return statement.startswith(("INSERT INTO alembic_version", "UPDATE alembic_version"))
+
+
+def _stamp(engine) -> str | None:
+    with engine.connect() as conn:
+        if not sa.inspect(conn).has_table("alembic_version"):
+            return None
+        return conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar()
+
+
+@pytest.mark.real_migrations
+def test_an_interrupted_revision_leaves_nothing_behind(tmp_path: Path):
+    """Stop each revision just before its stamp, when every schema and data write has run."""
+    cfg = alembic_config(tmp_path)
+    with disposing_engine(db_session.make_engine(tmp_path)) as engine:
+        for revision, parent in REVISIONS:
+            schema = _schema(engine)
+
+            with _crashing_at(_is_stamp), pytest.raises(_Crash):
+                command.upgrade(cfg, revision)
+
+            assert _stamp(engine) == parent
+            assert _schema(engine) == schema, f"an interrupted {revision} left part of itself behind"
+            command.upgrade(cfg, revision)
+
+
+@pytest.mark.real_migrations
+@pytest.mark.parametrize(
+    ("revision", "parent", "seed", "query", "expected"),
+    [
+        (
+            "0042",
+            "0041",
+            # 0001 has since gained the column, so take it away to get the table 0042 was written for.
+            ("ALTER TABLE collections DROP COLUMN placement_friends", "UPDATE collections SET placement = 'library'"),
+            "SELECT placement_friends FROM collections",
+            "library",
+        ),
+        (
+            "0113",
+            "0112",
+            ("UPDATE collections SET req_sonarr_monitor = 'firstSeason'",),
+            "SELECT req_season_count FROM collections",
+            1,
+        ),
+    ],
+)
+def test_an_interrupted_backfill_still_runs_on_the_next_boot(
+    tmp_path: Path, revision: str, parent: str, seed: tuple[str, ...], query: str, expected: object
+):
+    (tmp_path / "shortlist.db").write_bytes(database_at(parent))
+    cfg = alembic_config(tmp_path)
+    with disposing_engine(db_session.make_engine(tmp_path)) as engine:
+        with engine.begin() as conn:
+            for statement in seed:
+                conn.execute(sa.text(statement))
+        with _crashing_at(_is_stamp), pytest.raises(_Crash):
+            command.upgrade(cfg, revision)
+
+        command.upgrade(cfg, revision)
+
+        with engine.connect() as conn:
+            assert conn.execute(sa.text(query)).scalar() == expected
+
+
 @pytest.mark.real_migrations
 def test_a_crash_before_any_statement_of_the_newest_revision_recovers(tmp_path: Path):
-    """SQLite commits DDL statement by statement, so a crash can land between any two of them.
-
-    Stops the newest revision before each of its writes in turn, boots again, and compares the schema
-    with a clean upgrade: an index created only inside an `if the table is missing` branch is lost for
-    good otherwise. Only the newest revision, because every revision is the newest when it is added and
-    is frozen afterwards.
+    """Stops the newest revision before each of its writes in turn, boots again, and compares the schema
+    with a clean upgrade. Only the newest, to bound the cost: every revision is the newest when it is added.
     """
     head, parent = REVISIONS[-1]
     clean = tmp_path / "clean"
@@ -123,23 +202,20 @@ def test_a_crash_before_any_statement_of_the_newest_revision_recovers(tmp_path: 
         (config_dir / "shortlist.db").write_bytes(database_at(parent))
         writes = 0
 
-        def _stop(conn, cursor, statement, parameters, context, executemany, stop_at=crash_at):
+        def _is_nth_write(statement: str, stop_at=crash_at) -> bool:
             nonlocal writes
-            if statement.lstrip().upper().startswith(("SELECT", "PRAGMA")):
-                return
-            if writes == stop_at:
-                raise _Crash(statement)
+            if statement.upper().startswith(("SELECT", "PRAGMA")):
+                return False
             writes += 1
+            return writes > stop_at
 
-        sa.event.listen(sa.engine.Engine, "before_cursor_execute", _stop)
         try:
-            db_session.run_migrations(config_dir)
+            with _crashing_at(_is_nth_write):
+                db_session.run_migrations(config_dir)
         except _Crash:
             pass
         else:
             break  # every write ran: there is no later point to crash at
-        finally:
-            sa.event.remove(sa.engine.Engine, "before_cursor_execute", _stop)
 
         db_session.run_migrations(config_dir)  # the next boot, must not raise
 

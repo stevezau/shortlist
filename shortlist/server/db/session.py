@@ -92,12 +92,10 @@ def _sweep_batch_leftovers(config_dir: Path) -> None:
     """Drop any `_alembic_tmp_*` table a previous crashed migration left behind.
 
     SQLite cannot ALTER a constraint, so Alembic's `batch_alter_table` rebuilds: CREATE
-    `_alembic_tmp_X`, copy, DROP, RENAME. Under pysqlite the CREATE runs before any DML has opened a
-    transaction, so it AUTOCOMMITS while the copy/drop/rename roll back together. A crash or a power
-    cut in that window therefore leaves the temp table committed and the migration unapplied — and
-    every later boot then dies on "table _alembic_tmp_X already exists", for ever, until someone runs
-    SQL by hand. The data is safe (the rebuild rolls back, and a pre-migration backup exists); the
-    container simply cannot start.
+    `_alembic_tmp_X`, copy, DROP, RENAME. A version of Shortlist whose migrations were not atomic
+    committed the CREATE on its own, so a crash there left the temp table behind and every later boot
+    died on "table _alembic_tmp_X already exists" until someone ran SQL by hand. `env.py` now rolls
+    the whole revision back, but such a database still has its leftover.
 
     Swept before `upgrade` rather than inside any one migration so it also covers 0040, which used
     batch mode long before this. A leftover is by definition an artifact of a rebuild that did NOT
