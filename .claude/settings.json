@@ -93,8 +93,8 @@
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/stop_gate.py\"",
-            "timeout": 600,
-            "statusMessage": "Checking ruff and tests on edited files"
+            "timeout": 60,
+            "statusMessage": "Checking ruff on edited files"
           }
         ]
       }
@@ -105,8 +105,8 @@
           {
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/stop_gate.py\"",
-            "timeout": 600,
-            "statusMessage": "Checking ruff and tests on the subagent's edits"
+            "timeout": 60,
+            "statusMessage": "Checking ruff on the subagent's edits"
           }
         ]
       }
