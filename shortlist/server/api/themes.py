@@ -100,7 +100,6 @@ class ThemeStatsOut(PassthroughModel):
     resolved: int
     in_library: int
     after_rules: int
-    unwatched_median: int | None
     truncated: bool = False
     runtime_total: int = 0
     runtime_checked: int = 0

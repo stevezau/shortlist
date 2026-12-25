@@ -51,9 +51,6 @@ from shortlist.engine.placeholders import (
 )
 from shortlist.engine.privacy import row_group_labels
 
-DEFAULT_ROW_NAME = "✨ Picked for You"
-
-
 #: What `rename_or_keep` did: the row has its new name, it kept its old one, or it has to be rebuilt to
 #: get the new one.
 RENAMED, KEPT, REBUILD = "renamed", "kept", "rebuild"

@@ -307,7 +307,7 @@ class CollectionOut(PassthroughModel):
     shown_today: bool = Field(
         description=(
             "Whether this row is on its surfaces today, judged on the server's clock. That is the "
-            "clock the midnight schedule and Plex follow, not the viewer's."
+            "clock the midnight schedule and Plex follow, not your browser's."
         )
     )
     seasons: list[str] = Field(description="Seasons this row follows, in calendar order. Empty means not seasonal.")

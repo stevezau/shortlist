@@ -23,8 +23,9 @@ split by who does what.
 2. In `CHANGELOG.md`, rename `## [Unreleased]` content into a new `## [X.Y.Z] - YYYY-MM-DD` section above the
    last release, and leave an empty `## [Unreleased]`. Groups are `### Added`, `### Changed`, `### Fixed`.
    Write for the person running the server: what changed and what they do about it
-   (`.claude/rules/writing.md`). Without it the tag build fails, but only after the image is published.
-3. Set `__version__` in `shortlist/__init__.py`. `pyproject.toml` reads it.
+   (`.claude/rules/writing.md`). Without it the tag build fails before it publishes anything.
+3. Set `__version__` in `shortlist/__init__.py`. `pyproject.toml` reads it, and the tag build fails if the tag
+   differs from it. Set `stable_version` and `stable_released` in `docs/_config.yml` to the same release.
 4. Regenerate the derived files: `web/openapi.snapshot.json` (command in
    `tests/unit/test_openapi_snapshot.py`), `python scripts/build_feed.py`, `python scripts/build_llms_full.py`.
 5. Run `python scripts/check_prose.py` and `ruff check . && ruff format --check .`.

@@ -39,12 +39,12 @@ it("drops a failed block's message once a later change works", async () => {
       <HistoryMixView user={makeUser()} collectionId={3} />
     </QueryClientProvider>,
   );
-  await userEvent.click(await screen.findByRole("button", { name: /Don.t use Alpha/ }));
-  await userEvent.click(await screen.findByRole("button", { name: /Don.t use Beta/ }));
+  await userEvent.click(await screen.findByRole("button", { name: /Block title Alpha/ }));
+  await userEvent.click(await screen.findByRole("button", { name: /Block title Beta/ }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Database is busy.");
 
   await userEvent.click(screen.getByRole("button", { name: "Undo Alpha" }));
 
-  await screen.findByRole("button", { name: /Don.t use Alpha/ });
+  await screen.findByRole("button", { name: /Block title Alpha/ });
   await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
 });

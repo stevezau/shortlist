@@ -2,7 +2,7 @@
 title: "How a row is filled"
 description: How Because you watched and Watch it again rows choose their titles, what people with too little watch history get, and the orders a row's titles can appear in.
 heading: How a row is filled
-updated: 2026-10-21
+updated: 2026-12-26
 ---
 
 Because you watched rows follow one recent watch. Watch it again rows start from what someone has
@@ -187,7 +187,7 @@ What to expect:
   length limit.
 - Changing a limit rebuilds the row on its next run. A limited row shares its AI web search with an
   identical row that has no limits, so a limit adds no AI cost.
-- A tight limit can leave a row short. The run trace lists dropped titles as "Outside this row's
+- A tight limit can leave a row short. The run trace lists dropped titles as "outside this row's
   limits".
 
 ## AI instructions

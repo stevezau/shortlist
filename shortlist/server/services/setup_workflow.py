@@ -15,8 +15,11 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.server.assistant.changes import ChangeError
-from shortlist.server.db.models import Server, Setting, User
+from shortlist.server.db.models import Server, User
 from shortlist.server.settings_store import SettingsStore
+
+#: What to say when the libraries could not be read at all, which is not the same as there being none.
+PLEX_READ_FAILED = "Shortlist could not read your Plex libraries. Check that Plex is running, then try again."
 
 
 @dataclass(frozen=True)
@@ -54,11 +57,6 @@ class SetupReadiness:
         }
 
 
-def _saved_secret_present(session: Session, key: str) -> bool:
-    row = session.get(Setting, key)
-    return bool(row and isinstance(row.value, dict) and row.value.get("v"))
-
-
 def setup_readiness_in_session(session: Session, secrets) -> SetupReadiness:
     """Read bounded setup readiness without returning a connection address or secret.
 
@@ -68,10 +66,11 @@ def setup_readiness_in_session(session: Session, secrets) -> SetupReadiness:
     """
     server = session.scalar(select(Server).limit(1))
     plex_ownership = bool(server and server.owner_account_id)
-    metadata = _saved_secret_present(session, "tmdb.apikey")
+    saved = SettingsStore(session)
+    metadata = saved.has_secret("tmdb.apikey")
     libraries = False
     plex_read_failed = False
-    if plex_ownership and _saved_secret_present(session, "plex.token"):
+    if plex_ownership and saved.has_secret("plex.token"):
         store = SettingsStore(session, secrets)
         try:
             plex = PlexClient(str(store.get("plex.url") or ""), str(store.get("plex.token") or ""))
@@ -100,10 +99,7 @@ def require_completion_ready_in_session(session: Session, secrets) -> SetupReadi
     if not readiness.metadata:
         raise ChangeError("invalid_selection", "Enter and test the TMDB key in the setup browser first.")
     if readiness.plex_read_failed:
-        raise ChangeError(
-            "invalid_selection",
-            "Shortlist could not read your Plex libraries. Check that Plex is running, then try again.",
-        )
+        raise ChangeError("invalid_selection", PLEX_READ_FAILED)
     if not readiness.libraries:
         raise ChangeError("invalid_selection", "Make at least one movie or show library available to Shortlist first.")
     if not readiness.people:

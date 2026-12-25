@@ -2021,7 +2021,7 @@ def _row_reconcile(state, payload: dict) -> dict:
     dry_run = force_dry_run() or requested
     with _audited_writes(
         state,
-        payload.get("scope", "row.reconcile"),
+        payload["scope"],
         "warning",
         lambda: {"slug": slug, "removed": removed, "dry_run": dry_run},
     ):

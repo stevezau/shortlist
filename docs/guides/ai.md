@@ -16,6 +16,8 @@ AI is used in three places, each optional:
 - An [AI row](#an-ai-row) has AI write its list of titles, and can ask for a new theme every few days.
 - An [AI image poster](rows/placement.md#row-posters) has your AI provider draw a row's artwork.
 
+With the provider set to **None**, all three are off, except that AI web search still runs through Exa.
+
 Gathering candidates, ranking them and writing the "why" under each pick all run in code, with no
 per-token cost.
 
@@ -140,6 +142,8 @@ Nightly builds fill each person's row from the saved theme (its tags, genres and
 keep to titles in your library the person hasn't watched and rank them by that person's taste, so two
 people get different rows from the same theme. A title the AI named that your server
 lacks is left out and never requested, so an AI row has no request settings.
+
+Genres only match films. A list that covers TV shows alone has no genres, and is filled by its tags and titles.
 
 An AI row fills only the kinds of title its AI named. If the list is films only, the row stays out of
 your TV libraries even when the row covers both. If **Adjust the list** or an Explore theme drops a

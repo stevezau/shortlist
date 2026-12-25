@@ -2,7 +2,7 @@
 title: "Requests"
 description: Let Shortlist ask Radarr or Sonarr for titles your people want that the library doesn't have yet, with an approval inbox and guardrails.
 heading: Requests (Radarr and Sonarr)
-updated: 2026-10-10
+updated: 2026-12-26
 ---
 
 ## Requests (Radarr / Sonarr, or Overseerr)
@@ -396,6 +396,11 @@ person's requests in another person's private row. A tag that fits nobody, that 
 claim, or whose leading number is the Overseerr user ID of an account you chose for someone else, is
 ignored and listed in the panel. The **Users** page has a **Requests** column that shows **Linked**
 or **Not linked** (click it to choose their account), plus the tag they've been given by hand.
+
+A tag that starts with a number is also ignored when Overseerr's account of that number is someone
+else's, whether you typed the tag on a person's page or it fits a tag pattern. While Overseerr can't
+be read, a tag you typed that starts with a number is ignored unless that number is the account you
+chose for the person.
 
 ### Use my own tags
 

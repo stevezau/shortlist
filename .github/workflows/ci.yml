@@ -117,7 +117,7 @@ jobs:
       # It happened four times here (0070 twice, 0078, 0081); the script's docstring has the rules.
       # Standard library only, and it needs no git history, so
       # it runs as a step in THIS job at the default fetch-depth rather than as a new status context
-      # — master's required contexts are lint/test-python/test-web/e2e and adding to that list is
+      # — master requires lint/test-python/test-web/e2e and ai-review by name, and adding to that list is
       # what blocked the v1.7.0 release PR with every check green.
       - name: No merged migration's content has changed
         run: python scripts/check_migration_freeze.py
@@ -663,6 +663,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      # Before anything is pushed: the running app compares its __version__ with the newest release, so a tag that
+      # doesn't match, or has no notes, must not become :latest. A step and not a job of its own, because a job
+      # skipped on a dev push would block the publish below.
+      - name: Check the tag, version and release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: python3 scripts/release_notes.py "$GITHUB_REF_NAME"
       # Asked again here: "Re-run failed jobs" on an old run keeps the `dev-tip` job's earlier answer.
       - id: tip
         env:
@@ -781,21 +787,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Extract this version's changelog section
-        id: notes
-        run: |
-          set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          # From this version's heading to the next one, dropping the heading itself.
-          awk -v v="$version" '
-            $0 ~ "^## \\[" v "\\]" { found = 1; next }
-            found && /^## \[/ { exit }
-            found { print }
-          ' CHANGELOG.md > notes.md
-          if ! grep -q '[^[:space:]]' notes.md; then
-            echo "::error::CHANGELOG.md has no notes for $version. Add them before tagging; this tag's image is already published."
-            exit 1
-          fi
-          echo "wrote $(wc -l < notes.md) lines of notes"
+        run: python3 scripts/release_notes.py "$GITHUB_REF_NAME" > notes.md
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
