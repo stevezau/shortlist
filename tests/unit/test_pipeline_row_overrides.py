@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.context import EngineContext
 from shortlist.engine.delivery import (
+    render_row_name,
     row_marker,
 )
 from shortlist.engine.models import (
@@ -945,6 +946,7 @@ class TestSharedRowsAndRunControl:
         assert "Heat" in titles, "blocking one title must not empty the row"
 
     def test_one_persons_block_does_not_reshape_the_shared_row(self, ctx: EngineContext, mock_plextv):
+        ctx.plex.build_library_index.return_value = {4242: 999}
         ctx.config.rows = [RowSpec(slug="popular", name_template="Popular", size=5, shared=True, min_watchers=2)]
         sarah = make_profile("sarah", account_id=100)
         sarah.blocked_seeds = {4242}  # sarah's own preference
@@ -954,8 +956,8 @@ class TestSharedRowsAndRunControl:
 
         report = pipeline_mod.run(ctx, [sarah, mike])
 
-        shared_report = next(u for u in report.users if u.slug == "shared_popular")
-        assert shared_report.status != "skipped", "sarah's private block silently emptied a public row"
+        titles = [p.title for u in report.users for p in u.picks if p.collection_slug == "popular"]
+        assert titles == ["Fargo"], "sarah's private block reshaped a public row"
 
     def test_per_person_tokens_come_from_the_web_search_source_and_land_under_its_step(
         self, ctx: EngineContext, mock_plextv
@@ -1116,8 +1118,6 @@ class TestSharedRowsAndRunControl:
         assert 900 not in ids, "the seed itself is always excluded"
 
     def test_muting_removes_an_already_delivered_row(self, ctx: EngineContext, mock_plextv):
-        from shortlist.engine.delivery import render_row_name, row_marker
-
         sarah = make_profile("sarah", account_id=100, row_overrides={"picked": RowOverride(muted=True)})
         mock_plextv.users = [plextv_user(100, "sarah")]
         # A collection already on the server for this row (title = display + the account's marker). The
@@ -1137,9 +1137,6 @@ class TestSharedRowsAndRunControl:
         """A row switched OFF in the UI still sat on its owner's Home (excluded from everyone else, so
         private — just not gone). The server hands disabled rows to the engine as retired_rows, which
         removes them like a mute — so 'off' means gone, not merely 'not refreshed'."""
-        from shortlist.engine.delivery import row_marker
-        from shortlist.engine.models import RowSpec
-
         # No enabled rows at all — the user's every row was disabled. Removal must still happen (it
         # sits before the "no rows -> return" check).
         ctx.config.rows = []
@@ -1215,7 +1212,6 @@ class TestRequestsWiring:
 
     def test_enabled_run_feeds_missing_titles_to_the_request_pass(self, ctx: EngineContext, mock_plextv, monkeypatch):
         from shortlist.engine.models import ArrTarget, RequestConfig, RequestReport
-        from shortlist.engine.models import MediaType as MT
 
         sarah = make_profile("sarah", account_id=100)
         mock_plextv.users = [plextv_user(100, "sarah")]
@@ -1242,12 +1238,12 @@ class TestRequestsWiring:
         rows = {row.slug: row.demand for row in captured["demand"]}
         assert list(rows) == ["picked"]
         # The missing title reached the request pass; the in-library one did not.
-        assert (30, MT.MOVIE) in rows["picked"]
-        assert (10, MT.MOVIE) not in rows["picked"]
-        assert rows["picked"][(30, MT.MOVIE)].demand == 1
+        assert (30, MediaType.MOVIE) in rows["picked"]
+        assert (10, MediaType.MOVIE) not in rows["picked"]
+        assert rows["picked"][(30, MediaType.MOVIE)].demand == 1
         # Its provenance names the row per library: a missing MOVIE renders {library_name} as the
         # movie library ("Movies"), so the inbox shows the same name the row is actually called...
-        why = rows["picked"][(30, MT.MOVIE)].why
+        why = rows["picked"][(30, MediaType.MOVIE)].why
         assert why and why[0].row == "✨ Movies Picked for You"
         # ...and the SLUG beside it, which is the stable identity an approval months later needs to
         # resolve this row's Sonarr/Radarr target. The rendered name cannot serve: it carries the
@@ -1258,8 +1254,7 @@ class TestRequestsWiring:
     def test_per_row_pool_attributes_tags_to_the_row_that_surfaced_the_title(
         self, ctx: EngineContext, mock_plextv, monkeypatch
     ):
-        from shortlist.engine.models import ArrTarget, RequestConfig, RequestReport, RowSpec
-        from shortlist.engine.models import MediaType as MT
+        from shortlist.engine.models import ArrTarget, RequestConfig, RequestReport
 
         # Two rows for one user: a default one on tmdb_similar (all in-library, nothing missing) and
         # a "Hidden Gems" row on tmdb_discover that surfaces a MISSING title (id 30). The missing
@@ -1296,7 +1291,7 @@ class TestRequestsWiring:
         rows = {row.slug: row.demand for row in captured["demand"]}
         # Only the row whose pool actually surfaced a missing title is in the request pass at all.
         assert list(rows) == ["gems"]
-        missing = rows["gems"][(30, MT.MOVIE)]
+        missing = rows["gems"][(30, MediaType.MOVIE)]
         assert missing.tags == {"sarah", "gems"}  # user tag + the row whose pool surfaced it, not "picked"
         assert missing.demand == 1  # counted once for this user despite multiple rows/pools
         # Distinct-union candidate count spans both pools: {10,20} (similar) and {30} (discover).
@@ -1435,8 +1430,7 @@ class TestAutoUserTag:
         user_tag: str = "",
     ) -> set[str]:
         """Tags on the one missing title, for a single "gems" row that surfaced it."""
-        from shortlist.engine.models import ArrTarget, RequestConfig, RequestReport, RowSpec
-        from shortlist.engine.models import MediaType as MT
+        from shortlist.engine.models import ArrTarget, RequestConfig, RequestReport
 
         ctx.config.rows = [
             RowSpec(
@@ -1469,7 +1463,7 @@ class TestAutoUserTag:
         pipeline_mod.run(ctx, [sarah])
 
         rows = {row.slug: row.demand for row in captured["demand"]}
-        return rows["gems"][(30, MT.MOVIE)].tags
+        return rows["gems"][(30, MediaType.MOVIE)].tags
 
     def test_off_by_default_tags_no_username(self, ctx: EngineContext, mock_plextv, monkeypatch):
         # The upgrade case: nobody has touched the setting, so the Arr sees only the row's own tag.
@@ -1500,7 +1494,7 @@ class TestAutoUserTag:
         at the other, and every test either side of this stops at `MissingTitle.tags`. Runs the REAL
         request pass so a break anywhere in between shows up here."""
         from shortlist.engine import requests as requests_mod
-        from shortlist.engine.models import ArrTarget, RequestConfig, RowSpec
+        from shortlist.engine.models import ArrTarget, RequestConfig
         from tests.unit.test_requests import FakeArr
 
         radarr = FakeArr()
@@ -1538,27 +1532,21 @@ class TestAutoUserTag:
 
 class TestEffectiveRowSources:
     """candidate_sources (or the global default) is the single source of truth for every row —
-    llm_web included, per-person or shared (a head-to-head showed it adds strong taste matches)."""
+    llm_web included. A shared row takes the same path as a per-person one, so one cell covers both."""
 
-    def _spec(self, *, shared: bool, sources=None) -> RowSpec:
-        return RowSpec(slug="r", name_template="", size=10, shared=shared, candidate_sources=sources or [])
+    def _spec(self, *, sources=None) -> RowSpec:
+        return RowSpec(slug="r", name_template="", size=10, candidate_sources=sources or [])
 
-    def test_llm_web_is_kept_for_a_per_person_row(self):
+    def test_llm_web_is_kept_for_a_row(self):
         from shortlist.engine.rows import effective_row_sources
 
-        srcs = effective_row_sources(self._spec(shared=False), ["tmdb_similar", "llm_web", "llm_library"])
-        assert set(srcs) == {"tmdb_similar", "llm_web", "llm_library"}
-
-    def test_llm_web_is_kept_for_a_shared_row(self):
-        from shortlist.engine.rows import effective_row_sources
-
-        srcs = effective_row_sources(self._spec(shared=True), ["tmdb_similar", "llm_web"])
-        assert "llm_web" in srcs
+        srcs = effective_row_sources(self._spec(), ["tmdb_similar", "llm_web", "trakt"])
+        assert set(srcs) == {"tmdb_similar", "llm_web", "trakt"}
 
     def test_a_rows_own_sources_win_over_the_default(self):
         from shortlist.engine.rows import effective_row_sources
 
-        srcs = effective_row_sources(self._spec(shared=False, sources=["tmdb_discover"]), ["tmdb_similar", "llm_web"])
+        srcs = effective_row_sources(self._spec(sources=["tmdb_discover"]), ["tmdb_similar", "llm_web"])
         assert srcs == ("tmdb_discover",)
 
 

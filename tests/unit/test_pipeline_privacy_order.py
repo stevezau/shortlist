@@ -547,35 +547,31 @@ class TestCollectionOrderPhase:
         assert emitted[-1]["done"] == emitted[-1]["total"], "the count never reaches its total"
 
     def test_orders_every_collection_with_its_keys_and_survives_a_failure(self, ctx: EngineContext):
-        from unittest.mock import MagicMock as MM
-        from unittest.mock import call
-
         from shortlist.engine.pipeline import _collection_order_phase
 
-        c1, c2, c3 = MM(ratingKey=1), MM(ratingKey=2), MM(ratingKey=3)
+        c1, c2, c3 = MagicMock(ratingKey=1), MagicMock(ratingKey=2), MagicMock(ratingKey=3)
         # Middle collection's ordering blows up (slow PMS) — the pass must keep going, not raise.
         ctx.plex.order_collection.side_effect = [4, RuntimeError("PMS timed out"), 2]
         _collection_order_phase(ctx, [(c1, [1, 2]), (c2, [3, 4]), (c3, [5, 6])])
         # Each collection ordered with ITS OWN ranked keys, in order (asserts the unpack, not just count).
-        ctx.plex.order_collection.assert_has_calls([call(c1, [1, 2]), call(c2, [3, 4]), call(c3, [5, 6])])
+        ctx.plex.order_collection.assert_has_calls(
+            [plex_call(c1, [1, 2]), plex_call(c2, [3, 4]), plex_call(c3, [5, 6])]
+        )
 
     def test_duplicate_collection_from_a_retry_is_ordered_once(self, ctx: EngineContext):
-        from unittest.mock import MagicMock as MM
-
         from shortlist.engine.pipeline import _collection_order_phase
 
-        coll = MM(ratingKey=7)  # a retried user appended the same collection twice
+        coll = MagicMock(ratingKey=7)  # a retried user appended the same collection twice
         _collection_order_phase(ctx, [(coll, [1, 2]), (coll, [1, 2])])
         assert ctx.plex.order_collection.call_count == 1  # de-duped by ratingKey
 
     def test_dry_run_orders_nothing(self, ctx: EngineContext):
         from dataclasses import replace as dc_replace
-        from unittest.mock import MagicMock as MM
 
         from shortlist.engine.pipeline import _collection_order_phase
 
         ctx.config = dc_replace(ctx.config, dry_run=True)
-        _collection_order_phase(ctx, [(MM(ratingKey=1), [1, 2])])
+        _collection_order_phase(ctx, [(MagicMock(ratingKey=1), [1, 2])])
         ctx.plex.order_collection.assert_not_called()
 
     def test_no_order_work_is_a_noop(self, ctx: EngineContext):
@@ -723,8 +719,6 @@ class TestConverge:
         demoted every shared row on every pass that did not rebuild it — a no-user run, a scoped cron
         run, a cancelled run, a sync check. That is most passes.
         """
-        from shortlist.engine.models import RowSpec
-
         ctx.config.rows = [RowSpec(slug="trending", name_template="Trending", size=10, shared=True, placement="both")]
         shared = self._collection(1, "Shortlist__shared_trending")
 
@@ -736,8 +730,6 @@ class TestConverge:
     def test_a_shared_row_that_does_not_want_home_is_still_converged(self, ctx: EngineContext):
         """The allowance is per-row, not "any shared label" — a shared row set to Library-only has no
         business on the owner's Home either."""
-        from shortlist.engine.models import RowSpec
-
         ctx.config.rows = [
             RowSpec(slug="trending", name_template="Trending", size=10, shared=True, placement="library")
         ]
@@ -786,8 +778,6 @@ class TestConverge:
         shared row off left its collection claiming Friends' Home and the Recommended shelf for ever.
         Non-owners stop seeing it — their filter excludes any label the config no longer declares
         shared — but the OWNER has no filter, so it sat on their server unchanged."""
-        from shortlist.engine.models import RowSpec
-
         ctx.config.rows = [RowSpec(slug="live", name_template="Live", size=10, shared=True, placement="both")]
         gone = self._collection(1, "Shortlist__shared_retired")
 
