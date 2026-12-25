@@ -549,11 +549,10 @@ def block_seed(user_id: int, body: BlockSeedBody, request: Request) -> dict:
     The title is not banned. That watch stops shaping their picks, which suits a one-off that is not
     representative of them.
     """
-    entry = BlockSeedBody(tmdb_id=body.tmdb_id, title=body.title, media_type=body.media_type, year=body.year)
 
     def add(entries: list[dict]) -> list[dict]:
         kept = [e for e in entries if e["tmdb_id"] != body.tmdb_id]
-        return sorted([*kept, entry.model_dump()], key=lambda e: (e["title"].lower(), e["tmdb_id"]))
+        return sorted([*kept, body.model_dump()], key=lambda e: (e["title"].lower(), e["tmdb_id"]))
 
     return _change_blocked_seeds(request, user_id, add)
 
@@ -899,7 +898,7 @@ class RemovedOut(PassthroughModel):
 
 @router.delete("/{user_id}", response_model=RemovedOut)
 async def remove_departed_user(user_id: int, request: Request) -> dict:
-    """Archive someone Plex no longer has: erase their watching and run history and hide them from the list.
+    """Archive someone Plex no longer has: drop their picks and run history and hide them from the list.
 
     The person's record stays, because it anchors their saved share filter snapshot, which uninstall
     restores from. Refused with 409 for anyone still on the share. Their share-filter excludes are not

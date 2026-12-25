@@ -935,7 +935,7 @@ def person(request: Request, slug: str) -> dict:
 
 @_diagnostic("/support/libraries")
 def libraries(request: Request) -> dict:
-    """Every library with its key, type and number of titles."""
+    """Every library with its key, type and TMDB id coverage."""
     # A library whose type is not what people assume, or that holds far fewer titles than expected, is invisible
     # in a log.
     state = request.app.state
@@ -1481,7 +1481,7 @@ def database(request: Request) -> dict:
 
 @_diagnostic("/support/config")
 def config(request: Request) -> dict:
-    """Where each setting an environment variable can fill on first start came from: the variable or the database.
+    """Where each setting's value came from: an environment variable or the database.
 
     Environment variables seed the database on first boot and are ignored afterwards. Secret values are
     never shown, only whether one is set.
@@ -1654,10 +1654,11 @@ def _missing_verdict(current: list[PickRow], past: list[PickRow], hits: list[dic
 
 @_diagnostic("/support/missing")
 def why_missing(request: Request, user: str = Query(min_length=1), title: str = Query(min_length=1)) -> dict:
-    """Why a title is not in someone's rows.
+    """Why a title never appeared.
 
-    Looks at what is in their rows now, what was there before, and what became of it among the titles their
-    last run recorded: not in the library, already watched, a genre filter, or the ranking cut.
+    Walks the last run's trace for this person and reports the first stage that rejected the title: it was
+    never pooled, the library does not hold it, it counted as already watched, a genre filter dropped it, or
+    it lost the ranking cut.
     """
     needle = title.strip().lower()
     with request.app.state.sessions() as session:
@@ -1716,7 +1717,7 @@ def why_missing(request: Request, user: str = Query(min_length=1), title: str = 
 
 @_diagnostic("/support/funnel")
 def funnel(request: Request, user: str = Query(min_length=1)) -> dict:
-    """Counts at each stage from the recorded suggestions to the delivered row, showing why a row is short."""
+    """Counts at each stage from the TMDB pool to the delivered row, showing why a row is short."""
     # A short row has one cause per stage (a thin library, a tight watched cap, a genre filter, the AI declining),
     # and only the counts tell them apart.
     with request.app.state.sessions() as session:
