@@ -6,6 +6,7 @@ connecting an account takes a Plex sign-in. Every failure refuses.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections import deque
 from datetime import UTC, datetime
@@ -17,14 +18,15 @@ from loguru import logger
 
 from shortlist.server import oidc, sso_store
 from shortlist.server.auth import (
+    BrowserOwnerDep,
     check_csrf,
     rate_limit_pin,
     require_browser_owner,
     require_plex_sign_in,
     set_session_cookie,
 )
-from shortlist.server.db.models import Event
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
+from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/auth/sso", tags=["auth"])
@@ -97,13 +99,8 @@ def _settings_out(request: Request) -> dict:
         }
 
 
-def _audit(session, scope: str) -> None:
-    session.add(Event(scope=scope, level="info", message={"at": datetime.now(UTC).isoformat()}))
-    session.commit()
-
-
 @router.get("/settings", response_model=SsoSettingsOut, dependencies=[Depends(require_browser_owner)])
-async def get_settings(request: Request) -> dict:
+def get_settings(request: Request) -> dict:
     return _settings_out(request)
 
 
@@ -118,22 +115,29 @@ async def put_settings(body: SsoSettingsIn, request: Request) -> dict:
     except oidc.OidcError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
 
-    with request.app.state.sessions() as session:
-        store = SettingsStore(session, request.app.state.secrets)
-        # Checked here and not before discovery, which another save can finish during.
-        if not client_id or not (secret or sso_store.has_secret_for(store, issuer)):
-            raise HTTPException(
-                status_code=422, detail="Enter the client ID and client secret for this provider address."
-            )
-        # An account ID means nothing at another provider or application.
-        if (issuer, client_id) != (store.get("sso.issuer", ""), store.get("sso.client_id", "")):
-            sso_store.disconnect(store)
-        store.set_in_transaction("sso.name", body.name.strip())
-        store.set_in_transaction("sso.issuer", issuer)
-        store.set_in_transaction("sso.client_id", client_id)
-        if secret:
-            store.set_in_transaction("sso.client_secret", secret)
-        _audit(session, "sso.settings")
+    def save() -> None:
+        with request.app.state.sessions() as session:
+            # Saves run in worker threads, so the check and the write share one write lock.
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            store = SettingsStore(session, request.app.state.secrets)
+            # Checked here and not before discovery, which another save can finish during.
+            if not client_id or not (secret or sso_store.has_secret_for(store, issuer)):
+                raise HTTPException(
+                    status_code=422, detail="Enter the client ID and client secret for this provider address."
+                )
+            # An account ID means nothing at another provider or application.
+            if (issuer, client_id) != (store.get("sso.issuer", ""), store.get("sso.client_id", "")):
+                sso_store.disconnect(store)
+            store.set_in_transaction("sso.name", body.name.strip())
+            store.set_in_transaction("sso.issuer", issuer)
+            store.set_in_transaction("sso.client_id", client_id)
+            if secret:
+                store.set_in_transaction("sso.client_secret", secret)
+            # TODO: record who changed what, as settings.change does.
+            add_audit(session, "sso.settings", "info", at=datetime.now(UTC).isoformat())
+            session.commit()
+
+    await asyncio.to_thread(save)
     return _settings_out(request)
 
 
@@ -153,6 +157,7 @@ async def _start_flow(request: Request, response: Response, config: sso_store.Ss
         secure=request.url.scheme == "https",
         path=_flow_path(request),
     )
+    response.headers["Cache-Control"] = "no-store"
     return {"url": authorize["url"]}
 
 
@@ -167,11 +172,12 @@ async def start_connect(request: Request, response: Response) -> dict:
         raise HTTPException(status_code=502, detail=str(e)) from e
 
 
-@router.delete("/connect", response_model=SsoSettingsOut, dependencies=[Depends(require_browser_owner)])
-async def disconnect(request: Request) -> dict:
+@router.delete("/connect", response_model=SsoSettingsOut)
+def disconnect(request: Request, owner: BrowserOwnerDep) -> dict:
     with request.app.state.sessions() as session:
         sso_store.disconnect(SettingsStore(session, request.app.state.secrets))
-        _audit(session, "sso.disconnect")
+        add_audit(session, "sso.disconnect", "info", actor=actor_of({"account_id": owner.account_id}, request))
+        session.commit()
     return _settings_out(request)
 
 
@@ -268,7 +274,8 @@ async def _finish_connect(request: Request, flow: dict) -> RedirectResponse:
             logger.warning("single sign-on connect failed: the provider's details changed while signing in")
             return failed
         sso_store.connect(store, owner=owner.account_id, issuer=claims["iss"], subject=claims["sub"], name=name)
-        _audit(session, "sso.connect")
+        add_audit(session, "sso.connect", "info", actor=actor_of({"account_id": owner.account_id}, request))
+        session.commit()
     return _redirect(request, "/settings/system?sso=connected#single-sign-on")
 
 

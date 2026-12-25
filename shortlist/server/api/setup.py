@@ -90,6 +90,33 @@ class PlexServerOut(PassthroughModel):
     connections: list[ServerConnectionOut]
 
 
+async def _account_resources(client_id: str, token: str) -> list[dict]:
+    """What plex.tv lists for this token's account. Every unusable answer is a 502 that says what went wrong."""
+    unreadable = "plex.tv returned an unreadable server list. Try again."
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            response = await client.get(
+                f"{PLEXTV}/api/v2/resources?includeHttps=1&includeRelay=1",
+                headers={"X-Plex-Token": token, "Accept": "application/json", "X-Plex-Client-Identifier": client_id},
+            )
+        if response.status_code != 200:
+            raise HTTPException(status_code=502, detail=f"plex.tv returned HTTP {response.status_code}")
+        resources = response.json()
+    except httpx.HTTPError as e:
+        # The type only: an httpx error's text can carry the request URL.
+        logger.warning("plex.tv could not list servers ({})", type(e).__name__)
+        raise HTTPException(status_code=502, detail="Couldn't reach plex.tv. Try again in a moment.") from e
+    except ValueError as e:  # a captive portal or proxy answering 200 with HTML
+        logger.warning("plex.tv returned a non-JSON server list ({})", type(e).__name__)
+        raise HTTPException(status_code=502, detail=unreadable) from e
+    entries = [r for r in resources if isinstance(r, dict)] if isinstance(resources, list) else []
+    # An empty list means the account has nothing. Anything else with no objects in it is not a server list.
+    if resources != [] and not entries:
+        logger.warning("plex.tv returned no resource objects in its server list")
+        raise HTTPException(status_code=502, detail=unreadable)
+    return entries
+
+
 @router.get("/servers", response_model=list[PlexServerOut])
 async def list_servers(request: Request) -> list[dict]:
     """Every Plex server this account can reach, with each advertised address tested.
@@ -101,15 +128,8 @@ async def list_servers(request: Request) -> list[dict]:
     token = _plex_token(request, session)
     client_id = request.app.state.client_id
 
-    async with httpx.AsyncClient(timeout=15) as client:
-        response = await client.get(
-            f"{PLEXTV}/api/v2/resources?includeHttps=1&includeRelay=1",
-            headers={"X-Plex-Token": token, "Accept": "application/json", "X-Plex-Client-Identifier": client_id},
-        )
-    if response.status_code != 200:
-        raise HTTPException(status_code=502, detail=f"plex.tv returned HTTP {response.status_code}")
-
-    servers = [r for r in response.json() if "server" in (r.get("provides") or "")]
+    resources = await _account_resources(client_id, token)
+    servers = [r for r in resources if "server" in (r.get("provides") or "")]
 
     async def test(uri: str) -> dict:
         """One cheap /identity call — does this address actually answer from inside the container?
@@ -120,9 +140,11 @@ async def list_servers(request: Request) -> list[dict]:
         address could have MITM'd it off the wire (plex-safety rule 9). Without it, there's nothing
         to steal, so relaxed TLS only costs us a truthful reachability answer."""
         try:
+            # plex.tv relays whatever a shared server advertises, so it is as untrusted as typed input.
+            await asyncio.to_thread(check_url, uri)
             async with httpx.AsyncClient(timeout=4, verify=False) as client:
                 r = await client.get(f"{uri}/identity")
-            return {"uri": uri, "ok": r.status_code == 200}
+            return {"ok": r.status_code == 200}
         except Exception as e:
             # "Shortlist can't reach my Plex URL" is the #1 first-run question — record the reason
             # (refused vs TLS vs timeout vs DNS) so it's answerable from the log, not just a bare False.
@@ -134,31 +156,24 @@ async def list_servers(request: Request) -> list[dict]:
                 type(e).__name__,
                 failure_reason(e) or "other",
             )
-            return {"uri": uri, "ok": False}
+            return {"ok": False}
 
-    out = []
-    for server in servers:
-        connections = server.get("connections") or []
-        results = await asyncio.gather(*(test(c["uri"]) for c in connections if c.get("uri")))
-        reachable = {r["uri"]: r["ok"] for r in results}
-        out.append(
-            {
-                "name": server.get("name") or "Plex Media Server",
-                "machine_id": server.get("clientIdentifier"),
-                "owned": bool(server.get("owned")),
-                "version": server.get("productVersion") or "",
-                "connections": [
-                    {
-                        "uri": c["uri"],
-                        "local": bool(c.get("local")),
-                        "relay": bool(c.get("relay")),
-                        "ok": reachable.get(c["uri"], False),
-                    }
-                    for c in connections
-                    if c.get("uri")
-                ],
-            }
-        )
+    async def describe(server: dict) -> dict:
+        connections = [c for c in server.get("connections") or [] if c.get("uri")]
+        results = await asyncio.gather(*(test(c["uri"]) for c in connections))
+        return {
+            "name": server.get("name") or "Plex Media Server",
+            "machine_id": server.get("clientIdentifier"),
+            "owned": bool(server.get("owned")),
+            "version": server.get("productVersion") or "",
+            "connections": [
+                {"uri": c["uri"], "local": bool(c.get("local")), "relay": bool(c.get("relay")), "ok": result["ok"]}
+                for c, result in zip(connections, results, strict=True)
+            ],
+        }
+
+    # All servers at once: each unreachable address costs its full timeout.
+    out = await asyncio.gather(*(describe(server) for server in servers))
     logger.info("server picker: {} server(s) discovered for setup", len(out))
     return out
 
@@ -293,32 +308,50 @@ async def link_server(body: LinkRequest, request: Request) -> dict:
         logger.warning("link rejected: account {} does not own server {}", session_data["account_id"], body.machine_id)
         raise HTTPException(status_code=403, detail="you can only link a Plex server your own account owns")
 
-    with state.sessions() as db:
-        store = SettingsStore(db, state.secrets)
-        store.set("plex.url", body.plex_url)
-        store.set("plex.token", token)
-        server = db.query(Server).filter_by(machine_id=body.machine_id).one_or_none()
-        if server is None:
-            server = Server(
-                machine_id=body.machine_id,
-                url=body.plex_url,
-                token_enc=state.secrets.encrypt(token),
-                name=body.server_name,
-                version=body.version,
-                owner_account_id=body.owner_account_id,
-                plex_pass=body.plex_pass,
-                capabilities={},
-            )
-            db.add(server)
-        else:
-            server.url = body.plex_url
-            server.token_enc = state.secrets.encrypt(token)
-            server.version = body.version
-            server.owner_account_id = body.owner_account_id
-            server.plex_pass = body.plex_pass
-        db.commit()
+    def save_link() -> None:
+        with state.sessions() as db:
+            _save_link(db, state.secrets, body, token)
+
+    await asyncio.to_thread(save_link)
     logger.info("setup: linked Plex at {}", describe_address(body.plex_url))
     return {"linked": True, "server_name": body.server_name}
+
+
+def _save_link(db, secrets, body: LinkRequest, token: str) -> None:
+    store = SettingsStore(db, secrets)
+    # Every reader takes the first server row, and the ledger, watch cache and filter snapshots belong to that
+    # machine. A second row would be read by nothing while plex.url pointed at it, so every run would refuse.
+    server = db.query(Server).first()
+    if server is not None and server.machine_id != body.machine_id:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Shortlist is already linked to another Plex server. To use this one, uninstall if the old "
+                "server is still running, then start Shortlist with a new, empty config folder."
+            ),
+        )
+    # One commit with the server row: a stored token with no owner is a half-linked instance.
+    store.set_in_transaction("plex.url", body.plex_url)
+    store.set_in_transaction("plex.token", token)
+    if server is None:
+        server = Server(
+            machine_id=body.machine_id,
+            url=body.plex_url,
+            token_enc=secrets.encrypt(token),
+            name=body.server_name,
+            version=body.version,
+            owner_account_id=body.owner_account_id,
+            plex_pass=body.plex_pass,
+            capabilities={},
+        )
+        db.add(server)
+    else:
+        server.url = body.plex_url
+        server.token_enc = secrets.encrypt(token)
+        server.version = body.version
+        server.owner_account_id = body.owner_account_id
+        server.plex_pass = body.plex_pass
+    db.commit()
 
 
 class WizardState(BaseModel):
@@ -344,7 +377,7 @@ class WizardStateSavedOut(PassthroughModel):
 
 
 @router.get("/state", response_model=WizardStateOut)
-async def get_state(request: Request) -> dict:
+def get_state(request: Request) -> dict:
     require_setup_access(request)
     with request.app.state.sessions() as db:
         store = SettingsStore(db, request.app.state.secrets)

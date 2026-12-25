@@ -1,0 +1,152 @@
+"""Remove erases what was recorded about a departed person, and keeps what Plex and uninstall still need."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from fastapi.testclient import TestClient
+
+from shortlist.server.api.users import ERASED_BY_USER_ID, KEPT_BY_USER_ID
+from shortlist.server.db.models import (
+    Base,
+    CollectionUserOverride,
+    Event,
+    RequestCandidate,
+    RestrictionSnapshotRow,
+    Run,
+    RunLogLine,
+    ThemeHistory,
+    User,
+    WatchedTitle,
+    WatchEvent,
+    WatchSession,
+    WatchSyncState,
+)
+
+SARAH = 555000100
+MIKE = 555000200
+
+
+def _record(client: TestClient) -> int:
+    """Something of sarah's in every store Remove erases, and of mike's beside it."""
+    now = datetime.now(UTC)
+    with client.app.state.sessions() as session:
+        run = Run(trigger="manual", status="ok")
+        session.add(run)
+        session.flush()
+        collection_id = 1  # the seeded default row
+        ids = {}
+        for account, slug in ((SARAH, "sarah"), (MIKE, "mike")):
+            user = session.query(User).filter(User.slug == slug).one()
+            ids[slug] = user.id
+            session.add_all(
+                [
+                    WatchedTitle(user_id=user.id, section_key="1", rating_key=1, media_type="movie", title="Heat"),
+                    WatchSyncState(user_id=user.id, section_key="1"),
+                    ThemeHistory(
+                        collection_id=collection_id,
+                        user_id=user.id,
+                        theme_name="Heists",
+                        state="past",
+                        started_at=now,
+                    ),
+                    CollectionUserOverride(user_id=user.id, collection_id=collection_id, muted=True),
+                    WatchEvent(
+                        plex_account_id=account, rating_key=1, media_type="movie", viewed_at=now, source="history"
+                    ),
+                    WatchSession(
+                        plex_account_id=account,
+                        rating_key=1,
+                        media_type="movie",
+                        session_key=str(account),
+                        started_at=now,
+                        last_seen_at=now,
+                    ),
+                    RunLogLine(run_id=run.id, user_slug=slug, seq=account, stage="built"),
+                    RestrictionSnapshotRow(user_id=user.id, reason="initial", filters_before={}),
+                ]
+            )
+        sarah = session.get(User, ids["sarah"])
+        sarah.departed_at = now
+        sarah.nickname, sarah.friendly_name, sarah.avatar_url = "Saz", "Sarah K", "http://plex.invalid/a.png"
+        sarah.prefs, sarah.seerr_user_id = {"blocked_seeds": [1]}, 7
+        sarah.seerr_identity = {"plex_id": SARAH}
+        sarah.group_code, sarah.manage_sharing = 5, False
+        session.add(
+            RequestCandidate(
+                tmdb_id=9,
+                media_type="movie",
+                title="Dune",
+                demand=2,
+                wanters=["mike", "sarah"],
+                why=[{"user": "sarah", "row": "Picked"}, {"user": "mike", "row": "Picked"}],
+            )
+        )
+        session.commit()
+        return ids["sarah"]
+
+
+def _remaining(session, model, user_id: int, account: int, slug: str) -> int:
+    if hasattr(model, "plex_account_id"):
+        return session.query(model).filter(model.plex_account_id == account).count()
+    if model is RunLogLine:
+        return session.query(model).filter(model.user_slug == slug).count()
+    return session.query(model).filter(model.user_id == user_id).count()
+
+
+class TestRemoveErasesWhatWasRecordedAboutAPerson:
+    ERASED = (WatchedTitle, WatchSyncState, ThemeHistory, CollectionUserOverride, WatchEvent, WatchSession, RunLogLine)
+
+    def test_their_watching_and_personal_details_go_and_nobody_elses_do(self, client: TestClient):
+        uid = _record(client)
+
+        assert client.delete(f"/api/users/{uid}").status_code == 200
+
+        with client.app.state.sessions() as session:
+            mike = session.query(User).filter(User.slug == "mike").one()
+            for model in self.ERASED:
+                assert _remaining(session, model, uid, SARAH, "sarah") == 0, model.__name__
+                assert _remaining(session, model, mike.id, MIKE, "mike") == 1, model.__name__
+            user = session.get(User, uid)
+            assert (user.nickname, user.friendly_name, user.avatar_url, user.prefs) == ("", "", "", {})
+            assert (user.seerr_user_id, user.seerr_identity) == (0, None)
+            candidate = session.query(RequestCandidate).one()
+            assert (candidate.wanters, candidate.demand) == (["mike"], 1)
+            assert [w["user"] for w in candidate.why] == ["mike"]
+
+    def test_what_their_rows_and_an_uninstall_need_is_kept(self, client: TestClient):
+        uid = _record(client)
+
+        client.delete(f"/api/users/{uid}")
+
+        with client.app.state.sessions() as session:
+            user = session.get(User, uid)
+            assert (user.slug, user.plex_account_id, user.group_code, user.manage_sharing) == ("sarah", SARAH, 5, False)
+            assert session.query(RestrictionSnapshotRow).filter_by(user_id=uid).count() == 1
+
+
+def test_every_table_keyed_to_a_person_says_whether_remove_keeps_it():
+    """A new table with a foreign key to users.id must be put in one list or the other."""
+    keyed = {
+        table.name
+        for table in Base.metadata.tables.values()
+        if any(fk.column.table.name == "users" for fk in table.foreign_keys)
+    }
+
+    assert keyed == {model.__tablename__ for model in ERASED_BY_USER_ID + KEPT_BY_USER_ID}
+
+
+def test_blocking_and_unblocking_a_title_are_both_on_the_audit_log(client: TestClient):
+    with client.app.state.sessions() as session:
+        uid = session.query(User).filter(User.slug == "sarah").one().id
+
+    client.post(f"/api/users/{uid}/blocked-seeds", json={"tmdb_id": 949, "title": "Heat", "media_type": "movie"})
+    client.delete(f"/api/users/{uid}/blocked-seeds/949")
+
+    with client.app.state.sessions() as session:
+        changes = [e.message for e in session.query(Event).filter_by(scope="users.update").order_by(Event.id)]
+    entry = {"tmdb_id": 949, "title": "Heat", "media_type": "movie", "year": None}
+    assert [(c["field"], c["before"], c["after"]) for c in changes] == [
+        ("prefs.blocked_seeds", None, [entry]),
+        ("prefs.blocked_seeds", [entry], []),
+    ]

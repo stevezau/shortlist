@@ -1,11 +1,8 @@
 """Response models for the runs router and the effectiveness report derived from them.
 
-These models exist to DESCRIBE the payloads, never to filter them. Both routers were annotated
-`-> dict` / `-> list[dict]`, so the OpenAPI schema published `{[key: string]: unknown}` and the SPA
-had to hand-write its own response interfaces — which `.claude/rules/frontend.md` forbids, and which
-had already drifted from the server in six places.
-
-Every model here therefore inherits :class:`PassthroughModel`; read its docstring before adding one.
+These models exist to DESCRIBE the payloads, never to filter them: they give the SPA generated types for
+what the routers return. Every model here therefore inherits :class:`PassthroughModel`; read its docstring
+before adding one.
 """
 
 from __future__ import annotations
@@ -15,15 +12,6 @@ from typing import Any, Literal
 from pydantic import Field
 
 from shortlist.server.schema_base import PassthroughModel
-
-
-class PassthroughModel(PassthroughModel):
-    """Base for the response models in this module."""
-
-    # Documents a payload without filtering it. A default Pydantic response model drops any key it does not
-    # declare, so a forgotten field would stop arriving with no error. extra="allow" passes undeclared keys
-    # through. Never declare a response model in this module on a bare BaseModel.
-
 
 # --- runs -----------------------------------------------------------------------------
 
@@ -134,7 +122,8 @@ class RunSummaryOut(PassthroughModel):
 
     id: int
     #: What started it. `assistant` is the durable MCP queue trigger; `schedule` is the APScheduler
-    #: tick and `manual` is POST /runs. `wizard` and `resume` remain for documented legacy rows.
+    #: tick, `manual` is POST /runs and `resume` is a run started again after a restart. `wizard` remains
+    #: for legacy rows.
     trigger: Literal["schedule", "manual", "wizard", "resume", "assistant", "request_landed"]
     #: Not optional: `runs.started_at` is NOT NULL (migration 0001) and carries an ORM-side `utcnow`
     #: default, so every run row has one. It read `str | None` only because `iso_utc` is typed that

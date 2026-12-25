@@ -7,13 +7,14 @@ nightly job is its other caller, so it is not this layer's to own.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from loguru import logger
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import String, cast, func
-from sqlalchemy.orm import Session
+from sqlalchemy import String, and_, cast, func, or_
+from sqlalchemy.orm import Session, defer
 
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE
@@ -21,13 +22,24 @@ from shortlist.engine.placeholders import refusal
 from shortlist.server.api.serializers import UserOut, UserPickOut, pick_dict, user_dict
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
+    CollectionAudience,
+    CollectionUserOverride,
     Event,
     PickRow,
+    RequestCandidate,
+    RestrictionSnapshotRow,
     RowDeliverySnapshot,
     Run,
+    RunLogLine,
     RunUser,
     SharedRowWatch,
+    ThemeHistory,
     User,
+    WatchedTitle,
+    WatchEvent,
+    WatchSession,
+    WatchStateSnapshot,
+    WatchSyncState,
     iso_utc,
 )
 from shortlist.server.prefs import blocked_entries
@@ -38,6 +50,9 @@ from shortlist.server.services.history_mix import NotFoundError, row_history_mix
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/users", tags=["users"], dependencies=[Depends(require_owner)])
+
+#: Still on the server: neither gone from the Plex share nor removed by the owner.
+CURRENT_PERSON = and_(User.departed_at.is_(None), User.removed_at.is_(None))
 
 
 class BlockSeedBody(BaseModel):
@@ -363,34 +378,42 @@ def _preview_titles(session: Session) -> dict[int, list[str]]:
     return previews
 
 
+def _user_payloads(session: Session, users: list[User]) -> list[dict]:
+    """The `UserOut` payload of each user, so the list and a single edit cannot report different activity.
+
+    Each metric is one grouped query for everyone, never one per person.
+    """
+    depths = _watch_depths(session)
+    exposed = _unhidden_row_counts(session)
+    pick_watching = _pick_watching(session)
+    last_runs = _last_runs(session)
+    previews = _preview_titles(session)
+    out = []
+    for user in users:
+        picks_watched_30d, last_pick_watched_at = pick_watching.get(user.id, (None, None))
+        last = last_runs.get(user.id)
+        out.append(
+            user_dict(
+                user,
+                depths.get(user.id, 0),
+                last[1] if last else None,
+                picks_watched_30d,
+                last_pick_watched_at,
+                previews.get(user.id, []),
+                exposed.get(user.username, 0),
+            )
+        )
+    return out
+
+
 @router.get("", response_model=list[UserOut])
 def list_users(request: Request) -> list[dict]:
     """Every person with their badges, watch depth, picks watched in 30 days and a pick preview."""
     # A plain def, not async def: a handful of synchronous queries would stall SSE and other requests on the event
-    # loop. Each metric is one grouped query for everyone, never one per person.
+    # loop.
     with request.app.state.sessions() as session:
-        depths = _watch_depths(session)
-        exposed = _unhidden_row_counts(session)
-        pick_watching = _pick_watching(session)
-        last_runs = _last_runs(session)
-        previews = _preview_titles(session)
-        out = []
-        for user in session.query(User).filter(User.removed_at.is_(None)).order_by(User.username).all():
-            watched = pick_watching.get(user.id)
-            picks_watched_30d, last_pick_watched_at = watched if watched else (None, None)
-            last = last_runs.get(user.id)
-            out.append(
-                user_dict(
-                    user,
-                    depths.get(user.id, 0),
-                    last[1] if last else None,
-                    picks_watched_30d,
-                    last_pick_watched_at,
-                    previews.get(user.id, []),
-                    exposed.get(user.username, 0),
-                )
-            )
-        return out
+        users = session.query(User).filter(User.removed_at.is_(None)).order_by(User.username).all()
+        return _user_payloads(session, users)
 
 
 @router.post("/set-enabled", response_model=BulkEnabledOut)
@@ -405,29 +428,37 @@ async def set_all_users_enabled(body: BulkEnabled, request: Request) -> dict:
     from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
 
     state = request.app.state
-    with state.sessions() as session:
-        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        users = session.query(User).all()
-        mutations = [prepare_person_in_session(session, user.id, UserPatch(enabled=body.enabled)) for user in users]
-        cleaned = sum(bool(user.enabled and not body.enabled) for user in users)
-        steps = []
-        privacy_step = None
-        for mutation in mutations:
-            apply_person_in_session(session, mutation)
-            for step in mutation.steps:
-                if step["kind"] == "privacy.sync":
-                    privacy_step = step
-                else:
-                    steps.append(step)
-        # Finish every person's cleanup before the global filter pass. A failed
-        # privacy request must not prevent a later person's collections being removed.
-        if privacy_step is not None:
-            steps.append(privacy_step)
-        if steps:
-            queue_convergence_in_session(session, steps, domain="people")
-        total = len(users)
-        session.commit()
-    if steps:
+
+    def save() -> tuple[int, int, bool]:
+        with state.sessions() as session:
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            # Enabling is for people still on the server. Disabling also reaches anyone who left while still
+            # enabled, because their rows are still to be removed.
+            covered = CURRENT_PERSON if body.enabled else or_(CURRENT_PERSON, User.enabled.is_(True))
+            users = session.query(User).filter(covered).all()
+            mutations = [prepare_person_in_session(session, user.id, UserPatch(enabled=body.enabled)) for user in users]
+            cleaned = sum(bool(user.enabled and not body.enabled) for user in users)
+            steps = []
+            privacy_step = None
+            for mutation in mutations:
+                apply_person_in_session(session, mutation)
+                for step in mutation.steps:
+                    if step["kind"] == "privacy.sync":
+                        privacy_step = step
+                    else:
+                        steps.append(step)
+            # Finish every person's cleanup before the global filter pass. A failed
+            # privacy request must not prevent a later person's collections being removed.
+            if privacy_step is not None:
+                steps.append(privacy_step)
+            if steps:
+                queue_convergence_in_session(session, steps, domain="people")
+            total = len(users)
+            session.commit()
+            return total, cleaned, bool(steps)
+
+    total, cleaned, queued = await asyncio.to_thread(save)
+    if queued:
         await jobs.drain_now(state, "people enablement changed")
     return {"updated": total, "cleaned": cleaned, "enabled": body.enabled}
 
@@ -478,67 +509,58 @@ async def patch_user(user_id: int, patch: UserPatch, request: Request) -> dict:
         identity = await asyncio.get_running_loop().run_in_executor(
             None, fetch_seerr_identity, state, patch.seerr_user_id
         )
-    with state.sessions() as session:
-        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        mutation = prepare_person_in_session(session, user_id, patch, seerr_identity=identity)
-        user = apply_person_in_session(session, mutation)
-        if mutation.steps:
-            queue_convergence_in_session(session, mutation.steps, domain="people")
-        session.commit()
-        result = user_dict(
-            user,
-            _watch_depths(session).get(user.id, 0),
-            None,
-            None,
-            None,
-            unhidden_rows=_unhidden_row_counts(session).get(user.username, 0),
-        )
-    if mutation.steps:
+
+    def save() -> tuple[dict, bool]:
+        with state.sessions() as session:
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            mutation = prepare_person_in_session(session, user_id, patch, seerr_identity=identity)
+            user = apply_person_in_session(session, mutation)
+            if mutation.steps:
+                queue_convergence_in_session(session, mutation.steps, domain="people")
+            session.commit()
+            return _user_payloads(session, [user])[0], bool(mutation.steps)
+
+    result, queued = await asyncio.to_thread(save)
+    if queued:
         await jobs.drain_now(state, "person preferences changed")
     return result
 
 
+def _change_blocked_seeds(request: Request, user_id: int, change: Callable[[list[dict]], list[dict]]) -> dict:
+    """Apply ``change`` to a person's blocked titles through the same locked, audited write as their PATCH."""
+    from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
+
+    with request.app.state.sessions() as session:
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # `prefs` is read, changed and written back
+        user = session.get(User, user_id)
+        if user is None:
+            raise HTTPException(status_code=404, detail="user not found")
+        entries = change(blocked_entries(user.prefs or {}))
+        patch = UserPatch(prefs=UserPrefs(blocked_seeds=entries))
+        apply_person_in_session(session, prepare_person_in_session(session, user_id, patch))
+        session.commit()
+    return {"blocked_seeds": entries}
+
+
 @router.post("/{user_id}/blocked-seeds", response_model=BlockedSeedsOut)
-async def block_seed(user_id: int, body: BlockSeedBody, request: Request) -> dict:
+def block_seed(user_id: int, body: BlockSeedBody, request: Request) -> dict:
     """Stop a title being used as a seed for this person's recommendations.
 
     The title is not banned. That watch stops shaping their picks, which suits a one-off that is not
     representative of them.
     """
-    with request.app.state.sessions() as session:
-        user = session.get(User, user_id)
-        if user is None:
-            raise HTTPException(status_code=404, detail="user not found")
-        prefs = dict(user.prefs or {})
-        entries = [e for e in blocked_entries(prefs) if e["tmdb_id"] != body.tmdb_id]
-        entries.append(
-            {
-                "tmdb_id": body.tmdb_id,
-                "title": body.title,
-                "media_type": body.media_type,
-                "year": body.year,
-            }
-        )
-        entries.sort(key=lambda e: (e["title"].lower(), e["tmdb_id"]))
-        prefs["blocked_seeds"] = entries
-        user.prefs = prefs
-        session.commit()
-    return {"blocked_seeds": entries}
+
+    def add(entries: list[dict]) -> list[dict]:
+        kept = [e for e in entries if e["tmdb_id"] != body.tmdb_id]
+        return sorted([*kept, body.model_dump()], key=lambda e: (e["title"].lower(), e["tmdb_id"]))
+
+    return _change_blocked_seeds(request, user_id, add)
 
 
 @router.delete("/{user_id}/blocked-seeds/{tmdb_id}", response_model=BlockedSeedsOut)
-async def unblock_seed(user_id: int, tmdb_id: int, request: Request) -> dict:
+def unblock_seed(user_id: int, tmdb_id: int, request: Request) -> dict:
     """Unblock a title so it can be used as a seed again."""
-    with request.app.state.sessions() as session:
-        user = session.get(User, user_id)
-        if user is None:
-            raise HTTPException(status_code=404, detail="user not found")
-        prefs = dict(user.prefs or {})
-        entries = [e for e in blocked_entries(prefs) if e["tmdb_id"] != tmdb_id]
-        prefs["blocked_seeds"] = entries
-        user.prefs = prefs
-        session.commit()
-    return {"blocked_seeds": entries}
+    return _change_blocked_seeds(request, user_id, lambda entries: [e for e in entries if e["tmdb_id"] != tmdb_id])
 
 
 @router.get("/search/titles", response_model=list[TitleMatchOut])
@@ -644,17 +666,18 @@ def user_outcomes(user_id: int, request: Request) -> list[dict]:
 
 
 @router.get("/{user_id}/runs", response_model=list[UserRunOut])
-async def user_runs(user_id: int, request: Request, limit: int = Query(15, ge=1, le=50)) -> list[dict]:
+def user_runs(user_id: int, request: Request, limit: int = Query(15, ge=1, le=50)) -> list[dict]:
     """This person's recent run results: status, what changed, and the picks with their reasons."""
     with request.app.state.sessions() as session:
         if session.get(User, user_id) is None:
             raise HTTPException(status_code=404, detail="user not found")
         run_users = (
             session.query(RunUser)
+            .options(defer(RunUser.trace))  # about 100 KB a run, and not part of this response
             .filter_by(user_id=user_id)
             .join(RunUser.run)
             .order_by(RunUser.run_id.desc())
-            .limit(min(limit, 50))
+            .limit(limit)
             .all()
         )
         out = []
@@ -682,7 +705,7 @@ async def user_runs(user_id: int, request: Request, limit: int = Query(15, ge=1,
 
 
 @router.get("/{user_id}/runs/summary", response_model=UserRunsSummaryOut)
-async def user_runs_summary(user_id: int, request: Request) -> dict:
+def user_runs_summary(user_id: int, request: Request) -> dict:
     """How many runs included this person, against how many there have been. A run is server-wide, so the pair
     is the honest figure.
     """
@@ -699,12 +722,12 @@ async def user_history(user_id: int, request: Request, limit: int = Query(25, ge
     """Recent watch history for this person, from Tautulli or Plex, the same source recommendations use."""
 
     def fetch():
-        return request.app.state.run_service.user_history(user_id, limit=min(limit, 100))
+        return request.app.state.run_service.user_history(user_id, limit=limit)
 
     try:
         rows = await asyncio.get_running_loop().run_in_executor(None, fetch)
     except Exception as e:
-        # A PMS/Tautulli error can carry a tokened URL — redact before it reaches the response (rule 9).
+        # A PMS or plex.tv error can carry a tokened URL — redact before it reaches the response (rule 9).
         logger.warning("user-history fetch failed for user {} ({})", user_id, type(e).__name__)
         raise HTTPException(status_code=502, detail=redact(f"{type(e).__name__}: {e}")) from e
     if rows is None:
@@ -806,6 +829,11 @@ async def sync_users(request: Request) -> dict:
         # factory, not of this code, and one that would turn into a DetachedInstanceError the day it
         # changed. `job` is never None (we just enqueued it), but reading it here says so.
         status = job.status if job is not None else "queued"
+        error = job.error
+    # A failed attempt leaves the job queued for a retry with its error set, so the status alone reads as
+    # "waiting for a run".
+    if error:
+        raise HTTPException(status_code=502, detail=redact(error))
     # Still queued means a run holds the writer lock. The row stays, the worker retries — say so
     # rather than reporting a sync that has not happened yet.
     result.setdefault("added", 0)
@@ -813,6 +841,51 @@ async def sync_users(request: Request) -> dict:
     result.setdefault("total", 0)
     result["queued"] = status in ("queued", "running")
     return result
+
+
+#: Every table keyed to `users.id`, split by what Remove does with it. A new one must join a list.
+ERASED_BY_USER_ID = (
+    RowDeliverySnapshot,
+    PickRow,
+    SharedRowWatch,
+    RunUser,
+    WatchedTitle,
+    WatchSyncState,
+    ThemeHistory,
+    CollectionUserOverride,
+)
+#: Kept: the only copy of their original share filters (plex-safety rule 2), what undoes a history transfer,
+#: and the owner's choice of who a shared row is for.
+KEPT_BY_USER_ID = (RestrictionSnapshotRow, WatchStateSnapshot, CollectionAudience)
+
+
+def _erase_person(session: Session, user: User) -> dict[type, int]:
+    """Delete what was recorded about a departed person, leaving what their rows and uninstall still need.
+
+    The `users` row stays, with the account, slug and group codes that rows and share filters on the server
+    resolve through, and the owner's settings (`manage_sharing`, request tags), so a re-invite keeps them.
+
+    Returns:
+        How many rows went from each table in `ERASED_BY_USER_ID`.
+    """
+    deleted = {
+        model: session.query(model).filter(model.user_id == user.id).delete(synchronize_session=False)
+        for model in ERASED_BY_USER_ID
+    }
+    for model in (WatchEvent, WatchSession):
+        session.query(model).filter(model.plex_account_id == user.plex_account_id).delete(synchronize_session=False)
+    session.query(RunLogLine).filter(RunLogLine.user_slug == user.slug).delete(synchronize_session=False)
+    for candidate in session.query(RequestCandidate):
+        if user.username in candidate.wanters:
+            candidate.wanters = [name for name in candidate.wanters if name != user.username]
+            candidate.demand = len(candidate.wanters)
+        why = [entry for entry in candidate.why if entry.get("user") != user.username]
+        if len(why) != len(candidate.why):
+            candidate.why = why
+    user.nickname = user.friendly_name = user.avatar_url = ""
+    user.prefs = {}
+    user.seerr_user_id, user.seerr_identity = 0, None
+    return deleted
 
 
 class RemovedOut(PassthroughModel):
@@ -845,13 +918,8 @@ async def remove_departed_user(user_id: int, request: Request) -> dict:
                 status_code=409,
                 detail=f"{user.display_name} still shares this server. Turn them off instead of removing them.",
             )
-        session.query(RowDeliverySnapshot).filter_by(user_id=user_id).delete(synchronize_session=False)
-        picks = session.query(PickRow).filter_by(user_id=user_id).delete(synchronize_session=False)
-        # Shared-row watches go with the picks: they are the same fact about the same person for a row
-        # that happens to have no pick rows, and leaving them would keep a departed account in the
-        # engagement report after their history was dropped.
-        session.query(SharedRowWatch).filter_by(user_id=user_id).delete(synchronize_session=False)
-        runs = session.query(RunUser).filter_by(user_id=user_id).delete(synchronize_session=False)
+        deleted = _erase_person(session, user)
+        picks, runs = deleted[PickRow], deleted[RunUser]
         user.removed_at = datetime.now(UTC)
         user.enabled = False
         session.add(

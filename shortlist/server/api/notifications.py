@@ -44,8 +44,10 @@ class NotificationsOut(PassthroughModel):
     dismissed: list[str]
 
 
+# Plain `def` for the handlers here: they read the database, and two of them may ask GitHub. FastAPI runs a
+# plain `def` in a worker thread, so neither wait stalls other requests.
 @router.get("", response_model=NotificationsOut)
-async def list_notifications(request: Request) -> dict:
+def list_notifications(request: Request) -> dict:
     """Every currently-firing notification (update available, failed/partial run, paused, errors),
     plus the ids already dismissed so inline surfaces reporting the same fact can hide themselves."""
     with request.app.state.sessions() as session:
@@ -64,11 +66,13 @@ class DismissedOut(PassthroughModel):
 
 
 @router.post("/dismiss", response_model=DismissedOut)
-async def dismiss(body: Dismiss, request: Request) -> dict:
+def dismiss(body: Dismiss, request: Request) -> dict:
     """Hide a notification by id. The id encodes its state (run id or version), so the same condition stays
     hidden, and a new failure or a newer release shows again.
     """
     with request.app.state.sessions() as session:
+        # Read and write under one write lock: two dismissals run in two threads.
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
         store = SettingsStore(session)
         current = list(store.get(DISMISSED_KEY) or [])
         if body.id not in current:
@@ -91,8 +95,6 @@ class WhatsNewOut(PassthroughModel):
     releases: list[ReleaseNotesOut]
 
 
-# Plain `def`, not `async def`: an unread release asks GitHub, and a blocking read inside a coroutine
-# would stall every other request for as long as GitHub takes to answer.
 @router.get("/whats-new", response_model=WhatsNewOut)
 def whats_new(request: Request) -> dict:
     """The release notes the owner has not read since upgrading, for the What's new dialog."""
