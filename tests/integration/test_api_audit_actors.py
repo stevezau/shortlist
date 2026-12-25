@@ -4,13 +4,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import Event, User
 from tests.integration.conftest import OWNER_ID
-
-pytestmark = pytest.mark.integration
 
 OWNER_IN_A_BROWSER = ("browser", OWNER_ID)
 

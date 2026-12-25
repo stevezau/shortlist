@@ -6,8 +6,6 @@ import json
 import threading
 from copy import deepcopy
 
-import pytest
-
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
 from shortlist.server.db.models import Collection, Event, RequestCandidate, Run, RunSharedRow, RunUser
@@ -17,8 +15,6 @@ from tests.integration.assistant_wire_support import (
     _wait_for_operation,
     _wire_app,
 )
-
-pytestmark = pytest.mark.integration
 
 
 def test_sdk_cancellation_stops_an_actually_running_engine_and_releases_the_writer(tmp_path, monkeypatch):

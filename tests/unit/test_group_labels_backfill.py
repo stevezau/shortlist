@@ -15,8 +15,6 @@ from shortlist.engine.privacy import complete_code, row_group_labels
 from tests.fakes.fake_plex import FakeCollection, FakePlexState, FakeUser, make_fake_plex
 from tests.uvicorn_thread import UvicornThread
 
-pytestmark = pytest.mark.integration
-
 
 @pytest.fixture
 def pms():
@@ -139,7 +137,7 @@ class TestBackfill:
                 raise RuntimeError("boom")
             real(section_key, keys, label, remove=remove)
 
-        ctx.plex.edit_labels_batch = flaky  # type: ignore[method-assign]
+        ctx.plex.edit_labels_batch = flaky
         report = _report()
 
         backfill_group_labels(ctx, report)

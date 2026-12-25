@@ -162,7 +162,13 @@ class PeopleAdapter:
                 with title_refusals():
                     selections.append(
                         prepare_up_next_in_session(
-                            session, override.row_id, body.person_id, override.up_next_theme_id, secrets=self.secrets
+                            session,
+                            override.row_id,
+                            body.person_id,
+                            override.up_next_theme_id,
+                            secrets=self.secrets,
+                            # One plan can unmute and queue a theme: this preview runs before the unmute is saved.
+                            muted=bool(override.muted) if "muted" in override.model_fields_set else None,
                         )
                     )
             except LookupError as error:

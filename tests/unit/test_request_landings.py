@@ -317,6 +317,16 @@ class TestStillOwed:
         with sessions() as s:
             assert still_owed(s, [item]) == []
 
+    def test_a_run_that_could_not_read_every_source_settles_nothing(self, sessions):
+        row, (u0,) = seed(sessions)
+        run_id = add_run(sessions, started=NOW - timedelta(minutes=5), verdicts={"u0": {}})
+        with sessions() as s:
+            s.get(RunUser, (run_id, u0)).trace = {"selection": [{"row": "reqs", "decision": "sources_unreadable"}]}
+            s.commit()
+        item = owed(timedelta(minutes=20), row=row, user=u0)
+        with sessions() as s:
+            assert still_owed(s, [item]) == [item]
+
     def test_season_not_landed_is_still_owed(self, sessions):
         row, (u0,) = seed(sessions)
         add_run(sessions, started=NOW - timedelta(minutes=5), verdicts={"u0": {603: "season_not_landed"}})

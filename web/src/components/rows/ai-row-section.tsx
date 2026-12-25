@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ErrorState, QueryBoundary } from "@/components/query-boundary";
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import { cn } from "@/lib/utils";
-import { formatDate } from "@/lib/format";
+import { formatDate, plural } from "@/lib/format";
 import {
   ruleChips,
   savedStats,
@@ -459,7 +459,7 @@ function ListCard({
       )}
       {counts?.runtime_total != null && counts.runtime_checked != null && counts.runtime_checked < counts.runtime_total && (
         <p className="text-sm text-muted-foreground">
-          Checked running time for {counts.runtime_checked} of {counts.runtime_total} titles; the nightly run checks the
+          Checked running time for {counts.runtime_checked} of {plural(counts.runtime_total, "title")}; the nightly run checks the
           rest.
         </p>
       )}

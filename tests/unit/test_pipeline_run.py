@@ -195,8 +195,8 @@ class TestRun:
 
         report = pipeline_mod.run(ctx, [sarah, mike])
 
-        assert list(report.unreadable_filters) == ["sarah"]
-        assert "Kids & Family" in report.unreadable_filters["sarah"]
+        [unreadable] = report.unreadable_filters.values()
+        assert unreadable["username"] == "sarah" and "Kids & Family" in unreadable["found"]
         assert not report.promotion_blockers
         ctx.plex.promote.assert_called()
         # Refused PER FIELD (review 2026-09-13): the unreadable Movies filter is left alone, but Sarah's TV

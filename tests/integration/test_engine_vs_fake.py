@@ -58,8 +58,6 @@ from tests.fakes.fake_plex import (
 from tests.integration.engine_vs_fake_support import EngineConfig, clients, engine_ctx, roster
 from tests.uvicorn_thread import UvicornThread
 
-pytestmark = pytest.mark.integration
-
 _COLLECTION_KEY = re.compile(r"/library/collections/(\d+)")
 
 
@@ -2172,8 +2170,8 @@ def test_a_profiled_account_that_can_see_other_peoples_rows_is_measured_and_repo
     # It looked — and that fact is recorded separately from the findings, so a run that never got
     # here cannot publish an empty result and clear a live alert.
     assert report.unhideable_measured is True
-    assert kid.username in report.unhideable_rows, "the profiled account's exposure was not reported"
-    assert report.unhideable_rows[kid.username], "reported the account but named no rows"
+    assert kid.plex_account_id in report.unhideable_rows, "the profiled account's exposure was not reported"
+    assert report.unhideable_rows[kid.plex_account_id]["found"], "reported the account but named no rows"
     # Not a blocker: one account nothing can hide must not stop everyone else being served.
     assert report.ok
     assert not report.promotion_blockers
@@ -2793,9 +2791,9 @@ def test_a_filter_plex_stores_but_ignores_is_caught_and_reported(fakes, tmp_path
     # Both account KINDS must be represented: the check samples one per type, and the managed
     # (Plex Home) arm is the exact shape #88 reported. Asserting only "something was reported" would
     # stay green if the jess/managed path broke entirely.
-    assert sorted(report.filters_not_enforced) == ["jess", "sarah"]
+    assert sorted(f["username"] for f in report.filters_not_enforced.values()) == ["jess", "sarah"]
     assert report.filters_enforcement_measured is True, "a filter that is stored but ignored has to be reported"
-    exposed = next(iter(report.filters_not_enforced.values()))
+    exposed = next(iter(report.filters_not_enforced.values()))["found"]
     assert exposed, "the finding names the rows the account can actually see"
     # And it stays a REPORT: the removed write gate is not coming back, so the run still completes
     # and still promotes.
@@ -3087,7 +3085,7 @@ def test_the_default_placement_puts_our_rows_above_plex_own_hubs(fakes, tmp_path
     report = engine_run(ctx, users)
 
     assert not report.error, report.error
-    failures = [e for e in report.hub_orderings if e.get("placed") is False]
+    failures = [e for e in report.hub_orderings if not e.placed]
     assert not failures, f"the default placement must not fail against a built-in: {failures}"
     for section in plex.sections():
         titles = [getattr(h, "title", "") for h in section.managedHubs()]
@@ -3134,7 +3132,7 @@ def test_a_row_renamed_in_place_does_not_make_the_next_pass_rebuild_the_shelf(fa
     plex, ctx, users = _placement_ctx(state, pms_url, tmp_path, rows("Hidden Gems {library_name}"))
     first = engine_run(ctx, users)
     assert not first.error, first.error
-    assert any(e.get("repositioned") for e in first.hub_orderings), "precondition: the first pass placed the rows"
+    assert any(e.repositioned for e in first.hub_orderings), "precondition: the first pass placed the rows"
 
     ledger = {}
     prefixes = (("Hidden Gems", "gems"), ("Classics", "classics"))
@@ -3183,9 +3181,9 @@ def test_an_anchor_the_owner_switched_off_in_plex_is_reported_not_silently_skipp
     report = engine_run(ctx, users)
 
     assert not report.error, report.error
-    refused = [e for e in report.hub_orderings if e.get("placed") is False]
+    refused = [e for e in report.hub_orderings if not e.placed]
     assert refused, f"anchoring to a switched-off built-in must be reported: {report.hub_orderings}"
-    assert all(e["reason"] == "anchor not found" for e in refused), refused
+    assert all(e.reason == "anchor not found" for e in refused), refused
     # And the shelf really carries Plex's own hubs, so this was not asserted against a shelf of ours.
     titles = [getattr(h, "title", "") for h in plex.sections()[0].managedHubs()]
     assert "Recently Added" in titles and "By Genre" in titles, titles

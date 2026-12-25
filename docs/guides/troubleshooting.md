@@ -125,8 +125,8 @@ To see the library and anchor, search **Activity → Log** for `hub order`. The 
 `/api/events/log?scope=run.hub_unplaced` after a nightly run, or `?scope=shelf.unplaced` after **Check and
 fix rows on Plex**.
 
-A row that hasn't been built in that library yet looks the same, but there is nothing to position until
-it exists. Run it once. See [Row placement](rows/placement.md#row-placement-recommended-shelf).
+A row that hasn't been built in that library yet sits there too, and the log says there is nothing to
+place yet. Run it once. See [Row placement](rows/placement.md#row-placement-recommended-shelf).
 
 ### Rows keep drifting to the bottom of the Recommended shelf
 

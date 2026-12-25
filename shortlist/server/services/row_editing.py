@@ -85,6 +85,7 @@ from shortlist.server.services.row_changes import (
 from shortlist.server.services.row_views import ai_instructions_view, live_avoid_rows, row_display_name
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.year_range import refuse_reversed_years
 from shortlist.server.settings_store import SettingsStore
 
 # Slugs reserved by the engine: `shared` prefixes every shared collection's label, and `probe` is
@@ -191,22 +192,44 @@ class AiInstructionsIn(StrictRequestModel):
 
 
 class CollectionIn(StrictRequestModel):
-    name: str = Field(min_length=1, max_length=255)
+    name: str = Field(
+        min_length=1,
+        max_length=255,
+        description="The row's name. It is also the collection title unless name_template is set.",
+    )
     build: str = closed_set(BUILDS, "per_person", "Who the row is built for: one per person, or one shared row.")
     audience: str = closed_set(AUDIENCES, "everyone", "Everyone, or the subset named by audience_user_ids.")
-    audience_user_ids: list[int] = Field(default_factory=list)
-    enabled: bool = True
-    # This row's own run schedule (5-field cron); "" = never runs on a schedule. New rows default to
-    # a nightly 03:30 so they work out of the box; there is no global schedule.
-    schedule: str = Field(default="30 3 * * *", max_length=64)
-    size: int = Field(default=15, ge=MIN_ROW_SIZE, le=MAX_ROW_SIZE)
+    audience_user_ids: list[int] = Field(
+        default_factory=list, description="The people a subset row is for, as ids from GET /api/users."
+    )
+    enabled: bool = Field(default=True, description="Whether the row is active.")
+    # New rows default to a nightly 03:30 so they work out of the box; there is no global schedule.
+    schedule: str = Field(
+        default="30 3 * * *",
+        max_length=64,
+        description="This row's own run schedule, as a 5-field cron. Empty means it never runs on a schedule.",
+    )
+    size: int = Field(
+        default=15, ge=MIN_ROW_SIZE, le=MAX_ROW_SIZE, description="How many titles the row holds in each library."
+    )
     media: str = closed_set(MEDIA, "both", "Which library types this row builds in.")
-    sort_order: int = 0
-    name_template: str = ""
-    # What to call this row for someone whose name cannot be filled in — a `{top_seed}` row for a
-    # person with nothing watched. "" means there is none, and the row is simply not built for them:
-    # Shortlist never invents a name (issue #84).
-    fallback_name: str = Field(default="", max_length=255)
+    sort_order: int = Field(default=0, description="The row's place in your Rows order, lowest first.")
+    name_template: str = Field(
+        default="",
+        description=(
+            "The collection title; takes {user}, {library_name}, {top_seed} and the season or theme "
+            "placeholders. Empty uses name."
+        ),
+    )
+    # With no fallback the row is simply not built for them: Shortlist never invents a name (issue #84).
+    fallback_name: str = Field(
+        default="",
+        max_length=255,
+        description=(
+            "What to call this row for someone whose name can't be filled in. Empty means the row is not "
+            "built for them."
+        ),
+    )
 
     @field_validator("fallback_name")
     @classmethod
@@ -221,48 +244,123 @@ class CollectionIn(StrictRequestModel):
             raise ValueError(why)
         return value
 
-    min_watchers: int = Field(default=2, ge=2)  # a public row must never be shaped by one person
-    request_tag: str = Field(default="", max_length=64)  # tag added to titles requested via this row
-    candidate_sources: list[str] = Field(default_factory=list)  # [] -> inherit global candidates.sources
-    watched_pct: float | None = Field(default=None, ge=0.0, le=1.0)  # None -> inherit global watched cap
+    min_watchers: int = Field(
+        default=2,
+        ge=2,
+        description=(
+            "On a shared row, how many different people must have watched a title before that watch can shape the row."
+        ),
+    )  # a public row must never be shaped by one person
+    request_tag: str = Field(default="", max_length=64, description="Tag added to titles requested through this row.")
+    candidate_sources: list[str] = Field(
+        default_factory=list,
+        description="Where this row's candidates come from. Empty inherits the global candidates.sources.",
+    )
+    watched_pct: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "The largest share of the row that may be already watched, 0 to 1; null inherits "
+            "recommendations.watched_pct."
+        ),
+    )
     # Set by a caller that is about to stream the rename itself (the rename page). The PATCH then
     # saves the template but leaves the Plex work alone, instead of renaming everything inline and
     # leaving the stream to report "renamed 0 collections" for a rename that did happen.
-    defer_rename: bool = False
+    defer_rename: bool = Field(
+        default=False,
+        description="PATCH only: save a new name_template without renaming the row's collections on Plex.",
+    )
     # Preview only: validate this edit, work out what it would owe Plex, and write NOTHING — not the
     # row, not the audience, not `row.name_template`, not the job queue (plex-safety rule 8).
     # Implemented by PROJECTING the post-edit snapshot (`projected_snapshot`), never by applying the
     # edit and rolling back: a preview must write nothing and hold no write transaction.
     # Composes with `defer_rename` rather than clashing with it — a deferred rename simply plans no
     # RENAME, in the preview exactly as in the save.
-    dry_run: bool = False
-    # Lead the row with already-finished titles (a rewatch shelf) rather than merely permitting them.
-    rewatch: bool = False
-    # Rewatch rows only: leave out titles finished within this many days. 0 = no cooldown.
-    rewatch_cooldown_days: int = Field(default=30, ge=0, le=MAX_REFRESH_DAYS)
-    # Shows only: exclude every series this person has started, not just the ones they finished.
-    unstarted_only: bool = False
-    refresh_days: int | None = Field(default=None, ge=0, le=MAX_REFRESH_DAYS)  # None -> inherit the global cadence
-    # How long this row waits when its owner has watched nothing since it was built. 0 = never wait;
-    # None -> inherit the global recommendations.idle_hold_days.
-    idle_hold_days: int | None = Field(default=None, ge=0, le=MAX_REFRESH_DAYS)
-    # How much this row weights a title's release date: -1 leans older, 0 ignores age, 1 leans newer.
-    # None -> inherit recommendations.recency.
-    recency: float | None = Field(default=None, ge=-1.0, le=1.0)
+    dry_run: bool = Field(
+        default=False, description="PATCH only: preview what the edit would do to Plex and write nothing."
+    )
+    rewatch: bool = Field(default=False, description="Lead the row with titles the person has already finished.")
+    rewatch_cooldown_days: int = Field(
+        default=30,
+        ge=0,
+        le=MAX_REFRESH_DAYS,
+        description="Rewatch rows only: leave out titles finished within this many days. 0 is no cooldown.",
+    )
+    unstarted_only: bool = Field(
+        default=False, description="Shows only: leave out every series the person has started."
+    )
+    refresh_days: int | None = Field(
+        default=None,
+        ge=0,
+        le=MAX_REFRESH_DAYS,
+        description=(
+            "How often the row is rebuilt, in days; 0 freezes it. Null inherits recommendations.refresh_days."
+        ),
+    )
+    idle_hold_days: int | None = Field(
+        default=None,
+        ge=0,
+        le=MAX_REFRESH_DAYS,
+        description=(
+            "How long the row waits to rebuild while its person has watched nothing; 0 never waits. Null "
+            "inherits recommendations.idle_hold_days."
+        ),
+    )
+    recency: float | None = Field(
+        default=None,
+        ge=-1.0,
+        le=1.0,
+        description=(
+            "How much release date counts when ranking: -1 leans older, 0 ignores age, 1 leans newer. Null "
+            "inherits recommendations.recency."
+        ),
+    )
     recent_count: int | None = Field(
-        default=None, ge=MIN_RECENT_COUNT, le=MAX_RECENT_COUNT
-    )  # None -> inherit global recent_count
+        default=None,
+        ge=MIN_RECENT_COUNT,
+        le=MAX_RECENT_COUNT,
+        description="How many recent watches the AI web search draws on; null inherits recommendations.recent_count.",
+    )
     # Long-time favourites and older watches the web search also looks up (#152); None -> inherit the global.
-    favourite_count: int | None = Field(default=None, ge=MIN_PAST_COUNT, le=MAX_PAST_COUNT)
-    older_count: int | None = Field(default=None, ge=MIN_PAST_COUNT, le=MAX_PAST_COUNT)
+    favourite_count: int | None = Field(
+        default=None,
+        ge=MIN_PAST_COUNT,
+        le=MAX_PAST_COUNT,
+        description=(
+            "How many long-time favourites the AI web search also draws on; null inherits "
+            "recommendations.favourite_count."
+        ),
+    )
+    older_count: int | None = Field(
+        default=None,
+        ge=MIN_PAST_COUNT,
+        le=MAX_PAST_COUNT,
+        description=(
+            "How many older watches the AI web search also draws on; null inherits recommendations.older_count."
+        ),
+    )
     max_seeds: int | None = Field(
-        default=None, ge=MIN_ROW_MAX_SEEDS, le=MAX_MAX_SEEDS
-    )  # None -> inherit the engine default (30)
+        default=None,
+        ge=MIN_ROW_MAX_SEEDS,
+        le=MAX_MAX_SEEDS,
+        description="How many watched titles the row is built from; null inherits recommendations.max_seeds.",
+    )
     # Per-row limits on what may be picked; None = no limit (#138). Year order is checked in `validate_row`.
-    max_runtime: int | None = Field(default=None, ge=1, le=MAX_RUNTIME_MINUTES)  # minutes
-    min_year: int | None = Field(default=None, ge=MIN_TITLE_YEAR, le=MAX_TITLE_YEAR)
-    max_year: int | None = Field(default=None, ge=MIN_TITLE_YEAR, le=MAX_TITLE_YEAR)
-    min_rating: float | None = Field(default=None, ge=0.0, le=10.0)  # TMDB vote_average
+    max_runtime: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_RUNTIME_MINUTES,
+        description="Longest title in minutes (a show's episode runtime); null is no limit.",
+    )
+    min_year: int | None = Field(
+        default=None, ge=MIN_TITLE_YEAR, le=MAX_TITLE_YEAR, description="Earliest release year; null is no limit."
+    )
+    max_year: int | None = Field(
+        default=None, ge=MIN_TITLE_YEAR, le=MAX_TITLE_YEAR, description="Latest release year; null is no limit."
+    )
+    min_rating: float | None = Field(default=None, ge=0.0, le=10.0, description="Lowest TMDB rating; null is no limit.")
     # "popular" | "skip" | None -> inherit the global recommendations.cold_start. Enforced in
     # `validate_row`, like every other closed set here.
     cold_start: str | None = Field(
@@ -275,50 +373,158 @@ class CollectionIn(StrictRequestModel):
     # folders). `max_per_run` and the rating source are deliberately NOT here: they are the run's
     # ceiling and its one MDBList account, and `req_max_per_row` may only restrict below the former.
     # Meaningless on a shared row, which surfaces nothing missing to request.
-    req_min_rating: float | None = Field(default=None, ge=0.0, le=10.0)
-    req_min_votes: int | None = Field(default=None, ge=0)
-    req_min_demand: int | None = Field(default=None, ge=1)
-    req_min_year: int | None = Field(default=None, ge=0, le=MAX_REQUEST_YEAR)
-    req_max_year: int | None = Field(default=None, ge=0, le=MAX_REQUEST_YEAR)
-    req_auto_send: bool | None = None
-    req_auto_min_demand: int | None = Field(default=None, ge=1)
-    req_auto_min_rating: float | None = Field(default=None, ge=0.0, le=10.0)
-    req_max_per_row: int | None = Field(default=None, ge=0, le=MAX_REQUESTS_PER_RUN)
-    req_radarr_quality_profile_id: int | None = Field(default=None, ge=1)
-    req_radarr_root_folder: str | None = Field(default=None, max_length=512)
-    req_sonarr_quality_profile_id: int | None = Field(default=None, ge=1)
-    req_sonarr_root_folder: str | None = Field(default=None, max_length=512)
-    # How much of a show Sonarr monitors for this row; null inherits requests.sonarr.monitor.
+    req_min_rating: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=10.0,
+        description="Lowest rating for a title this row requests; null inherits requests.min_rating.",
+    )
+    req_min_votes: int | None = Field(
+        default=None,
+        ge=0,
+        description="Fewest rating votes for a title this row requests; null inherits requests.min_votes.",
+    )
+    req_min_demand: int | None = Field(
+        default=None,
+        ge=1,
+        description=(
+            "Fewest people who must want a title before this row requests it; null inherits requests.min_demand."
+        ),
+    )
+    req_min_year: int | None = Field(
+        default=None,
+        ge=0,
+        le=MAX_REQUEST_YEAR,
+        description="Earliest release year this row requests; null inherits requests.min_year.",
+    )
+    req_max_year: int | None = Field(
+        default=None,
+        ge=0,
+        le=MAX_REQUEST_YEAR,
+        description="Latest release year this row requests; null inherits requests.max_year.",
+    )
+    req_auto_send: bool | None = Field(
+        default=None,
+        description="Whether this row's requests are sent without approval; null inherits requests.auto_send.",
+    )
+    req_auto_min_demand: int | None = Field(
+        default=None,
+        ge=1,
+        description=(
+            "Fewest people who must want a title for it to auto-send; null inherits requests.auto_min_demand."
+        ),
+    )
+    req_auto_min_rating: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=10.0,
+        description="Lowest rating for a title to auto-send; null inherits requests.auto_min_rating.",
+    )
+    req_max_per_row: int | None = Field(
+        default=None,
+        ge=0,
+        le=MAX_REQUESTS_PER_RUN,
+        description="The most titles this row may request in one run; null allows up to requests.max_per_run.",
+    )
+    req_radarr_quality_profile_id: int | None = Field(
+        default=None, ge=1, description="Radarr quality profile for this row's requests; null inherits the global one."
+    )
+    req_radarr_root_folder: str | None = Field(
+        default=None,
+        max_length=512,
+        description="Radarr root folder for this row's requests; null inherits the global one.",
+    )
+    req_sonarr_quality_profile_id: int | None = Field(
+        default=None, ge=1, description="Sonarr quality profile for this row's requests; null inherits the global one."
+    )
+    req_sonarr_root_folder: str | None = Field(
+        default=None,
+        max_length=512,
+        description="Sonarr root folder for this row's requests; null inherits the global one.",
+    )
     # Enforced in `validate_row` (a plain-English 422 naming the modes, which a Pydantic enum error is
     # not). The enum is ADVERTISED so the SPA's generated type is the union rather than a bare
     # string — the row editor picks from it, and a bare string there checks nothing.
     req_sonarr_monitor: str | None = Field(
-        default=None, max_length=32, json_schema_extra={"enum": [*SONARR_MONITOR_MODES, None]}
+        default=None,
+        max_length=32,
+        json_schema_extra={"enum": [*SONARR_MONITOR_MODES, None]},
+        description=(
+            "How much of a show Sonarr monitors for this row's requests (Sonarr's Add Series 'Monitor' "
+            "choice); null inherits the global requests.sonarr.monitor."
+        ),
     )
-    # How many seasons first/last take for this row; null inherits requests.season_count.
-    req_season_count: int | None = Field(default=None, ge=MIN_SEASON_COUNT, le=MAX_SEASON_COUNT)
-    # This row's language preference; null on any of the three inherits the matching global. Same
-    # advertised-enum reasoning as `req_sonarr_monitor` above.
+    req_season_count: int | None = Field(
+        default=None,
+        ge=MIN_SEASON_COUNT,
+        le=MAX_SEASON_COUNT,
+        description=(
+            "How many seasons 'firstSeason'/'lastSeason' take for this row's requests; null inherits the "
+            "global requests.season_count."
+        ),
+    )
+    # Same advertised-enum reasoning as `req_sonarr_monitor` above.
     req_language_mode: str | None = Field(
-        default=None, max_length=16, json_schema_extra={"enum": [*LANGUAGE_MODES, None]}
+        default=None,
+        max_length=16,
+        json_schema_extra={"enum": [*LANGUAGE_MODES, None]},
+        description=(
+            "How this row treats a title's original language when requesting: 'any' (one bar for "
+            "everything), 'prefer' (other languages need a higher rating to auto-send), or 'only' (never "
+            "request another language); null inherits the global requests.language_mode."
+        ),
     )
     # null inherits the owner's list; [] is a row that CLEARED its languages and means it (in "only"
     # mode it requests nothing). The two must stay distinct all the way to the column — see 0085.
-    req_preferred_languages: list[str] | None = Field(default=None, max_length=50)
-    # Library keys this row does not request for (#169); null or empty requests for every library.
-    req_skip_library_keys: list[str] | None = Field(default=None, max_length=100)
+    req_preferred_languages: list[str] | None = Field(
+        default=None,
+        max_length=50,
+        description=(
+            "ISO 639-1 codes this row treats as preferred; null inherits the global "
+            "requests.preferred_languages. An empty list is a row that cleared its languages."
+        ),
+    )
+    # Issue #169.
+    req_skip_library_keys: list[str] | None = Field(
+        default=None,
+        max_length=100,
+        description=(
+            "Keys of this row's libraries it does not request titles for; null or empty requests for all of "
+            "them. A library added to Plex later is on by default."
+        ),
+    )
     # null means "follow this row's own req_min_rating + 1.5", not "unset" — so a row that raises its
     # base floor carries this bar up with it.
-    req_min_rating_other: float | None = Field(default=None, ge=0.0, le=10.0)
-    # Tag this row's requests with the wanting person's slug; null inherits requests.auto_user_tag.
-    req_auto_user_tag: bool | None = None
-    # How many recent watches the row cycles between, one per run. 1 = always the most recent.
+    req_min_rating_other: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=10.0,
+        description=(
+            "Rating another language must reach for this row to auto-send it. Null uses the global "
+            "requests.min_rating_other. If that is also unset, the row uses its own req_min_rating plus 1.5."
+        ),
+    )
+    req_auto_user_tag: bool | None = Field(
+        default=None,
+        description=(
+            "Tag this row's Sonarr/Radarr requests with the wanting person's slug; null inherits the global "
+            "requests.auto_user_tag."
+        ),
+    )
     # Capped at 20: past that the "recent" the row's title claims stops being true, and the cycle takes
     # three weeks to come round — indistinguishable from the stuck row this exists to fix.
-    seed_window: int = Field(default=1, ge=1, le=20)
+    seed_window: int = Field(
+        default=1,
+        ge=1,
+        le=20,
+        description="How many recent watches the row cycles between, one per day. 1 is always the most recent.",
+    )
     pick_order: str = closed_set(ORDERS, "best", "How the delivered collection is ordered.")
     sorted_by: str = closed_set(SORTERS, SORTED_BY_SHORTLIST, "Who sorts the delivered row: Shortlist or Plex.")
-    library_keys: list[str] = Field(default_factory=list)  # [] -> every library of the row's media type
+    library_keys: list[str] = Field(
+        default_factory=list,
+        description="Plex library keys the row builds in. Empty means every library of its media type.",
+    )
     placement: str = closed_set(PLACEMENTS, "both", "Where the owner's own collection appears.")
     placement_friends: str = closed_set(PLACEMENTS, "both", "Where each friend's own collection appears.")
     # WHICH DAYS the row appears, as ISO weekdays (1=Mon .. 7=Sun). [] -> every day. The pair with
@@ -327,13 +533,19 @@ class CollectionIn(StrictRequestModel):
         default_factory=list,
         description="Days this row appears, as ISO weekdays (1=Monday .. 7=Sunday). Empty means every day.",
     )
-    # Legacy: the engine never reads it; the web editor turns it into a per-library "Top" in `hub_anchor`.
-    pin_top: bool = False
-    # Per-library Recommended-shelf override for this row, keyed by section key. {} -> inherit the
-    # the default, which is the top of the shelf.
-    hub_anchor: dict[str, HubAnchorIn] = Field(default_factory=dict)
-    poster: PosterIn = Field(default_factory=PosterIn)
-    ai_instructions: AiInstructionsIn = Field(default_factory=AiInstructionsIn)
+    # The web editor turns it into a per-library "Top" in `hub_anchor`.
+    pin_top: bool = Field(default=False, description="Legacy: the engine ignores it. Use hub_anchor to place the row.")
+    hub_anchor: dict[str, HubAnchorIn] = Field(
+        default_factory=dict,
+        description=(
+            "Where the row sits on each library's Recommended shelf, keyed by Plex section key. "
+            "Empty is the top of the shelf."
+        ),
+    )
+    poster: PosterIn = Field(default_factory=PosterIn, description="The row's custom poster.")
+    ai_instructions: AiInstructionsIn = Field(
+        default_factory=AiInstructionsIn, description="What AI web search should look for on this row."
+    )
     # The collection's Plex summary and sort title (issue #120). "" leaves that field on Plex alone.
     description: str = Field(
         default="",
@@ -357,16 +569,38 @@ class CollectionIn(StrictRequestModel):
 
     # A "Your requests" row (issue #127): what each person asked for in Overseerr/Radarr/Sonarr, never
     # the candidate pool. Always per-person, never rewatch, never seasonal — `validate_row` says so.
-    requests_row: bool = False
-    # Keep a request on the row this many days after it lands; 0 = until watched.
-    requests_window_days: int = Field(default=90, ge=0, le=3650)
-    # How the *arrs tag a person's requests, e.g. "req-{username}"; empty -> only a person's own tag.
-    requests_tag_pattern: str = Field(default="", max_length=128)
-    # Rebuild this row soon after one of its requests lands (#191); saved off for a non-requests row.
-    requests_early_refresh: bool = True
+    requests_row: bool = Field(
+        default=False,
+        description="Make this a 'Your requests' row: what each person asked for that is now on Plex and unwatched.",
+    )
+    requests_window_days: int = Field(
+        default=90,
+        ge=0,
+        le=3650,
+        description=(
+            "Requests rows only: drop titles that arrived more than this many days ago. 0 keeps them until watched."
+        ),
+    )
+    requests_tag_pattern: str = Field(
+        default="",
+        max_length=128,
+        description=(
+            "Requests rows only: the Radarr/Sonarr tag pattern that credits a person, with {username} or {name} in it."
+        ),
+    )
+    # Issue #191. Saved off for a non-requests row.
+    requests_early_refresh: bool = Field(
+        default=True, description="Requests rows only: rebuild soon after one of its requests arrives on Plex."
+    )
     # A "From your watchlist" row: each person's own watchlist titles that are in the library and unwatched.
     # Always per-person, never rewatch, never seasonal, never an AI row, never also a requests row.
-    watchlist_row: bool = False
+    watchlist_row: bool = Field(
+        default=False,
+        description=(
+            "Make this a 'From your watchlist' row: each person's own watchlist titles that are in the "
+            "library and unwatched."
+        ),
+    )
 
     # The seasons this row follows (discussion #124); [] -> not seasonal. Out of season the row is hidden,
     # and it shows from `season_lead_days` before each season's day to `season_after_days` after it.
@@ -467,8 +701,7 @@ def validate_row(body: CollectionIn) -> None:
         raise HTTPException(
             status_code=422, detail=f"unknown candidate source(s) {unknown}; valid: {sorted(KNOWN_SOURCES)}"
         )
-    if body.min_year is not None and body.max_year is not None and body.min_year > body.max_year:
-        raise HTTPException(status_code=422, detail="min_year cannot be later than max_year")
+    refuse_reversed_years(body.min_year, body.max_year)
     if body.pick_order not in ORDERS:
         raise HTTPException(status_code=422, detail=f"pick_order must be one of {sorted(ORDERS)}")
     if body.sorted_by not in SORTERS:
@@ -592,7 +825,7 @@ def followed_rows(hub_anchor: object) -> dict[str, str]:
     Read with the engine's own parser, so an entry that is switched off or set to top follows nothing,
     whatever ``row`` it still carries.
     """
-    parsed = context_builder.ContextBuilder._parse_hub_anchors(hub_anchor)
+    parsed = context_builder.ContextBuilder.parse_hub_anchors(hub_anchor)
     return {library: anchor.anchor_row for library, anchor in parsed.items() if anchor.anchor_row}
 
 
@@ -641,23 +874,21 @@ def validate_anchor_rows(session: Session, body: CollectionIn, editing_slug: str
             hop = rows.get(hop, {}).get(lib, "")
 
 
-def anchored_to(entry: object, gone: str) -> bool:
-    """Whether one ``hub_anchor`` entry positions its row relative to row ``gone``.
+def anchored_to(hub_anchor: object, gone: str) -> set[str]:
+    """The libraries where a stored ``hub_anchor`` positions its row relative to row ``gone``.
 
     The single definition of that match, so the DELETE preview's warning and the delete that carries
-    it out cannot disagree about which rows lose their placement. Only ``row`` is matched: a
-    placement anchored to a foreign collection TITLE names no row and survives the delete.
+    it out cannot disagree about which rows lose their placement. Only an entry that FOLLOWS the row
+    counts: an off or top entry with a leftover ``row`` stays, because dropping it would put the row at
+    the top of a library the owner said never to position it in. A placement anchored to a foreign
+    collection TITLE names no row and survives the delete.
     """
-    return isinstance(entry, dict) and str(entry.get("row") or "").strip() == gone
+    return {library for library, target in followed_rows(hub_anchor).items() if target == gone}
 
 
 def rows_anchored_to(session: Session, gone: str) -> list[str]:
     """Slugs of the rows whose shelf placement is positioned relative to row ``gone`` — read only."""
-    return [
-        row.slug
-        for row in session.query(Collection).all()
-        if any(anchored_to(entry, gone) for entry in (row.hub_anchor or {}).values())
-    ]
+    return [row.slug for row in session.query(Collection).all() if anchored_to(row.hub_anchor, gone)]
 
 
 def validate_pairing(*, rewatch: bool, unstarted_only: bool, media: str) -> None:
@@ -667,8 +898,7 @@ def validate_pairing(*, rewatch: bool, unstarted_only: bool, media: str) -> None
     hands `validate_row` its DEFAULTS for anything the request omitted, so a row already set to rewatch
     could be sent `unstarted_only: true` alone, `body.rewatch` would read as its default False, no
     contradiction would be seen, and the invalid pair would land in the database one field at a time.
-    Same for `unstarted_only` surviving a narrowing to a movies-only row. This used to be written out
-    twice, which is how the two copies could have drifted.
+    Same for `unstarted_only` surviving a narrowing to a movies-only row.
     """
     # Contradictory, and it fails SILENTLY rather than loudly: `unstarted_only` leaves the pool holding
     # only never-opened series, so the rewatch ordering finds nothing finished to lead with and the row
@@ -1288,7 +1518,7 @@ def validate_audience_ids(session: Session, body: CollectionIn) -> None:
 
     Raises:
         HTTPException: 422 naming the unknown ids. `CollectionAudience.user_id` is a foreign key and
-            the connection runs with ``PRAGMA foreign_keys=ON``, so an unknown id otherwise surfaced
+            the connection runs with ``PRAGMA foreign_keys=ON``, so an unknown id otherwise surfaces
             as an `IntegrityError` at commit — an unhandled 500 carrying a SQL string, where every
             other bad input on this router is a 422. And on a SHARED row this list decides who is
             excluded from the share filter, so silently dropping an unrecognised id is the wrong
@@ -1512,8 +1742,8 @@ def merged_template(collection: Collection, body: CollectionIn, sent: set[str]) 
 
     Delivery renders from ``name_template or name``, and a PATCH may send either half — so both are
     taken from the request when the request sent them and off the row when it did not. One
-    definition because the duplicate-title check and the rename plan must agree on the title: they
-    used to compute it separately, and a check that disagrees with the rename is a check of nothing.
+    definition because the duplicate-title check and the rename plan must agree on the title: a check
+    that disagrees with the rename is a check of nothing.
     """
     return (body.name_template if "name_template" in sent else collection.name_template) or (
         body.name if "name" in sent else collection.name

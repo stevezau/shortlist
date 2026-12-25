@@ -647,11 +647,12 @@ export const api = {
     level: string;
     q: string;
     limit: number;
+    context: number;
   }): Promise<LogPage> =>
     request(
       `/api/system/logs?level=${encodeURIComponent(params.level)}&q=${encodeURIComponent(
         params.q,
-      )}&limit=${params.limit}`,
+      )}&limit=${params.limit}&context=${params.context}`,
     ),
 
   /** Where the browser downloads the redacted log zip from (a plain link — the session cookie

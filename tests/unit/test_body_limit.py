@@ -77,7 +77,6 @@ class TestBodyLimit:
         assert response.json() == {"size": LIMIT}
 
 
-@pytest.mark.integration
 def test_the_app_refuses_a_huge_upload_before_it_asks_who_is_sending_it(tmp_path: Path):
     with TestClient(app_for(tmp_path)) as anonymous:
         oversized = b"x" * (MAX_BODY_BYTES + 1)

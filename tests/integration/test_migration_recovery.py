@@ -25,8 +25,6 @@ from shortlist.server.db import session as db_session
 from tests.db_helpers import disposing_engine
 from tests.migration_helpers import alembic_config, database_at
 
-pytestmark = pytest.mark.integration
-
 
 def _revisions() -> list[tuple[str, str | None]]:
     """Every (revision, parent) in the migration tree, oldest first — read from the scripts.

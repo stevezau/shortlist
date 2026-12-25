@@ -1326,6 +1326,17 @@ describe("TraceView — a Your requests row", () => {
     expect(screen.getByText(/What went in Movies/)).toBeInTheDocument();
   });
 
+  it("says a row was left alone when a request source could not be read, and narrates no search", () => {
+    render(
+      <TraceView
+        data={requestsTrace({ decision: "sources_unreadable", delivered: 0, candidates: 0, requests: undefined })}
+      />,
+    );
+    expect(screen.getByText(/not every request source could be read/i)).toBeInTheDocument();
+    expect(screen.queryByText("What they asked for")).toBeNull();
+    expect(screen.queryByText(/What they watched recently/)).toBeNull();
+  });
+
   it("counts one request in the singular", () => {
     const one = requestsTrace().trace!.selection![0]!.requests![0]!;
     render(<TraceView data={requestsTrace({ candidates: 1, delivered: 1, requests: [one] })} />);

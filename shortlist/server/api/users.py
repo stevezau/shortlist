@@ -46,10 +46,11 @@ from shortlist.server.db.models import (
     iso_utc,
 )
 from shortlist.server.prefs import blocked_entries
-from shortlist.server.run_measurements import newest_run_with
+from shortlist.server.run_measurements import newest_run_with, privacy_findings
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs, report_service
 from shortlist.server.services.audit import actor_of, add_audit
+from shortlist.server.services.connection_choices import AppNotConfigured, configured_seerr_connection
 from shortlist.server.services.context_builder import ON_SERVER
 from shortlist.server.services.history_mix import NotFoundError, row_history_mix
 from shortlist.server.settings_store import SettingsStore
@@ -237,18 +238,16 @@ def _watch_depths(session) -> dict[int, int]:
     return depths
 
 
-def _unhidden_row_counts(session) -> dict[str, int]:
-    """username -> how many of OTHER people's rows the last run found this account able to see.
+def _unhidden_row_counts(session) -> dict[int | str, int]:
+    """How many of OTHER people's rows the last run found each account able to see, keyed by Plex account id,
+    or by username on a run recorded before the id was stored.
 
     Plex refuses a label hide-list for a managed account with a parental Restriction Profile, so those
     accounts are left out of the privacy filters, and some of them can see collections. Each run measures it.
-
-    Keyed by username because that is the identifier the engine has at run time: the slug is ours, and
-    a nickname can change between the run and this request.
     """
     run = newest_run_with(session, "unhideable_rows")
-    exposed = ((run.stats or {}).get("unhideable_rows") or {}) if run else {}
-    return {name: len(keys) for name, keys in exposed.items()}
+    found = privacy_findings((run.stats or {}).get("unhideable_rows")) if run else []
+    return {f.username if f.account_id is None else f.account_id: len(f.found) for f in found}
 
 
 def _pick_watching(session: Session) -> dict[int, tuple[int, datetime | None]]:
@@ -323,7 +322,7 @@ def _user_payloads(session: Session, users: list[User]) -> list[dict]:
                 last[1] if last else None,
                 picks_watched_30d,
                 last_pick_watched_at,
-                exposed.get(user.username, 0),
+                exposed.get(user.plex_account_id, exposed.get(user.username, 0)),
             )
         )
     return out
@@ -410,19 +409,17 @@ def fetch_seerr_identity(state, account_id: int) -> dict:
     from shortlist.engine.clients.seerr import SeerrClient
     from shortlist.engine.models import SeerrTarget
 
-    with state.sessions() as session:
-        store = SettingsStore(session, state.secrets)
-        url = (store.get("requests.overseerr.url") or "").strip()
-        api_key = store.get("requests.overseerr.apikey") or ""
-    if not url or not api_key:
+    try:
+        connection = configured_seerr_connection(state)
+    except AppNotConfigured as error:
         raise HTTPException(
             status_code=409, detail="Overseerr isn't connected yet. Connect it in Settings, then choose the account."
-        )
+        ) from error
     try:
-        identities = SeerrClient(SeerrTarget(url=url, api_key=api_key)).user_identities()
+        identities = SeerrClient(SeerrTarget(url=connection.url, api_key=connection.api_key)).user_identities()
     except Exception as e:
         raise HTTPException(
-            status_code=502, detail=f"{service_error_detail('Overseerr', url, e)} The choice was not saved."
+            status_code=502, detail=f"{service_error_detail('Overseerr', connection.url, e)} The choice was not saved."
         ) from e
     if account_id not in identities:
         raise HTTPException(
@@ -753,31 +750,21 @@ async def sync_users(request: Request) -> dict:
     # sync.users is a writer despite its name. The job runner's _claimable refuses to start a writer while a run
     # is in flight, and the runner holds plex_writer_lock() for the duration. Calling the function directly
     # bypassed both, so a rename mid-run could make a live row look orphaned, and converge deletes orphans.
-    from shortlist.server.services.jobs import enqueue, run_pending
+    from shortlist.server.services.jobs import run_now
 
-    state = request.app.state
-    job_id = enqueue(state.sessions, "sync.users")
-    await run_pending(state)
-    with state.sessions() as session:
-        job = session.get(Job, job_id)
-        result = dict(job.result or {})
-        # Read INSIDE the session. It worked outside only because the factory is
-        # `expire_on_commit=False` and `close()` detaches without expiring — a property of the
-        # factory, not of this code, and one that would turn into a DetachedInstanceError the day it
-        # changed. `job` is never None (we just enqueued it), but reading it here says so.
-        status = job.status if job is not None else "queued"
-        error = job.error
+    job = await run_now(request.app.state, "sync.users")
     # A failed attempt leaves the job queued for a retry with its error set, so the status alone reads as
     # "waiting for a run".
-    if error:
-        retry = " Shortlist will try again." if status == "queued" else ""
-        raise HTTPException(status_code=502, detail=redact(error) + retry)
+    if job.error:
+        retry = " Shortlist will try again." if job.status == "queued" else ""
+        raise HTTPException(status_code=502, detail=redact(job.error) + retry)
+    # Nothing to read the list from. Zero counts would read as "everyone is up to date".
+    if job.result.get("skipped"):
+        raise HTTPException(status_code=409, detail=job.detail)
     # Still queued means a run holds the writer lock. The row stays, the worker retries — say so
     # rather than reporting a sync that has not happened yet.
-    result.setdefault("added", 0)
-    result.setdefault("updated", 0)
-    result.setdefault("total", 0)
-    result["queued"] = status in ("queued", "running")
+    result = {"added": 0, "updated": 0, "total": 0, **job.result}
+    result["queued"] = job.status in ("queued", "running")
     return result
 
 

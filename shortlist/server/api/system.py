@@ -204,10 +204,12 @@ async def logs(
     level: str = "DEBUG",
     q: str = Query("", max_length=_MAX_LOG_SEARCH),
     limit: int = Query(1000, ge=1, le=5000),
+    context: int = Query(0, ge=0, le=20),
 ) -> dict:
     """The rotating log file, parsed and filtered, so a problem can be diagnosed without `docker logs`.
 
-    Every line is redacted before it leaves the server.
+    Every line is redacted before it leaves the server. `context` also keeps that many lines either side of
+    each match, taken from INFO and louder.
     """
     return await asyncio.get_running_loop().run_in_executor(
         None,
@@ -216,6 +218,7 @@ async def logs(
             level=normalize_level(level),
             query=q,
             limit=limit,
+            context=context,
         ),
     )
 
@@ -1182,35 +1185,26 @@ async def run_job(body: RunJobRequest, request: Request) -> dict:
 
     A `payload.dry_run` sent for a kind that cannot preview is refused with 422: it would do the real work.
     """
-    from shortlist.server.services.jobs import BY_KIND, KINDS, enqueue, run_pending
+    from shortlist.server.services.jobs import BY_KIND, KINDS, run_now
 
     if body.kind not in KINDS:
         raise HTTPException(status_code=422, detail=f"unknown job kind; valid: {sorted(KINDS)}")
     if body.payload.get("dry_run") and not BY_KIND[body.kind].supports_dry_run:
         previewable = ", ".join(sorted(kind for kind in KINDS if BY_KIND[kind].supports_dry_run))
         raise HTTPException(status_code=422, detail=f"{body.kind} has no dry run. These do: {previewable}")
-    state = request.app.state
-    job_id = enqueue(state.sessions, body.kind, body.payload)
-    if body.background:
-        jobs.drain_in_background(state, f"{body.kind} was started by hand")
-    else:
-        await run_pending(state)
-    from shortlist.server.db.models import Job
-
-    with state.sessions() as session:
-        job = session.get(Job, job_id)
-        return {
-            "id": job.id,
-            "kind": job.kind,
-            "status": job.status,
-            "detail": job.detail,
-            "error": job.error,
-            # What it actually changed (or, on a dry run, would change) — the preview an operator
-            # reads before authorising the live pass. `orphans` is kept apart from `fixed` because
-            # deleting a collection is the one thing here that cannot be undone.
-            "fixed": (job.result or {}).get("fixed", []),
-            "orphans": (job.result or {}).get("orphans", []),
-        }
+    job = await run_now(request.app.state, body.kind, body.payload, background=body.background)
+    return {
+        "id": job.id,
+        "kind": job.kind,
+        "status": job.status,
+        "detail": job.detail,
+        "error": job.error,
+        # What it actually changed (or, on a dry run, would change) — the preview an operator
+        # reads before authorising the live pass. `orphans` is kept apart from `fixed` because
+        # deleting a collection is the one thing here that cannot be undone.
+        "fixed": job.result.get("fixed", []),
+        "orphans": job.result.get("orphans", []),
+    }
 
 
 # The exported router, assembled LAST on purpose: see the module docstring. `_public` carries only

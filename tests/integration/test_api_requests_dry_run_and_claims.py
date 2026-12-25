@@ -18,8 +18,6 @@ from shortlist.server.services import request_actions
 from tests.integration import test_api_privacy_status as privacy
 from tests.integration.test_requests_api import _RADARR, FakeArr, _fake_requests_ctx, client  # noqa: F401
 
-pytestmark = pytest.mark.integration
-
 
 @pytest.fixture
 def logs():

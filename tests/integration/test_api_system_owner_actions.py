@@ -12,8 +12,6 @@ from PIL import Image
 
 from shortlist.server.db.models import Collection, Event
 
-pytestmark = pytest.mark.integration
-
 
 def _actor(client: TestClient, scope: str) -> dict:
     with client.app.state.sessions() as session:

@@ -188,7 +188,8 @@ export type ThemeSaveInput = Partial<Schemas["ThemeSaveIn"]> & { draft: Schemas[
 
 /** GET /api/collections/{id}/theme-rotation: each person's current theme, the one queued next, and what came before. */
 export type ThemeRotation = Schemas["ThemeRotationOut"];
-export type RotationTarget = Schemas["RotationTargetOut"];
+// `muted` is named here until the generated schema carries it.
+export type RotationTarget = Schemas["RotationTargetOut"] & { muted?: boolean };
 /** A theme as one person's rotation holds it: which one, when it started, and when it hands over. */
 export type ThemeRef = Schemas["ThemeRefOut"];
 
@@ -414,8 +415,9 @@ export type RunUserTraceResponse = {
 
 /** GET /api/requests — one wanted-but-missing title in the Sonarr/Radarr approval inbox. */
 export type RequestCandidate = {
-  // Named here until the generated schema carries it.
+  // Named here until the generated schema carries them.
   held_by: string;
+  sent_via: "radarr" | "sonarr" | "overseerr" | null;
 } & Schemas["RequestCandidateOut"];
 
 /** GET /api/requests: one page of one tab, plus the counts the filter controls need. */
@@ -630,7 +632,11 @@ export type SyncFinishedEvent = Schemas["SyncFinishedEvent"];
 export type UserPickOutcome = Schemas["UserPickOutcomeOut"];
 
 /** GET /api/privacy/status — every account's share filter as plex.tv reports it right now. */
-export type PrivacyStatus = { accounts: AccountPrivacy[] } & Schemas["PrivacyStatusOut"];
+export type PrivacyStatus = {
+  accounts: AccountPrivacy[];
+  // Named here until the generated schema carries it.
+  enforcement: { unchecked: string[] | null };
+} & Schemas["PrivacyStatusOut"];
 
 /** One account on that screen. `state` is decided server-side so the copy lives in one place. */
 export type AccountPrivacy = {
@@ -982,7 +988,8 @@ export interface TraceSelection {
    *  `refreshed` (kept the strongest two-thirds, swapped the rest) · `settings_changed` (rebuilt
    *  early because a setting that decides contents was edited) · `seed_moved` (a row named after a
    *  watch, rebuilt because that watch changed) · `held_idle` (it WAS its refresh night, but the
-   *  person has watched nothing since the row was built) · `cold_start`. */
+   *  person has watched nothing since the row was built) · `cold_start` · `requests` · `watchlist` ·
+   *  `sources_unreadable` (a requests row left alone because a request source could not be read). */
   decision:
     | "rebuilt"
     | "carried_forward"
@@ -992,7 +999,8 @@ export interface TraceSelection {
     | "held_idle"
     | "cold_start"
     | "requests"
-    | "watchlist";
+    | "watchlist"
+    | "sources_unreadable";
   size: number;
   delivered: number;
   candidates?: number;

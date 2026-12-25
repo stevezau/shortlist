@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
 import { settingString } from "@/lib/format";
-import { useSettings } from "@/lib/queries";
+import { useSaveSettings, useSettings } from "@/lib/queries";
 
 import type { StepProps } from "./step-props";
 
@@ -41,20 +41,22 @@ export function StepTmdb({ data, update }: StepProps) {
   const seeded = useRef(false);
   useEffect(() => {
     const saved = settings.data;
-    if (seeded.current || !saved) return;
+    // Not while a cached copy is being read again: it may predate the last save.
+    if (seeded.current || !saved || settings.isFetching) return;
     seeded.current = true;
     // Functional updaters: if the fetch was slow and the owner already typed something, their input
     // wins; an empty saved value never overwrites what they entered.
     setTmdbKey((cur) => cur || settingString(saved, "tmdb.apikey"));
     setUrl((cur) => cur || settingString(saved, "tautulli.url"));
     setApiKey((cur) => cur || settingString(saved, "tautulli.apikey"));
-  }, [settings.data]);
+  }, [settings.data, settings.isFetching]);
 
   // TMDB is not optional: it is how Shortlist finds titles similar to what someone watched, which
   // it then narrows down to what you actually own. Without it every run fails at the first user.
+  const saveSettings = useSaveSettings();
   const saveTmdb = useMutation({
     mutationFn: async () => {
-      await api.putSettings({ "tmdb.apikey": tmdbKey });
+      await saveSettings.mutateAsync({ "tmdb.apikey": tmdbKey });
       return api.testConnection("tmdb");
     },
     // Track the CURRENT key's validity: a failed test must clear the flag (not just leave the last
@@ -64,7 +66,7 @@ export function StepTmdb({ data, update }: StepProps) {
 
   const saveAndTest = useMutation({
     mutationFn: async () => {
-      await api.putSettings({
+      await saveSettings.mutateAsync({
         "tautulli.url": url,
         "tautulli.apikey": apiKey,
       });

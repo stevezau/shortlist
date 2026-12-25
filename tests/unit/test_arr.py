@@ -21,8 +21,6 @@ from shortlist.engine.clients import arr as arr_mod
 from shortlist.engine.clients.arr import ArrError, RadarrClient, SonarrClient
 from shortlist.engine.models import SONARR_MONITOR_MODES, ArrTarget
 
-pytestmark = pytest.mark.integration
-
 
 @pytest.fixture(autouse=True)
 def _no_write_spacing_wait(monkeypatch):

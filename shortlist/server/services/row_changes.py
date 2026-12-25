@@ -1,10 +1,7 @@
 """What one row edit owes Plex, decided from the row's before/after state.
 
-``PATCH /collections/{id}`` used to carry this table itself: eleven mutable flags accumulated down a
-200-line handler, then eight conditional dispatches at the bottom, none of them reachable in a test
-without a Plex context. The rules are pure — they compare two snapshots of a row and return an ordered
-list of follow-up work — so they live here, and the handler becomes validate → apply → plan → enqueue
-→ drain.
+The rules are pure: they compare two snapshots of a row and return an ordered list of follow-up work, so they
+can be tested without a Plex context. The handler validates, applies, plans, then queues and drains.
 
 **Order is load-bearing.** ``privacy.sync`` drains the job queue as a side effect, so the removals
 planned BEFORE it are the ones that have actually happened by the time it computes each account's

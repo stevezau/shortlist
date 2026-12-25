@@ -25,7 +25,7 @@ from shortlist.engine import filter_flush, group_labels
 from shortlist.engine import requests as requests_mod
 from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.http_retry import describe_error, redact
-from shortlist.engine.clients.plex_pms import TOP, section_kind
+from shortlist.engine.clients.plex_pms import TOP, ShelfWriteError, section_kind
 from shortlist.engine.clients.plextv import FilterWriteRefused, PlexTvUser
 from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.delivery import (
@@ -49,6 +49,7 @@ from shortlist.engine.models import (
     RequestReport,
     RowSpec,
     RunReport,
+    ShelfRecord,
     TitleKey,
     UserProfile,
     UserRunReport,
@@ -1171,7 +1172,7 @@ def _record_unhideable(
     if not exposed:
         logger.debug("{}: '{}' account, and it sees none of our rows", user.username, remote.restriction_profile)
         return
-    report.unhideable_rows[user.username] = exposed
+    report.unhideable_rows[user.plex_account_id] = {"username": user.username, "found": exposed}
     logger.warning(
         "{}: Plex refuses a hide-list for this '{}' account AND it can see {} row(s) that are not "
         "its own — set its Restriction Profile to None (disabling the account in Shortlist does NOT "
@@ -1337,7 +1338,7 @@ def _verify_filters_enforced(
             continue
         seen_types.add(kind)  # only a check that actually RAN counts as covering this type
         if exposed:
-            report.filters_not_enforced[user.username] = exposed
+            report.filters_not_enforced[user.plex_account_id] = {"username": user.username, "found": exposed}
             logger.error(
                 "{}: this account's share filter carries Shortlist's exclusions and Plex is showing "
                 "it {} row(s) belonging to other people anyway — the exclusions are stored but not "
@@ -1552,11 +1553,12 @@ def _privacy_sync_phase(
                     # A field Plex itself cannot read (a literal `&` in one of the owner's labels). Reported, NOT
                     # a blocker (owner decision 2026-09-13): the other field was still written if it could be,
                     # and blocking would take everyone else's rows off Home every night for one label name.
-                    report.unreadable_filters[user.username] = "; ".join(
+                    reason = "; ".join(
                         f"{'Movies' if field == 'filterMovies' else 'TV'}: {refused[field]}"
                         for field in sorted(refused)
                     )
-                    logger.error("{}: {}", user.username, report.unreadable_filters[user.username])
+                    report.unreadable_filters[user.plex_account_id] = {"username": user.username, "found": reason}
+                    logger.error("{}: {}", user.username, reason)
                 if written:
                     # Every share we touch, audited by account id — most of these accounts have no
                     # UserRunReport to record it on (rule 10).
@@ -2544,15 +2546,15 @@ def _shelf_sequence(
                 section_title,
             )
             report.hub_orderings.append(
-                {
-                    "library": section_title,
-                    "placed": False,
-                    "row": names.get(spec.slug, spec.slug),
-                    "anchor": "",
-                    "moved": [],
-                    "repositioned": 0,
-                    "reason": "row not in the delivery ledger, so it was not placed this run",
-                }
+                ShelfRecord(
+                    library=section_title,
+                    repositioned=0,
+                    placed=False,
+                    row=names.get(spec.slug, spec.slug),
+                    reason="row not in the delivery ledger, so it was not placed this run",
+                    # Expected for a row nobody qualifies for yet, so it is recorded without a warning.
+                    nothing_built=True,
+                )
             )
             continue
         placements[spec.slug] = entry
@@ -2634,15 +2636,13 @@ def _shelf_sequence(
                 section_title,
             )
             report.hub_orderings.append(
-                {
-                    "library": section_title,
-                    "placed": False,
-                    "row": ", ".join(names.get(slug, slug) for slug in pending),
-                    "anchor": "",
-                    "moved": [],
-                    "repositioned": 0,
-                    "reason": "these rows are placed relative to each other in a loop. Put them in row order instead",
-                }
+                ShelfRecord(
+                    library=section_title,
+                    repositioned=0,
+                    placed=False,
+                    row=", ".join(names.get(slug, slug) for slug in pending),
+                    reason="these rows are placed relative to each other in a loop. Put them in row order instead",
+                )
             )
             order.extend(pending)
             pending = []
@@ -2721,14 +2721,9 @@ def _apply_placement(ctx: EngineContext, report: RunReport, section, sequence: l
         # string could not say.
         for title in result.refused:
             report.hub_orderings.append(
-                {
-                    "library": section.title,
-                    "placed": False,
-                    "anchor": title,
-                    "moved": [],
-                    "repositioned": 0,
-                    "reason": "anchor not found",
-                }
+                ShelfRecord(
+                    library=section.title, repositioned=0, placed=False, anchor=title, reason="anchor not found"
+                )
             )
         # Then the pass itself, gated on WORK rather than on our titles: a bottom-build moves the
         # backbone too, and when our only row here is already the shelf's last hub the move loop skips
@@ -2737,20 +2732,19 @@ def _apply_placement(ctx: EngineContext, report: RunReport, section, sequence: l
         # (plex-safety rule 10). Both facts can hold at once — hubs moved AND a placement refused —
         # so this runs alongside the loop above rather than instead of it.
         if not result.skipped and (result.moved or result.repositioned):
-            report.hub_orderings.append({"library": section.title, **result.report_entry()})
+            report.hub_orderings.append(result.record(section.title))
     except Exception as e:
-        logger.warning("{}: hub ordering failed ({}) — left Plex's order", section.title, describe_error(e))
+        cause, moves = (e.__cause__, e.repositioned) if isinstance(e, ShelfWriteError) else (e, None)
+        logger.warning("{}: hub ordering failed ({}) — left Plex's order", section.title, describe_error(cause))
         # A raise can land MID-SEQUENCE: some hubs moved, the rest not. Recorded, because the events
         # feed otherwise says the run touched no shelf at all (plex-safety rule 10).
         report.hub_orderings.append(
-            {
-                "library": section.title,
-                "placed": False,
-                "row": "",
-                "anchor": "",
-                "moved": [],
-                "reason": f"the shelf write failed part-way ({type(e).__name__}), so the order is left as Plex has it",
-            }
+            ShelfRecord(
+                library=section.title,
+                repositioned=moves,
+                placed=False,
+                reason=f"the shelf write failed part-way ({type(cause).__name__}), so the order is left as Plex has it",
+            )
         )
 
 

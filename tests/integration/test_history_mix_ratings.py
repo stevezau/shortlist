@@ -4,12 +4,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
-
-pytestmark = pytest.mark.integration
 
 NOW = datetime.now(UTC)
 

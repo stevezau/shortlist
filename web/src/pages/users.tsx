@@ -43,13 +43,13 @@ import {
 import { SYNC_QUEUED_REASON } from "@/lib/user-sync";
 import { api, apiErrorMessage } from "@/lib/api";
 import { noRequestSource } from "@/lib/row-kinds";
-import { rowsNotHidden, rowsNotTheirs } from "@/lib/privacy-attention";
+import { exposureSentence, nobodyChecked, rowsNotHidden } from "@/lib/privacy-attention";
 import { accountHasProblem, accountSummary } from "@/lib/privacy-grid";
 import { PRIVACY_STATES } from "@/lib/privacy-states";
 import { profileName, restrictedTitle, USER_TYPE_LABEL } from "@/lib/user-profile";
 import { profileBlocksRows, userState, type UserState } from "@/lib/user-state";
 import type { AccountPrivacy, Collection, PrivacyStatus, RowSources, User } from "@/lib/types";
-import { capitalise, formatDate, plural, timeAgo, people } from "@/lib/format";
+import { formatDate, plural, timeAgo, people } from "@/lib/format";
 import { dayTime } from "@/lib/when";
 import { coarseHitArea } from "@/lib/hit-area";
 import {
@@ -168,16 +168,18 @@ function PrivacyCell({ user, privacy }: { user: User; privacy: PrivacyQuery }) {
   const unapplied = unappliedRules(user, privacy);
   const name = personName(user);
   const exposure =
-    exposed > 0 ? (
-      <p className="mt-0.5" title={capitalise(rowsNotTheirs(exposed))}>
-        <span className="font-medium">Sees {plural(exposed, "row")} not theirs</span>
+    exposed > 0 && account && privacy.data ? (
+      <p className="mt-0.5" title={exposureSentence(name, account, privacy.data)}>
+        <span className="font-medium">
+          {nobodyChecked(account, privacy.data) ? "Nobody could check" : `Sees ${plural(exposed, "row")} not theirs`}
+        </span>
         {" · "}
         <Link
-          to={account?.state === "refused_by_plex" ? `/users/${user.id}` : "/privacy"}
-          aria-label={`${name} ${rowsNotTheirs(exposed)}, how to fix it`}
+          to={account.state === "refused_by_plex" ? `/users/${user.id}` : "/privacy"}
+          aria-label={`${exposureSentence(name, account, privacy.data)}, how to fix it`}
           className="whitespace-nowrap underline underline-offset-2"
         >
-          {account?.state === "refused_by_plex" ? "How to fix in Plex →" : "See Privacy →"}
+          {account.state === "refused_by_plex" ? "How to fix in Plex →" : "See Privacy →"}
         </Link>
       </p>
     ) : null;
@@ -555,7 +557,10 @@ function PersonRow({
         <GatedSwitch
           checked={user.enabled && !blocked}
           reason={
-            blocked
+            // Still switchable off: a departed person can be on after the sync refused a mass switch-off.
+            user.departed && !user.enabled
+              ? "No longer on this Plex server"
+              : blocked
               ? `Plex's ${profileName(user)} restriction profile blocks Shortlist from hiding rows here. Clear it in Plex (Settings → Users & Sharing).`
               : undefined
           }

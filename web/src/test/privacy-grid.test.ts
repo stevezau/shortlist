@@ -39,6 +39,7 @@ function status(overrides: Partial<PrivacyStatus["enforcement"]> = {}): PrivacyS
       unhideable: {},
       unhideable_measured: false,
       unhideable_run_id: null,
+      unchecked: null,
       unhideable_measured_at: null,
       ...overrides,
     },
@@ -82,14 +83,25 @@ describe("gridCell", () => {
 
   it("does not claim a profiled account sees a row a run found it could not see", () => {
     const a = account({ state: "refused_by_plex", hides: [], missing: ["shortlist_mike"], restriction_profile: "little_kid" });
-    expect(gridCell(a, "shortlist_mike", status({ unhideable_measured: true }))).toBe("refused");
-    expect(gridCell(a, "shortlist_mike", status())).toBe("sees");
+    expect(gridCell(a, "shortlist_mike", status({ unhideable_measured: true, unchecked: [] }))).toBe("refused");
+    expect(gridCell(a, "shortlist_mike", status({ unhideable_measured: true, unhideable: { sarah: [1] } }))).toBe("sees");
+    expect(gridCell(a, "shortlist_mike", status())).toBe("unchecked");
   });
 
   it("answers for the owner, a left-alone account and an unread one without looking at filters", () => {
     expect(gridCell(account({ state: "owner" }), "shortlist_mike", status())).toBe("owner");
     expect(gridCell(account({ state: "left_alone" }), "shortlist_mike", status())).toBe("left_alone");
     expect(gridCell(account({ state: "unknown" }), "shortlist_mike", status())).toBe("unknown");
+  });
+});
+
+describe("an account Plex refuses hide rules for that nobody looked through", () => {
+  const kid = () => account({ state: "refused_by_plex", hides: [], missing: ["shortlist_mike"] });
+  const reading = () => ({ ...status({ unhideable_measured: true, unchecked: ["Sarah"] }), rows_on_plex: ["shortlist_mike"] });
+
+  it("reads as not checked, never as refused and clean", () => {
+    expect(gridCell(kid(), "shortlist_mike", reading())).toBe("unchecked");
+    expect(accountHasProblem(kid(), reading())).toBe(true);
   });
 });
 

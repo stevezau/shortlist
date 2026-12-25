@@ -65,7 +65,7 @@ describe("JobDetail", () => {
     expect(screen.getByText("Rows fixed")).toBeInTheDocument();
     expect(screen.getByText("a, b")).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/[{}"]/);
-    expect(screen.queryByText("detail")).not.toBeInTheDocument();
+    expect(screen.queryByText("Detail")).not.toBeInTheDocument();
   });
 
   it("keeps the error box and the retry wording", () => {
