@@ -90,8 +90,8 @@ export const queryKeys = {
   setupState: ["setup", "state"] as const,
   apiToken: ["api-token"] as const,
   ssoSettings: ["sso-settings"] as const,
-  logs: (level: string, q: string, limit: number) =>
-    ["logs", level, q, limit] as const,
+  logs: (level: string, q: string, limit: number, context: number) =>
+    ["logs", level, q, limit, context] as const,
   // The base key covers every window ("30", "90", …) for broad invalidation; `reportWindow` is
   // what each windowed query itself is keyed on.
   report: ["report"] as const,
@@ -1356,11 +1356,12 @@ export function useLogs(
   level: string,
   q: string,
   limit: number,
+  context: number,
   follow: boolean,
 ) {
   return useQuery({
-    queryKey: queryKeys.logs(level, q, limit),
-    queryFn: () => api.getLogs({ level, q, limit }),
+    queryKey: queryKeys.logs(level, q, limit, context),
+    queryFn: () => api.getLogs({ level, q, limit, context }),
     // Stop polling once it's failing: re-hitting a broken endpoint every 3s buys nothing and
     // buries the real error under a stream of identical ones. The error state offers Retry.
     refetchInterval: (query) => (follow && !query.state.error ? 3000 : false),

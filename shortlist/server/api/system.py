@@ -204,10 +204,12 @@ async def logs(
     level: str = "DEBUG",
     q: str = Query("", max_length=_MAX_LOG_SEARCH),
     limit: int = Query(1000, ge=1, le=5000),
+    context: int = Query(0, ge=0, le=20),
 ) -> dict:
     """The rotating log file, parsed and filtered, so a problem can be diagnosed without `docker logs`.
 
-    Every line is redacted before it leaves the server.
+    Every line is redacted before it leaves the server. `context` also keeps that many lines either side of
+    each match, taken from INFO and louder.
     """
     return await asyncio.get_running_loop().run_in_executor(
         None,
@@ -216,6 +218,7 @@ async def logs(
             level=normalize_level(level),
             query=q,
             limit=limit,
+            context=context,
         ),
     )
 
