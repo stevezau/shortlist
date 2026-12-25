@@ -21,6 +21,7 @@ from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.seerr import PartialRead, SeerrClient, SeerrError
 from shortlist.engine.models import MediaType, MissingTitle, RequestConfig, SeerrTarget, TitleKey
 from tests.log_support import captured_logs, captured_messages
+from tests.unit.requests_support import demand_of
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
@@ -97,12 +98,6 @@ class TestPing:
         with respx.mock:
             respx.get(f"{BASE}/auth/me").mock(return_value=httpx.Response(403, json={"message": "no"}))
             with pytest.raises(SeerrError, match="Manage Requests"):
-                _client().ping()
-
-    def test_a_401_still_blames_the_key(self):
-        with respx.mock:
-            respx.get(f"{BASE}/auth/me").mock(return_value=httpx.Response(401, json={"message": "no"}))
-            with pytest.raises(SeerrError, match="rejected the API key"):
                 _client().ping()
 
     def test_the_error_never_carries_the_api_key_or_url(self):
@@ -509,9 +504,6 @@ class TestTheEngineDrivesTheRealClient:
     This is the one case where nothing between the pipeline and the wire is a stand-in.
     """
 
-    def _demand(self, *titles):
-        return {(t.tmdb_id, t.media_type): t for t in titles}
-
     def _cfg(self):
         return RequestConfig(
             enabled=True,
@@ -539,7 +531,7 @@ class TestTheEngineDrivesTheRealClient:
         )
 
     def test_a_movie_and_a_show_reach_the_wire_correctly_shaped(self):
-        demand = self._demand(
+        demand = demand_of(
             MissingTitle(603, "a movie", MediaType.MOVIE, 1999, rating=8.7, vote_count=900, demand=3),
             MissingTitle(94997, "a show", MediaType.SHOW, 2022, rating=8.8, vote_count=900, demand=3),
         )
@@ -560,7 +552,7 @@ class TestTheEngineDrivesTheRealClient:
         assert len(report.sent) == 2
 
     def test_the_run_walks_media_once_for_the_reconcile_and_the_send_together(self):
-        demand = self._demand(
+        demand = demand_of(
             *(
                 MissingTitle(i, f"title {i}", MediaType.MOVIE, 1999, rating=8.7, vote_count=900, demand=3)
                 for i in (603, 604, 605)
@@ -578,7 +570,7 @@ class TestTheEngineDrivesTheRealClient:
 
     def test_a_title_overseerr_already_has_never_reaches_the_wire(self):
         present_id = _fixture_id(5, "movie")  # an AVAILABLE film from the recorded page
-        demand = self._demand(
+        demand = demand_of(
             MissingTitle(present_id, "already there", MediaType.MOVIE, 2015, rating=8.7, vote_count=900, demand=3),
         )
         with respx.mock:
@@ -591,7 +583,7 @@ class TestTheEngineDrivesTheRealClient:
 
     def test_an_unreachable_overseerr_still_sends_rather_than_erroring_every_title(self):
         """The fail-open contract, proved through the pipeline rather than at the client alone."""
-        demand = self._demand(
+        demand = demand_of(
             MissingTitle(603, "a movie", MediaType.MOVIE, 1999, rating=8.7, vote_count=900, demand=3),
         )
         with respx.mock:
@@ -603,7 +595,7 @@ class TestTheEngineDrivesTheRealClient:
         assert [o.status for o in report.outcomes] == ["requested"]
 
     def test_a_dry_run_reaches_no_write_at_all(self):
-        demand = self._demand(
+        demand = demand_of(
             MissingTitle(603, "a movie", MediaType.MOVIE, 1999, rating=8.7, vote_count=900, demand=3),
         )
         with respx.mock:

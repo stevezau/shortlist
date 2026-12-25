@@ -66,7 +66,9 @@ def world(sessions):
     return sessions
 
 
-def deliver(sessions, run_id: int, rating_keys, *, tmdb_base: int = 500, slug: str = "picked"):
+def deliver(
+    sessions, run_id: int, rating_keys, *, tmdb_base: int = 500, slug: str = "picked", media_type: str = "movie"
+):
     """One delivery of a row: the picks that run put in it.
 
     `created_at` is derived from the RUN, not hardcoded. It used to be the same instant for every run,
@@ -84,7 +86,7 @@ def deliver(sessions, run_id: int, rating_keys, *, tmdb_base: int = 500, slug: s
                     section_key="1",
                     library="Movies",
                     tmdb_id=tmdb_base + rk,
-                    media_type="movie",
+                    media_type=media_type,
                     rating_key=rk,
                     rank=1,
                     created_at=delivered,
@@ -105,6 +107,26 @@ def play(sessions, rating_key: int, when: datetime, *, show_rating_key=None, key
                 viewed_at=when,
                 source="history",
                 history_key=key or f"h{rating_key}-{when.timestamp()}",
+            )
+        )
+        s.commit()
+
+
+def watch_session(sessions, rating_key: int, started: datetime, *, offset: int, ended=None, session_key: str = "1"):
+    """A sitting of a 100-minute film by the world's one user, as the live listener stores it."""
+    with sessions() as s:
+        s.add(
+            WatchSession(
+                plex_account_id=99,
+                session_key=session_key,
+                rating_key=rating_key,
+                media_type="movie",
+                started_at=started,
+                last_seen_at=ended or started + timedelta(minutes=20),
+                ended_at=ended,
+                max_offset_ms=offset,
+                duration_ms=6_000_000,
+                end_reason="stopped",
             )
         )
         s.commit()
@@ -251,11 +273,11 @@ class TestMembershipIsAskedOfThePast:
     def test_an_episode_is_matched_through_the_shows_key(self, world):
         """A pick for a series stores the SHOW's rating key; the log reports the EPISODE played. On 30
         days of real history 46 of 78 matches were reachable only through this mapping."""
-        deliver(world, 1, [700])  # the show
+        deliver(world, 1, [700], media_type="show")
         play(world, 7011, NOW - timedelta(hours=6), show_rating_key=700)
 
         with world() as s:
-            assert (1, 1200, "movie") in event_credits(s, RowMembership(s))
+            assert (1, 1200, "show") in event_credits(s, RowMembership(s))
 
     def test_a_play_of_something_never_recommended_is_ignored(self, world):
         deliver(world, 1, [10])
@@ -305,10 +327,9 @@ class TestTheSharedPathNeverCreditsAPersonalRow:
                     picks=[
                         {"tmdb_id": tid, "media_type": "movie", "rating_key": tid, "title": "T"} for tid in tmdb_ids
                     ],
-                    audience=audience,
                 )
             )
-            shared_delivery(s, run_id, slug="popular")
+            shared_delivery(s, run_id, slug="popular", audience=audience)
             s.commit()
 
     def test_a_shared_row_alone_credits_no_personal_pick(self, world):
@@ -343,30 +364,12 @@ class TestStartsCountEvenWhenTheFinishComesLater:
     """The common case, end to end: watch 20% of something from your row, finish it four days later once
     the row has moved on. The START is what the row earned, so the START is what counts."""
 
-    def _session(self, sessions, rating_key, started, *, offset, duration, ended=None):
-        with sessions() as s:
-            s.add(
-                WatchSession(
-                    plex_account_id=99,
-                    session_key="1",
-                    rating_key=rating_key,
-                    media_type="movie",
-                    started_at=started,
-                    last_seen_at=started + timedelta(minutes=20),
-                    ended_at=ended,
-                    max_offset_ms=offset,
-                    duration_ms=duration,
-                    end_reason="stopped",
-                )
-            )
-            s.commit()
-
     def test_a_partial_watch_while_it_was_in_the_row_is_credited(self, world):
         """20% of a film generates NO history-log entry — Plex records completions only — so without
         the session this watch is invisible and the pick scores zero."""
         deliver(world, 1, [10])
         deliver(world, 2, [11])  # the row dropped it the next night
-        self._session(world, 10, NOW - timedelta(days=1, hours=6), offset=1_200_000, duration=6_000_000)
+        watch_session(world, 10, NOW - timedelta(days=1, hours=6), offset=1_200_000)
 
         with world() as s:
             credits = event_credits(s, RowMembership(s))
@@ -380,7 +383,7 @@ class TestStartsCountEvenWhenTheFinishComesLater:
         deliver(world, 1, [10])
         deliver(world, 2, [11])
         started = NOW - timedelta(days=1, hours=6)
-        self._session(world, 10, started, offset=1_200_000, duration=6_000_000)
+        watch_session(world, 10, started, offset=1_200_000)
         play(world, 10, NOW - timedelta(hours=1))  # the finish, after the row moved on
 
         with world() as s:
@@ -391,7 +394,7 @@ class TestStartsCountEvenWhenTheFinishComesLater:
         """Sessions do not weaken the rule — they only make it observable earlier."""
         deliver(world, 1, [10])
         deliver(world, 2, [11])
-        self._session(world, 10, NOW - timedelta(hours=2), offset=1_200_000, duration=6_000_000)
+        watch_session(world, 10, NOW - timedelta(hours=2), offset=1_200_000)
 
         with world() as s:
             assert event_credits(s, RowMembership(s)) == {}
@@ -405,7 +408,7 @@ class TestStartsCountEvenWhenTheFinishComesLater:
         base = NOW - timedelta(days=1, hours=8)
         sittings = [(0, 540_000), (1, 6_000_000), (2, 900_000), (3, 1_200_000)]
         for hours, offset in sittings:
-            self._session(world, 10, base + timedelta(hours=hours), offset=offset, duration=6_000_000)
+            watch_session(world, 10, base + timedelta(hours=hours), offset=offset)
 
         with world() as s:
             # Keyed by TMDB id — `deliver` files rating key 10 as tmdb 510, and that resolution is
@@ -497,22 +500,9 @@ class TestReconcileActuallyUsesTheCredits:
         """Twenty minutes of a film sets no watched flag, so `latest_watch` is empty and every other
         path in the reconcile skips this person entirely."""
         deliver(world, 1, [10])
-        with world() as s:
-            s.add(
-                WatchSession(
-                    plex_account_id=99,
-                    session_key="1",
-                    rating_key=10,
-                    media_type="movie",
-                    started_at=NOW - timedelta(days=1, hours=6),
-                    last_seen_at=NOW - timedelta(days=1, hours=5),
-                    ended_at=NOW - timedelta(days=1, hours=5),
-                    max_offset_ms=1_200_000,
-                    duration_ms=6_000_000,
-                    end_reason="stopped",
-                )
-            )
-            s.commit()
+        watch_session(
+            world, 10, NOW - timedelta(days=1, hours=6), offset=1_200_000, ended=NOW - timedelta(days=1, hours=5)
+        )
 
         reconcile_watched(world, [self._profile()])
 
@@ -526,22 +516,9 @@ class TestReconcileActuallyUsesTheCredits:
         delivery and a percentage on the newer one is invisible to it — the split counts neither."""
         deliver(world, 1, [10])
         deliver(world, 2, [10])  # same title, redelivered
-        with world() as s:
-            s.add(
-                WatchSession(
-                    plex_account_id=99,
-                    session_key="1",
-                    rating_key=10,
-                    media_type="movie",
-                    started_at=NOW - timedelta(days=1, hours=6),
-                    last_seen_at=NOW - timedelta(days=1, hours=5),
-                    ended_at=NOW - timedelta(days=1, hours=5),
-                    max_offset_ms=1_200_000,
-                    duration_ms=6_000_000,
-                    end_reason="stopped",
-                )
-            )
-            s.commit()
+        watch_session(
+            world, 10, NOW - timedelta(days=1, hours=6), offset=1_200_000, ended=NOW - timedelta(days=1, hours=5)
+        )
 
         reconcile_watched(world, [self._profile()])
 
@@ -573,21 +550,16 @@ class TestReconcileActuallyUsesTheCredits:
                 )
             )
             personal_delivery(s, 1, user_id=1, slug="picked", library="1")
-            s.add(
-                WatchSession(
-                    plex_account_id=99,
-                    session_key="9",
-                    rating_key=777,
-                    media_type="movie",
-                    started_at=NOW - timedelta(hours=2),
-                    last_seen_at=NOW - timedelta(hours=1),
-                    ended_at=NOW - timedelta(hours=1),
-                    max_offset_ms=5_940_000,
-                    duration_ms=6_000_000,
-                    end_reason="stopped",
-                )
-            )
             s.commit()
+
+        watch_session(
+            world,
+            777,
+            NOW - timedelta(hours=2),
+            offset=5_940_000,
+            ended=NOW - timedelta(hours=1),
+            session_key="9",
+        )
 
         # The history credits this pick in this pass, which is what makes the progress lookup run for it.
         history = [
@@ -683,22 +655,7 @@ class TestCarriedForwardPicksCarryNoRatingKey:
         a percentage against nothing."""
         self._carried(world, 1, 510, rating_key=10)
         self._carried(world, 2, 510, rating_key=0)
-        with world() as s:
-            s.add(
-                WatchSession(
-                    plex_account_id=99,
-                    session_key="1",
-                    rating_key=10,
-                    media_type="movie",
-                    started_at=NOW - timedelta(hours=6),
-                    last_seen_at=NOW - timedelta(hours=5),
-                    ended_at=NOW - timedelta(hours=5),
-                    max_offset_ms=1_800_000,
-                    duration_ms=6_000_000,
-                    end_reason="stopped",
-                )
-            )
-            s.commit()
+        watch_session(world, 10, NOW - timedelta(hours=6), offset=1_800_000, ended=NOW - timedelta(hours=5))
 
         with world() as s:
             assert session_progress(s)[(99, 510, "movie")][1] == 30

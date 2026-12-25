@@ -247,6 +247,21 @@ describe("LogsPage", () => {
     expect(screen.getByRole("button", { name: "Show all lines" })).toBeInTheDocument();
   });
 
+  it("counts warnings, not their surrounding lines, when the Warnings view is capped", async () => {
+    getLogs.mockResolvedValue({
+      ...page([line(), line({ level: "WARNING", message: "slow" })]),
+      total_matched: 1500,
+      truncated: true,
+    });
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Warnings" }));
+
+    expect(
+      await screen.findByText(/Showing the newest 1000 of 1500 warnings and errors, with the lines around them/),
+    ).toBeInTheDocument();
+  });
+
   it("says which lines a Warnings search looked in, when none matches", async () => {
     getLogs.mockResolvedValue(page([]));
     renderPage();

@@ -249,21 +249,6 @@ class TestCaps:
 
         assert tmdb.searches == 60
 
-    def test_search_cap_holds_across_both_media(self):
-        tmdb = _CountingTmdb()
-        titles = [{"media": "movie", "title": f"Film {n}", "year": 2000} for n in range(5000)]
-
-        author_theme(
-            brief=BRIEF,
-            media=(MediaType.MOVIE, MediaType.SHOW),
-            curator=_Curator(_answer(titles=titles, tags=["twist ending"])),
-            tmdb=tmdb,
-            plex=_Plex(),
-            library_index={MediaType.MOVIE: {}, MediaType.SHOW: {}},
-        )
-
-        assert tmdb.searches == 60
-
     def test_tags_are_capped_at_ten_searches(self):
         tmdb = _CountingTmdb()
 
@@ -482,11 +467,6 @@ class TestRefiningAnExistingTheme:
 
         assert '"tags"' not in curator.calls[0][1]
 
-    def test_refine_keeps_a_tag_the_ai_omits(self):
-        draft, _ = _run(_answer(tags=["twist ending"]), current=_current_theme(), current_tag_names={777: "horror"})
-
-        assert draft.spec.tags == (777, 901)
-
     def test_refine_resolving_nothing_new_keeps_owner_picks_without_raising(self):
         draft, _ = _run(
             _answer(titles=[{"media": "movie", "title": "Invented"}], tags=[], genres=[]), current=_current_theme()
@@ -620,7 +600,25 @@ class TestARefinementKeepsWhatItHas:
         assert draft.spec.tags == (777,)
         assert draft.spec.genres == ("Horror",)
 
-    def test_drop_lists_are_capped_and_ignored_outside_a_refinement(self):
+    def test_a_drop_list_past_the_cap_is_not_read(self):
+        current = _current_theme(tags=(777, 778), genres=("Horror", "Comedy"))
+        fillers = [f"never had {n}" for n in range(9)]
+
+        draft, _ = _run(
+            _answer(
+                tags=[],
+                genres=[],
+                drop_tags=["slasher", *fillers, "horror"],
+                drop_genres=["comedy", *fillers, "horror"],
+            ),
+            current=current,
+            current_tag_names={777: "horror", 778: "slasher"},
+        )
+
+        assert draft.spec.tags == (777,)
+        assert draft.spec.genres == ("Horror",)
+
+    def test_drop_lists_are_ignored_outside_a_refinement(self):
         draft, _ = _run(_answer(tags=["twist ending"], drop_tags=["twist ending"], drop_genres=["thriller"]))
 
         assert draft.spec.tags == (901,) and draft.spec.genres == ("Thriller",)

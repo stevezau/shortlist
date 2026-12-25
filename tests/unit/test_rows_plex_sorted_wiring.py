@@ -20,7 +20,6 @@ from shortlist.engine.models import (
     plex_sort,
 )
 from tests.conftest import make_profile
-from tests.unit.delivery_support import movies  # noqa: F401
 
 NOW = datetime(2026, 12, 13, tzinfo=UTC)
 
@@ -109,7 +108,7 @@ class TestDeliveringAPersonalRow:
 
 
 class TestDeliveringASharedRow:
-    def test_delivery_is_told_the_sort(self, delivered, movies):  # noqa: F811
+    def test_delivery_is_told_the_sort(self, delivered, movies):
         watcher_a = make_profile("a", account_id=1, slug="a")
         watcher_b = make_profile("b", account_id=2, slug="b")
         item = WatchedItem(title="A", media_type=MediaType.MOVIE, watched_at=NOW, tmdb_id=550)

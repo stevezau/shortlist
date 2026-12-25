@@ -1,6 +1,5 @@
 """Which titles a row picks: rating source, recency, seeds, variety, traces and row limits."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 import json
@@ -23,13 +22,8 @@ from shortlist.engine.models import (
 from shortlist.engine.rows import RowPolicy, _rating_key_resolver, _too_loose, row_recipe
 from tests.conftest import fake_media_item, make_profile, make_watched, plextv_user
 from tests.log_support import captured_messages
-from tests.unit.pipeline_support import (
-    _ledger,
-    _ranked,
-    _requests_spec,
-    ctx,  # noqa: F401
-)
-from tests.unit.trace_support import _FakeSearch, make_result
+from tests.unit.candidates_support import FakeSnippetSearch, make_result
+from tests.unit.pipeline_support import _ledger, _ranked, _requests_spec
 
 
 def _policy(ctx: EngineContext, user: UserProfile) -> RowPolicy:
@@ -1691,8 +1685,8 @@ class TestTheTraceVerdictCoversEveryRowSharingASearch:
         ids = [10, 11, 12, 15, 16]
         ctx.curator = MagicMock(supports_native_web_search=False, last_tokens=0, last_output_tokens=0)
         ctx.curator.complete.return_value = json.dumps([{"title": f"T{i}", "media": "movie"} for i in ids])
-        ctx.search = _FakeSearch([make_result("Best films")])
-        ctx.config.web_search_provider = "exa"
+        ctx.search = FakeSnippetSearch([make_result("Best films")])
+        ctx.config.web_search_provider = "searxng"
         ctx.tmdb.search.side_effect = lambda title, mt, year=None: (
             {"id": int(title[1:]), "title": title, "genre_ids": [], "vote_average": 7.0}
             if mt is MediaType.MOVIE

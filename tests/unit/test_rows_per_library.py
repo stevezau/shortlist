@@ -2,7 +2,6 @@
 
 A Plex collection lives in one library, so each library's copy of a row is its own row."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from unittest.mock import MagicMock
@@ -16,7 +15,7 @@ from shortlist.engine.delivery import strip_marker
 from shortlist.engine.models import MediaType, RowSpec, UserRunReport
 from tests.conftest import make_profile, make_watched, plextv_user
 from tests.unit.candidates_support import FakeCurator
-from tests.unit.pipeline_support import _ranked, ctx  # noqa: F401
+from tests.unit.pipeline_support import _ranked
 
 NEW_SHOW, SILICON_VALLEY, ANIME_WATCH = 900, 800, 700
 

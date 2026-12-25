@@ -55,7 +55,6 @@ def world(sessions):
                 row_title="Staff Picks",
                 status="ok",
                 picks=[{"tmdb_id": 550, "media_type": "movie", "title": "Fight Club"}],
-                audience=None,
             )
         )
         shared_delivery(s, 1, slug="staff")

@@ -1,6 +1,5 @@
 """A shared row's collections are written the way a person's row is: under the write lock, with a retry."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from unittest.mock import MagicMock
@@ -13,7 +12,6 @@ import shortlist.engine.rows as rows_mod
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import RowSpec
 from tests.conftest import make_profile, plextv_user
-from tests.unit.pipeline_support import ctx  # noqa: F401
 
 
 @pytest.fixture(autouse=True)

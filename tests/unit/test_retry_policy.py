@@ -252,11 +252,13 @@ class TestTheSearchBackendsUseTheRightPolicy:
         assert ExaClient("k").search("q")
         assert route.call_count == 2
 
+    @pytest.mark.parametrize("status", [429, 503])
     @respx.mock
-    def test_searxng_survives_a_blip(self):
-        """SearXNG was already on the read policy; this stops a refactor quietly moving it."""
+    def test_searxng_survives_a_blip(self, status):
+        """SearXNG was already on the read policy; this stops a refactor quietly moving it. 429 is its own
+        bot limiter, which is on by default and answers API callers with it."""
         route = respx.get("http://searx.test/search").mock(
-            side_effect=[httpx.Response(503), httpx.Response(200, json={"results": [{"title": "x"}]})]
+            side_effect=[httpx.Response(status), httpx.Response(200, json={"results": [{"title": "x"}]})]
         )
         assert SearxngClient("http://searx.test").search("q")
         assert route.call_count == 2

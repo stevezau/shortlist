@@ -341,6 +341,7 @@ class TestWatchedWindowCoverage:
         """
         from shortlist.server.db.models import User, WatchedTitle, WatchSyncState
         from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
+        from shortlist.server.services.on_server import OnServer
         from shortlist.server.services.watch_cache import WatchCache
 
         run_migrations(tmp_path)
@@ -367,6 +368,10 @@ class TestWatchedWindowCoverage:
                         MediaType.MOVIE,
                         lambda: mock_plex.watched_titles("1", MediaType.MOVIE, "TOK"),
                         now=now,
+                        # Deleting is asked for and both titles are on the server, so only the missing
+                        # proof of coverage can stop it.
+                        reconcile=True,
+                        on_server=OnServer(frozenset({1, 2}), frozenset()),
                     )
                     session.commit()
 
