@@ -1,4 +1,4 @@
-import { type UseQueryResult, useQuery } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
@@ -34,13 +34,12 @@ import {
   COLD_START_LABELS,
   COLD_STARTS,
 } from "@/lib/cold-start";
-import { queryKeys } from "@/lib/queries";
+import { useBuiltinWebPrompt } from "@/lib/queries";
 import {
   asRatingSource,
   RATING_LABELS,
   RATING_SOURCES,
 } from "@/lib/rating-sources";
-import { api } from "@/lib/api";
 import { useSettingsForm } from "@/lib/autosave";
 import { plural } from "@/lib/format";
 import { recencySeed } from "@/lib/row-globals";
@@ -220,14 +219,12 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
   const webSearchOn = enabled.includes("llm_web");
   // Shortlist's built-in guidance: shown until the owner writes their own, and the template (placeholders
   // unfilled) that "Write your own" starts from and that saving compares against.
-  const builtin = useQuery({
-    queryKey: queryKeys.webPromptPreviewBuiltin(
-      String(settings["llm_web.search_provider"] || "native"),
-      recencySeed(settings),
-    ),
-    queryFn: () => api.previewWebPrompt({}),
-    enabled: webSearchOn,
-  });
+  const builtin = useBuiltinWebPrompt(
+    String(settings["llm_web.search_provider"] || "native"),
+    recencySeed(settings),
+    {},
+    webSearchOn,
+  );
   useEffect(() => {
     builtinTemplate.current = builtin.data?.builtin_template ?? "";
   }, [builtin.data]);
