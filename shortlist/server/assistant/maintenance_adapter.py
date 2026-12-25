@@ -43,7 +43,7 @@ class MaintenanceAdapter:
         if body.task == "uninstall":
             raise ChangeError(
                 "browser_required",
-                "Uninstall restores saved Plex restrictions and has no transaction-owned assistant boundary. "
+                "Uninstall changes Plex share filters and has no transaction-owned assistant boundary. "
                 "Open Shortlist Settings → Danger zone to preview and confirm it in the owner browser.",
             )
         row_ids: tuple[int, ...] = ()

@@ -135,7 +135,7 @@ Rendered at /privacy. It reports what can be verified about row hiding right now
 
 It claims nothing outside Home, for a parental-profile account (plex.tv refuses the write), or for the owner (no share exists). It never says "all clear" from a check that didn't run or a read that failed. Every cell is a live read or "not checked".
 
-`snapshots_kept` counts the saved pre-Shortlist sharing settings uninstall restores from. It comes from the database, so it is reported even when plex.tv can't be read.
+`snapshots_kept` counts the saved pre-Shortlist sharing settings uninstall reads. It comes from the database, so it is reported even when plex.tv can't be read.
 
 Verdicts rank: unreadable > rows_unknown > missing > filter_unreadable > not_enforced > unhideable > clean. A missing rule outranks a measured exposure because the next run fixes it, while an exposure needs a change in Plex. `filter_unreadable` (account state `unreadable_filter`) is a filter Plex itself fails on, a label with a raw `&`. It stays until you rename the label.
 
@@ -322,17 +322,17 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
 - `GET /api/system/owned-collections` -> `{collections: [{library, title, label, rating_key, kind, slug, orphan}], total, orphans}`. Cleanup audit: every Shortlist collection on Plex, found by its label or its title marker. The list is read from Plex; `orphan` means Shortlist's records no longer have that person or shared row. A collection with no label has `label: ""`; its title marker names the person, but not which shared row, so `slug` is `""` for a shared one.
 - `GET /api/system/backups` -> `[{name, size_bytes, created_at}]`. `POST /api/system/backups` -> `{name, size_bytes}`.
 - `POST /api/system/backups/restore {name}` -> `{restored, message, privacy_note}`. It queues the restore, applied when the container next starts, before anything opens the database, after a pre-restore copy. A restore still waiting a day later is dropped. `GET` on the same path -> `{pending: {backup, requested_at} | null}`. `DELETE` -> `{pending: null}` and cancels the waiting restore.
-- `GET /api/system/jobs?kind=&limit=&before_id=&status=&exclude_routine=` -> `[{id, kind, payload, result, status, attempts, max_attempts, detail, error, created_at, started_at, finished_at}]`. Background maintenance history, newest first. Runs have their own page.
+- `GET /api/system/jobs?kind=&limit=&before_id=&status=&exclude_routine=` -> `[{id, kind, payload, result, status, attempts, max_attempts, detail, error, created_at, started_at, finished_at}]`. Background maintenance history, newest first. `status=active` is queued or running; `before_id` pages back. Runs have their own page.
   - `kind` narrows to one job type.
   - `status` narrows to `queued`, `running`, `done` or `failed`. Anything else is refused with 422.
   - `exclude_routine=true` drops the high-volume automatic kinds unless they failed. `watch.reconcile` alone is one job per playback stop. The header's activity feed passes it, the Jobs page does not.
-- `GET /api/system/jobs/catalog` -> `[{kind, label, description, manual, trigger, scheduled, next_run, last, total, queued, running, failed}]`. Every job Shortlist can run, with its schedule, tallies and most recent run.
+- `GET /api/system/jobs/catalog` -> `[{kind, label, description, manual, trigger, scheduled, next_run, last, total, queued, running, failed}]`. Every job Shortlist can run, with its schedule, tallies and most recent run. `user.hide`, `user.restore` and `row.reconcile` run inside `assistant.converge` and are listed only while the history still holds jobs of them.
 - `GET /api/schedule` -> `{jobs[{kind, label, setting, cron, using_default, default_cron, optional, writes_plex, next_run}], rows[{cron, rows[], next_run}]}`. Everything on a timer, with rows grouped by shared cron: one trigger builds all of them. `cron` is the effective one with defaults resolved. `default_cron` is the built-in it falls back to when nothing is stored, and `using_default` says whether it is running on that. Read-only: edit crons through `PUT /api/settings` and `PATCH /api/collections`.
 
 `POST /api/system/jobs {kind, payload?, background?}` returns the job after an inline drain, or as soon as it is queued when `background` is set. The Activity → Jobs tab sets it and polls, to avoid a proxy timeout on a slow job.
 
 - Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme when one is due; changes nothing on Plex).
-- Every other kind is queued by Shortlist itself and is refused here with 422. `GET /api/system/jobs/catalog` lists every kind and says which are `manual`.
+- Every other kind is queued by Shortlist itself and is refused here with 422. `GET /api/system/jobs/catalog` lists the kinds and says which are `manual`.
 - Queued work waits for any run in progress, is retried with backoff, survives a restart, and raises a notification if it gives up.
 
 ## Runs
@@ -536,7 +536,8 @@ Other report endpoints:
 - `GET /api/system/health` -> `{status}`. The only route under `/api/system` that [answers without a login](../guides/security.md#login-and-api-access). It reports liveness only, for Docker's HEALTHCHECK. The version is on the owner-only `/system/version`.
 - `GET /api/system/api-token` -> `{enabled, created_at, token}`. Owner only, and the token is revealable. `POST` -> `{token, created_at}` generates or replaces it. `DELETE` revokes it.
 - `POST /api/system/uninstall {confirm, dry_run?}` -> `{filters_restored, filters_skipped[], filters_unreachable[], filters_failed[], collections_deleted[], collections_detail[{library, person, title}], rows_disabled, dry_run, message}`.
-  - It switches every row off and clears its schedules, deletes every Shortlist collection, then restores each account's share filters from its pre-Shortlist snapshot, in that order, so the excludes hiding a row are never removed while the row still exists.
+  - It switches every row off and clears its schedules, deletes every Shortlist collection, then removes Shortlist's entries from each account's `filterMovies` and `filterTelevision`, in that order, so the excludes hiding a row are never removed while the row still exists.
+  - Every other condition in a filter stays as it is. A `shortlist_` allow value that was there before Shortlist's first change stays too. A filter that can't be read is left alone and reported in `filters_failed`.
   - `dry_run` previews. The real thing needs the literal string `UNINSTALL` and returns 409 while a run is in flight.
   - No single account can stop it. One that has left this server is reported in `filters_skipped`. One that plex.tv's roster omits but Shortlist's records say is here is in `filters_unreachable` (retry it). One plex.tv refuses is in `filters_failed`. A write plex.tv accepted but that couldn't be verified is still audited, with what was sent.
 

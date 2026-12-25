@@ -66,3 +66,17 @@ def test_a_missing_google_model_is_named(monkeypatch, warnings):
         poster_service._GoogleArtist("k").render(title="t", subtitle="", style="", engine="ai")
 
     assert any(poster_service.GOOGLE_IMAGE_MODEL in line for line in warnings)
+
+
+@pytest.mark.parametrize(
+    ("provider", "saved", "expected"),
+    [
+        ("openai", "", poster_service.OPENAI_IMAGE_MODEL),
+        ("google", "", poster_service.GOOGLE_IMAGE_MODEL),
+        ("openai", " next-image-model ", "next-image-model"),
+    ],
+)
+def test_the_owners_image_model_replaces_the_built_in_one(provider: str, saved: str, expected: str):
+    store = SimpleNamespace(get=lambda key: {"curator.image_model": saved}[key])
+
+    assert poster_service.image_model(store, provider) == expected

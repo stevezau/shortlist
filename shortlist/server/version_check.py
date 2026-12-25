@@ -1,9 +1,7 @@
 """Is a newer Shortlist released, and what did each release say? Cached, best-effort GitHub reads.
 
 Powers the "update available" notification, the About panel, and the What's new dialog's notes.
-That is the point of this module being the only one: there used to be a second implementation under
-`services/`, with its own URL, its own cache and its own comparison, and the two provably disagreed
-about this very build — the bell said "up to date" while the About panel said an update was available.
+All three read this one module, so they cannot disagree about whether an update is available.
 
 Every failure mode is swallowed — GitHub being down, rate-limited, or the repo having no releases
 yet must never break the notifications endpoint or slow it down. The result is cached in-process
@@ -22,8 +20,8 @@ from loguru import logger
 
 import shortlist
 
-# `/releases/latest`, NOT `/releases`: the list endpoint's first entry can be a pre-release, so the
-# deleted second implementation offered every `:dev` user an "update" to a beta they were already on.
+# `/releases/latest`, NOT `/releases`: the list endpoint's first entry can be a pre-release, which would offer
+# every `:dev` user an "update" to a beta they are already on.
 _RELEASES_URL = "https://api.github.com/repos/stevezau/shortlist/releases/latest"
 _OK_TTL = timedelta(hours=6)  # a successful check is fresh for 6h
 _FAIL_TTL = timedelta(minutes=30)  # after a failure, retry sooner
@@ -133,10 +131,9 @@ def current_version() -> str:
 def build_provenance() -> tuple[str, str]:
     """The commit and ref this build was made from: ``(git_sha, git_branch)``, empty from source.
 
-    Baked into the image as build args by CI (`docker/build-push-action`'s `build-args`). The values
-    were read here long before anything set them, so every Docker install reported itself as a source
-    checkout — the image carried the same facts as OCI labels, which nothing inside the container can
-    read. Empty from a `pip install -e .` checkout, which is exactly how the two are told apart.
+    Baked into the image as build args by CI (`docker/build-push-action`'s `build-args`), since nothing inside
+    the container can read the image's OCI labels. Empty from a `pip install -e .` checkout, which is exactly
+    how the two are told apart.
     """
     return os.environ.get("GIT_SHA", ""), os.environ.get("GIT_BRANCH", "")
 
