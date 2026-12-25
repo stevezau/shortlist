@@ -14,6 +14,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import type { TransferResult } from "@/lib/types";
 import { makeUser } from "@/test/user-fixtures";
 import { TransferSteps } from "@/pages/watching-account";
@@ -191,6 +192,27 @@ describe("TransferSteps with nothing to copy", () => {
     expect(
       await screen.findByText(/if it is still empty/i),
     ).toBeInTheDocument();
+  });
+
+  it("says why the history read could not start", async () => {
+    transferWatchHistory.mockResolvedValue(result({ planned: 0, source_empty: true, dry_run: true }));
+    runJob.mockRejectedValue(new ApiError(409, "A run is already going."));
+
+    renderSteps();
+    await previewOnto(/steve tv/i, /hasn.t read your watch history/i);
+    await userEvent.click(screen.getByRole("button", { name: /read watch history/i }));
+
+    expect(await screen.findByText(/couldn.t start the read.*a run is already going\./i)).toBeInTheDocument();
+  });
+
+  it("says why the copy failed", async () => {
+    transferWatchHistory.mockRejectedValue(new ApiError(502, "Plex did not answer."));
+
+    renderSteps();
+    await userEvent.click(await screen.findByRole("radio", { name: /steve tv/i }));
+    await userEvent.click(screen.getByRole("button", { name: /^preview$/i }));
+
+    expect(await screen.findByText(/couldn.t copy the watch history.*plex did not answer\./i)).toBeInTheDocument();
   });
 
   it("still reports a real copy normally", async () => {
