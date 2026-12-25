@@ -11,10 +11,10 @@ from loguru import logger
 
 from shortlist.engine import delivery
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.delivery import deliver_rows, remove_row, row_marker, sweep_broken_rows
+from shortlist.engine.delivery import remove_row, row_marker, sweep_broken_rows
 from shortlist.engine.models import CollectionDiff, EngineConfig, MediaType, RowSpec, UserProfile, UserType
 from tests.conftest import make_profile
-from tests.unit.delivery_support import _labelling_plex_mock, _section, movies, picks, shows  # noqa: F401
+from tests.unit.delivery_support import _labelling_plex_mock, _section, deliver_rows, movies, picks, shows  # noqa: F401
 
 
 class TestSweepBrokenRows:

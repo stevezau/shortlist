@@ -815,17 +815,17 @@ def deliver_rows(
     profile: UserProfile,
     picks: list[Pick],
     config: EngineConfig,
-    spec: RowSpec | None = None,
+    spec: RowSpec,
     *,
+    sections: list,
+    section_index: dict[str, dict[int, int]],
+    section_picks: dict[str, list[Pick]],
     sole_row: bool = True,
     delivered_keys: dict[str, int] | None = None,
     other_rows_keys: dict[str, frozenset[int]] | None = None,
     dry_run: bool = False,
     stored_labels: dict[str, str] | None = None,
     diff: CollectionDiff | None = None,
-    sections: list | None = None,
-    section_index: dict[str, dict[int, int]] | None = None,
-    section_picks: dict[str, list[Pick]] | None = None,
     breakdown: list[dict] | None = None,
     poster_artist: PosterArtist | None = None,
     order_work: list[tuple] | None = None,
@@ -834,11 +834,13 @@ def deliver_rows(
     written_details: dict[str, WrittenDetails] | None = None,
     retry_state: RowDeliveryRetry | None = None,
     plex_sort: str | None = None,
-) -> tuple[CollectionDiff, str | None]:
-    """Deliver one row's picks as one collection per targeted library. Returns (diff, stored label).
+) -> None:
+    """Deliver one row's picks as one collection per targeted library.
 
-    `spec` is the row being delivered; when omitted (legacy callers) it defaults to the
-    single per-person row, whose name falls through to the profile's / config's template.
+    `spec` is the row being delivered. It builds in those of `sections` it targets, and each library is
+    given its own list from `section_picks` ({section key -> picks}), under that library's own ratingKeys
+    (`section_index`: {section key -> {tmdb id -> ratingKey}}). `picks` is the whole row's list, which names
+    a library whose own picks carry no seed.
 
     `delivered_keys` is {section key -> ratingKey} for THIS row and user, from the delivery ledger. It
     is how a title that no longer renders is recognised as this row's rather than orphaned and rebuilt
@@ -871,12 +873,12 @@ def deliver_rows(
     other user's share filter would exclude it. A live row nobody's filter hides is the exact leak
     this whole change exists to prevent, so partial progress has to survive the failure.
 
-    The stored label is None when nothing was delivered — the caller must NOT treat the requested
-    label as the stored one. Plex title-cases labels, the excludes written onto other users'
-    shares are matched case-insensitively, and a wrongly-cased exclude would therefore look
-    "already present" forever and never heal.
+    Nothing is recorded in `stored_labels` when nothing was delivered: the requested label is not the
+    stored one. Plex title-cases labels, the excludes written onto other users' shares are matched
+    case-insensitively, and a wrongly-cased exclude would therefore look "already present" forever and
+    never heal.
 
-    Picks are split by media type because a Plex collection lives in exactly one library, and the
+    A row is built per library because a Plex collection lives in exactly one library, and the
     share-filter excludes that hide it (`filterMovies` / `filterTelevision`) are applied per
     library. A collection holding the wrong type is matched by neither filter and is therefore
     impossible to hide — so "one collection per library" is a privacy requirement, not a nicety.
@@ -890,8 +892,6 @@ def deliver_rows(
     server-wide, before any of this ran — both the kind Plex cannot hide and the kind that shares
     a collection tag with other users' rows.
     """
-    if spec is None:  # legacy/default caller: the one per-person row, name from profile/config
-        spec = config.default_row_spec()
     # Per-person rows carry the user's shared label; shared rows carry their own. Shared rows use a
     # fixed marker (there's no single owner account) so they resolve to one stable membership.
     wanted_label = spec.label or f"{LABEL_PREFIX}_{profile.slug}"
@@ -901,34 +901,11 @@ def deliver_rows(
     # their rows share one label); a shared row files under its own `shared_<slug>` key.
     stored_key = f"{SHARED_SLUG_PREFIX}_{spec.slug}" if spec.shared else profile.slug
 
-    # The libraries this row targets: the ones it named (library_keys), else all of the allowed
-    # type. Fall back to sections_by_type() (one per type) for a legacy caller that passed neither.
-    all_sections = sections if sections is not None else list(plex.sections_by_type().values())
-    idx = section_index if section_index is not None else {}
-    targets = target_sections(all_sections, spec)
-
-    by_type: dict[MediaType, list[Pick]] = {}
-    for pick in picks:
-        by_type.setdefault(pick.media_type, []).append(pick)
-
     combined = diff if diff is not None else CollectionDiff()
     combined.collection_title = render_row_name(template, profile, picks, fallback_name=spec.fallback_name)
-    stored: str | None = None
 
-    for section in targets:
-        kind = section_kind(section)
-        # Remap each pick to THIS library's ratingKey — a Plex collection can only hold its own
-        # library's items. A pick this library doesn't have is skipped (delivered wherever it does
-        # live). With no per-section index (legacy caller), fall back to the pick's existing key.
-        keys = idx.get(section.key)
-        # When the caller curated PER LIBRARY (section_picks), deliver this library its own list;
-        # otherwise fall back to splitting the one pick list by media type (legacy/shared callers).
-        source_picks = section_picks.get(section.key, []) if section_picks is not None else by_type.get(kind, [])
-        this_section = [
-            (replace(p, rating_key=keys[p.tmdb_id]) if keys is not None else p)
-            for p in source_picks
-            if keys is None or p.tmdb_id in keys
-        ]
+    for section in target_sections(sections, spec):
+        this_section = _library_picks(section, section_picks, section_index)
         if not this_section:
             continue
         identity = (profile.plex_account_id, profile.slug, spec.slug, str(section.key))
@@ -1082,7 +1059,13 @@ def deliver_rows(
                 entry["title_sort_written"] = record.title_sort
                 entry["details_changed"] = changes
 
-    return combined, stored
+
+def _library_picks(
+    section: Any, section_picks: dict[str, list[Pick]], section_index: dict[str, dict[int, int]]
+) -> list[Pick]:
+    """One library's own picks, under its own ratingKeys: a Plex collection holds only its library's items."""
+    keys = section_index.get(section.key, {})
+    return [replace(p, rating_key=keys[p.tmdb_id]) for p in section_picks.get(section.key, []) if p.tmdb_id in keys]
 
 
 def remove_row(
@@ -1093,7 +1076,7 @@ def remove_row(
     *,
     dry_run: bool,
     diff: CollectionDiff,
-    sections: list | None = None,
+    sections: list,
     delivered_keys: dict[str, int] | None = None,
     other_rows: list[RowSpec] | None = None,
     removed_in: list[str] | None = None,
@@ -1146,9 +1129,8 @@ def remove_row(
 
     # Look in every library, not just the row's current targets: if its library_keys changed, an
     # earlier copy may linger in a library it no longer targets, and a muted row must leave them all.
-    scan = sections if sections is not None else list(plex.sections_by_type().values())
-    claimed = titles_other_rows_build(scan, profile, config, other_rows or [], spec.slug)
-    for section in scan:
+    claimed = titles_other_rows_build(sections, profile, config, other_rows or [], spec.slug)
+    for section in sections:
         # Render the title with THIS library's name so a {library_name} row matches its own per-library
         # collection (delivery wrote "✨ Movies Picked for You" in Movies, "✨ TV Shows …" in TV).
         display = render_row_name(

@@ -9,11 +9,11 @@ import pytest
 
 from shortlist.engine import delivery
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.delivery import deliver_rows as _deliver_rows
 from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import EngineConfig, MediaType, RowSpec, plex_sort
 from tests.conftest import make_profile
 from tests.unit.delivery_support import _labelling_plex_mock, _section, movies, picks, shows  # noqa: F401
+from tests.unit.delivery_support import deliver_rows as _deliver_rows
 
 RATING = "audienceRating:desc"
 

@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.delivery import _reclaim_orphaned_name, deliver_rows, row_marker
+from shortlist.engine.delivery import _reclaim_orphaned_name, row_marker
 from shortlist.engine.models import LABEL_PREFIX, EngineConfig, MediaType, Pick
 from shortlist.engine.privacy import row_group_labels
 from tests.conftest import make_profile
@@ -17,6 +17,7 @@ from tests.plex_doubles import plex_client
 from tests.unit.delivery_support import (
     _labelling_plex_mock,
     _section,
+    deliver_rows,
     movies,  # noqa: F401
     picks,
 )

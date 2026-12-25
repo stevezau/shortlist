@@ -11,10 +11,10 @@ from unittest.mock import MagicMock
 import pytest
 
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.delivery import deliver_rows, row_marker
+from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import EngineConfig, MediaType, RowSpec
 from tests.conftest import make_profile
-from tests.unit.delivery_support import _labelling_plex_mock, _section, movies, picks, shows  # noqa: F401
+from tests.unit.delivery_support import _labelling_plex_mock, _section, deliver_rows, movies, picks, shows  # noqa: F401
 
 
 def _collection(title: str, rating_key: int) -> MagicMock:
