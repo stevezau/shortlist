@@ -134,6 +134,7 @@ class PosterOut(PassthroughModel):
     subtitle: str
     style: str
     has_image: bool  # whether the image endpoint has something to serve for this row right now
+    image_version: str | None  # changes when the uploaded image does, to defeat a cached picture; else null
 
 
 class PlanEntryOut(PassthroughModel):

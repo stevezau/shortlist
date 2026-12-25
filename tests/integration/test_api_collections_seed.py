@@ -911,6 +911,13 @@ class TestCollectionsSeed:
         image = client.get(f"/api/collections/{cid}/poster/image")
         assert image.status_code == 200 and image.headers["content-type"].startswith("image/") and image.content
 
+        # The image URL never changes, so the version is what tells a browser a replace happened.
+        first = got["poster"]["image_version"]
+        assert first
+        client.post(f"/api/collections/{cid}/poster/upload", files={"file": ("again.png", png, "image/png")})
+        again = next(c for c in client.get("/api/collections").json() if c["id"] == cid)
+        assert again["poster"]["image_version"] not in (None, first)
+
         # A non-image upload is rejected; Pillow is in the dev extras, so CI always can tell.
         bad = client.post(
             f"/api/collections/{cid}/poster/upload", files={"file": ("x.png", b"not an image", "image/png")}

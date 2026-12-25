@@ -170,22 +170,13 @@ class TestACorruptRowIsSkipped:
         ("St Patrick's Day", set(), "st-patricks-day"),
         ("Christmas", {"christmas"}, "christmas-2"),
         ("🎆", set(), "season"),
-    ],
-)
-def test_make_slug(name, taken, slug) -> None:
-    assert make_slug(name, taken) == slug
-
-
-@pytest.mark.parametrize(
-    ("name", "taken", "slug"),
-    [
         ("St Patrick\N{RIGHT SINGLE QUOTATION MARK}s Day", set(), "st-patricks-day"),
         ("  Día de Muertos!! ", set(), "dia-de-muertos"),
         ("Christmas", {"christmas", "christmas-2"}, "christmas-3"),
         ("🎆", {"season"}, "season-2"),
     ],
 )
-def test_make_slug_edge_cases(name, taken, slug) -> None:
+def test_make_slug(name, taken, slug) -> None:
     assert make_slug(name, taken) == slug
 
 

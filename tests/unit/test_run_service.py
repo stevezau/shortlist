@@ -71,7 +71,6 @@ class TestDbCache:
         # Parallel runs (Stage 3) fetch candidates for two users who share a seed at once — both
         # cold-miss and write the same (kind, key). The atomic upsert must let the second writer win
         # instead of raising IntegrityError (which would fail that user's pool).
-        import threading
         from concurrent.futures import ThreadPoolExecutor
 
         cache = DbCache(sessions)
@@ -319,8 +318,6 @@ class TestCancelRun:
 
 class TestRunExecution:
     def test_cancel_run_signals_an_armed_run_and_ignores_others(self, sessions, tmp_path):
-        import threading
-
         service = RunService(sessions, EventBus(), SecretBox(tmp_path))
         assert service.cancel_run(999) is False  # nothing in-flight with that id
         service._cancels[7] = threading.Event()  # simulate a run currently executing
@@ -331,30 +328,10 @@ class TestRunExecution:
         """A second press must not read as "this run isn't running" — it IS, it is stopping. The two
         cases were one `False`, so the UI showed a 409 saying the opposite of the truth. Pressing
         again is a no-op, and a no-op is a success."""
-        import threading
-
         service = RunService(sessions, EventBus(), SecretBox(tmp_path))
         service._cancels[7] = threading.Event()
         assert service.cancel_run(7) is True
         assert service.cancel_run(7) is True  # idempotent, not a lie
-
-    def test_a_cancel_is_recorded_on_the_run_so_a_reloaded_page_still_knows(self, sessions, tmp_path):
-        """The button read "Stopping..." off local mutation state alone, so a refresh forgot and
-        offered a live-looking Cancel that could only 409. Any client must be able to see it."""
-        import threading
-
-        from shortlist.server.db.models import Run
-
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        with sessions() as session:
-            session.add(Run(id=7, status="running", trigger="manual", stats={}))
-            session.commit()
-        service._cancels[7] = threading.Event()
-
-        service.cancel_run(7)
-
-        with sessions() as session:
-            assert session.get(Run, 7).stats.get("cancel_requested") is True
 
     def test_a_skipped_user_is_counted_as_skipped_not_as_a_success(self, service, sessions, monkeypatch):
         """A skipped person built nothing. Folding them into `users_ok` is what made a run where
@@ -394,7 +371,7 @@ class TestRunExecution:
             "dry_run": False,
             "rows_swept": 0,
             "shares_updated": 0,
-            "titles_added": 2,  # the fake_report's ok user has a 2-title diff.added
+            "titles_added": 2,  # 1 added title from each of fake_report's two users, one of them errored
             "titles_removed": 0,
             "ai_posters_made": 0,
             "ai_posters_failed": 0,
@@ -743,8 +720,6 @@ class TestRunExecution:
         never reached — so its collections were absent from the ledger, and a later reconcile had no
         ratingKey for a row whose title it cannot re-derive. `delivery.py` files them under this same
         `shared_<slug>` key, so the ledger and the deliverer must agree on it."""
-        from shortlist.server.db.models import Delivery
-
         shared = UserRunReport(
             username="Shared · popular",
             slug="shared_popular",
@@ -826,7 +801,7 @@ class TestRunExecution:
         from datetime import timedelta
 
         from shortlist.engine.models import UserProfile, UserType, WatchedItem
-        from shortlist.server.db.models import DEFAULT_SLUG, User
+        from shortlist.server.db.models import DEFAULT_SLUG
 
         # The `sessions` fixture already seeds sarah. Last night's run put tmdb 1 and 2 in her row;
         # she has since watched 1 and ignored 2.
@@ -1058,8 +1033,6 @@ class TestSnapshotsForAccountsShortlistDoesNotKnow:
     """
 
     def test_snapshotting_a_stranger_records_them_so_uninstall_can_restore_them(self, sessions):
-        from shortlist.server.db.adapters import DbSnapshotStore
-
         store = DbSnapshotStore(sessions)
         snapshot = FilterSnapshot(
             plex_account_id=987654,
@@ -1085,8 +1058,6 @@ class TestSnapshotsForAccountsShortlistDoesNotKnow:
         slugified to the same string, the second one's snapshot would fail to save — and a
         snapshot that cannot be saved means a share filter that is never written, which means
         that account goes on seeing everyone else's rows."""
-        from shortlist.server.db.adapters import DbSnapshotStore
-
         store = DbSnapshotStore(sessions)
         for account_id, username in ((111, "Bob Smith"), (222, "bob-smith")):
             store.save(
@@ -1320,8 +1291,6 @@ class TestRunLogBuffer:
 
     def test_survives_the_log_being_evicted_from_memory(self, sessions, tmp_path):
         """The whole point of persisting it: opening an older run's log used to show nothing at all."""
-        from shortlist.server.db.models import Run
-
         service = RunService(sessions, EventBus(), SecretBox(tmp_path))
         with sessions() as session:
             run = Run(trigger="manual", status="ok")
@@ -1364,8 +1333,6 @@ class TestRunLogBuffer:
     def test_a_lines_level_survives_the_durable_read(self, sessions, tmp_path):
         """`level` was written to `run_log_lines` and then left out of the read, so a warning that made
         it into the table came back indistinguishable from narration once the run left memory."""
-        from shortlist.server.db.models import Run
-
         service = RunService(sessions, EventBus(), SecretBox(tmp_path))
         with sessions() as session:
             run = Run(trigger="manual", status="ok")
@@ -1624,7 +1591,8 @@ class TestCancellingAQueuedRunIsImmediate:
 
     def test_a_running_run_is_still_only_signalled(self, sessions, tmp_path):
         """The cooperative path is unchanged: a running run is mid-write, so it is asked to stop
-        rather than declared stopped — finishing the row in hand is what keeps Plex consistent."""
+        rather than declared stopped — finishing the row in hand is what keeps Plex consistent. The
+        request is recorded on the run, so a reloaded page still knows the run is stopping."""
         service = RunService(sessions, EventBus(), SecretBox(tmp_path))
         with sessions() as session:
             run = Run(trigger="manual", status="running", stats={})
@@ -1693,7 +1661,7 @@ class TestTheLiveRowSnapshotIsTakenBeforeTheRebuild:
         from datetime import timedelta
 
         from shortlist.engine.models import UserProfile, UserType, WatchedItem
-        from shortlist.server.db.models import DEFAULT_SLUG, User
+        from shortlist.server.db.models import DEFAULT_SLUG
 
         now = datetime.now(UTC)
         with sessions() as session:

@@ -71,6 +71,15 @@ describe("RowPlexCard", () => {
     );
   });
 
+  it("asks for a replaced upload again instead of the cached picture", () => {
+    const upload = input({ poster: { mode: "upload", title: "", subtitle: "", style: "" } });
+    render(<RowPlexCard input={upload} collectionId={7} hasImage imageVersion="v2" />);
+    expect(screen.getByRole("img", { name: "This row's poster" })).toHaveAttribute(
+      "src",
+      "/api/collections/7/poster/image?v=v2",
+    );
+  });
+
   it("shows a text poster's own words, filled in, rather than inventing a picture", () => {
     render(
       <RowPlexCard

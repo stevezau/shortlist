@@ -8,11 +8,15 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import shortlist.engine.picker as picker_mod
+import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.clients.plextv import FilterWriteRefused
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
+    ArrTarget,
     EngineConfig,
     MediaType,
+    RequestConfig,
+    RequestReport,
     RowSpec,
     RunReport,
     UserProfile,
@@ -20,6 +24,7 @@ from shortlist.engine.models import (
     UserType,
 )
 from shortlist.engine.requests_row import RequestedTitle, RequestLedger
+from shortlist.engine.rows import RowPolicy, _rating_key_resolver
 
 
 def _ranked(items: list[dict], affinity: float = 1.0) -> list[tuple[dict, float]]:
@@ -36,12 +41,53 @@ def spy_build_picks(monkeypatch) -> list[list]:
     calls: list[list] = []
     real = picker_mod.build_picks
 
-    def spy(candidates, k):
+    def spy(candidates, k, **kwargs):
         calls.append(list(candidates))
-        return real(candidates, k)
+        return real(candidates, k, **kwargs)
 
     monkeypatch.setattr(picker_mod, "build_picks", spy)
     return calls
+
+
+def _policy(ctx: EngineContext, user: UserProfile) -> RowPolicy:
+    """A `RowPolicy` with no rows and an empty library, for calling one policy method directly."""
+    return RowPolicy(
+        ctx=ctx,
+        user=user,
+        cfg=ctx.config,
+        specs=[],
+        library_index={},
+        report=MagicMock(),
+        resolve=_rating_key_resolver({}),
+    )
+
+
+def _serve_libraries(ctx: EngineContext, *sections: MagicMock) -> None:
+    """Make these the server's libraries; the first of each type is that type's library."""
+    ctx.plex.sections.return_value = list(sections)
+    by_type: dict[MediaType, MagicMock] = {}
+    for section in sections:
+        by_type.setdefault(MediaType(section.type), section)
+    ctx.plex.sections_by_type.return_value = by_type
+
+
+def radarr_requests(**options) -> RequestConfig:
+    """Requests switched on, sending films to a Radarr that nothing answers."""
+    target = ArrTarget(url="http://radarr.test", api_key="k", quality_profile_id=1, root_folder="/m")
+    return RequestConfig(enabled=True, radarr=target, **options)
+
+
+def capture_demand(monkeypatch, report: RequestReport | None = None) -> dict:
+    """Stand in for the request pass. The dict fills with `demand` and the keywords it was called with."""
+    captured: dict = {}
+    answer = report if report is not None else RequestReport()
+
+    def request_missing(cfg, tmdb, demand, **kwargs):
+        captured.update(kwargs, demand=demand)
+        return answer
+
+    monkeypatch.setattr(pipeline_mod.requests_mod, "request_missing", request_missing)
+    return captured
 
 
 def label_collections(ctx: EngineContext) -> None:

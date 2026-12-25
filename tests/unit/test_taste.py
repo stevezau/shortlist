@@ -136,7 +136,7 @@ def test_favourite_limit_caps():
     assert len(taste.favourites) == 4
 
 
-def test_search_candidates_put_rated_high_first_then_favourites_without_repeats():
+def test_search_candidates_put_rated_high_first_then_favourites():
     history = [movie("Loved", 5, rating=10.0), movie("Fav", 6, plays=3)]
     taste = build_taste(history, blocked=set(), ratings=TRUSTED, recent_limit=0)
     assert titles(taste.search_candidates()) == ["Loved", "Fav"]
