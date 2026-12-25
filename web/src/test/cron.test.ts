@@ -20,6 +20,9 @@ describe("isValidCron", () => {
     "0 4 * * sat-sun", // a named range may end on Sunday: the scheduler reads it as ending on 7
     "0 4 * * mon-sun",
     "0 4 1 * 1", // day of month and weekday together: the scheduler runs on either
+    "*/59 * * * *",
+    "0-20/20 * * * *",
+    "0 3 * * */9", // the scheduler takes any step on the weekday field
   ])("accepts %s", (expression) => {
     expect(isValidCron(expression)).toBe(true);
   });
@@ -40,6 +43,14 @@ describe("isValidCron", () => {
     "0 3 * * sat-mon",
     "0 3 20-10 * *",
     "10-5 3 * * *",
+    // A step wider than the range it walks: the scheduler refuses these too.
+    "*/60 * * * *",
+    "*/90 * * * *",
+    "0 */24 * * *",
+    "0 */30 * * *",
+    "0 0 */31 * *",
+    "5/90 * * * *",
+    "0-10/20 * * * *",
   ])("rejects %s", (expression) => {
     expect(isValidCron(expression)).toBe(false);
   });
@@ -67,6 +78,14 @@ describe("parseNaturalSchedule", () => {
     ["every sunday at 4:30am", "30 4 * * 0"],
     ["weekdays at 6am", "0 6 * * 1-5"],
     ["weekends at 10am", "0 10 * * 0,6"],
+    ["mondays and thursdays at 9pm", "0 21 * * 1,4"],
+    ["mon, wed and fri at 6am", "0 6 * * 1,3,5"],
+    ["monday to friday at 6am", "0 6 * * 1-5"],
+    ["fri-mon at 6am", "0 6 * * 0,1,5,6"],
+    ["weekly on monday at 3am", "0 3 * * 1"],
+    ["once a day at 3am", "0 3 * * *"],
+    ["hourly on weekdays", "0 * * * 1-5"],
+    ["every 30 minutes on weekends", "*/30 * * * 0,6"],
   ])("reads %s as %s", (input, expected) => {
     expect(parseNaturalSchedule(input)).toBe(expected);
   });
@@ -86,6 +105,19 @@ describe("parseNaturalSchedule", () => {
     "as often as possible",
     "every 90 minutes", // no cron field expresses this
     "every 40 hours",
+    // More was said than a schedule here can hold, so no part of it may be dropped.
+    "every other day at 3am",
+    "every month at 3am",
+    "1st of the month at 3am",
+    "every 2 weeks on monday",
+    "every weekday except friday at 6am",
+    "twice a day at 9am",
+    "every 4 hours at 3am",
+    "9am and 9pm",
+    "at 9 in the evening",
+    // Cron would run these unevenly: */45 fires at :00 and :45.
+    "every 45 minutes",
+    "every 5 hours",
   ])("returns null for %s rather than guessing", (input) => {
     expect(parseNaturalSchedule(input)).toBeNull();
   });
@@ -136,6 +168,8 @@ describe("describeCron", () => {
     "0 3 1 * *", // day-of-month rules are valid but we don't phrase them
     "0 3 * 6 *", // month restriction, likewise
     "0 3 * * 1-3", // an arbitrary weekday range
+    "*/45 * * * *", // fires at :00 and :45, so not "every 45 minutes"
+    "0 */5 * * *",
   ])("returns empty for %s rather than a wrong sentence", (expression) => {
     expect(describeCron(expression)).toBe("");
   });
