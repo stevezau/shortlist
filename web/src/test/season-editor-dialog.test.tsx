@@ -178,6 +178,38 @@ describe("SeasonEditorDialog", () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalledWith("thanksgiving"));
   });
 
+  it("saves an edit onto the season being edited, without making a new one", async () => {
+    mocks.updateSeason.mockResolvedValue(THANKSGIVING);
+    const { onSaved } = renderEditor({ kind: "edit", season: THANKSGIVING }, { tickedHere: ["thanksgiving"] });
+
+    await userEvent.clear(screen.getByLabelText("Season name"));
+    await userEvent.type(screen.getByLabelText("Season name"), "Harvest");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith("thanksgiving"));
+    expect(mocks.updateSeason).toHaveBeenCalledWith("thanksgiving", expect.objectContaining({ name: "Harvest" }));
+    expect(mocks.updateSeason.mock.calls[0]?.[1]).not.toHaveProperty("preset");
+    expect(mocks.createSeason).not.toHaveBeenCalled();
+  });
+
+  it("does not count a season's own name as a clash", async () => {
+    mocks.getSeasons.mockResolvedValue([...BUILTINS, THANKSGIVING]);
+    mocks.updateSeason.mockResolvedValue(THANKSGIVING);
+    const { onSaved } = renderEditor({ kind: "edit", season: THANKSGIVING }, { tickedHere: ["thanksgiving"] });
+    const name = screen.getByLabelText("Season name");
+
+    // A built-in's name clashes, which shows the list of seasons has arrived.
+    await userEvent.clear(name);
+    await userEvent.type(name, "Christmas");
+    expect(await screen.findByText(/already a season called/)).toBeInTheDocument();
+    await userEvent.clear(name);
+    await userEvent.type(name, "Thanksgiving");
+
+    expect(screen.queryByText(/already a season called/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith("thanksgiving"));
+  });
+
   it("names the rows a delete takes the season out of, and shows why the server refused it", async () => {
     const refusal =
       "“Thanksgiving” is the only season in “Family picks”. Give those rows another season, or delete them, first.";
@@ -282,7 +314,7 @@ describe("SeasonEditorDialog", () => {
     );
   });
 
-  it("says one row keeps its other seasons, and two rows keep theirs", async () => {
+  it("says that row keeps its other seasons when there is one", async () => {
     renderEditor({ kind: "edit", season: { ...THANKSGIVING, used_by: [{ id: 7, name: "🦃 Thanksgiving picks" }] } });
     await userEvent.click(screen.getByRole("button", { name: "Delete season" }));
     const one = await screen.findByRole("dialog", { name: "Remove “Thanksgiving” from 🦃 Thanksgiving picks and delete it?" });
