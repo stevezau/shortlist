@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Literal
 
 from loguru import logger
+from sqlalchemy import ColumnElement
 from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import Event
@@ -124,6 +125,23 @@ PLEX_WRITE_SCOPES: frozenset[str] = frozenset(
         RESTRICTION_RESTORED_SCOPE,
     )
 )
+
+
+#: Error events another alert already reports: the failed-job alert covers these, and drops a repaired one.
+_ERRORS_ALERTED_ELSEWHERE = ("job.failed",)
+
+
+def service_error_filters() -> tuple[ColumnElement[bool], ...]:
+    """The errors recorded outside a run that no other alert covers.
+
+    The one definition behind the bell's error count and the Activity page's Errors tab (`errors=true` on the
+    event log), so the alert and the list it links to cannot disagree. A run's errors are on the Runs page.
+    """
+    return (
+        Event.level == "error",
+        ~Event.scope.startswith("run"),
+        Event.scope.not_in(_ERRORS_ALERTED_ELSEWHERE),
+    )
 
 
 def audit_restored_restrictions(state, report) -> None:

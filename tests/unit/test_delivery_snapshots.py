@@ -391,7 +391,7 @@ def retry_delivery(monkeypatch):
     plex.stored_label.side_effect = lambda collection, label, **kw: label
     report = UserRunReport(username="alex", slug="alex", status="ok")
 
-    def set_items(collection, existing, added, wanted):
+    def set_items(collection, existing, added, wanted, **_retry):
         key = next(key for key, candidate in collections.items() if candidate is collection)
         if key == world.fail_library and world.first_entries is None:
             world.first_entries = deepcopy(report.breakdown)

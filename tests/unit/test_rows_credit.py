@@ -29,7 +29,7 @@ def test_credit_is_on_by_default():
 @pytest.mark.parametrize("on", [True, False])
 def test_the_config_switch_reaches_the_gather(on):
     kwargs = _gather_kwargs(_policy(web_search_provider="exa", credit_web_titles=on))
-    assert kwargs["credit_web_titles"] is on
+    assert kwargs["web"].credit is on
 
 
 def _mix(**kw):

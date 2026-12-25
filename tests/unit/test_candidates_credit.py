@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from shortlist.engine.candidates import GatherStats, gather_candidates
+from shortlist.engine.candidates import GatherStats, WebSearchRequest, gather_candidates
 from shortlist.engine.clients.search import SearchResult
 from shortlist.engine.curator.base import build_web_pick_prompt, build_web_prompt, build_web_rag_prompt
 from shortlist.engine.models import MediaType
@@ -55,7 +55,7 @@ def _pick(*titles):
     return json.dumps([{"title": t, "year": 2020, "media": "movie"} for t in titles])
 
 
-def _gather(mock_tmdb, search, curator, seeds, *, mode="exa", credit=True, genres=None, **kwargs):
+def _gather(mock_tmdb, search, curator, seeds, *, mode="exa", credit=True, genres=None, **web):
     stats = GatherStats()
     pool = gather_candidates(
         _tmdb(mock_tmdb, genres),
@@ -64,11 +64,8 @@ def _gather(mock_tmdb, search, curator, seeds, *, mode="exa", credit=True, genre
         curator=curator,
         profile=SimpleNamespace(history=[]),
         search=search,
-        web_search_mode=mode,
-        web_search_cache=DictCache(),
+        web=WebSearchRequest(mode=mode, cache=DictCache(), credit=credit, **web),
         stats=stats,
-        credit_web_titles=credit,
-        **kwargs,
     )
     return {c.title: c for c in pool}
 
@@ -145,9 +142,7 @@ def test_a_seed_already_on_the_candidate_is_not_added_twice(mock_tmdb):
         curator=TextCurator(_pick("Silo")),
         profile=SimpleNamespace(history=[]),
         search=search,
-        web_search_mode="exa",
-        web_search_cache=DictCache(),
-        credit_web_titles=True,
+        web=WebSearchRequest(mode="exa", cache=DictCache(), credit=True),
     )
     silo = next(c for c in pool if c.title == "Silo")
     assert [s.title for s in silo.seeds] == ["R1"] and silo.web_seeds == []
@@ -300,10 +295,8 @@ def _similar_then_web(mock_tmdb, *, similar_genres):
         curator=TextCurator(_pick("Known")),
         profile=SimpleNamespace(history=[]),
         search=_by_watch({"R1": ["Known"]}),
-        web_search_mode="exa",
-        web_search_cache=DictCache(),
+        web=WebSearchRequest(mode="exa", cache=DictCache(), credit=True),
         stats=GatherStats(),
-        credit_web_titles=True,
     )
 
 
@@ -330,9 +323,7 @@ def test_a_title_discover_also_found_is_priced_like_one_the_web_found_alone(mock
         curator=TextCurator(_pick("Straying")),
         profile=SimpleNamespace(history=[]),
         search=search,
-        web_search_mode="exa",
-        web_search_cache=DictCache(),
-        credit_web_titles=True,
+        web=WebSearchRequest(mode="exa", cache=DictCache(), credit=True),
     )
     straying = next(c for c in pool if c.title == "Straying")
     assert straying.sources == {"tmdb_discover", "llm_web"}

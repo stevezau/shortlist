@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from shortlist.engine.candidates import WebSearchRequest
 from shortlist.engine.models import MediaType
 from shortlist.engine.rows import _gather_pool
 from tests.unit.candidates_support import seed
@@ -36,7 +37,7 @@ def _gather(ctx, *, excluded: set[str]):
         {MediaType.MOVIE: {700: 7000}, MediaType.SHOW: {}},
         excluded_genres=excluded,
         sources=["trakt"],
-        recent_count=1,
+        web=WebSearchRequest(recent_count=1),
     )
 
 
@@ -85,6 +86,13 @@ def test_a_title_tmdb_cannot_describe_stays_without_trakts_genre_words_when_noth
 def test_a_title_no_library_holds_is_not_looked_up():
     ctx = _ctx(["drama"], _item(18))
 
-    _gather_pool(ctx, [seed(1)], {MediaType.MOVIE: {}, MediaType.SHOW: {}}, excluded_genres=set(), sources=["trakt"])
+    _gather_pool(
+        ctx,
+        [seed(1)],
+        {MediaType.MOVIE: {}, MediaType.SHOW: {}},
+        excluded_genres=set(),
+        sources=["trakt"],
+        web=WebSearchRequest(),
+    )
 
     ctx.tmdb.list_item.assert_not_called()

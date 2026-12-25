@@ -5,7 +5,7 @@ feeds the run-detail "View trace" dialog. These assert what each stage RECORDS, 
 from datetime import UTC, datetime
 
 from shortlist.engine import rows as rows_mod
-from shortlist.engine.candidates import GatherStats, gather_candidates
+from shortlist.engine.candidates import GatherStats, WebSearchRequest, gather_candidates
 from shortlist.engine.history import ratings_policy
 from shortlist.engine.models import Candidate, MediaType, RowSpec, UserRunReport, WatchedItem
 from tests.unit.candidates_support import FakeSnippetSearch, TextCurator, make_result, seed, web_profile
@@ -98,7 +98,7 @@ class TestGatherTraceWeb:
             curator=curator,
             profile=web_profile(),
             search=search,
-            web_search_mode="searxng",
+            web=WebSearchRequest(mode="searxng"),
             stats=stats,
         )
         web = stats.trace["web"]

@@ -305,7 +305,7 @@ CATALOG: tuple[JobKind, ...] = (
             "doesn't answer, the next pass tries again."
             "\n\nIt changes nothing on Plex. A row picks up its new theme the next time the row itself "
             "builds. If something goes wrong (the AI is paused or unreachable, TMDB has no key) the "
-            "person keeps the theme they have, the problem is recorded in the change log, and the next "
+            "person keeps the theme they have, the problem is listed under Activity, Errors, and the next "
             "pass tries again."
             "\n\nRuns once a day by default. How often a theme changes is set on each row, not here."
         ),

@@ -65,11 +65,11 @@ class TestOneFailedJobIsOneAlert:
 
         assert [a["id"].rsplit("-", 1)[0] for a in alerts] == ["failed-jobs"]
 
-    def test_other_service_errors_link_to_the_log_that_shows_them(self, seeded_session):
+    def test_other_service_errors_link_to_the_tab_that_lists_them(self, seeded_session):
         seeded_session.add(Event(scope="requests.send", level="error", ts=datetime.now(UTC)))
         seeded_session.commit()
 
-        assert notif._recent_service_errors(seeded_session)["action_url"] == "/activity?tab=log"
+        assert notif._recent_service_errors(seeded_session)["action_url"] == "/activity?tab=errors"
 
 
 class TestNothingRequestedStreak:
@@ -321,8 +321,8 @@ class TestTheErrorCountSaysWhatTheNewestErrorWas:
 
         assert "(Robin B)" in body
 
-    def test_an_error_with_no_sentence_still_points_at_the_log(self, seeded_session):
-        assert self._body(seeded_session, "requests.send", {}) == "Open the log to see them."
+    def test_an_error_with_no_sentence_still_points_at_the_list(self, seeded_session):
+        assert self._body(seeded_session, "requests.send", {}) == "Open Errors to see them."
 
 
 def test_two_exposed_accounts_sharing_a_name_count_as_two(seeded_session):

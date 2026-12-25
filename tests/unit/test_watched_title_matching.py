@@ -5,7 +5,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from shortlist.engine.candidates import GatherStats, _drop_watched_proposals, _watched_titles, gather_candidates
+from shortlist.engine.candidates import (
+    GatherStats,
+    WebSearchRequest,
+    _drop_watched_proposals,
+    _watched_titles,
+    gather_candidates,
+)
 from shortlist.engine.clients.search import TitleCandidate
 from shortlist.engine.curator.base import _title_lines, taste_summary
 from shortlist.engine.models import MediaType, Seed, WatchedItem
@@ -154,10 +160,9 @@ class TestSearchedSeedsAreFilteredToo:
             curator=curator,
             profile=profile,
             search=search,
-            web_search_mode="exa",
-            web_search_cache=DictCache(),
-            favourite_seeds=[seed(2, "Severance")],
-            favourite_count=1,
+            web=WebSearchRequest(
+                mode="exa", cache=DictCache(), favourite_seeds=[seed(2, "Severance")], favourite_count=1
+            ),
             stats=stats,
         )
 

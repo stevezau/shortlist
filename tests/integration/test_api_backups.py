@@ -148,6 +148,17 @@ class TestARestoreIsAppliedByTheRestartItAsksFor:
                 failed = session.query(Event).filter(Event.scope == "backup.restore_failed").all()
                 assert [e.level for e in failed] == ["error"]
 
+    def test_a_failed_restore_reaches_the_log_file(self, tmp_path):
+        """It is applied before the log file is opened, so it has to be said again once it is."""
+        backup = self._backup_then_diverge(tmp_path)
+        (tmp_path / "backups" / backup.name).unlink()
+
+        with self._boot(tmp_path):
+            pass
+
+        written = (tmp_path / "logs" / "shortlist.log").read_text()
+        assert f"restoring the backup {backup.name} failed, so the previous database is still in use" in written
+
     def test_a_backup_from_a_newer_version_is_refused_up_front(self, tmp_path):
         from shortlist.server.services.backup import take_backup
 

@@ -125,6 +125,7 @@ export const queryKeys = {
   jobsCatalog: ["jobs", "catalog"] as const,
   privacyStatus: ["privacy", "status"] as const,
   plexChanges: ["events", "plex-writes"] as const,
+  serviceErrors: ["events", "errors"] as const,
   watchSnapshots: ["watch-snapshots"] as const,
   acquisitionClaims: ["requests", "acquisition-claims"] as const,
   collectionEffectiveness: (id: number | null) => ["collection-effectiveness", id] as const,
@@ -1376,30 +1377,40 @@ export function useLogs(
   });
 }
 
-/** How many audit events one "Load older changes" press fetches (the server's default page). */
-const PLEX_CHANGES_PAGE = 200;
+/** How many audit events one "Load older" press fetches (the server's default page). */
+const EVENT_PAGE = 200;
 
 /**
- * Every write Shortlist made to Plex or plex.tv, newest first, paged backwards by event id.
+ * One filtered view of the audit events, newest first, paged backwards by event id.
  *
  * A cursor, not an offset: events are appended while you read. A short page means there is nothing
  * older — the endpoint returns a plain array, so only the page length can say so.
  */
-export function usePlexChanges() {
+function useEventPages(queryKey: readonly string[], filter: { plexWrites?: boolean; errors?: boolean }) {
   return useInfiniteQuery({
-    queryKey: queryKeys.plexChanges,
+    queryKey,
     queryFn: ({ pageParam }) =>
       api.getEventLog({
-        plexWrites: true,
+        ...filter,
         beforeId: pageParam as number | undefined,
-        limit: PLEX_CHANGES_PAGE,
+        limit: EVENT_PAGE,
       }),
     initialPageParam: undefined as number | undefined,
     getNextPageParam: (lastPage: AuditEvent[]) =>
-      lastPage.length < PLEX_CHANGES_PAGE
+      lastPage.length < EVENT_PAGE
         ? undefined
         : lastPage[lastPage.length - 1]?.id,
   });
+}
+
+/** Every write Shortlist made to Plex or plex.tv. */
+export function usePlexChanges() {
+  return useEventPages(queryKeys.plexChanges, { plexWrites: true });
+}
+
+/** The errors outside a run that no other alert covers: what the bell's error count counts. */
+export function useServiceErrors() {
+  return useEventPages(queryKeys.serviceErrors, { errors: true });
 }
 
 /** How one row has actually performed. Only fetched for a SAVED row — a row being created has no

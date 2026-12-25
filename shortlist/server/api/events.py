@@ -18,7 +18,7 @@ from shortlist.server.api.schemas_runs import RunLogLineOut
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import Event, iso_utc
 from shortlist.server.schema_base import PassthroughModel
-from shortlist.server.services.audit import PLEX_WRITE_SCOPES
+from shortlist.server.services.audit import PLEX_WRITE_SCOPES, service_error_filters
 
 router = APIRouter(prefix="/events", tags=["events"], dependencies=[Depends(require_owner)])
 
@@ -91,6 +91,11 @@ async def audit_log(
         description="Only the scopes that record a write to Plex or plex.tv. Includes dry-run audit rows "
         "(`message.dry_run` true), which changed nothing on Plex; the UI labels them as dry runs.",
     ),
+    errors: bool = Query(
+        False,
+        description="Only the errors recorded outside a run that no other alert covers: what the bell's error "
+        "count counts, without its one-day window.",
+    ),
     limit: int = Query(200, ge=1, le=1000),
     before_id: int | None = None,
 ) -> list[dict]:
@@ -108,6 +113,8 @@ async def audit_log(
             query = query.filter(Event.scope.startswith(scope_prefix, autoescape=True))
         if plex_writes:
             query = query.filter(Event.scope.in_(PLEX_WRITE_SCOPES))
+        if errors:
+            query = query.filter(*service_error_filters())
         if before_id is not None:
             query = query.filter(Event.id < before_id)
         return [

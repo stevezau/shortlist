@@ -27,7 +27,7 @@ from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Event, Job, PickRow, Run, RunSharedRow, User
 from shortlist.server.run_measurements import Measurement, newest_measurement, newest_run_with, privacy_findings
 from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE, SCHEDULE_MISSED_SCOPE
-from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE
+from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE, service_error_filters
 from shortlist.server.services.context_builder import BUILT_FOR
 from shortlist.server.services.watch_stream import STREAM_DOWN_ALERT_MINUTES, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
@@ -656,10 +656,6 @@ def _rows_with_no_name_for_newcomers(session: Session, store: SettingsStore) -> 
     }
 
 
-#: Error events another alert already reports: `_failed_jobs` covers these, and drops a repaired one.
-_SCOPES_WITH_THEIR_OWN_ALERT = ("job.failed",)
-
-
 def _error_in_words(session: Session, event: Event) -> str | None:
     """One sentence for the kinds of error no other alert describes, or None for any other."""
     message = event.message if isinstance(event.message, dict) else {}
@@ -702,12 +698,7 @@ def _recent_service_errors(session: Session) -> dict | None:
     as old events age out of the window, which would re-surface an alert nothing new had happened to.
     """
     since = datetime.now(UTC) - timedelta(days=1)
-    recent = session.query(Event).filter(
-        Event.level == "error",
-        Event.ts >= since,
-        ~Event.scope.startswith("run"),
-        Event.scope.not_in(_SCOPES_WITH_THEIR_OWN_ALERT),
-    )
+    recent = session.query(Event).filter(Event.ts >= since, *service_error_filters())
     count = recent.count()
     if not count:
         return None
@@ -723,9 +714,9 @@ def _recent_service_errors(session: Session) -> dict | None:
         "id": f"recent-errors-{newest.id}",
         "severity": "warning",
         "title": f"{count} error{'s' if count != 1 else ''} in the last day",
-        "body": f"The newest: {words} Open the log to see them." if words else "Open the log to see them.",
-        "action_url": "/activity?tab=log",
-        "action_label": "Open the log",
+        "body": f"The newest: {words} Open Errors to see them." if words else "Open Errors to see them.",
+        "action_url": "/activity?tab=errors",
+        "action_label": "See the errors",
         "dismissable": True,
     }
 

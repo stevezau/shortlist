@@ -105,7 +105,7 @@ class TestTheClient:
         section = plex.sections(("movie",))[0]
         created = plex.create_smart_collection(section, "Row", [101, 102], RATING)
 
-        plex.set_smart_items(created, [103, 104, 99999], "random")
+        plex.set_smart_items(created, [103, 104, 99999], "random", attempts=1)
 
         row = state.collections[int(created.ratingKey)]
         assert row.smart_ids == [103, 104, 99999]
