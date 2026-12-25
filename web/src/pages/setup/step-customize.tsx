@@ -1,13 +1,13 @@
 import { ArrowLeft, ArrowRight, Loader2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { ErrorState } from "@/components/query-boundary";
 import { FakePlexRow } from "@/components/fake-plex-row";
 import { RowSizeField } from "@/components/row-size-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { apiErrorMessage } from "@/lib/api";
 import { ROW_SIZE_DEFAULT } from "@/lib/constants";
 import { renderRowName, settingString } from "@/lib/format";
 import { useSaveSettings, useSettings } from "@/lib/queries";
@@ -208,7 +208,7 @@ export function StepCustomize({ update, next, back }: StepProps) {
           Save & continue<ArrowRight aria-hidden="true" className="ml-3" />
         </Button>
       </div>
-      {save.isError ? <p role="alert" className="text-sm text-destructive-text">{apiErrorMessage(save.error, "Couldn’t save. Try again.")}</p>  : null}
+      {save.isError ? <MutationAlert error={save.error} fallback="Couldn’t save. Try again." />  : null}
     </footer>
     </div>
   );

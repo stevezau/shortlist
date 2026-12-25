@@ -7,8 +7,9 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback } from "react";
+import { toast } from "sonner";
 
-import { api } from "./api";
+import { api, apiErrorMessage } from "./api";
 import { dailyCronTime, describeCron } from "./cron";
 import { inChunks } from "./request-batches";
 import { runRefetchIntervalMs, runsListRefetchIntervalMs } from "./run-format";
@@ -130,9 +131,11 @@ export const queryKeys = {
   runsActive: ["runs", "active"] as const,
   jobsOfKind: (kind: string) => ["jobs", kind] as const,
   jobsActivityFeed: (filter: string) => ["jobs", "activity", filter] as const,
-  webPromptPreviewBuiltin: (backend: string) => ["web-prompt-preview", "builtin", backend] as const,
-  webPromptPreview: (backend: string, mode: string, text: string) =>
-    ["web-prompt-preview", backend, mode, text] as const,
+  // The built-in wording and the preview both follow Recent releases, so it is part of their keys.
+  webPromptPreviewBuiltin: (backend: string, recency: number | null) =>
+    ["web-prompt-preview", "builtin", backend, recency] as const,
+  webPromptPreview: (backend: string, mode: string, text: string, recency: number | null) =>
+    ["web-prompt-preview", backend, mode, text, recency] as const,
   assistantStatus: ["assistant", "status"] as const,
   assistantGrants: ["assistant", "grants"] as const,
   assistantGrantsFor: (clientId: string | undefined) => ["assistant", "grants", clientId] as const,
@@ -1062,10 +1065,7 @@ export function arrStatusInterval(
   // real 26,941-row instance, against Radarr's one. An unreachable
   // instance still earns the recovery timer below, because that is the state that cannot clear
   // itself.
-  // Tested against the live values, never `!== "off"`: the field is absent from a response
-  // predating it, and `undefined !== "off"` would silently stop the fast poll on every Arr install.
-  const viaSeerr =
-    status.overseerr === "ok" || status.overseerr === "unreachable";
+  const viaSeerr = status.overseerr !== "off";
   if (
     !viaSeerr &&
     Object.values(status.statuses ?? {}).some(
@@ -1124,6 +1124,8 @@ export function useDismissNotification() {
     mutationFn: (id: string) => api.dismissNotification(id),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: queryKeys.notifications }),
+    // A toast, because the panel has no room for a message and may be closed by the time it fails.
+    onError: (error) => toast.error(apiErrorMessage(error, "Couldn’t dismiss that notification. Try again.")),
   });
 }
 

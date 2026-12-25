@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
@@ -43,6 +43,16 @@ GROUP_BITS = 7
 def is_group_label(value: str) -> bool:
     """Decoded and case-folded, because Plex title-cases what it stores."""
     return unquote(value).casefold().startswith(f"{GROUP_LABEL_PREFIX}_")
+
+
+def owner_labels(names: Iterable[str]) -> list[str]:
+    """Every label among ``names`` that makes a collection one person's (or one shared) row of ours.
+
+    ``shortlist_`` with the underscore (rule 4): the constant ``shortlist`` label and the ``shortlistgroup_``
+    labels name no owner. All of them, because a collection can carry more than one.
+    """
+    wanted = f"{LABEL_PREFIX}_".casefold()
+    return [name for name in names if name.casefold().startswith(wanted)]
 
 
 #: Seconds a share-filter write must trail the previous one for the PMS to be pushed a notice and apply it. A

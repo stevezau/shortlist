@@ -36,6 +36,7 @@ import type {
   AssistantCredentialCreated,
   AssistantGrant,
   AssistantGrantCreate,
+  AssistantGrantSaved,
   AssistantGrantUpdate,
   AssistantStatus,
   NotificationsPage,
@@ -335,13 +336,13 @@ export const api = {
   getAssistantGrants: (): Promise<AssistantGrant[]> =>
     request("/assistant/grants"),
 
-  createAssistantGrant: (body: AssistantGrantCreate): Promise<AssistantGrant> =>
+  createAssistantGrant: (body: AssistantGrantCreate): Promise<AssistantGrantSaved> =>
     request("/assistant/grants", {
       method: "POST",
       body: JSON.stringify(body),
     }),
 
-  updateAssistantGrant: (grantId: string, body: AssistantGrantUpdate): Promise<AssistantGrant> =>
+  updateAssistantGrant: (grantId: string, body: AssistantGrantUpdate): Promise<AssistantGrantSaved> =>
     request(`/assistant/grants/${encodeURIComponent(grantId)}`, {
       method: "PATCH",
       body: JSON.stringify(body),
@@ -450,6 +451,7 @@ export const api = {
     limit = 25,
     status?: JobStatus | "active",
     excludeRoutine = false,
+    /** A cursor: the id of the oldest job already held, to get the page older than it. */
     beforeId?: number,
   ): Promise<Job[]> =>
     request(

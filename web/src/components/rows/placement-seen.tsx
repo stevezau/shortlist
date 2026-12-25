@@ -1,4 +1,5 @@
-import { hasHome, hasLibrary, joinPhrases } from "@/lib/placement";
+import { joinList } from "@/lib/format";
+import { hasHome, hasLibrary } from "@/lib/placement";
 import type { Placement } from "@/lib/types";
 
 /** The surfaces a placement turns on, as a phrase; null when it claims none. */
@@ -7,7 +8,7 @@ function surfacesOn(placement: Placement): string | null {
     hasHome(placement) ? "the Home screen" : "",
     hasLibrary(placement) ? "the Recommended shelf" : "",
   ].filter(Boolean);
-  return surfaces.length > 0 ? joinPhrases(surfaces) : null;
+  return surfaces.length > 0 ? joinList(surfaces) : null;
 }
 
 /**

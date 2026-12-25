@@ -3,6 +3,7 @@ import { CheckCircle2, Clock3, ShieldAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { useParams } from "react-router";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { Logo } from "@/components/brand";
 import { PlexPinButton } from "@/components/plex-pin-button";
 import { ErrorState } from "@/components/query-boundary";
@@ -10,7 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api, apiErrorMessage } from "@/lib/api";
+import { api } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { queryKeys, useSession } from "@/lib/queries";
 
@@ -80,7 +81,7 @@ export function AssistantChangePage() {
           <section className="space-y-2"><h2 className="text-sm font-semibold">Proposed result</h2><div className="divide-y rounded-md border">{Object.entries(change.data.summary).filter(([key]) => key !== "description").map(([key, value]) => <div key={key} className="grid gap-1 px-3 py-3 text-sm sm:grid-cols-[10rem_1fr]"><span className="font-medium capitalize">{key.replaceAll("_", " ")}</span><span className="text-muted-foreground">{valueText(value)}</span></div>)}</div></section>
           <section className="space-y-2"><h2 className="text-sm font-semibold">What it affects</h2><div className="divide-y rounded-md border">{change.data.effects.length ? change.data.effects.map((effect, index) => <div key={`${valueText(effect)}-${index}`} className="px-3 py-3 text-sm">{Object.entries(effect).map(([key, value]) => <p key={key}><span className="font-medium capitalize">{key.replaceAll("_", " ")}:</span> <span className="text-muted-foreground">{valueText(value)}</span></p>)}</div>) : <p className="px-3 py-3 text-sm text-muted-foreground">Nothing outside Shortlist is listed.</p>}</div></section>
           <div className="rounded-md bg-elevated px-3 py-3 text-sm text-muted-foreground"><p className="flex items-center gap-2 font-medium text-foreground"><Clock3 aria-hidden="true" className="h-4 w-4" />Approval for this change only</p><p className="mt-1">Editing this change, anything it depends on, or the connection’s permissions cancels your approval. It does not create keys or passwords, or approve later changes.</p></div>
-          {approve.isError && <p role="alert" className="text-sm text-destructive-text">{apiErrorMessage(approve.error, "Couldn’t approve this change. Try again.")}</p>}
+          {approve.isError && <MutationAlert error={approve.error} fallback="Couldn’t approve this change. Try again." />}
           {approve.isSuccess && <div className="flex items-center gap-2 text-sm text-success"><CheckCircle2 aria-hidden="true" className="h-4 w-4" />Approval recorded. The assistant can now make this change, until the review expires.</div>}
           {!change.data.approved && !expired && <div className="flex justify-end border-t pt-4"><Button loading={approve.isPending} onClick={() => approve.mutate()}><CheckCircle2 aria-hidden="true" />Approve this change</Button></div>}
           <p className="break-all font-mono text-[11px] text-muted-foreground">Reference: {change.data.content_hash}</p>

@@ -3,7 +3,6 @@ import { useState, type ReactNode } from "react";
 import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { apiErrorMessage } from "@/lib/api";
 import { useBlockSeed, useHistoryMix, useUnblockSeed } from "@/lib/queries";
 import { blockedSeeds } from "@/lib/types";
 import type { HistoryMixItem, User } from "@/lib/types";
@@ -160,9 +159,7 @@ export function HistoryMixView({
         </MixGroup>
       )}
       {failed && (
-        <p role="alert" className="text-sm text-destructive-text">
-          {apiErrorMessage(failed.error, "Couldn’t change that. Try again.")}
-        </p>
+        <MutationAlert error={failed.error} fallback="Couldn’t change that. Try again." />
       )}
     </div>
   );

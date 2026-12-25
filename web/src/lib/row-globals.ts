@@ -1,3 +1,4 @@
+import { people } from "@/lib/format";
 import { asColdStart, COLD_START_LABELS } from "@/lib/cold-start";
 import {
   IDLE_HOLD_DAYS_DEFAULT,
@@ -195,7 +196,7 @@ export function requestDemandGlobal(
 ): string | null {
   const demand = num(settings, "requests.min_demand");
   if (demand === null) return null;
-  return `${demand} ${demand === 1 ? "person" : "people"}`;
+  return people(demand);
 }
 
 export function requestYearGlobal(
