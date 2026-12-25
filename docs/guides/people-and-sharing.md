@@ -42,7 +42,7 @@ Enable or disable each person, or use **Enable all / Disable all**. Select speci
   on the next run.
 - **Pause** keeps their row but skips them on runs. It takes their rows off every shelf, and
   **unpause** puts them straight back. Neither waits for a run. A row they muted, or one you switched off, stays
-  hidden, and so does one Shortlist can't match to its settings until the next run.
+  hidden.
 
 ## Per-person settings
 

@@ -1628,12 +1628,12 @@ def promote_user_rows(
     With neither, a static-titled row still matches via the rendered-title fallback below, and only a
     ``{top_seed}`` row with no ledger entry falls to ``_promote_one``'s no-spec branch — which shows it
     on its own audience's Home, not at the row's configured placement, which is why the ledger is
-    consulted first. Unless ``skip_unmatched``: then it is left exactly as it is, and so is one the ledger
-    gives to a row this pass does not have, whatever its title. ``_promote_phase`` sets it whenever a row is
-    hidden today (``any_row_hidden_today``), because the unidentified collection might be that row;
-    ``rows.visibility``, ``user.restore`` and ``run.promote`` always set it.
+    consulted first. Unless ``skip_unmatched``: then it is left exactly as it is. ``_promote_phase``,
+    ``user.restore`` and ``run.promote`` set it whenever a row is hidden today (``any_row_hidden_today``),
+    because the unidentified collection might be that row; ``rows.visibility`` always sets it.
 
-    A row this person muted is left exactly as it is: its collection is waiting to be removed.
+    Two are always left exactly as they are, because their collection is waiting to be removed: a row this
+    person muted, and a collection the ledger gives to a row that is switched off, deleted or no longer theirs.
 
     ``only_row`` narrows the pass to one row's collections: every other one, unidentified ones included,
     is left exactly as it is. ``rows.visibility`` sets it when the row editor queued it for one row.
@@ -1732,10 +1732,14 @@ def promote_user_rows(
     for section in ctx.plex.sections():
         for collection in ctx.plex.find_owned_collections(section, user.label):
             # Identity first: a ratingKey cannot be wrong, a title can be stale or unrenderable.
-            spec = by_key.get(int(collection.ratingKey))
-            # A switched-off row's collection can wear a title another row renders, so the title cannot
-            # claim one the ledger already gives to a row that is not here.
-            if spec is None and not (skip_unmatched and collection.ratingKey in (placement_keys or {})):
+            rating_key = int(collection.ratingKey)
+            spec = by_key.get(rating_key)
+            if spec is None and rating_key in (placement_keys or {}):
+                # The ledger names a row this person does not have. Its title cannot overrule that: a
+                # switched-off row's collection can wear a title another row renders.
+                logger.info("{}: its row is switched off or gone, so it is not shown", log_title(collection.title))
+                continue
+            if spec is None:
                 spec = placements.get((str(section.key), collection.title))
             if only_row is not None and (spec is None or spec.slug != only_row):
                 continue

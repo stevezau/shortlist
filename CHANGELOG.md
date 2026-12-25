@@ -38,7 +38,7 @@ All notable changes to this project are documented here. This project follows
 - Choosing Trakt as the rating source for requests now works. Trakt scores were read as out of 10 instead of 100, so every title passed your minimum rating.
 - When Plex or plex.tv doesn't answer, a person's existing rows are left alone instead of being replaced with popular titles or removed.
 - Uninstall removes only Shortlist's own entries from share filters, so restrictions you added or changed since installing are kept. It also deletes Shortlist rows that have lost their label, and leaves share filters in place while any row is still on Plex.
-- Unpausing someone no longer puts back a row they had muted, or one you had switched off, while its removal is still waiting. A row Shortlist can't match to its settings stays hidden until the next run.
+- Unpausing someone no longer puts back a row they had muted, or one you had switched off, while its removal is still waiting.
 - After an uninstall, the scheduled privacy sync no longer adds Shortlist's labels back into share filters.
 - A share-filter change that failed or was interrupted is now sent again before any row is shown, and one that plex.tv answered too late is listed in Activity.
 - A shared row limited to some people stays hidden from everyone else when Plex fails to list it. People invited back have other people's rows hidden from them as soon as the people sync sees them.

@@ -1201,9 +1201,9 @@ class TestRestoreAfterUnpause:
 
         assert promoted == []
 
-    def test_an_unidentifiable_row_is_left_alone_when_no_row_is_hidden_today_either(self, app_sessions):
-        """It may belong to a row switched off since, whose removal job is still waiting. It stays hidden
-        until its next delivery records which row it is."""
+    def test_an_unidentifiable_row_is_still_shown_when_no_row_is_hidden_today(self, app_sessions):
+        """The other cell. With nothing scheduled off, the fallback showing the row is the safe direction:
+        leaving it alone would make an un-paused person's row silently stay missing."""
         promoted: list = []
         merged: list = []
         self._add_user(app_sessions)
@@ -1217,7 +1217,8 @@ class TestRestoreAfterUnpause:
 
         jobs._HANDLERS["user.restore"](state, {"slug": "sarah"})
 
-        assert promoted == []
+        # The no-spec fallback for a shared account: their own Home, never the owner's shelf.
+        assert [kwargs for _t, kwargs in promoted] == [{"shared": True, "home": False, "recommended": False}]
 
     def test_the_ledger_wins_over_a_stale_recorded_title(self, app_sessions):
         """Both sources can disagree — a title recorded before a rename, against a ratingKey that

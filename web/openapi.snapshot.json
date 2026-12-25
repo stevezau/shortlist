@@ -20631,7 +20631,7 @@
     },
     "/api/users/{user_id}": {
       "delete": {
-        "description": "Archive someone Plex no longer has: erase their watching and run history and hide them from the list.\n\nThe person's record stays, because it anchors their saved share filter snapshot, which uninstall\nrestores from. Refused with 409 for anyone still on the share. Their share-filter excludes are not\ntouched here; once their collection is gone, the next privacy pass prunes the dead label.",
+        "description": "Archive someone Plex no longer has: erase their watching and run history and hide them from the list.\n\nThe person's record stays, because it anchors their saved share filter snapshot, which uninstall\nreads to tell which allow labels were the owner's. Refused with 409 for anyone still on the share. Their\nshare-filter excludes are not touched here; once their collection is gone, the next privacy pass prunes the dead\nlabel.",
         "operationId": "remove_departed_user_api_users__user_id__delete",
         "parameters": [
           {
@@ -20924,6 +20924,19 @@
               "minimum": 1,
               "title": "Collection Id",
               "type": "integer"
+            }
+          },
+          {
+            "description": "The library of the row's card; empty for the whole row.",
+            "in": "query",
+            "name": "section_key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "The library of the row's card; empty for the whole row.",
+              "maxLength": 64,
+              "title": "Section Key",
+              "type": "string"
             }
           }
         ],

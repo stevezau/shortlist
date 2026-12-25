@@ -1568,11 +1568,11 @@ def _promotion_of(state, slug: str) -> tuple[UserProfile, dict, dict] | None:
 def _promote_delivered(ctx, person: tuple[UserProfile, dict, dict], into: set[int]) -> None:
     """Promote one person's delivered rows (`_promotion_of`). The caller has merged every share filter.
 
-    A collection no row can be matched to is left alone, not shown: it may belong to a row that was switched
-    off and is waiting for its removal job, or to a `{top_seed}` row hidden today. It stays as it is until its
-    next delivery writes the ledger key that identifies it. Over-showing is the one this cannot risk.
+    A row hidden today is left alone, not shown: an unidentifiable `{top_seed}` collection might be that
+    row, exactly as `_promote_phase` decides it. It stays hidden until its next delivery writes the ledger
+    key that identifies it. Over-showing is the one this cannot risk.
     """
-    from shortlist.engine.pipeline import built_seasons, promote_user_rows
+    from shortlist.engine.pipeline import any_row_hidden_today, built_seasons, promote_user_rows
 
     profile, placements, keys = person
     promote_user_rows(
@@ -1581,7 +1581,7 @@ def _promote_delivered(ctx, person: tuple[UserProfile, dict, dict], into: set[in
         placements,
         placement_keys=keys,
         into=into,
-        skip_unmatched=True,
+        skip_unmatched=any_row_hidden_today(ctx.config),
         built_for=built_seasons(ctx),
     )
 

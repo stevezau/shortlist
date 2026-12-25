@@ -13667,6 +13667,8 @@ export interface operations {
         parameters: {
             query: {
                 collection_id: number;
+                /** @description The library of the row's card; empty for the whole row. */
+                section_key?: string;
             };
             header?: never;
             path: {
