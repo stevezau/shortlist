@@ -47,11 +47,12 @@ from shortlist.server.api import (
 )
 from shortlist.server.api import settings as settings_api
 from shortlist.server.base_path import BasePathMiddleware, base_path_from_env, render_shell
-from shortlist.server.db.models import Job, Run, Server
+from shortlist.server.db.models import Job, Run
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.scheduler import build_scheduler
 from shortlist.server.services import backup as backups
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.linked_server import linked_server
 from shortlist.server.services.run_service import RunService, missed_by_restart
 from shortlist.server.services.secrets import SecretBox, write_secret_file
 from shortlist.server.services.sse import EventBus, close_on_stop_signals
@@ -198,7 +199,7 @@ def _open_database_and_wire_state(app: FastAPI, config_dir: Path) -> tuple[dict 
 
     def owner_account_id() -> int | None:
         with sessions() as session:
-            server = session.query(Server).first()
+            server = linked_server(session)
             return server.owner_account_id if server else None
 
     def holds_secrets() -> bool:
@@ -214,7 +215,7 @@ def _open_database_and_wire_state(app: FastAPI, config_dir: Path) -> tuple[dict 
         to guard against, not a hand-picked subset that drifts).
         """
         with sessions() as session:
-            if session.query(Server).first() is not None:
+            if linked_server(session) is not None:
                 return True
             store = SettingsStore(session, secret_box)
             # Not `get`: a credential this secret.key cannot decrypt is still one to protect.

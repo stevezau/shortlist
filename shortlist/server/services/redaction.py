@@ -196,9 +196,8 @@ def known_identifiers(session: Session) -> dict[str, str]:
 
     Covers the `server` rows and every service URL saved in Settings (see `_configured_hosts`).
 
-    Every `server` row, not just the first: linking a new server ADDS a row rather than replacing one,
-    so `.first()` would protect the server the owner used to have and not the one they have now.
-    Redacting both is the safe direction.
+    Every `server` row, not just `linked_server`'s: a database written before setup refused a second server can
+    hold two, and redacting both is the safe direction.
 
     Longest first so a value that is a substring of another cannot pre-empt it — which is exactly the
     `plex.direct` case, where the hostname contains the machine id.

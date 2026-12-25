@@ -75,7 +75,6 @@ from shortlist.server.db.models import (
     Delivery,
     PickRow,
     RequestCandidate,
-    Server,
     Theme,
     ThemeHistory,
     User,
@@ -87,6 +86,7 @@ from shortlist.server.db.models import (
 from shortlist.server.prefs import blocked_keys
 from shortlist.server.services.delivery_snapshots import current_pick_ids
 from shortlist.server.services.group_codes import claim_group_code
+from shortlist.server.services.linked_server import SWITCH_SERVERS_HELP, linked_server
 from shortlist.server.services.pick_history import DbPickHistory
 from shortlist.server.services.plex_reachability import explained
 from shortlist.server.services.poster_service import load_upload, make_studio
@@ -228,12 +228,12 @@ def _refuse_a_different_server(session, machine_id: str) -> None:
     when the new server ANSWERS at save time; a box that is down then, and up later, slips past. This
     is the check at the point of use, where it cannot be skipped.
     """
-    server = session.query(Server).first()
+    server = linked_server(session)
     if server is None or not server.machine_id or server.machine_id == machine_id:
         return
     raise RuntimeError(
         f"Plex at this URL reports machine {machine_id}, but Shortlist is linked to {server.machine_id}. "
-        "Refusing to run against a different server. Re-link from setup if the move is intentional."
+        f"Refusing to run against a different server. {SWITCH_SERVERS_HELP}"
     )
 
 

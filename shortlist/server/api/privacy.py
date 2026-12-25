@@ -27,10 +27,11 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request
 
 from shortlist.server.auth import require_owner
-from shortlist.server.db.models import RestrictionSnapshotRow, Server, User, iso_utc
+from shortlist.server.db.models import RestrictionSnapshotRow, User, iso_utc
 from shortlist.server.run_measurements import newest_run_with
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import privacy_status
+from shortlist.server.services.linked_server import linked_server
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/privacy", tags=["privacy"], dependencies=[Depends(require_owner)])
@@ -133,7 +134,7 @@ def privacy_status_endpoint(request: Request) -> dict:
     state = request.app.state
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
-        server = session.query(Server).first()
+        server = linked_server(session)
         status = privacy_status.read_sharing_status(session, store, server.machine_id if server else "")
         rows_known = status.rows_error is None
         ids = {u.plex_account_id: u.id for u in session.query(User).all()}
