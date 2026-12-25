@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RecommendationsSection } from "@/components/settings/recommendations-section";
+import type * as ApiModule from "@/lib/api";
 import type { Settings } from "@/lib/types";
 
 const { putSettings, previewWebPrompt, getSettingDefaults } = vi.hoisted(() => ({
@@ -14,10 +15,10 @@ const { putSettings, previewWebPrompt, getSettingDefaults } = vi.hoisted(() => (
   previewWebPrompt: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({
-  apiErrorMessage: (_error: unknown, fallback: string) => fallback,
-  api: { putSettings, previewWebPrompt, testConnection: vi.fn(), getSettingDefaults },
-}));
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof ApiModule>();
+  return { ...actual, api: { putSettings, previewWebPrompt, testConnection: vi.fn(), getSettingDefaults } };
+});
 
 function renderSection(settings: Settings, expand = true) {
   const client = new QueryClient({

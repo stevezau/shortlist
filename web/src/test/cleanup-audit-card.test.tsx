@@ -4,17 +4,17 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CleanupAuditCard } from "@/components/settings/cleanup-audit-card";
+import type * as ApiModule from "@/lib/api";
 import type { OwnedCollectionsAudit } from "@/lib/types";
 
 const { getOwnedCollections } = vi.hoisted(() => ({
   getOwnedCollections: vi.fn<() => Promise<OwnedCollectionsAudit>>(),
 }));
 
-vi.mock("@/lib/api", () => ({
-  ApiError: class extends Error {},
-  apiErrorMessage: (_e: unknown, fallback: string) => fallback,
-  api: { getOwnedCollections: () => getOwnedCollections() },
-}));
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof ApiModule>();
+  return { ...actual, api: { getOwnedCollections: () => getOwnedCollections() } };
+});
 
 function renderCard() {
   const client = new QueryClient({
