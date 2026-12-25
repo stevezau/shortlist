@@ -50,6 +50,16 @@ def sessions():
         yield factory
 
 
+def persist(session, report, status="ok") -> Run:
+    """Commit one person's report to a new manual run, as the run service does."""
+    run = Run(trigger="manual", status=status, started_at=NOW)
+    session.add(run)
+    session.flush()
+    _persist_user_report(session, run.id, session.get(User, 1), report, False)
+    session.commit()
+    return run
+
+
 def deliver(sessions, titles, *, at=NOW, shared=False, audience=None, muted=(), dry_run=False, status="ok"):
     """Persist a genuine per-library delivery result through the production write seam."""
     with sessions() as session:
@@ -345,12 +355,8 @@ def test_unchanged_retry_preserves_first_delivery_time_and_closes_old_membership
     assert retry_delivery.retries == 1
     assert retry_delivery.writes == ["1", "3"], "the retry must really confirm library1 without rewriting it"
     with sessions() as session:
-        run = Run(trigger="manual", status="ok", started_at=NOW)
-        session.add(run)
-        session.flush()
+        run = persist(session, retry_delivery.report)
         user = session.get(User, 1)
-        _persist_user_report(session, run.id, user, retry_delivery.report, False)
-        session.commit()
         membership = RowMembership(session)
         during_retry = NOW + timedelta(minutes=2)
         assert membership.visible_rows(user, {(11, "movie")}, during_retry) == ["picked"]
@@ -372,12 +378,8 @@ def test_changed_retry_closes_old_state_without_inventing_intermediate_credit(se
     )
     assert retry_delivery.run()
     with sessions() as session:
-        run = Run(trigger="manual", status="ok", started_at=NOW)
-        session.add(run)
-        session.flush()
+        persist(session, retry_delivery.report)
         user = session.get(User, 1)
-        _persist_user_report(session, run.id, user, retry_delivery.report, False)
-        session.commit()
         membership = RowMembership(session)
         during_retry = NOW + timedelta(minutes=2)
         assert membership.visible_rows(user, {(10, "movie")}, during_retry) == []
@@ -401,12 +403,8 @@ def test_terminal_retry_failure_keeps_known_boundary_without_claiming_delivery(s
     retry_delivery.report.status = "error"
     with sessions() as session:
         before = [(d.collection_slug, d.user_slug, d.library_key, d.rating_key) for d in session.query(Delivery)]
-        run = Run(trigger="manual", status="error", started_at=NOW)
-        session.add(run)
-        session.flush()
+        run = persist(session, retry_delivery.report, status="error")
         user = session.get(User, 1)
-        _persist_user_report(session, run.id, user, retry_delivery.report, False)
-        session.commit()
         assert [
             (d.collection_slug, d.user_slug, d.library_key, d.rating_key) for d in session.query(Delivery)
         ] == before
@@ -507,12 +505,8 @@ def test_cancel_before_retry_keeps_the_confirmed_partial_delivery(sessions, retr
     assert len(world.report.breakdown) == 1
     assert world.report.breakdown[0]["delivery_id"] == world.first_entries[0]["delivery_id"]
     with sessions() as session:
-        run = Run(trigger="manual", status="aborted", started_at=NOW)
-        session.add(run)
-        session.flush()
+        persist(session, world.report, status="aborted")
         user = session.get(User, 1)
-        _persist_user_report(session, run.id, user, world.report, False)
-        session.commit()
         assert RowMembership(session).visible_rows(user, {(11, "movie")}, NOW + timedelta(minutes=2)) == ["picked"]
 
 
@@ -541,12 +535,8 @@ def test_an_unattempted_successful_library_survives_terminal_failure(sessions, r
         world.run()
     assert [entry["library_key"] for entry in world.report.breakdown] == ["3"]
     with sessions() as session:
-        run = Run(trigger="manual", status="error", started_at=NOW)
-        session.add(run)
-        session.flush()
+        persist(session, world.report, status="error")
         user = session.get(User, 1)
-        _persist_user_report(session, run.id, user, world.report, False)
-        session.commit()
         membership = RowMembership(session)
         assert membership.visible_rows(user, {(21, "movie")}, NOW + timedelta(minutes=2)) == ["picked"]
         assert membership.visible_rows(user, {(11, "movie")}, NOW + timedelta(minutes=2)) == []
@@ -560,13 +550,9 @@ def test_replayed_boundaries_preserve_same_time_and_newer_deliveries(sessions, r
     world = retry_delivery
     assert world.run()
     with sessions() as session:
-        run = Run(trigger="manual", status="ok", started_at=NOW)
-        session.add(run)
-        session.flush()
-        run_id = run.id
+        run = persist(session, world.report)
         user = session.get(User, 1)
-        _persist_user_report(session, run_id, user, world.report, False)
-        session.commit()
+        run_id = run.id
         for _ in range(2):
             record_delivery_boundaries(session, user, world.report.delivery_boundaries)
             record_snapshots(session, run_id, user.slug, world.report.breakdown, user_id=user.id)
@@ -634,10 +620,6 @@ def test_library_skipped_on_retry_retains_its_previous_success(sessions, retry_d
     assert first["delivery_id"] == world.first_entries[0]["delivery_id"]
     assert first["delivered_at"] == NOW.isoformat()
     with sessions() as session:
-        run = Run(trigger="manual", status="ok", started_at=NOW)
-        session.add(run)
-        session.flush()
+        persist(session, world.report)
         user = session.get(User, 1)
-        _persist_user_report(session, run.id, user, world.report, False)
-        session.commit()
         assert RowMembership(session).visible_rows(user, {(11, "movie")}, NOW + timedelta(minutes=2)) == ["picked"]
