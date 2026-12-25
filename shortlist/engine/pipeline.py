@@ -1772,7 +1772,7 @@ def promote_user_rows(
                 logger.info("[dry-run] {}: would promote for {}", log_title(collection.title), user.username)
             else:
                 _promote_one(ctx, collection, spec, user.user_type)
-            promoted.add(int(collection.ratingKey))
+            promoted.add(rating_key)
     return promoted
 
 
