@@ -1181,12 +1181,10 @@ def _pick_dicts(user_report) -> list[dict]:
 
 
 def _shared_muted(session: Session, slug: str) -> list[int] | None:
-    """Who had this row switched off at delivery, as a DENY-list.
+    """The plex account ids that had this shared row switched off at delivery; None = nobody.
 
-    Muting is the other way somebody does not get a row, and it applies to a public row too — so a
-    snapshot that only looked at `collection_audience` would credit a shared row for a play by
-    someone who had turned it off. Kept apart from `audience` because subtracting it there turns
-    "everyone" into a fixed list; see `RunSharedRow.muted`.
+    Stored on the run's record as history. Who gets credit for a watch is read from the delivery snapshots
+    (`delivery_snapshots.record_snapshots`), not from this.
     """
     collection = session.query(Collection).filter_by(slug=slug).first()
     if collection is None:
@@ -1205,12 +1203,10 @@ def _shared_muted(session: Session, slug: str) -> list[int] | None:
 
 
 def _shared_audience(session: Session, slug: str) -> list[int] | None:
-    """The plex account ids that could SEE this shared row at delivery; None = everyone.
+    """The plex account ids that could see this shared row at delivery; None = everyone.
 
-    Snapshotted per run because `collection_audience` is current state with no history. Without it,
-    adding someone to a subset row today would retroactively credit every watch they made before they
-    could see the row — attribution would silently change for the past every time the owner edited an
-    audience.
+    Stored on the run's record as history. Who gets credit for a watch is read from the delivery snapshots
+    (`delivery_snapshots.record_snapshots`), not from this. Mutes are not subtracted: `_shared_muted` holds them.
     """
     collection = session.query(Collection).filter_by(slug=slug).first()
     if collection is None:
@@ -1218,13 +1214,6 @@ def _shared_audience(session: Session, slug: str) -> list[int] | None:
     if collection.audience != "subset":
         # Public is public. `None` means no allow-list at all.
         return None
-    # The allow-list ONLY. Mutes are a separate deny-list (`_shared_muted` / `RunSharedRow.muted`),
-    # and the two columns must not encode the same fact: subtract the mute here and `audience` stops
-    # meaning "who was allowed to see this" and starts meaning "who was allowed AND had not muted it",
-    # which no reader can tell apart from the first. `RowMembership.visible_shared_rows` then answers correctly only
-    # because it applies the deny-list a second time, so the column is wrong and the answer is right
-    # by luck. Any future reader of `audience` alone — a UI, an export, an audit of who a row went to
-    # — inherits the corruption.
     return sorted(
         account_id
         for (account_id,) in session.query(User.plex_account_id)
