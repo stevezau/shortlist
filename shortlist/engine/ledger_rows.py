@@ -51,7 +51,8 @@ def ledger_picks[T: LedgerTitle](
     """The picks a ledger row delivers into one section, from its eligible titles in row order.
 
     Drops what this person can't see, cuts to the row size and fetches the rest from Plex. Each dropped title's
-    trace row in ``rows`` (keyed by tmdb_id) is marked ``hidden``, ``over_size`` or ``not_on_plex``.
+    trace row in ``rows`` (keyed by tmdb_id) is marked ``hidden``, ``over_size`` or ``not_on_plex``, and each
+    delivered one takes the title Plex gives it.
 
     Args:
         policy: The person's row policy: its visibility check and the run context.
@@ -82,11 +83,13 @@ def ledger_picks[T: LedgerTitle](
         if item is None:
             rows[t.tmdb_id]["result"] = "not_on_plex"
             continue
+        title = str(getattr(item, "title", "") or t.title)
+        rows[t.tmdb_id]["title"] = title
         picks.append(
             Pick(
                 tmdb_id=t.tmdb_id,
                 rating_key=key,
-                title=str(getattr(item, "title", "") or t.title),
+                title=title,
                 rank=len(picks) + 1,
                 reason=reason(t),
                 media_type=kind,

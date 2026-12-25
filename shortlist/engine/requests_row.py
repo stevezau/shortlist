@@ -316,6 +316,8 @@ def collect_requests(
             except Exception as e:
                 _note_failure(ledger, "Overseerr's Radarr/Sonarr settings", e, SeerrError)
 
+    # Overseerr's request list carries no title, so the names come from the libraries the Arrs just sent.
+    names: dict[tuple[MediaType, int], str] = {}
     for kind, client, pending in arr_reads:
         try:
             tags, items = pending.result()
@@ -329,6 +331,9 @@ def collect_requests(
             ledger.unreadable.add(client.app_name)
             _note_failure(ledger, client.app_name, e, ArrError)
             continue
+        names.update(
+            ((kind, i["tmdbId"]), str(i["title"])) for i in items if isinstance(i.get("tmdbId"), int) and i.get("title")
+        )
         ledger.problems.extend(problems + unmatched)
         ledger.tag_matches.extend(matches)
         for title in tagged:
@@ -361,8 +366,12 @@ def collect_requests(
                 by_pattern[pattern] = replace(t, landed_at=landed)
 
     ledger.titles = sorted(
-        (t for by_pattern in merged.values() for t in by_pattern.values()),
-        key=lambda t: t.landed_at or datetime(1, 1, 1, tzinfo=UTC),
+        (
+            t if t.title else replace(t, title=names.get((t.media_type, t.tmdb_id), ""))
+            for by_pattern in merged.values()
+            for t in by_pattern.values()
+        ),
+        key=_arrival,
         reverse=True,
     )
     ledger.tag_matches = _merge_tag_matches(ledger.tag_matches)
@@ -407,10 +416,25 @@ def _merge_titles(prev: RequestedTitle, t: RequestedTitle) -> RequestedTitle:
     The Overseerr request carries the dates the person saw; a tag only proves they asked. The request
     side wins its ``pattern`` too (empty): Overseerr proof holds in every row for the person, whatever
     tag pattern that row uses. Between two tags, the override's empty pattern wins for the same reason.
+
+    Between two Overseerr requests (two seasons of a show, or the standard and 4K copies) the one that is
+    ready wins, then the later arrival: a newer request still waiting must not hide the one that landed.
     """
-    if "overseerr" in prev.found_in or ("overseerr" not in t.found_in and not prev.pattern):
-        return replace(prev, found_in=tuple(dict.fromkeys(prev.found_in + t.found_in)), title=prev.title or t.title)
-    return replace(t, found_in=tuple(dict.fromkeys(t.found_in + prev.found_in)), title=t.title or prev.title)
+    if "overseerr" in prev.found_in and "overseerr" in t.found_in:
+        keep_prev = _readiness(prev) >= _readiness(t)
+    else:
+        keep_prev = "overseerr" in prev.found_in or ("overseerr" not in t.found_in and not prev.pattern)
+    kept, other = (prev, t) if keep_prev else (t, prev)
+    return replace(kept, found_in=tuple(dict.fromkeys(kept.found_in + other.found_in)), title=kept.title or other.title)
+
+
+def _readiness(t: RequestedTitle) -> tuple[bool, datetime]:
+    return (t.on_disk and t.seasons_landed, _arrival(t))
+
+
+def _arrival(t: RequestedTitle) -> datetime:
+    """When it landed, for ordering; a title with no date sorts oldest."""
+    return t.landed_at or datetime.min.replace(tzinfo=UTC)
 
 
 def _merge_tag_matches(matches: list[TagMatch]) -> list[TagMatch]:
@@ -688,9 +712,10 @@ def build_requests_picks(
             }
             if result == "in_row":
                 keep.append((t, key))
-        keep.sort(key=lambda tk: tk[0].landed_at or datetime(1, 1, 1, tzinfo=UTC), reverse=True)
-        picks = ledger_picks(policy, kind, keep, rows, k, reason=_reason, source="requests")
+        keep.sort(key=lambda tk: _arrival(tk[0]), reverse=True)
+        picks = ledger_picks(policy, kind, keep, rows, k, reason=lambda t: _reason(t, now), source="requests")
         out[section.key] = picks
+        _name_from_tmdb(policy, kind, rows)
         policy.report.trace.setdefault("selection", []).append(
             {
                 "row": spec.slug,
@@ -708,8 +733,26 @@ def build_requests_picks(
     return out
 
 
-def _reason(t: RequestedTitle) -> str:
-    return f"You asked for this on {t.requested_at:%-d %b}" if t.requested_at else "You asked for this"
+def _name_from_tmdb(policy: RowPolicy, kind: MediaType, rows: dict[int, dict]) -> None:
+    """Name the trace rows that neither an Arr nor Plex could. A failed lookup leaves the name empty."""
+    for tmdb_id, row in rows.items():
+        if row["title"]:
+            continue
+        try:
+            data = policy.ctx.tmdb.details(tmdb_id, kind)
+        except Exception as e:
+            logger.warning("requests row: no name for TMDB id {} ({})", tmdb_id, type(e).__name__)
+            continue
+        row["title"] = str(data.get("title") or data.get("name") or "")
+
+
+def _reason(t: RequestedTitle, now: datetime) -> str:
+    """The line under a pick, dated in the server's timezone (the container's ``TZ``)."""
+    if t.requested_at is None:
+        return "You asked for this"
+    asked = t.requested_at.astimezone()
+    year = f" {asked.year}" if asked.year != now.astimezone().year else ""
+    return f"You asked for this on {asked:%-d %b}{year}"
 
 
 def _stamp(d: datetime | None) -> str | None:
