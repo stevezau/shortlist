@@ -9,10 +9,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   isSecretUnchanged,
-  REDACTED,
   SecretInput,
 } from "@/components/ui/secret-input";
 import { api } from "@/lib/api";
+import { REDACTED } from "@/lib/constants";
 import { settingString } from "@/lib/format";
 import { useSaveSettings } from "@/lib/queries";
 import type { Settings, TestableService } from "@/lib/types";

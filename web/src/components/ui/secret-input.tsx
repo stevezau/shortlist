@@ -1,10 +1,9 @@
 import type { InputHTMLAttributes } from "react";
 
 import { Input } from "@/components/ui/input";
+import { REDACTED } from "@/lib/constants";
 
-/** A saved secret always reads back as these dots — never the real value. Shared by every field
- *  that edits an at-rest secret (Connections cards, inline key fields, the OMDb key). */
-export const REDACTED = "•••••";
+export { REDACTED };
 
 /**
  * Whether a secret field's current value must NOT be sent on save. A value left as the redacted
