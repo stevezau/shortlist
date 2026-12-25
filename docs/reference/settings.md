@@ -325,7 +325,7 @@ titles and its order stay as they are, and only the promotion flags are cleared.
 every account's share filters first and doesn't promote anything if that fails. A paused person's rows
 are never brought back by a schedule. The job doesn't reorder the shelf, so a row shown at midnight sits
 in its library's default slot until the nightly run places it. Days are the server's local days, so a
-viewer in another timezone sees a row turn over at the server's midnight. Some Plex clients cache the
+person in another timezone sees a row turn over at the server's midnight. Some Plex clients cache the
 Home screen: a Roku re-reads it on its own, a Shield needs you to leave Home and come back.
 
 **Seasons** (`collections.seasons`, `season_lead_days`, `season_after_days`) hide a row outside its

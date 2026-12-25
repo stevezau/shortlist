@@ -26,7 +26,7 @@ Jobs you can tune:
 - **Show and hide rows for today** runs at midnight by default, and again whenever you change which
   days or seasons a row appears in. It puts each row on or off Plex's shelves to match its day
   schedule and seasons. A hidden row keeps its titles, so it comes back without being rebuilt, and
-  everybody's privacy filters are re-merged before anything is shown.
+  everybody's share filters are re-merged before anything is shown.
 - **Pick new row themes** runs daily at 01:30 by default. It gives each person on an AI row set to
   Explore their next theme and changes nothing on Plex. Its frequency picker offers **Off** too. The other jobs can't be switched off.
   See [AI and cost](ai.md).

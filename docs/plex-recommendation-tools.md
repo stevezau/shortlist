@@ -63,7 +63,7 @@ a different row on each person's Home screen. Only the last group can be private
 <td><a href="#immaculaterr">Immaculaterr</a></td>
 <td><span class="yes">Yes</span></td>
 <td><span class="no">No</span><span class="q">not claimed</span></td>
-<td><span class="yes">Yes</span><span class="q">pins rows where that viewer can see them</span></td>
+<td><span class="yes">Yes</span><span class="q">pins rows where that person can see them</span></td>
 <td><span class="yes">Yes</span><span class="q">Google and OpenAI are optional helpers</span></td>
 <td><span class="yes">Yes</span><span class="q">v1.7.10, 4 Sep 2026</span></td>
 <td class="compare__pick">you want the most automatic collections and don&rsquo;t mind who sees them</td>
@@ -174,8 +174,8 @@ of named collections ("Based on your recently watched", "Change of Taste", "Fres
 supports profiles with their own users, media types and filters, and integrates with Radarr and
 Sonarr. Ships on both GHCR and Docker Hub.
 
-Gives each monitored viewer separate rows and separate history, and pins rows to the Plex surfaces
-that viewer can see. It makes no claim to hide one person's rows from another. Licensed under its own
+Gives each monitored person separate rows and separate history, and pins rows to the Plex surfaces
+that person can see. It makes no claim to hide one person's rows from another. Licensed under its own
 terms, not a standard open-source licence.
 
 <p class="pick"><strong>Pick this if</strong> you want the richest set of automatic collections and a tool that reacts in real time, and you&rsquo;re relaxed about other users seeing each other&rsquo;s rows.</p>

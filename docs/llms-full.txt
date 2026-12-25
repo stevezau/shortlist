@@ -1652,7 +1652,7 @@ Jobs you can tune:
 - **Show and hide rows for today** runs at midnight by default, and again whenever you change which
   days or seasons a row appears in. It puts each row on or off Plex's shelves to match its day
   schedule and seasons. A hidden row keeps its titles, so it comes back without being rebuilt, and
-  everybody's privacy filters are re-merged before anything is shown.
+  everybody's share filters are re-merged before anything is shown.
 - **Pick new row themes** runs daily at 01:30 by default. It gives each person on an AI row set to
   Explore their next theme and changes nothing on Plex. Its frequency picker offers **Off** too. The other jobs can't be switched off.
   See [AI and cost](https://shortlistapp.dev/guides/ai/).
@@ -3580,7 +3580,7 @@ titles and its order stay as they are, and only the promotion flags are cleared.
 every account's share filters first and doesn't promote anything if that fails. A paused person's rows
 are never brought back by a schedule. The job doesn't reorder the shelf, so a row shown at midnight sits
 in its library's default slot until the nightly run places it. Days are the server's local days, so a
-viewer in another timezone sees a row turn over at the server's midnight. Some Plex clients cache the
+person in another timezone sees a row turn over at the server's midnight. Some Plex clients cache the
 Home screen: a Roku re-reads it on its own, a Shield needs you to leave Home and come back.
 
 **Seasons** (`collections.seasons`, `season_lead_days`, `season_after_days`) hide a row outside its
@@ -4886,7 +4886,7 @@ Every run does this in the same order:
   3
   Promote it onto Home
   The row goes onto Home only after the share filters are in place.
-  On the intended viewer's Home
+  On that person's Home
   A row can still show in the library’s Collections tab until step 2 finishes. The server owner and
   some restriction profiles are exceptions.
   Details.
@@ -5174,13 +5174,13 @@ AND Year >= 2015
 Build a handful ("highly rated thrillers", "under 100 minutes", "90s action", "recently added
 documentaries") and your Home shelf gets some shape. For many servers this is enough.
 
-The filter runs against the library, not the viewer, so `Unplayed` means unplayed by the admin
+The filter runs against the library, not the person watching, so `Unplayed` means unplayed by the admin
 account. Everyone sees the same thriller row, including people who have watched all of it.
 
 ## What none of this fixes
 
 - Suggestions of things someone has already seen. Watched state is per account, and library rows are
-  not. Only Continue Watching and Up Next follow the viewer.
+  not. Only Continue Watching and Up Next follow the person watching.
 - Everyone seeing the same suggestions. No setting changes that.
 - A row that knows what one person likes. Nothing on the server reads one person's history to build
   them a row.
@@ -5357,7 +5357,7 @@ a collection from the answer.
   same name and years that disagree between sources.
 - It invents titles occasionally, which an unattended nightly job will publish.
 - It doesn't know what the person watched unless you put the history in the prompt, which costs
-  tokens and gets truncated on heavy viewers.
+  tokens and gets truncated for people who watch a lot.
 
 ## The shape that works
 
@@ -5474,7 +5474,7 @@ a different row on each person's Home screen. Only the last group can be private
 <td><a href="#immaculaterr">Immaculaterr</a></td>
 <td><span class="yes">Yes</span></td>
 <td><span class="no">No</span><span class="q">not claimed</span></td>
-<td><span class="yes">Yes</span><span class="q">pins rows where that viewer can see them</span></td>
+<td><span class="yes">Yes</span><span class="q">pins rows where that person can see them</span></td>
 <td><span class="yes">Yes</span><span class="q">Google and OpenAI are optional helpers</span></td>
 <td><span class="yes">Yes</span><span class="q">v1.7.10, 4 Sep 2026</span></td>
 <td class="compare__pick">you want the most automatic collections and don&rsquo;t mind who sees them</td>
@@ -5585,8 +5585,8 @@ of named collections ("Based on your recently watched", "Change of Taste", "Fres
 supports profiles with their own users, media types and filters, and integrates with Radarr and
 Sonarr. Ships on both GHCR and Docker Hub.
 
-Gives each monitored viewer separate rows and separate history, and pins rows to the Plex surfaces
-that viewer can see. It makes no claim to hide one person's rows from another. Licensed under its own
+Gives each monitored person separate rows and separate history, and pins rows to the Plex surfaces
+that person can see. It makes no claim to hide one person's rows from another. Licensed under its own
 terms, not a standard open-source licence.
 
 <p class="pick"><strong>Pick this if</strong> you want the richest set of automatic collections and a tool that reacts in real time, and you&rsquo;re relaxed about other users seeing each other&rsquo;s rows.</p>
