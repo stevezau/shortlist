@@ -34,12 +34,6 @@ def sessions(threaded_sessions):
     return threaded_sessions
 
 
-@pytest.fixture(autouse=True)
-def _live_mode(monkeypatch):
-    """`still_owed` reads safe mode from the environment, so a shell that exports it must not reach these tests."""
-    monkeypatch.delenv("SHORTLIST_DRY_RUN", raising=False)
-
-
 def seed(sessions, *, people: int = 1, **row) -> tuple[int, list[int]]:
     """An enabled requests row and ``people`` enabled users (plex id 101..). Returns (row id, user ids)."""
     with sessions() as s:

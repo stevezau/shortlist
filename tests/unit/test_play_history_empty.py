@@ -7,7 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.unit.test_play_history import _response, client
+from tests.unit.play_history_support import _response, client
 
 __all__ = ["client"]
 

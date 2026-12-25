@@ -13,12 +13,7 @@ from shortlist.server.catalogs.models import ResetBehavior
 from shortlist.server.catalogs.settings import get_settings_catalog
 from shortlist.server.db.models import Setting
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.assistant_wire_support import (
-    _apply,
-    _approve_owner_change,
-    _wait_for_operation,
-    _wire_app,
-)
+from tests.integration.assistant_wire_support import _apply, _approve_owner_change, _wait_for_operation, _wire_app
 
 SETTING_VALUES = {
     "plex.orphan_confirm_delay_s": 0.1,

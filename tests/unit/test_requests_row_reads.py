@@ -5,7 +5,6 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import pytest
-from loguru import logger
 
 from shortlist.engine.clients.arr import ArrError
 from shortlist.engine.clients.seerr import SeerrError
@@ -18,6 +17,7 @@ from shortlist.engine.models import (
     UserType,
 )
 from shortlist.engine.requests_row import collect_requests
+from tests.log_support import captured_messages
 
 SEERR = SeerrTarget(url="http://seerr.test", api_key="k")
 ARR = ArrTarget(url="http://arr.test", api_key="k", quality_profile_id=0, root_folder="", tag="shortlist")
@@ -74,10 +74,8 @@ def _item(tmdb_id: object, title: str = "Alpha", tags: object = (1,)) -> dict:
 
 @pytest.fixture
 def logged():
-    lines: list[str] = []
-    sink = logger.add(lines.append, level="WARNING", format="{message}\n{exception}", diagnose=False)
-    yield lines
-    logger.remove(sink)
+    with captured_messages(format="{message}\n{exception}", diagnose=False) as lines:
+        yield lines
 
 
 class TestTheSettingsRead:

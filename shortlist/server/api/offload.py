@@ -6,11 +6,12 @@ from __future__ import annotations
 import asyncio
 import traceback
 from collections.abc import Callable
+from typing import Annotated
 from urllib.parse import urlsplit
 from xml.etree.ElementTree import ParseError
 
 import httpx
-from fastapi import HTTPException
+from fastapi import HTTPException, Query
 from loguru import logger
 from plexapi.exceptions import PlexApiException
 from starlette.datastructures import State
@@ -20,12 +21,15 @@ from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.seerr import SeerrError
 from shortlist.engine.clients.tmdb import TmdbClient
+from shortlist.server.coded_error import PLEX_NOT_CONNECTED, TMDB_KEY_MISSING, CodedError
 from shortlist.server.services.setup_messages import NO_PLEX, NO_TMDB
 
 #: A title, tag or company search shorter than this answers nothing: one letter matches half of TMDB.
 MIN_SEARCH_CHARS = 2
 #: No name or title searched for is longer, and the text goes to TMDB or Plex as typed.
 MAX_SEARCH_CHARS = 200
+#: A search box's `q`, so no search takes text of any length.
+SearchText = Annotated[str, Query(max_length=MAX_SEARCH_CHARS)]
 
 #: What an unreachable, refusing or garbled TMDB or Plex raises. `OSError` covers `requests` errors,
 #: `RuntimeError` the TMDB client and our own client errors, `ValueError` a reply that is not JSON.
@@ -36,7 +40,7 @@ def plex_reader(state: State) -> PlexClient:
     """The owner's PMS (this connects: call it off the event loop), or 503 before setup."""
     plex = state.run_service.build_plex_reader()
     if plex is None:
-        raise HTTPException(status_code=503, detail=NO_PLEX)
+        raise CodedError(503, NO_PLEX, PLEX_NOT_CONNECTED)
     return plex
 
 
@@ -44,7 +48,7 @@ def tmdb_or_503(state: State) -> TmdbClient:
     """The TMDB client, or 503 while no API key is set."""
     tmdb = state.run_service.build_tmdb_only()
     if tmdb is None:
-        raise HTTPException(status_code=503, detail=NO_TMDB)
+        raise CodedError(503, NO_TMDB, TMDB_KEY_MISSING)
     return tmdb
 
 
@@ -94,4 +98,9 @@ def service_error_detail(app: str, url: str, error: Exception) -> str:
     text = redact(str(error))
     if isinstance(error, ArrError | SeerrError) and not error.unreachable:
         return text
+    return unanswered(app, url)
+
+
+def unanswered(app: str, url: str) -> str:
+    """The sentence for an app nothing came back from, naming the address's scheme and host only."""
     return f"{app} didn't answer at {_origin_of(url)}. Check the address and that it's running."

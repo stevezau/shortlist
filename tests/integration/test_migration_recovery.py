@@ -18,7 +18,6 @@ from pathlib import Path
 import pytest
 import sqlalchemy as sa
 from alembic import command
-from alembic.config import Config as AlembicConfig
 from alembic.script import ScriptDirectory
 
 from shortlist.server.db import session as db_session
@@ -32,9 +31,7 @@ def _revisions() -> list[tuple[str, str | None]]:
     Enumerated rather than hard-coded so a new migration is covered the moment it is added: the
     revision that bricks a container will otherwise be the one nobody remembered to list here.
     """
-    cfg = AlembicConfig()
-    cfg.set_main_option("script_location", str(db_session.ALEMBIC_DIR))
-    script = ScriptDirectory.from_config(cfg)
+    script = ScriptDirectory.from_config(alembic_config(Path()))
     return [(rev.revision, rev.down_revision) for rev in reversed(list(script.walk_revisions()))]
 
 

@@ -9,7 +9,7 @@ the words "not checked".
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -18,6 +18,7 @@ from fastapi.testclient import TestClient
 from shortlist.engine.models import OwnedRow
 from shortlist.server.db.models import RestrictionSnapshotRow, Run, User
 from tests.integration.conftest import OWNER_ID
+from tests.integration.privacy_status_support import _finished_run, _roster, _rows_on_plex
 
 ACCOUNT_KEYS = {
     "user",
@@ -36,59 +37,10 @@ ACCOUNT_KEYS = {
 }
 
 
-def _roster(monkeypatch, filters_by_user: dict[str, dict[str, str]], ids: dict[str, int] | None = None) -> None:
-    """What plex.tv reports for every account, right now. Shared + Home users only — `list_users`
-    never returns the owner, which is why the owner row is added by the endpoint."""
-    from shortlist.server.services import privacy_status
-
-    ids = ids or {}
-    users = [
-        SimpleNamespace(username=name, id=ids.get(name, 1000 + i), filters=filters)
-        for i, (name, filters) in enumerate(filters_by_user.items())
-    ]
-    monkeypatch.setattr(
-        privacy_status, "_plextv_client", lambda _store, _mid: SimpleNamespace(list_users=lambda: users)
-    )
-
-
 def _stored_everywhere(value: str) -> dict[str, str]:
     """An account's filters as a run leaves them: every run merges the excludes into BOTH restricted
     fields, so a filter that is only right for Movies is not a synced account, it is one leaking TV rows."""
     return {"filterMovies": value, "filterTelevision": value}
-
-
-def _rows_on_plex(
-    monkeypatch,
-    slugs: list[str],
-    *,
-    marked_but_unlabelled: int = 0,
-    shared: tuple[str, ...] = (),
-    library_types: set[str] | None = None,
-) -> None:
-    """The per-person rows that exist on the PMS right now.
-
-    `owned_row_surfaces` is NOT optional on this fake. `existing_row_labels` only consults it when
-    the label read came back EMPTY — so a fake without it raised `AttributeError` inside the
-    fail-safe's own `except`, and every test passing `[]` silently got `rows_error` set instead of
-    the "no rows exist" answer it meant to set up. That made the one branch behind the SPA's "there's
-    nothing for anyone to hide" banner unreachable from any test. A fake must be no easier than the
-    real server; here it was harder, in the direction that hides a bug.
-    """
-    from shortlist.server.services import privacy_status
-
-    owned = {slug: OwnedRow(label=f"shortlist_{slug}", section_types=set(library_types or ())) for slug in slugs}
-    owned |= {f"_shared_{slug}": OwnedRow(label=f"shortlist__shared_{slug}") for slug in shared}
-    # Every collection of ours carries the title marker, shared rows included.
-    surfaces = [{"label": row.label, "marked": True} for row in owned.values()]
-    surfaces += [{"label": "", "marked": True}] * marked_but_unlabelled
-    monkeypatch.setattr(
-        privacy_status,
-        "_plex_client",
-        lambda _store: SimpleNamespace(
-            owned_collections=lambda: owned,
-            owned_row_surfaces=lambda flags=False: surfaces,
-        ),
-    )
 
 
 def _seed_users(client: TestClient, people: list[dict]) -> None:
@@ -497,20 +449,6 @@ class TestTheThingsItRefusesToClaim:
 class TestEnforcement:
     """The look-through-their-eyes spot-check, read from the last run that actually MEASURED."""
 
-    @staticmethod
-    def _run(client: TestClient, *, stats: dict, minutes_ago: int) -> int:
-        with client.app.state.sessions() as session:
-            run = Run(
-                status="ok",
-                trigger="manual",
-                started_at=datetime.now(UTC) - timedelta(minutes=minutes_ago),
-                finished_at=datetime.now(UTC) - timedelta(minutes=minutes_ago),
-                stats=stats,
-            )
-            session.add(run)
-            session.commit()
-            return run.id
-
     def test_no_run_has_measured_reports_not_checked_never_all_clear(self, client: TestClient, monkeypatch):
         _rows_on_plex(monkeypatch, [])
         _roster(monkeypatch, {})
@@ -524,8 +462,8 @@ class TestEnforcement:
     def test_enforcement_reads_the_latest_run_that_MEASURED_not_the_latest_run(self, client: TestClient, monkeypatch):
         """An errored run carries no measurement. Reading it as "clean" is exactly how a live alert
         gets cleared — the shape `test_notifications.py` already pins for the notification."""
-        measured = self._run(client, stats={"filters_not_enforced": {"sarah": [21, 22]}}, minutes_ago=60)
-        self._run(client, stats={"error": "plex.tv timed out"}, minutes_ago=5)
+        measured = _finished_run(client, stats={"filters_not_enforced": {"sarah": [21, 22]}}, minutes_ago=60)
+        _finished_run(client, stats={"error": "plex.tv timed out"}, minutes_ago=5)
         _rows_on_plex(monkeypatch, [])
         _roster(monkeypatch, {})
 
@@ -537,11 +475,11 @@ class TestEnforcement:
 
     def test_a_finding_stands_however_many_runs_since_measured_nothing(self, client: TestClient, monkeypatch):
         """The bell reads the same key with no look-back limit, so this screen must not call it unmeasured."""
-        measured = self._run(
+        measured = _finished_run(
             client, stats={"filters_not_enforced": {"sarah": [21]}, "unhideable_rows": {"kid": [31]}}, minutes_ago=600
         )
         for minutes_ago in range(55):
-            self._run(client, stats={}, minutes_ago=minutes_ago)
+            _finished_run(client, stats={}, minutes_ago=minutes_ago)
         _rows_on_plex(monkeypatch, [])
         _roster(monkeypatch, {})
 
@@ -561,7 +499,7 @@ class TestEnforcement:
         that "clean" and
         prints "Every account hides all N rows that aren't theirs" directly above the red panel saying Plex is
         ignoring the filter."""
-        self._run(client, stats={"filters_not_enforced": {"sarah": [21, 22]}}, minutes_ago=30)
+        _finished_run(client, stats={"filters_not_enforced": {"sarah": [21, 22]}}, minutes_ago=30)
         _seed_users(
             client,
             [
@@ -583,7 +521,7 @@ class TestEnforcement:
         which accounts the old measurement named."""
         from shortlist.server.services import privacy_status
 
-        self._run(client, stats={"filters_not_enforced": {"sarah": [21]}}, minutes_ago=30)
+        _finished_run(client, stats={"filters_not_enforced": {"sarah": [21]}}, minutes_ago=30)
         _rows_on_plex(monkeypatch, ["sarah"])
         monkeypatch.setattr(
             privacy_status,
@@ -625,7 +563,7 @@ class TestEnforcement:
         dan's is both `missing` AND in `filters_not_enforced`. Leading with "Plex saved every hide
         rule" there is false, and it sends the owner to file an issue when the next run would fix it.
         """
-        self._run(client, stats={"filters_not_enforced": {"sarah": [21]}}, minutes_ago=30)
+        _finished_run(client, stats={"filters_not_enforced": {"sarah": [21]}}, minutes_ago=30)
         _seed_users(
             client,
             [
@@ -648,7 +586,7 @@ class TestEnforcement:
     def test_a_clean_measurement_is_reported_as_measured_and_empty(self, client: TestClient, monkeypatch):
         """The empty dict is what lets a fixed server clear the alert, so it must survive as
         `measured: true` + `not_enforced: {}` rather than collapsing into "not checked"."""
-        run_id = self._run(client, stats={"filters_not_enforced": {}}, minutes_ago=10)
+        run_id = _finished_run(client, stats={"filters_not_enforced": {}}, minutes_ago=10)
         _rows_on_plex(monkeypatch, [])
         _roster(monkeypatch, {})
 
@@ -687,7 +625,7 @@ class TestEnforcement:
         self, client: TestClient, monkeypatch, stats, unchecked
     ):
         """Without them an account nobody checked reads like one a run looked through and found clean."""
-        self._run(client, stats=stats, minutes_ago=10)
+        _finished_run(client, stats=stats, minutes_ago=10)
         _rows_on_plex(monkeypatch, [])
         _roster(monkeypatch, {})
 
@@ -816,7 +754,7 @@ class TestAMeasuredUnhideableRowIsNeverPaintedGreen:
     """
 
     def test_the_summary_escalates_above_clean(self, client: TestClient, monkeypatch):
-        TestEnforcement._run(
+        _finished_run(
             client,
             stats={"filters_not_enforced": {}, "unhideable_rows": {"kid": [31, 32]}},
             minutes_ago=10,
@@ -837,7 +775,7 @@ class TestAMeasuredUnhideableRowIsNeverPaintedGreen:
         and an empty roster the summary is `unhideable` whichever way the ranking is written, and
         moving `unhideable` above `missing` would leave the test green.
         """
-        TestEnforcement._run(
+        _finished_run(
             client,
             stats={"filters_not_enforced": {}, "unhideable_rows": {"kid": [31]}},
             minutes_ago=10,
@@ -853,7 +791,7 @@ class TestAMeasuredUnhideableRowIsNeverPaintedGreen:
 
     def test_an_unmeasured_run_reports_nothing_rather_than_exposure(self, client: TestClient, monkeypatch):
         """A finished run that recorded neither measurement did not look, so it is no reading at all."""
-        TestEnforcement._run(client, stats={}, minutes_ago=10)
+        _finished_run(client, stats={}, minutes_ago=10)
         _rows_on_plex(monkeypatch, [])
         _roster(monkeypatch, {})
 

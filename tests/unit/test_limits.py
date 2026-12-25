@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 from shortlist.engine.limits import RowLimits, apply_limits, apply_runtime_limit, runtime_minutes
 from shortlist.engine.models import MediaType, RowSpec
 from tests.conftest import make_candidate
-from tests.unit.log_support import captured_messages
+from tests.log_support import captured_logs, captured_messages
 
 
 def _tmdb(details: dict[int, dict | Exception]) -> MagicMock:
@@ -245,14 +245,9 @@ class TestRuntimeCheckLogContext:
 
         tmdb = MagicMock()
         tmdb.details.side_effect = details
-        runs: list[str | None] = []
-        sink = logger.add(lambda m: runs.append(m.record["extra"].get("run")), level="WARNING")
-        try:
-            with logger.contextualize(run="r1"):
-                apply_runtime_limit([make_candidate(i, str(i)) for i in range(1, 9)], 120, tmdb)
-        finally:
-            logger.remove(sink)
-        assert runs == ["r1"] * 8
+        with captured_logs("WARNING") as records, logger.contextualize(run="r1"):
+            apply_runtime_limit([make_candidate(i, str(i)) for i in range(1, 9)], 120, tmdb)
+        assert [r["extra"].get("run") for r in records] == ["r1"] * 8
 
 
 class TestRuntimeMinutes:

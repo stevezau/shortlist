@@ -100,7 +100,10 @@ describe("toInput", () => {
   });
 
   it("reads a row saved without AI instructions as using the default", () => {
-    expect(toInput(fullCollection()).ai_instructions).toEqual({ mode: "default", text: "" });
+    // A server from before the field sends none.
+    const saved = fullCollection({ ai_instructions: undefined });
+
+    expect(toInput(saved).ai_instructions).toEqual({ mode: "default", text: "" });
   });
 });
 

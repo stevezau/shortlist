@@ -3,19 +3,17 @@
 import json
 
 import pytest
-from loguru import logger
 from mcp.server.mcpserver.exceptions import ToolError
 
 from shortlist.server.assistant.contracts import ToolResult
 from shortlist.server.assistant.tools import _guard
+from tests.log_support import captured_messages
 
 
 @pytest.fixture
 def log():
-    lines: list[str] = []
-    sink = logger.add(lines.append, level="INFO")
-    yield lines
-    logger.remove(sink)
+    with captured_messages("INFO") as lines:
+        yield lines
 
 
 def test_a_refusal_is_logged_with_its_type_and_raise_site_but_not_its_words(log):

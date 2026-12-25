@@ -8,6 +8,7 @@ APP_BASE_PATH) stay live and are never persisted.
 from __future__ import annotations
 
 import base64
+from collections.abc import Callable
 from typing import Any
 
 from cryptography.fernet import InvalidToken
@@ -441,6 +442,22 @@ def _looks_like_fernet_token(value: str) -> bool:
     except Exception:  # not even base64url — a bare API key, so genuinely plaintext
         return False
     return len(raw) >= _FERNET_MIN_BYTES and raw[0] == _FERNET_VERSION_BYTE
+
+
+class DetachedSettings:
+    """`SettingsStore.get` for code that goes on to call the network: each read has its own session.
+
+    A store built on an open session holds that database connection for as long as the call takes.
+    """
+
+    def __init__(self, sessions: Callable[[], Session], secret_box=None):
+        self._sessions = sessions
+        self._secrets = secret_box
+
+    def get(self, key: str, default: Any = None) -> Any:
+        """`SettingsStore.get`."""
+        with self._sessions() as session:
+            return SettingsStore(session, self._secrets).get(key, default)
 
 
 class SettingsStore:

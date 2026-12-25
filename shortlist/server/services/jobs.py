@@ -44,7 +44,7 @@ from shortlist.server.db.models import Job, WatchStateSnapshot
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.audit import add_audit, audit_restored_restrictions, write_audit
 from shortlist.server.services.task_drain import finish_tasks
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import DetachedSettings, SettingsStore
 
 # A job still marked `running` this long after it started is presumed dead — its process is gone.
 # Generous on purpose: a real sync check on a large server legitimately takes minutes, and requeuing
@@ -644,7 +644,7 @@ async def run_now(state, kind: str, payload: dict | None = None, *, background: 
     Returns:
         The job's row. Its `error` is already redacted.
     """
-    job_id = enqueue(state.sessions, kind, payload)
+    job_id = await asyncio.to_thread(enqueue, state.sessions, kind, payload)
     reason = f"{kind} was asked for"
     if background:
         drain_in_background(state, reason)
@@ -2453,18 +2453,16 @@ def _notify_send(state, payload: dict) -> dict:
     """
     from shortlist.server.services import notify
 
-    with state.sessions() as session:
-        store = SettingsStore(session, state.secrets)
-        try:
-            detail = notify.deliver(store, payload.get("item") or {})
-        except notify.NotifyNotConfigured as e:
-            # NOT a failure. A failed job dead-letters and raises the in-app "jobs have failed" alert,
-            # which would be Shortlist reporting a fault because the owner switched something off
-            # between the run failing and this job running. That is a change of mind, not a problem.
-            logger.info("notify.send skipped — {}", e)
-            # The exception already says WHICH of the two reasons it was — switched off, or no address
-            # saved — so naming one here produced two contradictory sentences on the Jobs page.
-            return {"sent": False, "detail": f"Not sent: {e}"}
+    try:
+        detail = notify.deliver(DetachedSettings(state.sessions, state.secrets), payload.get("item") or {})
+    except notify.NotifyNotConfigured as e:
+        # NOT a failure. A failed job dead-letters and raises the in-app "jobs have failed" alert,
+        # which would be Shortlist reporting a fault because the owner switched something off
+        # between the run failing and this job running. That is a change of mind, not a problem.
+        logger.info("notify.send skipped — {}", e)
+        # The exception already says WHICH of the two reasons it was — switched off, or no address
+        # saved — so naming one here produced two contradictory sentences on the Jobs page.
+        return {"sent": False, "detail": f"Not sent: {e}"}
     return {"sent": True, "detail": detail}
 
 

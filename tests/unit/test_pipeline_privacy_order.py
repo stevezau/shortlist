@@ -12,7 +12,6 @@ from unittest.mock import MagicMock
 from unittest.mock import call as plex_call
 
 import pytest
-from loguru import logger
 
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine import filter_flush
@@ -30,6 +29,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.privacy import PAIR_CODE, group_excludes, row_group_labels
 from tests.conftest import make_profile, plextv_user
+from tests.log_support import captured_messages
 from tests.plex_doubles import placement
 from tests.unit.pipeline_support import ctx  # noqa: F401
 
@@ -1436,14 +1436,10 @@ class TestGroupLabelOrder:
             raise RuntimeError("PMS said http://pms/?X-Plex-Token=abc123")
 
         monkeypatch.setattr(pipeline_mod.group_labels, step, boom)
-        errors: list[str] = []
-        sink = logger.add(lambda m: errors.append(m.record["message"]), level="ERROR")
         mock_plextv.users = [plextv_user(100, "sarah")]
 
-        try:
+        with captured_messages("ERROR") as errors:
             pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
-        finally:
-            logger.remove(sink)
 
         assert "merge" in events and "trim" in events and "promote filters_ok=True" in events
         assert any("RuntimeError" in message for message in errors), step
