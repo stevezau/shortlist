@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MediaContainer friendlyName="myPlex" identifier="com.plexapp.plugins.myplex" machineIdentifier="0000000000000000000000000000000000000001" size="2">
+  <SharedServer id="10000001" username="sarah" email="sarah@example.com" userID="555000100" accessToken="SARAH-SERVER-TOKEN" name="Test Server" acceptedAt="1700000100" invitedAt="1700000000" allowSync="0" allowCameraUpload="0" allowChannels="0" allowTuners="0" allowSubtitleAdmin="0" owned="1" allLibraries="0" filterAll="" filterMovies="label!=shortlist_kid%2Cshortlist_sarah" filterMusic="" filterPhotos="" filterTelevision="label!=shortlist_kid%2Cshortlist_sarah">
+    <Section id="20000001" key="1" title="Movies" type="movie" shared="1"/>
+    <Section id="20000002" key="2" title="TV Shows" type="show" shared="1"/>
+    <Section id="20000003" key="14" title="Music" type="artist" shared="0"/>
+  </SharedServer>
+  <SharedServer id="1000002" username="" email="" userID="55500200" accessToken="KID-SERVER-TOKEN" name="Test Server" acceptedAt="1700000300" invitedAt="1700000200" allowSync="0" allowCameraUpload="0" allowChannels="0" allowTuners="0" allowSubtitleAdmin="0" owned="1" allLibraries="0" filterAll="" filterMovies="label!=shortlist_kid%2Cshortlist_sarah" filterMusic="" filterPhotos="" filterTelevision="label!=shortlist_kid%2Cshortlist_sarah">
+    <Section id="20000001" key="1" title="Movies" type="movie" shared="1"/>
+    <Section id="20000002" key="2" title="TV Shows" type="show" shared="1"/>
+    <Section id="20000003" key="14" title="Music" type="artist" shared="0"/>
+  </SharedServer>
+</MediaContainer>
