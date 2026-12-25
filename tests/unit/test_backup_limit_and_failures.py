@@ -6,6 +6,7 @@ import asyncio
 import json
 import os
 import sqlite3
+import time
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -75,6 +76,69 @@ def _pre_restore(config_dir: Path) -> None:
 
 
 DOORS = [_manual, _job_with_an_empty_payload, _pre_migration, _pre_restore]
+
+
+def _stamped_copy(config_dir: Path, name: str, revision: str, *, days_old: float) -> Path:
+    """A pre-upgrade copy of a database at `revision`, taken `days_old` days ago."""
+    path = config_dir / backup_mod.BACKUP_SUBDIR / f"shortlist_{name}_pre-migration.db"
+    with closing(sqlite3.connect(path)) as con:
+        con.execute("CREATE TABLE alembic_version (version_num VARCHAR(32))")
+        con.execute("INSERT INTO alembic_version VALUES (?)", (revision,))
+        con.commit()
+    taken = time.time() - days_old * 86_400
+    os.utime(path, (taken, taken))
+    return path
+
+
+class TestTheCopyFromBeforeTheLatestUpgradeIsKept:
+    @pytest.mark.parametrize("keep", [1, 2])
+    def test_a_later_backup_leaves_it_whatever_the_limit(self, tmp_path: Path, keep: int):
+        _install(tmp_path, keep=keep)
+        before = _stamped_copy(tmp_path, "20261201_000000", "0130", days_old=6)
+
+        _manual(tmp_path)
+        newest = backup_mod.take_backup(tmp_path, label="scheduled")
+
+        assert before.exists() and newest is not None and newest.exists()
+
+    def test_a_retried_upgrade_keeps_only_the_first_of_its_copies_beyond_the_limit(self, tmp_path: Path):
+        _install(tmp_path, keep=1)
+        first = _stamped_copy(tmp_path, "20261201_000000", "0130", days_old=3)
+        retry = _stamped_copy(tmp_path, "20261202_000000", "0130", days_old=2)
+
+        _manual(tmp_path)
+
+        assert first.exists()
+        assert not retry.exists()
+
+    def test_only_the_latest_upgrade_is_protected(self, tmp_path: Path):
+        _install(tmp_path, keep=1)
+        earlier = _stamped_copy(tmp_path, "20261201_000000", "0129", days_old=3)
+        latest = _stamped_copy(tmp_path, "20261202_000000", "0130", days_old=2)
+
+        _manual(tmp_path)
+
+        assert latest.exists()
+        assert not earlier.exists()
+
+    def test_after_seven_days_it_rotates_like_any_other(self, tmp_path: Path):
+        _install(tmp_path, keep=1)
+        before = _stamped_copy(tmp_path, "20261201_000000", "0130", days_old=8)
+
+        _manual(tmp_path)
+
+        assert not before.exists()
+
+    def test_an_upgrade_with_a_limit_of_one_keeps_it(self, tmp_path: Path):
+        config_dir = tmp_path / "older"  # `tmp_path` itself may already hold a database at head
+        config_dir.mkdir()
+        upgrade_to(alembic_config(config_dir), "0130")
+        _set_keep(config_dir, 1)
+
+        run_migrations(config_dir)
+        _manual(config_dir)
+
+        assert len(list((config_dir / backup_mod.BACKUP_SUBDIR).glob("*_pre-migration.db"))) == 1
 
 
 class TestEveryBackupKeepsTheOwnersNumber:
