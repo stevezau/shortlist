@@ -42,8 +42,7 @@ from sqlalchemy.orm import defer
 import shortlist
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import SHARED_LABEL_PREFIX, EngineConfig, RowSpec
-from shortlist.engine.placeholders import names_a_seed
-from shortlist.engine.rows import effective_idle_hold_days
+from shortlist.engine.rows import effective_idle_hold_days, effective_refresh_days, follows_a_watch
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.api.offload import MAX_SEARCH_CHARS
 from shortlist.server.api.users import CURRENT_PERSON
@@ -1144,7 +1143,7 @@ def _people_worth_including(findings: dict[str, dict]) -> list[str]:
 def _effective_cadence(collection, global_days: int, global_template: str) -> tuple[int, str]:
     """How often this row rebuilds as the ENGINE will run it, in days, and where the answer came from.
 
-    Mirrors `RowPolicy.effective_refresh_days`, which FORCES 1 for a row that follows a watch — one
+    Calls the engine's `effective_refresh_days`, which FORCES 1 for a row that follows a watch — one
     named after its seed (`{top_seed}`) or one that cycles between several. The stored number is
     ignored for those, and the row editor hides the cadence control to match, so reporting it raw
     says "every 8d" about a row that runs nightly.
@@ -1168,11 +1167,17 @@ def _effective_cadence(collection, global_days: int, global_template: str) -> tu
     template = (
         global_template if collection.slug == DEFAULT_SLUG else (collection.name_template or collection.name)
     ) or ""
-    if names_a_seed(template) or int(collection.seed_window or 1) > 1:
-        return 1, "forced"
-    if collection.refresh_days is not None:
-        return max(0, collection.refresh_days), "row"
-    return max(0, global_days), "global"
+    spec = RowSpec(
+        slug=collection.slug,
+        name_template=template,
+        size=collection.size,
+        seed_window=int(collection.seed_window or 1),
+        refresh_days=collection.refresh_days,
+    )
+    days = max(0, effective_refresh_days(spec, template, EngineConfig(refresh_days=global_days)))
+    if follows_a_watch(spec, template):
+        return days, "forced"
+    return days, "row" if collection.refresh_days is not None else "global"
 
 
 def _effective_hold(collection, global_hold: int) -> tuple[int, str]:
