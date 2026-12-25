@@ -6,7 +6,6 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy.orm import sessionmaker
 
 from shortlist.engine.clients.plex_pms import WatchedRead
 from shortlist.engine.models import MediaType, WatchedItem
@@ -17,13 +16,8 @@ SECTION = "1"
 
 
 @pytest.fixture
-def sessions(seeded_sessions: sessionmaker):
-    return seeded_sessions
-
-
-@pytest.fixture
-def user_id(sessions):
-    with sessions() as session:
+def user_id(seeded_sessions):
+    with seeded_sessions() as session:
         user = User(username="sarah", slug="sarah", plex_account_id=1, user_type="shared", enabled=True)
         session.add(user)
         session.commit()

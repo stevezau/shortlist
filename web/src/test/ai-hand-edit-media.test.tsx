@@ -14,7 +14,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return { ...actual, api: { ...actual.api, getTmdbTags } };
 });
 
-function renderEditor(media: CollectionInput["media"], saved: Partial<Theme> | null = null) {
+function renderEditor(media: CollectionInput["media"], saved: Partial<Theme> | null = null, onPending = vi.fn()) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter>
@@ -22,7 +22,7 @@ function renderEditor(media: CollectionInput["media"], saved: Partial<Theme> | n
           input={{ media } as CollectionInput}
           saved={saved && ({ tags: [], genres: [], collections: [], picks: [], rules: {}, ...saved } as Theme)}
           pending={null}
-          onPending={vi.fn()}
+          onPending={onPending}
         />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -44,6 +44,17 @@ describe("a hand-written list on a TV row", () => {
     expect(screen.getByRole("button", { name: "Remove genre horror" })).toBeInTheDocument();
     expect(screen.getByText("Genres add films only, so they add nothing to this row.")).toBeInTheDocument();
     expect(screen.getByText("Add a tag or title.")).toBeInTheDocument();
+  });
+
+  it("saves an edited list as covering shows, whatever it covered before", async () => {
+    const onPending = vi.fn();
+    renderEditor("show", { name: "Heists", media: ["movie", "show"], genres: ["horror"] }, onPending);
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove genre horror" }));
+
+    expect(onPending).toHaveBeenCalledWith(
+      expect.objectContaining({ draft: expect.objectContaining({ media: ["show"] }) }),
+    );
   });
 
   it("counts each tag's shows", async () => {

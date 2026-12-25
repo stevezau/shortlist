@@ -1876,10 +1876,14 @@ def kept_stats(stats: dict | None) -> dict:
     """The queue-time stats keys a run keeps when it finishes, by either road (finalised or errored).
 
     `assistant_*` is the assistant handoff; `scope` lets the early requests-row poll tell what the run covered
-    (#191). One helper for both writers so they cannot drift. `expected_*` stay dropped: the Runs page falls
-    back to `run.users` once a run is done.
+    (#191); `requested` is what "Run again" repeats. One helper for both writers so they cannot drift.
+    `expected_*` stay dropped: the Runs page falls back to `run.users` once a run is done.
     """
-    return {key: value for key, value in (stats or {}).items() if key.startswith("assistant_") or key == "scope"}
+    return {
+        key: value
+        for key, value in (stats or {}).items()
+        if key.startswith("assistant_") or key in ("scope", "requested")
+    }
 
 
 def _finalize_run(

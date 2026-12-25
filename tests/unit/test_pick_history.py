@@ -16,12 +16,6 @@ NOW = datetime(2026, 10, 4, 12, tzinfo=UTC)
 TODAY = NOW.date()
 
 
-@pytest.fixture
-def session(sessions: sessionmaker):
-    with sessions() as s:
-        yield s
-
-
 def factory_of(session):
     """A sessions factory over the test's database, as the server hands one to the history reader."""
     return lambda: sessionmaker(bind=session.get_bind())()

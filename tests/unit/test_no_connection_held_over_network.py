@@ -27,24 +27,19 @@ from shortlist.server.settings_store import SettingsStore
 
 
 @pytest.fixture
-def sessions(seeded_sessions: sessionmaker):
-    return seeded_sessions
-
-
-@pytest.fixture
-def held(sessions: sessionmaker) -> Callable[[], int]:
+def held(seeded_sessions: sessionmaker) -> Callable[[], int]:
     """How many connections are checked out right now."""
     out = [0]
-    engine = sessions.kw["bind"]
+    engine = seeded_sessions.kw["bind"]
     event.listen(engine, "checkout", lambda *_: out.__setitem__(0, out[0] + 1))
     event.listen(engine, "checkin", lambda *_: out.__setitem__(0, out[0] - 1))
     return lambda: out[0]
 
 
 @pytest.fixture
-def box(sessions: sessionmaker, tmp_path: Path) -> SecretBox:
+def box(seeded_sessions: sessionmaker, tmp_path: Path) -> SecretBox:
     box = SecretBox(tmp_path)
-    with sessions() as session:
+    with seeded_sessions() as session:
         store = SettingsStore(session, box)
         store.set("plex.url", "http://pms:32400")
         store.set("plex.token", "tok")
@@ -60,8 +55,8 @@ def box(sessions: sessionmaker, tmp_path: Path) -> SecretBox:
 
 
 @pytest.fixture
-def state(sessions: sessionmaker, box: SecretBox) -> SimpleNamespace:
-    return SimpleNamespace(sessions=sessions, secrets=box)
+def state(seeded_sessions: sessionmaker, box: SecretBox) -> SimpleNamespace:
+    return SimpleNamespace(sessions=seeded_sessions, secrets=box)
 
 
 @pytest.fixture
@@ -97,8 +92,8 @@ def _free(seen: list[tuple[str, int]], *expected: str) -> None:
 
 class TestPlexReads:
     @pytest.fixture
-    def builder(self, sessions, box) -> cb.ContextBuilder:
-        return cb.ContextBuilder(sessions, box, EventBus())
+    def builder(self, seeded_sessions, box) -> cb.ContextBuilder:
+        return cb.ContextBuilder(seeded_sessions, box, EventBus())
 
     @pytest.mark.parametrize("build", ["build", "build_plex_only"])
     def test_a_context_connects_before_it_reads(self, builder, seen, build):
@@ -116,16 +111,16 @@ class TestPlexReads:
 
         _free(seen, "plex", "history")
 
-    def test_a_profile_read_gives_back_the_callers_connection(self, builder, sessions, seen):
-        with sessions() as session:
+    def test_a_profile_read_gives_back_the_callers_connection(self, builder, seeded_sessions, seen):
+        with seeded_sessions() as session:
             assert session.get(User, 1) is not None
             builder.profile_with_history(session, 1)
 
         _free(seen, "plex", "history")
 
 
-def test_the_setup_library_read(sessions, box, seen):
-    with sessions() as session:
+def test_the_setup_library_read(seeded_sessions, box, seen):
+    with seeded_sessions() as session:
         setup_workflow.read_setup_libraries(session, box)
 
     _free(seen, "plex", "sections")
@@ -137,8 +132,8 @@ def test_sending_a_webhook(state, seen):
     _free(seen, "webhook")
 
 
-def test_the_update_check(sessions, box, seen):
-    notify._check_update(sessions, "1.0.0")
+def test_the_update_check(seeded_sessions, box, seen):
+    notify._check_update(seeded_sessions, "1.0.0")
 
     _free(seen, "releases")
 
@@ -152,9 +147,9 @@ def test_a_connection_test(state, seen, service, call):
     _free(seen, call)
 
 
-def test_writing_a_theme(sessions, box, held, monkeypatch):
+def test_writing_a_theme(seeded_sessions, box, held, monkeypatch):
     """Both the history read and the AI call can take a minute."""
-    with sessions() as session:
+    with seeded_sessions() as session:
         row = Collection(slug="night", name="Night", theme_mode="explore")
         session.add(row)
         session.commit()
@@ -174,10 +169,10 @@ def test_writing_a_theme(sessions, box, held, monkeypatch):
 
     monkeypatch.setattr(theme_rotation, "library_index", index)
 
-    with sessions() as session, pytest.raises(ThemeAuthorError):
+    with seeded_sessions() as session, pytest.raises(ThemeAuthorError):
         theme_rotation.author_for_person(
             session,
-            sessions=sessions,
+            sessions=seeded_sessions,
             secrets=box,
             collection=session.get(Collection, row_id),
             user_id=1,

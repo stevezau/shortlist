@@ -10,9 +10,6 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
-import pytest
-from sqlalchemy.orm import sessionmaker
-
 from shortlist.engine.clients.plex_pms import WatchedRead
 from shortlist.engine.history import ShareTokenWatchSource
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
@@ -24,11 +21,6 @@ SECTIONS = [
     SimpleNamespace(key="1", type="movie", title="Movies"),
     SimpleNamespace(key="2", type="show", title="TV Shows"),
 ]
-
-
-@pytest.fixture
-def sessions(seeded_sessions: sessionmaker):
-    return seeded_sessions
 
 
 def _people(sessions, count: int) -> list[UserProfile]:

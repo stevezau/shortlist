@@ -416,6 +416,13 @@ class TestSave:
 
         assert r.status_code == 422
 
+    def test_genres_alone_select_nothing_for_a_list_of_shows(self, client: TestClient):
+        draft = _body(media=["show"], tags=[], picks=[])
+
+        r = client.post("/api/themes", json={"draft": draft, "tokens": 0})
+
+        assert r.status_code == 422 and "Genres only match films" in r.json()["detail"]
+
     def test_an_unknown_genre_is_refused(self, client: TestClient):
         r = client.post("/api/themes", json={"draft": _body(genres=["thrillerz"]), "tokens": 0})
 

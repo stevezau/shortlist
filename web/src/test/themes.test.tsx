@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ApiModule from "@/lib/api";
 import {
   buildPrompt,
+  followRow,
   selectsNothing,
   themeGuidance,
   toSaveBody,
@@ -178,6 +179,19 @@ describe("buildPrompt", () => {
   it("joins the guidance and the locked mechanics the way the server does, falling back to the default", () => {
     expect(buildPrompt("", " Default. ", "Reply in JSON.")).toBe("Default. Reply in JSON.");
     expect(buildPrompt(" Mine. ", "Default.", "Reply in JSON.")).toBe("Mine. Reply in JSON.");
+  });
+});
+
+describe("followRow", () => {
+  const pending = (origin: "ai" | "manual") => ({ draft: theme({ media: ["movie", "show"] }), stats: null, origin });
+
+  it("gives a hand-written list the row's media, so genres stop counting on a row moved to shows", () => {
+    expect(followRow(pending("manual"), "show").draft.media).toEqual(["show"]);
+    expect(followRow(pending("manual"), "both").draft.media).toEqual(["movie", "show"]);
+  });
+
+  it("leaves an AI-written list as written", () => {
+    expect(followRow(pending("ai"), "show").draft.media).toEqual(["movie", "show"]);
   });
 });
 

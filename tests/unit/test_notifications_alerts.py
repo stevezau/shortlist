@@ -5,16 +5,10 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy.orm import Session
 
 from shortlist.server import notifications as notif
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Event, Job, PickRow, Run, User
 from shortlist.server.settings_store import SettingsStore
-
-
-@pytest.fixture
-def session(seeded_session: Session):
-    return seeded_session
 
 
 @pytest.fixture(autouse=True)
@@ -23,19 +17,19 @@ def _no_network(monkeypatch):
 
 
 class TestAlertLinks:
-    def test_paused_runs_link_to_the_pause_switch(self, session):
-        SettingsStore(session).set("paused_all", True)
+    def test_paused_runs_link_to_the_pause_switch(self, seeded_session):
+        SettingsStore(seeded_session).set("paused_all", True)
 
-        alert = notif._runs_paused(SettingsStore(session))
+        alert = notif._runs_paused(SettingsStore(seeded_session))
 
         assert alert["action_url"] == "/settings#pause-all"
         assert "Settings → System" in alert["body"]
 
-    def test_offline_playback_tracking_links_to_the_log(self, session):
+    def test_offline_playback_tracking_links_to_the_log(self, seeded_session):
         down_since = datetime.now(UTC) - timedelta(days=1)
-        SettingsStore(session).set(notif.STREAM_DOWN_SINCE_KEY, down_since.isoformat())
+        SettingsStore(seeded_session).set(notif.STREAM_DOWN_SINCE_KEY, down_since.isoformat())
 
-        assert notif._playback_listener_down(SettingsStore(session))["action_url"] == "/activity?tab=log"
+        assert notif._playback_listener_down(SettingsStore(seeded_session))["action_url"] == "/activity?tab=log"
 
     @pytest.mark.parametrize(
         ("alert", "url"),
@@ -62,20 +56,20 @@ class TestAlertLinks:
 
 
 class TestOneFailedJobIsOneAlert:
-    def test_the_job_failed_event_is_not_counted_again_as_a_service_error(self, session):
-        session.add(Job(kind="user.cleanup", status="failed"))
-        session.add(Event(scope="job.failed", level="error", ts=datetime.now(UTC)))
-        session.commit()
+    def test_the_job_failed_event_is_not_counted_again_as_a_service_error(self, seeded_session):
+        seeded_session.add(Job(kind="user.cleanup", status="failed"))
+        seeded_session.add(Event(scope="job.failed", level="error", ts=datetime.now(UTC)))
+        seeded_session.commit()
 
-        alerts = notif.build_notifications(session, SettingsStore(session), "1.0.0")
+        alerts = notif.build_notifications(seeded_session, SettingsStore(seeded_session), "1.0.0")
 
         assert [a["id"].rsplit("-", 1)[0] for a in alerts] == ["failed-jobs"]
 
-    def test_other_service_errors_link_to_the_log_that_shows_them(self, session):
-        session.add(Event(scope="requests.send", level="error", ts=datetime.now(UTC)))
-        session.commit()
+    def test_other_service_errors_link_to_the_log_that_shows_them(self, seeded_session):
+        seeded_session.add(Event(scope="requests.send", level="error", ts=datetime.now(UTC)))
+        seeded_session.commit()
 
-        assert notif._recent_service_errors(session)["action_url"] == "/activity?tab=log"
+        assert notif._recent_service_errors(seeded_session)["action_url"] == "/activity?tab=log"
 
 
 class TestNothingRequestedStreak:
@@ -89,51 +83,53 @@ class TestNothingRequestedStreak:
         ts = datetime.now(UTC) - timedelta(hours=hours_ago)
         session.add(Event(scope="run.requests", level="info", ts=ts, message={"considered": 3, **message}))
 
-    def test_a_later_run_that_requested_titles_clears_it(self, session):
-        self._none_qualified(session, hours_ago=30)
-        self._none_qualified(session, hours_ago=20)
-        self._requested(session, hours_ago=1)
-        session.commit()
+    def test_a_later_run_that_requested_titles_clears_it(self, seeded_session):
+        self._none_qualified(seeded_session, hours_ago=30)
+        self._none_qualified(seeded_session, hours_ago=20)
+        self._requested(seeded_session, hours_ago=1)
+        seeded_session.commit()
 
-        assert notif._requests_found_nothing(session) is None
+        assert notif._requests_found_nothing(seeded_session) is None
 
-    def test_a_good_run_in_between_breaks_the_streak(self, session):
-        self._none_qualified(session, hours_ago=30)
-        self._requested(session, hours_ago=20)
-        self._none_qualified(session, hours_ago=1)
-        session.commit()
+    def test_a_good_run_in_between_breaks_the_streak(self, seeded_session):
+        self._none_qualified(seeded_session, hours_ago=30)
+        self._requested(seeded_session, hours_ago=20)
+        self._none_qualified(seeded_session, hours_ago=1)
+        seeded_session.commit()
 
-        assert notif._requests_found_nothing(session) is None
+        assert notif._requests_found_nothing(seeded_session) is None
 
     @pytest.mark.parametrize("message", [{"dry_run": True}, {"considered": 0}])
-    def test_a_pass_that_proves_nothing_does_not_break_it(self, session, message):
-        self._none_qualified(session, hours_ago=30, wanted=10)
-        self._requested(session, hours_ago=20, **message)
-        self._none_qualified(session, hours_ago=1, wanted=70)
-        session.commit()
+    def test_a_pass_that_proves_nothing_does_not_break_it(self, seeded_session, message):
+        self._none_qualified(seeded_session, hours_ago=30, wanted=10)
+        self._requested(seeded_session, hours_ago=20, **message)
+        self._none_qualified(seeded_session, hours_ago=1, wanted=70)
+        seeded_session.commit()
 
-        body = notif._requests_found_nothing(session)["body"]
+        body = notif._requests_found_nothing(seeded_session)["body"]
 
         assert "The last 2 runs requested nothing. The latest found 70 titles" in body
 
 
 class TestUnmeasuredRunsNeverClearAFinding:
-    def test_a_finding_survives_any_number_of_runs_that_did_not_measure(self, session):
+    def test_a_finding_survives_any_number_of_runs_that_did_not_measure(self, seeded_session):
         start = datetime.now(UTC) - timedelta(days=80)
-        session.add(Run(trigger="manual", status="ok", finished_at=start, stats={"unhideable_rows": {"avery": ["r"]}}))
+        seeded_session.add(
+            Run(trigger="manual", status="ok", finished_at=start, stats={"unhideable_rows": {"avery": ["r"]}})
+        )
         for day in range(1, 61):
-            session.add(Run(trigger="manual", status="ok", finished_at=start + timedelta(days=day), stats={}))
-        session.commit()
+            seeded_session.add(Run(trigger="manual", status="ok", finished_at=start + timedelta(days=day), stats={}))
+        seeded_session.commit()
 
-        assert notif.exposed_accounts(session) == {"avery"}
+        assert notif.exposed_accounts(seeded_session) == {"avery"}
 
 
 class TestStarClockOutlivesRunHistory:
-    def test_a_pick_whose_run_was_cleared_still_counts(self, session):
+    def test_a_pick_whose_run_was_cleared_still_counts(self, seeded_session):
         user = User(plex_account_id=5, username="avery", slug="avery", user_type="shared", enabled=True)
-        session.add(user)
-        session.flush()
-        session.add(
+        seeded_session.add(user)
+        seeded_session.flush()
+        seeded_session.add(
             PickRow(
                 run_id=None,
                 user_id=user.id,
@@ -144,9 +140,9 @@ class TestStarClockOutlivesRunHistory:
                 created_at=datetime.now(UTC) - timedelta(days=30),
             )
         )
-        session.commit()
+        seeded_session.commit()
 
-        assert notif._star_on_github(session)["id"] == "star-on-github"
+        assert notif._star_on_github(seeded_session)["id"] == "star-on-github"
 
 
 class TestDefaultRowWithNoNameForNewcomers:
@@ -160,25 +156,25 @@ class TestDefaultRowWithNoNameForNewcomers:
         session.commit()
 
     @pytest.mark.parametrize("name_template", ["", "A stale column value"])
-    def test_it_fires_and_shows_the_global_name(self, session, name_template):
-        self._default_row(session, name_template=name_template)
+    def test_it_fires_and_shows_the_global_name(self, seeded_session, name_template):
+        self._default_row(seeded_session, name_template=name_template)
 
-        alert = notif._rows_with_no_name_for_newcomers(session, SettingsStore(session))
+        alert = notif._rows_with_no_name_for_newcomers(seeded_session, SettingsStore(seeded_session))
 
         assert "“Because you watched”" in alert["title"]
 
-    def test_it_is_silent_once_the_row_has_a_fallback_name(self, session):
-        self._default_row(session, fallback="Popular right now")
+    def test_it_is_silent_once_the_row_has_a_fallback_name(self, seeded_session):
+        self._default_row(seeded_session, fallback="Popular right now")
 
-        assert notif._rows_with_no_name_for_newcomers(session, SettingsStore(session)) is None
+        assert notif._rows_with_no_name_for_newcomers(seeded_session, SettingsStore(seeded_session)) is None
 
 
 class TestThePrivacyPageIsCalledByItsName:
     def test_the_exposure_alert_names_the_privacy_page(self):
         assert notif.privacy_exposure_alert(1)["action_label"] == "Open Privacy"
 
-    def test_the_ignored_filter_alert_names_the_privacy_page(self, session):
-        session.add(
+    def test_the_ignored_filter_alert_names_the_privacy_page(self, seeded_session):
+        seeded_session.add(
             Run(
                 trigger="manual",
                 status="ok",
@@ -186,24 +182,24 @@ class TestThePrivacyPageIsCalledByItsName:
                 stats={"filters_not_enforced": {"avery": ["r"]}, "unreadable_filters": {"avery": "a label with &"}},
             )
         )
-        session.commit()
+        seeded_session.commit()
 
-        assert "the Privacy page" in notif._filters_not_enforced(session)["body"]
-        assert notif._filters_plex_cannot_read(session)["action_label"] == "Open Privacy"
+        assert "the Privacy page" in notif._filters_not_enforced(seeded_session)["body"]
+        assert notif._filters_plex_cannot_read(seeded_session)["action_label"] == "Open Privacy"
 
 
 class TestSeveralRowsWithNoNameForNewcomers:
-    def test_the_body_names_every_row_to_open(self, session):
-        session.add_all(
+    def test_the_body_names_every_row_to_open(self, seeded_session):
+        seeded_session.add_all(
             [
                 Collection(slug="because", name="Because you watched {top_seed}", enabled=True),
                 Collection(slug="more", name="More like {top_seed}", enabled=True),
                 Collection(slug="bare", name="{top_seed}", enabled=True),
             ]
         )
-        session.commit()
+        seeded_session.commit()
 
-        body = notif._rows_with_no_name_for_newcomers(session, SettingsStore(session))["body"]
+        body = notif._rows_with_no_name_for_newcomers(seeded_session, SettingsStore(seeded_session))["body"]
 
         assert "• Because you watched\n" in body
         assert "• More like\n" in body
@@ -227,63 +223,63 @@ class TestAFailedRunStaysUntilItsPeopleAndRowsAreRebuilt:
         return run
 
     @pytest.fixture(autouse=True)
-    def _people_and_rows(self, session):
-        session.add_all(
+    def _people_and_rows(self, seeded_session):
+        seeded_session.add_all(
             [User(plex_account_id=i, username=s, slug=s, enabled=True) for i, s in enumerate(("avery", "blair"), 1)]
         )
-        session.add_all([Collection(slug=s, name=s, enabled=True) for s in ("night", "morning")])
-        session.commit()
+        seeded_session.add_all([Collection(slug=s, name=s, enabled=True) for s in ("night", "morning")])
+        seeded_session.commit()
 
     @pytest.mark.parametrize(
         "later", [{"dry_run": True}, {"users": ("blair",)}, {"rows": ("morning",)}], ids=["dry", "person", "row"]
     )
-    def test_a_later_run_that_did_not_cover_it_leaves_it(self, session, later):
-        failed = self._run(session, status="error")
-        self._run(session, **later)
+    def test_a_later_run_that_did_not_cover_it_leaves_it(self, seeded_session, later):
+        failed = self._run(seeded_session, status="error")
+        self._run(seeded_session, **later)
 
-        alert = notif._last_run_problem(session)
+        alert = notif._last_run_problem(seeded_session)
 
         assert alert["id"] == f"run-failed-{failed.id}"
 
-    def test_it_no_longer_says_last_once_another_run_has_happened(self, session):
-        self._run(session, failed=1)
-        self._run(session, rows=("morning",))
+    def test_it_no_longer_says_last_once_another_run_has_happened(self, seeded_session):
+        self._run(seeded_session, failed=1)
+        self._run(seeded_session, rows=("morning",))
 
-        alert = notif._last_run_problem(session)
+        alert = notif._last_run_problem(seeded_session)
 
         assert "last run" not in alert["title"]
         assert "most recent" not in alert["body"]
 
-    def test_a_later_clean_run_over_the_same_people_and_rows_clears_it(self, session):
-        self._run(session, status="error")
-        self._run(session, users=("avery", "blair"), rows=("night", "morning"))
+    def test_a_later_clean_run_over_the_same_people_and_rows_clears_it(self, seeded_session):
+        self._run(seeded_session, status="error")
+        self._run(seeded_session, users=("avery", "blair"), rows=("night", "morning"))
 
-        assert notif._last_run_problem(session) is None
+        assert notif._last_run_problem(seeded_session) is None
 
-    def test_a_person_switched_off_since_is_not_waited_for(self, session):
-        self._run(session, status="error", users=("avery", "gone"))
-        self._run(session)
+    def test_a_person_switched_off_since_is_not_waited_for(self, seeded_session):
+        self._run(seeded_session, status="error", users=("avery", "gone"))
+        self._run(seeded_session)
 
-        assert notif._last_run_problem(session) is None
+        assert notif._last_run_problem(seeded_session) is None
 
-    def test_an_older_failure_still_shows_once_a_newer_one_is_repaired(self, session):
-        older = self._run(session, status="error")
-        self._run(session, status="error", rows=("morning",))
-        self._run(session, rows=("morning",))
+    def test_an_older_failure_still_shows_once_a_newer_one_is_repaired(self, seeded_session):
+        older = self._run(seeded_session, status="error")
+        self._run(seeded_session, status="error", rows=("morning",))
+        self._run(seeded_session, rows=("morning",))
 
-        assert notif._last_run_problem(session)["id"] == f"run-failed-{older.id}"
+        assert notif._last_run_problem(seeded_session)["id"] == f"run-failed-{older.id}"
 
-    def test_a_clean_run_from_before_scopes_were_recorded_covers_everything(self, session):
-        self._run(session, status="error")
-        session.add(Run(trigger="manual", status="ok", stats={}))
-        session.commit()
+    def test_a_clean_run_from_before_scopes_were_recorded_covers_everything(self, seeded_session):
+        self._run(seeded_session, status="error")
+        seeded_session.add(Run(trigger="manual", status="ok", stats={}))
+        seeded_session.commit()
 
-        assert notif._last_run_problem(session) is None
+        assert notif._last_run_problem(seeded_session) is None
 
-    def test_a_dry_run_that_fails_raises_nothing(self, session):
-        self._run(session, status="error", dry_run=True)
+    def test_a_dry_run_that_fails_raises_nothing(self, seeded_session):
+        self._run(seeded_session, status="error", dry_run=True)
 
-        assert notif._last_run_problem(session) is None
+        assert notif._last_run_problem(seeded_session) is None
 
 
 class TestTheErrorCountSaysWhatTheNewestErrorWas:
@@ -302,36 +298,38 @@ class TestTheErrorCountSaysWhatTheNewestErrorWas:
             ("user.departed.refused", {"half": "disable"}, "did not switch anyone off"),
         ],
     )
-    def test_it_is_said_in_words(self, session, scope, message, expected):
-        assert expected in self._body(session, scope, message)
+    def test_it_is_said_in_words(self, seeded_session, scope, message, expected):
+        assert expected in self._body(seeded_session, scope, message)
 
-    def test_a_theme_failure_names_the_row_and_the_person(self, session):
+    def test_a_theme_failure_names_the_row_and_the_person(self, seeded_session):
         row = Collection(slug="explore", name="Explore", enabled=True)
         person = User(plex_account_id=9, username="robin", slug="robin", enabled=True)
-        session.add_all([row, person])
-        session.commit()
+        seeded_session.add_all([row, person])
+        seeded_session.commit()
 
-        body = self._body(session, "theme.rotate", {"collection_id": row.id, "user_id": person.id})
+        body = self._body(seeded_session, "theme.rotate", {"collection_id": row.id, "user_id": person.id})
 
         assert "A theme change failed for the row “Explore” (robin)." in body
 
-    def test_a_theme_failure_calls_the_person_what_the_users_page_does(self, session):
+    def test_a_theme_failure_calls_the_person_what_the_users_page_does(self, seeded_session):
         row = Collection(slug="explore", name="Explore", enabled=True)
         person = User(plex_account_id=9, username="robin", friendly_name="Robin B", slug="robin", enabled=True)
-        session.add_all([row, person])
-        session.commit()
+        seeded_session.add_all([row, person])
+        seeded_session.commit()
 
-        body = self._body(session, "theme.rotate", {"collection_id": row.id, "user_id": person.id})
+        body = self._body(seeded_session, "theme.rotate", {"collection_id": row.id, "user_id": person.id})
 
         assert "(Robin B)" in body
 
-    def test_an_error_with_no_sentence_still_points_at_the_log(self, session):
-        assert self._body(session, "requests.send", {}) == "Open the log to see them."
+    def test_an_error_with_no_sentence_still_points_at_the_log(self, seeded_session):
+        assert self._body(seeded_session, "requests.send", {}) == "Open the log to see them."
 
 
-def test_two_exposed_accounts_sharing_a_name_count_as_two(session):
+def test_two_exposed_accounts_sharing_a_name_count_as_two(seeded_session):
     exposed = {"11": {"username": "avery", "found": [1]}, "12": {"username": "avery", "found": [2]}}
-    session.add(Run(trigger="manual", status="ok", finished_at=datetime.now(UTC), stats={"unhideable_rows": exposed}))
-    session.commit()
+    seeded_session.add(
+        Run(trigger="manual", status="ok", finished_at=datetime.now(UTC), stats={"unhideable_rows": exposed})
+    )
+    seeded_session.commit()
 
-    assert notif.exposed_accounts(session) == {11, 12}
+    assert notif.exposed_accounts(seeded_session) == {11, 12}

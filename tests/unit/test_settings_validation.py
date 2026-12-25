@@ -5,7 +5,6 @@ from __future__ import annotations
 import pytest
 from cryptography.fernet import Fernet
 from fastapi import HTTPException
-from sqlalchemy.orm import sessionmaker
 
 from shortlist.engine.candidates import EXTERNAL_SEARCH_MODES
 from shortlist.engine.clients.mdblist import KNOWN_SOURCES as RATING_SOURCES
@@ -16,11 +15,6 @@ from shortlist.server.settings_store import DEFAULTS, KNOWN_KEYS, SECRET_KEYS, S
 
 #: A value no setting may hold: a list holding an object is neither a scalar, a list of ids or names, nor a map.
 _NEVER_VALID = [{"a": 1}]
-
-
-@pytest.fixture
-def sessions(seeded_sessions: sessionmaker):
-    return seeded_sessions
 
 
 def _refused(key: str, value: object) -> bool:
@@ -91,8 +85,8 @@ class TestAValueSentBackUnchanged:
         with pytest.raises(HTTPException):
             validate_values({"row.size": 15.0 if stored != 15.0 else "15"}, stored={"row.size": stored})
 
-    def test_a_save_echoing_a_stored_bad_value_goes_through(self, tmp_path, sessions):
-        with sessions() as session:
+    def test_a_save_echoing_a_stored_bad_value_goes_through(self, tmp_path, seeded_sessions):
+        with seeded_sessions() as session:
             SettingsStore(session, SecretBox(tmp_path)).set("rows.manage_shelf_order", "false")
 
             mutation = prepare_settings_in_session(
@@ -105,9 +99,9 @@ class TestAValueSentBackUnchanged:
 class TestAfterTheSecretKeyIsLost:
     # The webhook address is the one secret that is also a URL, so the new value has to be one.
     @pytest.mark.parametrize("new", ["https://example.test/a-new-value", ""])
-    def test_every_stored_secret_can_be_saved_over(self, tmp_path, sessions, new: str):
+    def test_every_stored_secret_can_be_saved_over(self, tmp_path, seeded_sessions, new: str):
         keys = sorted(SECRET_KEYS & KNOWN_KEYS)
-        with sessions() as session:
+        with seeded_sessions() as session:
             old = SettingsStore(session, SecretBox(tmp_path))
             for key in keys:
                 old.set(key, "stored-under-the-old-key")
@@ -122,8 +116,8 @@ class TestAfterTheSecretKeyIsLost:
             assert set(mutation.changed) == set(keys)
             assert "stored-under-the-old-key" not in repr(mutation.changed)
 
-    def test_a_secret_can_be_reset(self, tmp_path, sessions):
-        with sessions() as session:
+    def test_a_secret_can_be_reset(self, tmp_path, seeded_sessions):
+        with seeded_sessions() as session:
             SettingsStore(session, SecretBox(tmp_path)).set("tmdb.apikey", "stored-under-the-old-key")
             (tmp_path / "secret.key").write_bytes(Fernet.generate_key())
 

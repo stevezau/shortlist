@@ -306,7 +306,7 @@ def _confirm_shrink(
         second, second_covers = _read_items(read())
     except Exception as e:
         log_failure(
-            f"watch cache: {username} section {section_key} — the read returned {len(items)} of {cached} cached "
+            f"watch cache: {username} section {section_key}: the read returned {len(items)} of {cached} cached "
             "titles and the confirming read failed; keeping them rather than treating it as a mass un-watch",
             e,
             "WARNING",
@@ -466,7 +466,7 @@ def _repair_stale_show_dates(
         dates = repair_dates(stale)
     except Exception as e:
         log_failure(
-            f"watch cache: section {section_key} — could not date {len(stale)} re-counted show(s) from their episodes",
+            f"watch cache: section {section_key}: could not date {len(stale)} re-counted show(s) from their episodes",
             e,
             "WARNING",
         )

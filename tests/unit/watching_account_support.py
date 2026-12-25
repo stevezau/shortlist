@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import replace
 
 import pytest
-from sqlalchemy.orm import sessionmaker
 
 from shortlist.engine.watch_replica import ItemState, OpKind, WatchState
 from shortlist.server.db.models import Server, User
@@ -14,13 +13,8 @@ from shortlist.server.services.watching_account import transfer_watch_history
 
 
 @pytest.fixture
-def sessions(seeded_sessions: sessionmaker):
-    return seeded_sessions
-
-
-@pytest.fixture
-def session(sessions):
-    with sessions() as db:
+def session(seeded_sessions):
+    with seeded_sessions() as db:
         db.add(User(id=1, plex_account_id=10, username="owner", slug="owner", user_type="owner"))
         db.add(User(id=2, plex_account_id=20, username="steve", slug="steve", user_type="managed"))
         db.add(Server(machine_id="made-up-machine", url="http://plex.invalid", owner_account_id=10))

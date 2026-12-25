@@ -44,6 +44,13 @@ def sessions() -> Iterator[sessionmaker]:
 
 
 @pytest.fixture
+def session(sessions: sessionmaker) -> Iterator[Session]:
+    """One open session from `sessions`."""
+    with sessions() as open_session:
+        yield open_session
+
+
+@pytest.fixture
 def threaded_sessions(tmp_path: Path) -> Iterator[sessionmaker]:
     """`sessions` for code that touches the database from a worker thread: a database file, so each thread gets
     its own connection.

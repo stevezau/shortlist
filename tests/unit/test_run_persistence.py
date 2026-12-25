@@ -824,6 +824,14 @@ class TestFinalizeKeepsTheRunScope:
         assert run.stats["scope"] == scope
         assert "expected_users" not in run.stats and "expected_rows" not in run.stats
 
+    def test_what_the_run_was_asked_for_survives_finalize(self):
+        requested = {"user_ids": None, "collection_ids": [3], "dry_run": True}
+        run = Run(trigger="manual", status="running", stats={"requested": requested})
+
+        _finalize_run(run, RunReport(started_at=datetime.now(UTC)), "ok", ok=1, errors=0)
+
+        assert run.stats["requested"] == requested
+
 
 class TestSlowSmartCollectionsAreStored:
     def _stats(self, found) -> dict:
