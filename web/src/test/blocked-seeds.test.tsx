@@ -77,7 +77,7 @@ describe("BlockedSeedsList — picking from recent watches", () => {
     await waitFor(() =>
       expect(blockSeed).toHaveBeenCalledWith(
         7,
-        expect.objectContaining({ tmdbId: 11, title: "The Sports Thing" }),
+        expect.objectContaining({ tmdbId: 11, title: "The Sports Thing", mediaType: "movie", year: 2024 }),
       ),
     );
   });
@@ -214,5 +214,63 @@ describe("BlockedSeedsList — counting and searching", () => {
 
     expect(screen.getByText("TMDB has no film by that name.")).toBeInTheDocument();
     expect(searchTitles).toHaveBeenCalledWith("nothing", "movie");
+  });
+});
+
+describe("BlockedSeedsList — blocking from the search and unblocking", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    getUserHistory.mockResolvedValue([]);
+    blockSeed.mockResolvedValue({ blocked_seeds: [] });
+    unblockSeed.mockResolvedValue({ blocked_seeds: [] });
+  });
+
+  async function search(term: string) {
+    await userEvent.type(screen.getByLabelText("Search a title to block"), term);
+    await userEvent.click(screen.getByRole("button", { name: "Search" }));
+  }
+
+  it("unblocks the title whose button was pressed", async () => {
+    renderList({
+      blocked_seeds: [
+        { tmdb_id: 30, title: "Kept Out" },
+        { tmdb_id: 31, title: "Also Out" },
+      ],
+    });
+
+    await userEvent.click(screen.getByRole("button", { name: "Unblock Also Out" }));
+
+    await waitFor(() => expect(unblockSeed).toHaveBeenCalledWith(7, 31));
+  });
+
+  it("blocks a search result with everything TMDB said about it", async () => {
+    searchTitles.mockResolvedValue([{ tmdb_id: 40, title: "Older Series", media_type: "show", year: 1999 }]);
+    renderList();
+
+    await search("older");
+    await userEvent.click(await screen.findByRole("button", { name: "Block" }));
+
+    await waitFor(() =>
+      expect(blockSeed).toHaveBeenCalledWith(7, {
+        tmdbId: 40,
+        title: "Older Series",
+        mediaType: "show",
+        year: 1999,
+      }),
+    );
+  });
+
+  it("does not offer a search result with no TMDB id", async () => {
+    searchTitles.mockResolvedValue([
+      { tmdb_id: null, title: "No Id Film", media_type: "movie", year: 2001 },
+      { tmdb_id: 41, title: "Has Id Film", media_type: "movie", year: 2002 },
+    ]);
+    renderList();
+
+    await search("film");
+
+    expect(await screen.findByText(/Has Id Film/)).toBeInTheDocument();
+    expect(screen.queryByText(/No Id Film/)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Block" })).toHaveLength(1);
   });
 });
