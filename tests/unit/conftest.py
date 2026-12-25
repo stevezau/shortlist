@@ -1,4 +1,5 @@
-"""Fixtures shared by the unit tests. A module that needs a seeded database defines its own `sessions`."""
+"""Fixtures shared by the unit tests. A test that needs the database a real boot builds, seeded rows included, takes
+`seeded_sessions` or `seeded_session`."""
 
 from __future__ import annotations
 
@@ -7,10 +8,15 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, event
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from shortlist.server.db.session import install_connection_pragmas, make_session_factory
+from shortlist.server.db.session import (
+    install_connection_pragmas,
+    make_engine,
+    make_session_factory,
+    run_migrations,
+)
 from tests.db_helpers import create_schema, disposing_engine
 
 
@@ -47,3 +53,18 @@ def app_sessions() -> Iterator[sessionmaker]:
     with disposing_engine(engine):
         create_schema(engine)
         yield make_session_factory(engine)
+
+
+@pytest.fixture
+def seeded_sessions(tmp_path: Path) -> Iterator[sessionmaker]:
+    """The app's session factory over a migrated database file in `tmp_path`, with the rows a first boot seeds."""
+    run_migrations(tmp_path)
+    with disposing_engine(make_engine(tmp_path)) as engine:
+        yield make_session_factory(engine)
+
+
+@pytest.fixture
+def seeded_session(seeded_sessions: sessionmaker) -> Iterator[Session]:
+    """One open session from `seeded_sessions`."""
+    with seeded_sessions() as session:
+        yield session

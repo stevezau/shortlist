@@ -1,7 +1,6 @@
-"""SettingsStore's two failure directions: a row it cannot read, and a secret it cannot encrypt.
+"""SettingsStore: defaults, secrets and env seeding, and its failure directions.
 
-Both are cases where the previous code did the quiet, wrong thing — one raised on a shape its sibling
-deliberately tolerated, the other stored a Plex token in the clear.
+A row it cannot read must not raise, and a secret it cannot encrypt must not be stored in the clear.
 """
 
 from __future__ import annotations
@@ -12,17 +11,38 @@ import pytest
 from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import Setting
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import DEFAULTS, SECRET_KEYS, SettingsStore
-from tests.db_helpers import disposing_engine
 
 
-@pytest.fixture
-def sessions(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        yield make_session_factory(engine)
+class TestSettingsStore:
+    def test_defaults_and_set_get(self, sessions):
+        with sessions() as session:
+            store = SettingsStore(session)
+            assert store.get("row.size") == 15
+            store.set("row.size", 20)
+            assert store.get("row.size") == 20
+
+    def test_secrets_encrypted_at_rest_and_redacted_in_public_view(self, tmp_path: Path, sessions):
+        box = SecretBox(tmp_path)
+        with sessions() as session:
+            store = SettingsStore(session, box)
+            store.set("plex.token", "super-secret-token")
+            raw = session.get(Setting, "plex.token").value["v"]
+            assert "super-secret-token" not in raw  # Fernet ciphertext only
+            assert store.get("plex.token") == "super-secret-token"
+            assert store.all_public()["plex.token"] == "•••••"
+
+    def test_env_seeding_happens_exactly_once(self, tmp_path: Path, sessions):
+        box = SecretBox(tmp_path)
+        with sessions() as session:
+            store = SettingsStore(session, box)
+            store.seed_from_env({"PLEX_URL": "http://pms:32400", "PLEX_TOKEN": "tok"})
+            assert store.get("plex.url") == "http://pms:32400"
+            assert store.get("plex.token") == "tok"
+            # Second boot with different env values: DB wins, env ignored.
+            store.seed_from_env({"PLEX_URL": "http://other:32400"})
+            assert store.get("plex.url") == "http://pms:32400"
 
 
 class TestAnUnreadableRowFallsBackInsteadOfRaising:

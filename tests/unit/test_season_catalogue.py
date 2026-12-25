@@ -2,24 +2,13 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 from loguru import logger
 
 from shortlist.engine.models import MediaType
 from shortlist.engine.seasons import CollectionRef, DateRule, season_content_hash
 from shortlist.server.db.models import SeasonDef
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.season_catalogue import load_catalogue, make_slug, season_from_row
-from tests.db_helpers import disposing_engine
-
-
-@pytest.fixture
-def session(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine, make_session_factory(engine)() as session:
-        yield session
 
 
 def _row(**overrides) -> SeasonDef:
@@ -45,8 +34,8 @@ def _row(**overrides) -> SeasonDef:
     return SeasonDef(**(fields | overrides))
 
 
-def test_custom_seasons_follow_the_built_ins(session) -> None:
-    session.add(
+def test_custom_seasons_follow_the_built_ins(seeded_session) -> None:
+    seeded_session.add(
         SeasonDef(
             slug="st-patricks-day",
             name="St Patrick's Day",
@@ -58,8 +47,8 @@ def test_custom_seasons_follow_the_built_ins(session) -> None:
             excluded_genres=[27],
         )
     )
-    session.commit()
-    catalogue = load_catalogue(session)
+    seeded_session.commit()
+    catalogue = load_catalogue(seeded_session)
     assert list(catalogue)[:3] == ["valentines", "halloween", "christmas"]
     pat = catalogue["st-patricks-day"]
     assert pat.rule == DateRule("fixed", month=3, day=17) and pat.lead_days == 7 and pat.after_days == 0
@@ -67,16 +56,16 @@ def test_custom_seasons_follow_the_built_ins(session) -> None:
     assert pat.content_hash == season_content_hash(pat)
 
 
-def test_custom_seasons_are_ordered_by_id_after_the_built_ins(session) -> None:
+def test_custom_seasons_are_ordered_by_id_after_the_built_ins(seeded_session) -> None:
     for slug in ("zebra-day", "apple-day"):
-        session.add(SeasonDef(slug=slug, name=slug, emoji="🎉", rule_kind="fixed", month=5, day=1))
-        session.commit()
+        seeded_session.add(SeasonDef(slug=slug, name=slug, emoji="🎉", rule_kind="fixed", month=5, day=1))
+        seeded_session.commit()
 
-    assert list(load_catalogue(session)) == ["valentines", "halloween", "christmas", "zebra-day", "apple-day"]
+    assert list(load_catalogue(seeded_session)) == ["valentines", "halloween", "christmas", "zebra-day", "apple-day"]
 
 
-def test_the_built_ins_keep_an_empty_content_hash(session) -> None:
-    catalogue = load_catalogue(session)
+def test_the_built_ins_keep_an_empty_content_hash(seeded_session) -> None:
+    catalogue = load_catalogue(seeded_session)
 
     assert {catalogue[slug].content_hash for slug in ("valentines", "halloween", "christmas")} == {""}
 
@@ -150,28 +139,28 @@ class TestACorruptRowIsSkipped:
             {"picks": [{"tmdb_id": 1, "media_type": "film", "title": "?", "year": 2000}]},
         ],
     )
-    def test_a_corrupt_row_is_left_out_with_a_warning_naming_it(self, session, corruption: dict) -> None:
+    def test_a_corrupt_row_is_left_out_with_a_warning_naming_it(self, seeded_session, corruption: dict) -> None:
         fields = {"name": "Broken", "emoji": "💥", "rule_kind": "fixed", "month": 3, "day": 17} | corruption
-        session.add(SeasonDef(slug="broken", **fields))
-        session.add(SeasonDef(slug="fine", name="Fine", emoji="🙂", rule_kind="fixed", month=3, day=18))
-        session.commit()
+        seeded_session.add(SeasonDef(slug="broken", **fields))
+        seeded_session.add(SeasonDef(slug="fine", name="Fine", emoji="🙂", rule_kind="fixed", month=3, day=18))
+        seeded_session.commit()
         lines: list[str] = []
         sink = logger.add(lines.append, level="WARNING", format="{message}")
         try:
-            catalogue = load_catalogue(session)
+            catalogue = load_catalogue(seeded_session)
         finally:
             logger.remove(sink)
 
         assert "broken" not in catalogue and "fine" in catalogue
         assert any("broken" in line for line in lines), lines
 
-    def test_a_stored_row_cannot_replace_a_built_in(self, session) -> None:
-        session.add(SeasonDef(slug="christmas", name="Xmas", emoji="🎅", rule_kind="fixed", month=7, day=25))
-        session.commit()
+    def test_a_stored_row_cannot_replace_a_built_in(self, seeded_session) -> None:
+        seeded_session.add(SeasonDef(slug="christmas", name="Xmas", emoji="🎅", rule_kind="fixed", month=7, day=25))
+        seeded_session.commit()
         lines: list[str] = []
         sink = logger.add(lines.append, level="WARNING", format="{message}")
         try:
-            christmas = load_catalogue(session)["christmas"]
+            christmas = load_catalogue(seeded_session)["christmas"]
         finally:
             logger.remove(sink)
 

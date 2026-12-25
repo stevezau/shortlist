@@ -8,9 +8,7 @@ from pathlib import Path
 import pytest
 
 from shortlist.server.db.models import Event
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.audit import LEVELS, add_audit
-from tests.db_helpers import disposing_engine
 
 SERVER = Path(__file__).resolve().parents[2] / "shortlist"
 
@@ -38,26 +36,19 @@ def _unknown_levels(source: str) -> list[tuple[int, str]]:
     ]
 
 
-@pytest.fixture
-def db_session(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine, make_session_factory(engine)() as session:
-        yield session
-
-
 class TestTheAuditLevelVocabulary:
-    def test_add_audit_refuses_a_level_outside_the_vocabulary(self, db_session):
+    def test_add_audit_refuses_a_level_outside_the_vocabulary(self, seeded_session):
         # The typo this catches is "warn": every reader matches "warning", so a short form is
         # written happily and then never comes back from a filter.
         with pytest.raises(ValueError, match="warning"):
-            add_audit(db_session, "row.remove", "warn", removed=1)
+            add_audit(seeded_session, "row.remove", "warn", removed=1)
 
-    def test_add_audit_accepts_each_word_and_writes_it_through(self, db_session):
+    def test_add_audit_accepts_each_word_and_writes_it_through(self, seeded_session):
         for level in sorted(LEVELS):
-            add_audit(db_session, "row.remove", level, removed=1)
-        db_session.commit()
+            add_audit(seeded_session, "row.remove", level, removed=1)
+        seeded_session.commit()
 
-        written = {e.level for e in db_session.query(Event).all()}
+        written = {e.level for e in seeded_session.query(Event).all()}
         assert written == set(LEVELS)
 
     def test_no_source_file_writes_a_level_outside_the_vocabulary(self):
