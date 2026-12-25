@@ -96,6 +96,11 @@ const SARAH: User = makeUser({ id: 4, history_depth: 120 });
 
 const MIKE: User = { ...SARAH, id: 5, username: "mike", slug: "mike" };
 
+/** A run that looked through `user`, an account Plex refuses hide rules for, and saw other people's rows. */
+function sawRows(user = ""): PrivacyStatus["enforcement"] {
+  return { unhideable_measured: true, unhideable: { [user]: [1] }, unchecked: [] } as unknown as PrivacyStatus["enforcement"];
+}
+
 /** GET /api/privacy/status with one account per entry, matched to a person by `user_id`. */
 function privacy(accounts: { user_id: number; state: AccountPrivacy["state"]; missing?: string[] }[]): PrivacyStatus {
   return {
@@ -799,6 +804,15 @@ describe("UsersPage — Plex Home accounts", () => {
     expect(screen.getAllByRole("button", { name: /remove/i })).toHaveLength(1);
   });
 
+  it("will not switch a departed person back on, and says why", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, enabled: false, departed: true }]);
+    renderPage();
+
+    const toggle = await screen.findByRole("switch", { name: /shortlist row for/i });
+    expect(toggle).toHaveAttribute("aria-disabled", "true");
+    expect(toggle).toHaveAccessibleDescription("No longer on this Plex server");
+  });
+
   it("removes the person and says what it dropped", async () => {
     getUsers.mockResolvedValue([{ ...SARAH, enabled: false, departed: true }]);
     removeUser.mockResolvedValue({
@@ -824,9 +838,10 @@ describe("UsersPage — Plex Home accounts", () => {
     // be distinguishable HERE — not only after clicking into it. Plex refuses a share filter for a
     // profiled account, so nothing Shortlist does can hide those rows; saying so is all it can do.
     getUsers.mockResolvedValue([managed("older_kid")]);
-    getPrivacyStatus.mockResolvedValue(
-      privacy([{ user_id: 9, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike", "shortlist_jess"] }]),
-    );
+    getPrivacyStatus.mockResolvedValue({
+      ...privacy([{ user_id: 9, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike", "shortlist_jess"] }]),
+      enforcement: sawRows(),
+    });
     renderPage();
 
     expect(await screen.findByText(/sees 3 rows not theirs/i)).toBeInTheDocument();
@@ -838,7 +853,7 @@ describe("UsersPage — Plex Home accounts", () => {
     getUsers.mockResolvedValue([managed("little_kid")]);
     getPrivacyStatus.mockResolvedValue({
       ...privacy([{ user_id: 9, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike"] }]),
-      enforcement: { unhideable_measured: true, unhideable: {} } as unknown as PrivacyStatus["enforcement"],
+      enforcement: { unhideable_measured: true, unhideable: {}, unchecked: [] } as unknown as PrivacyStatus["enforcement"],
     });
     renderPage();
 
@@ -1034,9 +1049,10 @@ describe("UsersPage — one state vocabulary and the privacy column", () => {
 
   it("puts how many rows a person can see under the privacy state that explains it", async () => {
     getUsers.mockResolvedValue([KID]);
-    getPrivacyStatus.mockResolvedValue(
-      privacy([{ user_id: KID.id, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike", "shortlist_jess"] }]),
-    );
+    getPrivacyStatus.mockResolvedValue({
+      ...privacy([{ user_id: KID.id, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike", "shortlist_jess"] }]),
+      enforcement: sawRows(),
+    });
     renderPage();
 
     const link = await screen.findByRole("link", { name: /kid can see 3 rows that aren’t theirs/ });
@@ -1051,9 +1067,10 @@ describe("UsersPage — one state vocabulary and the privacy column", () => {
     // The run measured five COLLECTIONS (each row once per library); the live reading says three ROWS,
     // the figure the Dashboard and the Privacy page's "Hides 0 of 3 rows" print. One account, one number.
     getUsers.mockResolvedValue([{ ...KID, unhidden_rows: 5 }]);
-    getPrivacyStatus.mockResolvedValue(
-      privacy([{ user_id: KID.id, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike", "shortlist_jess"] }]),
-    );
+    getPrivacyStatus.mockResolvedValue({
+      ...privacy([{ user_id: KID.id, state: "refused_by_plex", missing: ["shortlist_sarah", "shortlist_mike", "shortlist_jess"] }]),
+      enforcement: sawRows(),
+    });
     renderPage();
 
     const kidRow = (await screen.findByRole("link", { name: "kid" })).closest("tr") as HTMLElement;

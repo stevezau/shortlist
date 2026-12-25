@@ -608,6 +608,48 @@ def drain_in_background(state, reason: str) -> None:
     _track_drain(lifecycle, asyncio.create_task(drain_now(state, reason)))
 
 
+@dataclass(frozen=True)
+class JobReport:
+    """A job's row as `run_now` left it.
+
+    A `queued` status with no error means it is waiting behind a run or another drain. With an error, that
+    attempt failed and the worker will try again; `failed` means it will not.
+    """
+
+    id: int
+    kind: str
+    status: str
+    detail: str
+    error: str | None
+    result: dict
+
+
+async def run_now(state, kind: str, payload: dict | None = None, *, background: bool = False) -> JobReport:
+    """Queue a job, run the queue, and report what became of that job.
+
+    Never raises for the job's own failure: what a caller's response does with `error` differs (an HTTP error
+    on one route, part of the body on another).
+
+    Args:
+        state: The application state.
+        kind: A registered job kind.
+        payload: The job's payload.
+        background: Start the drain and report at once, without waiting for the job.
+
+    Returns:
+        The job's row. Its `error` is already redacted.
+    """
+    job_id = enqueue(state.sessions, kind, payload)
+    reason = f"{kind} was asked for"
+    if background:
+        drain_in_background(state, reason)
+    else:
+        await drain_now(state, reason)
+    with state.sessions() as session:
+        job = session.get(Job, job_id)
+        return JobReport(job.id, job.kind, job.status, job.detail, job.error, dict(job.result or {}))
+
+
 async def queue_privacy_sync(state, reason: str) -> None:
     """Queue a share-filter pass because `reason` left a filter write owed, and drain it now.
 

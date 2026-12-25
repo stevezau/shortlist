@@ -200,7 +200,7 @@ class TestTheRunCeilingIsSharedFairly:
             base, FakeTmdb(), _rows(("a", base, demand_of(_title(1), _title(2)))), dry_run=False
         )
         assert len(report.sent) == 1
-        assert [m.detail for m in report.queued] == ["max_per_run (1) already filled"]
+        assert [m.detail for m in report.queued] == ["over your per-run limit of 1"]
 
 
 class TestCollisionsAcrossRows:
@@ -586,7 +586,7 @@ class TestTheClaimingRowSurvivesTheRequeuePath:
         assert "auto-send is off" not in report.queued[0].detail
 
     def test_a_row_held_by_its_own_cap_is_told_so(self, radarr):
-        """And not "max_per_run already filled", which points at a global setting the owner can
+        """And not "over your per-run limit", which points at a global setting the owner can
         raise forever without effect."""
         base = _cfg(max_per_run=5)
         capped = resolve_request_config(base, RequestOverrides(max_per_row=1))
@@ -602,7 +602,7 @@ class TestTheClaimingRowSurvivesTheRequeuePath:
         report = requests_mod.request_missing(
             base, FakeTmdb(), _rows(("plain", base, demand_of(_title(1), _title(2)))), dry_run=False
         )
-        assert "max_per_run (1) already filled" in report.queued[0].detail
+        assert "over your per-run limit of 1" in report.queued[0].detail
 
     def test_three_rows_holding_it_back_still_get_the_real_failure(self, monkeypatch):
         """`_dedupe_queued` keeps the FIRST copy and does not merge `detail`, so with three rows the Arr's

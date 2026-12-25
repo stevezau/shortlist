@@ -183,7 +183,7 @@ def _refresh_pending(row: RequestCandidate, m) -> None:
     row.why = _why_json(m.why)
     # Keep the newest claim: that is the row whose target an approval would use now.
     row.row_slug = _row_slug(m) or row.row_slug
-    # A queued title now always carries a reason ("max_per_run (5) already filled"), so a plain
+    # A queued title now always carries a reason ("over your per-run limit of 5"), so a plain
     # `m.detail or row.detail` would overwrite yesterday's REAL failure ("Sonarr returned HTTP 503")
     # with today's threshold note — erasing the only record that Sonarr was broken. A failure detail
     # is the more important fact, so it survives until a send actually succeeds.
