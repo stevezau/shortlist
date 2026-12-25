@@ -149,7 +149,7 @@ class TestClosing:
         live.started_at -= timedelta(minutes=40)
         live.last_seen_at -= timedelta(minutes=30)
 
-        run(stream._housekeep(ctx))
+        run(stream._housekeep())
 
         with sessions() as s:
             row = s.query(WatchSession).one()
@@ -1552,7 +1552,7 @@ class TestClosingWhileTheDatabaseIsBusy:
             s.query(Job).delete()
             s.commit()
 
-        run(stream._housekeep(ctx))
+        run(stream._housekeep())
 
         with sessions() as s:
             row = s.query(WatchSession).one()
@@ -1583,9 +1583,9 @@ class TestClosingWhileTheDatabaseIsBusy:
             s.commit()
         stored("recent", datetime.now(UTC))
 
-        run(stream._housekeep(ctx))
+        run(stream._housekeep())
         stored("abandoned", long_ago)
-        run(stream._housekeep(ctx))
+        run(stream._housekeep())
 
         with sessions() as s:
             assert [r.ended_at for r in s.query(WatchSession).all()] == [None, None, None]
