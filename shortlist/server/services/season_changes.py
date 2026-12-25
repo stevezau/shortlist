@@ -61,7 +61,7 @@ def prepare_season_in_session(session: Session, action: str, *, slug: str | None
     preset = row.preset if row else None
     retitled = False
     if action == "delete":
-        alone = [row_name_in(session, c, before[slug]) for c in following if set(c.seasons) == {slug}]
+        alone = [row_name_in(session, c, before.get(slug)) for c in following if set(c.seasons) == {slug}]
         if alone:
             advice = (
                 "Give that row another season, or delete it, first."
