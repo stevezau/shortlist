@@ -46,6 +46,7 @@ from shortlist.server.services.write_audit import (
     audit_group_labels,
     audit_hub_orderings,
     persist_group_verifications,
+    shared_row_audit,
 )
 
 
@@ -326,27 +327,11 @@ def _queue_retention_prune(sessions: sessionmaker[Session]) -> None:
 
 
 def _emit_shared_row_event(session: Session, run_id: int, user_report, dry_run: bool) -> None:
-    """The audit record for a shared row — it has no user, so it gets no RunUser row.
-
-    Rule 10: every write, real or dry-run, leaves a structured event with its diff. "What changed
-    on the shared row at 03:31" must be answerable from the UI.
-    """
-    add_event(
-        session,
-        "run.shared",
-        "error" if user_report.status == "error" else "info",
-        run_id,
-        dry_run=dry_run,
-        row=user_report.slug,
-        status=user_report.status,
-        picks=len(user_report.picks),
-        error=_masked(user_report.error),
-        # A shared row gets no RunUser row, so this event is the ONLY place its outcome is
-        # recorded — without the reason, "why did my shared row build nothing" is answerable
-        # from the container log and nowhere else (issue #3).
-        reason=user_report.reason,
-        diff=user_report.diff.__dict__ if user_report.diff else {},
-    )
+    """The audit record for a shared row, unless `WriteRecorder` already stored it as the row stands."""
+    if user_report.recorded_outcome == (user_report.status, user_report.error):
+        return
+    level, fields = shared_row_audit(user_report)
+    add_event(session, "run.shared", level, run_id, dry_run=dry_run, **fields)
 
 
 def _pick_dicts(user_report) -> list[dict]:

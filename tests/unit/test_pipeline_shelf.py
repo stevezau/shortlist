@@ -781,6 +781,29 @@ class TestShelfSequenceIsTotal:
 class TestShelfOrderFailureIsAudited:
     """A shelf write that RAISES can land mid-sequence, and used to leave no record at all."""
 
+    def test_each_record_is_announced_before_the_next_library_is_ordered(self):
+        from types import SimpleNamespace
+
+        from shortlist.engine.shelf_order import order_phase
+
+        seen: list = []
+
+        def place(section, **kwargs):
+            seen.append(("write", section.title))
+            raise RuntimeError("plex 500")
+
+        ctx = placement_ctx(place)
+        ctx.config.rows = [RowSpec(slug="picked", name_template="Picked", size=5)]
+        ctx.delivery_sections = [
+            SimpleNamespace(title=title, key=key, type="movie") for key, title in ((1, "Films"), (2, "Kids"))
+        ]
+        ctx.delivered_keys = {("sarah", "picked", "1"): 11, ("sarah", "picked", "2"): 12}
+        ctx.on_write = lambda event: seen.append(("announced", event.record.library))
+
+        order_phase(ctx, run_report())
+
+        assert seen == [("write", "Films"), ("announced", "Films"), ("write", "Kids"), ("announced", "Kids")]
+
     def test_a_raised_move_is_recorded_rather_than_swallowed(self):
         """`place_rows` moves hubs one at a time. A raise part-way through — a collection
         deleted between the read and the move, a Plex 500 — leaves some hubs moved and some not.

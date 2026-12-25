@@ -17,8 +17,8 @@ from sqlalchemy import String, and_, cast, func, or_
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.clients.tmdb import release_year
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE, MediaType
+from shortlist.engine.title_match import release_year
 from shortlist.server.api.offload import MAX_SEARCH_CHARS, SearchText, off_loop, service_error_detail, tmdb_or_503
 from shortlist.server.api.serializers import UserOut, UserPickOut, pick_dict, user_dict
 from shortlist.server.auth import require_owner

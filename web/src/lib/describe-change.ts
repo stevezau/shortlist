@@ -646,6 +646,16 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
       const failed = "The request pass failed, so nothing was sent to your download apps";
       return { who: "Requests", what: "", change: detail ? `${failed}: ${detail}` : failed };
     }
+    case "run.promote_after_restart": {
+      // jobs.py `_run_promote` — `users` are the people whose rows a restart left hidden.
+      const restored = num(m.restored);
+      const shown = dry ? `Would show ${plural(restored, "row")}` : `${plural(restored, "row")} shown`;
+      return {
+        who: nameList(strings(m.users).map(personName)),
+        what: "Shown after a restart",
+        change: restored ? shown : "No rows to show",
+      };
+    }
     default:
       return { who: event.scope, what: "", change: summarise(m) };
   }

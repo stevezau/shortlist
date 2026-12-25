@@ -1,6 +1,5 @@
 """All server acquisition paths share durable title claims without holding SQLite over I/O."""
 
-from types import SimpleNamespace
 from typing import ClassVar
 
 import httpx
@@ -19,7 +18,7 @@ from shortlist.server.services.request_actions import (
     request_send_entry,
     reserve_request_dispatches,
 )
-from tests.unit.requests_support import FakeTmdb
+from tests.unit.requests_support import FakeTmdb, request_outcome
 
 
 def automatic_title():
@@ -69,7 +68,7 @@ def test_automatic_checkpoint_blocks_manual_and_releases_sqlite_before_vendor(re
             with pytest.raises(ValueError, match="acquisition"):
                 reserve_request_dispatches(session, [row], [request_send_entry(row, config())], origin="manual")
             session.rollback()
-        record(SimpleNamespace(status="requested", detail="accepted", arr_slug=None))
+        record(request_outcome("requested", "accepted"))
     with env.state.sessions() as session:
         claim = session.scalars(select(AssistantRequestDispatch)).one()
         assert claim.origin == "automatic" and claim.status == "succeeded"
@@ -98,10 +97,10 @@ def test_automatic_uncertainty_survives_missing_candidate_and_blocks_every_fresh
 def test_known_refusal_releases_automatic_claim(request_env):
     env = request_env
     with AutomaticRequestGuard(env.state.sessions)("movies", automatic_title(), config()) as record:
-        record(SimpleNamespace(status="skipped_no_tvdb", detail="no identity", arr_slug=None))
+        record(request_outcome("skipped_no_tvdb", "no identity"))
     with AutomaticRequestGuard(env.state.sessions)("movies", automatic_title(), config()) as record:
         assert callable(record)
-        record(SimpleNamespace(status="requested", detail="accepted", arr_slug=None))
+        record(request_outcome("requested", "accepted"))
 
 
 def test_startup_settles_only_orphaned_synchronous_work_and_is_idempotent(request_env):
@@ -272,7 +271,7 @@ class TestARefusalThatWillRepeatSitsOutAWhile:
         from datetime import UTC, datetime, timedelta
 
         with AutomaticRequestGuard(env.state.sessions)("movies", automatic_title(), config()) as record:
-            record(SimpleNamespace(status=status, detail=detail, arr_slug=None))
+            record(request_outcome(status, detail))
         with env.state.sessions() as session:
             claim = session.scalars(select(AssistantRequestDispatch)).all()[-1]
             claim.finished_at = datetime.now(UTC) - timedelta(days=days_ago)
@@ -300,7 +299,7 @@ class TestARefusalThatWillRepeatSitsOutAWhile:
     def test_a_later_send_that_succeeded_clears_it(self, request_env):
         self._refuse(request_env, "skipped_not_found", "Radarr could not find this title", days_ago=2)
         with AutomaticRequestGuard(request_env.state.sessions)("movies", automatic_title(), config()) as record:
-            record(SimpleNamespace(status="requested", detail="accepted", arr_slug=None))
+            record(request_outcome("requested", "accepted"))
         assert self._refused(request_env) == {}
 
     def test_a_claim_that_never_reached_the_app_does_not_lift_it(self, request_env):

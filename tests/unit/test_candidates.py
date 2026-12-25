@@ -41,6 +41,7 @@ from tests.unit.candidates_support import (
     extracted,
     make_result,
     quiet_tmdb,
+    search_results,
     seed,
     web_profile,
 )
@@ -111,15 +112,17 @@ class TestGatherCandidates:
         """
         mock_tmdb.suggestions.side_effect = lambda tid, mt: _ranked([])
         mock_tmdb.genre_names.return_value = {}
-        mock_tmdb.search.side_effect = lambda title, mt, year=None: {
-            "id": 42,
-            "title": "Both",
-            "genre_ids": [],
-            "vote_average": 8.0,
-            "poster_path": "/art.jpg",
-            "overview": "A synopsis.",
-            "original_language": "ja",
-        }
+        mock_tmdb.search_all.side_effect = search_results(
+            lambda title, mt, year=None: {
+                "id": 42,
+                "title": "Both",
+                "genre_ids": [],
+                "vote_average": 8.0,
+                "poster_path": "/art.jpg",
+                "overview": "A synopsis.",
+                "original_language": "ja",
+            }
+        )
         trakt = _FakeTrakt([{"tmdb_id": 42, "title": "Both", "year": 2020, "genres": []}])
 
         class _WebCurator(FakeCurator):
@@ -147,14 +150,16 @@ class TestGatherCandidates:
         """`merge()` has no rating to give, so the request gate would refuse the title on 0.0 from 0 votes."""
         mock_tmdb.suggestions.side_effect = lambda tid, mt: _ranked([])
         mock_tmdb.genre_names.return_value = {18: "Drama"}
-        mock_tmdb.search.side_effect = lambda title, mt, year=None: {
-            "id": 42,
-            "title": "Both",
-            "genre_ids": [18],
-            "release_date": "2021-03-01",
-            "vote_average": 8.0,
-            "vote_count": 500,
-        }
+        mock_tmdb.search_all.side_effect = search_results(
+            lambda title, mt, year=None: {
+                "id": 42,
+                "title": "Both",
+                "genre_ids": [18],
+                "release_date": "2021-03-01",
+                "vote_average": 8.0,
+                "vote_count": 500,
+            }
+        )
         trakt = _FakeTrakt([{"tmdb_id": 42, "title": "Both", "year": 2020, "genres": ["drama"]}])
         curator = NativeCurator([{"title": "Both", "year": 2020, "media": "movie"}])
 
@@ -245,10 +250,10 @@ class TestGatherCandidates:
         mock_tmdb.genre_names.return_value = {}
         # A movie resolves, a SHOW resolves, and a hallucinated title doesn't (so it's dropped).
         resolved = {
-            "Real Film": {"id": 800, "title": "Found", "genre_ids": [], "vote_average": 7.5},
-            "Real Show": {"id": 900, "name": "Found Show", "genre_ids": [], "vote_average": 8.0},
+            "Real Film": {"id": 800, "title": "Real Film", "genre_ids": [], "vote_average": 7.5},
+            "Real Show": {"id": 900, "name": "Real Show", "genre_ids": [], "vote_average": 8.0},
         }
-        mock_tmdb.search.side_effect = lambda title, mt, year=None: resolved.get(title)
+        mock_tmdb.search_all.side_effect = search_results(lambda title, mt, year=None: resolved.get(title))
 
         class _WebCurator(FakeCurator):
             supports_native_web_search = True
@@ -262,10 +267,36 @@ class TestGatherCandidates:
 
         pool = gather_candidates(mock_tmdb, [seed(1)], sources=["llm_web"], curator=_WebCurator(), profile=object())
         assert {c.tmdb_id for c in pool} == {800, 900}  # both resolved; the hallucinated one dropped
-        # The show's media type and year are forwarded to search — not defaulted to movie / None.
-        show_call = next(c for c in mock_tmdb.search.call_args_list if c.args[0] == "Real Show")
-        assert show_call.args[1] is MediaType.SHOW and show_call.kwargs["year"] == 2019
+        # The show's media type is forwarded to search, not defaulted to movie.
+        show_call = next(c for c in mock_tmdb.search_all.call_args_list if c.args[0] == "Real Show")
+        assert show_call.args[1] is MediaType.SHOW
         assert next(c for c in pool if c.tmdb_id == 900).media_type is MediaType.SHOW
+
+    @pytest.mark.parametrize(
+        "hit",
+        [
+            pytest.param({"id": 7, "title": "Something Else Entirely"}, id="another title"),
+            pytest.param({"id": 7, "title": "Invented Film", "release_date": "1971-01-01"}, id="another year"),
+        ],
+    )
+    def test_llm_web_drops_a_proposal_tmdb_only_has_something_else_for(self, mock_tmdb, hit):
+        """TMDB answers almost any words with something; taking it would put an unrelated title in a row."""
+        mock_tmdb.genre_names.return_value = {}
+        mock_tmdb.search_all.return_value = [{"genre_ids": [], "vote_average": 7.0, **hit}]
+
+        class _WebCurator(FakeCurator):
+            supports_native_web_search = True
+
+            def recommend_web(self, profile, seeds, k, *, guidance=None, taste=None):
+                return [{"title": "Invented Film", "year": 2025, "media": "show"}]
+
+        stats = GatherStats()
+        pool = gather_candidates(
+            mock_tmdb, [seed(1)], sources=["llm_web"], curator=_WebCurator(), profile=object(), stats=stats
+        )
+
+        assert pool == []
+        assert len(stats.trace["web"]["unresolved"]) == 1 and "Invented Film" in stats.trace["web"]["unresolved"][0]
 
     def test_llm_web_is_a_noop_without_a_real_curator(self, mock_tmdb):
         mock_tmdb.suggestions.side_effect = lambda tid, mt: _ranked(
@@ -276,7 +307,7 @@ class TestGatherCandidates:
             mock_tmdb, [seed(1)], sources=["tmdb_similar", "llm_web"], curator=NullCurator(), profile=object()
         )
         assert {c.tmdb_id for c in pool} == {1}
-        assert not mock_tmdb.search.called
+        assert not mock_tmdb.search_all.called
 
     def test_llm_web_failure_keeps_the_other_sources(self, mock_tmdb):
         mock_tmdb.suggestions.side_effect = lambda tid, mt: _ranked(
@@ -301,7 +332,7 @@ class TestLlmWebBackends:
     def _tmdb(self, mock_tmdb, resolved):
         mock_tmdb.suggestions.side_effect = lambda tid, mt: _ranked([])
         mock_tmdb.genre_names.return_value = {}
-        mock_tmdb.search.side_effect = lambda title, mt, year=None: resolved.get(title)
+        mock_tmdb.search_all.side_effect = search_results(lambda title, mt, year=None: resolved.get(title))
         return mock_tmdb
 
     def test_exa_path_lets_a_non_native_provider_do_web_search(self, mock_tmdb):
@@ -575,8 +606,12 @@ class TestWebSearchWithoutAnLlm:
         nothing is asked — the guidance has nobody to reach."""
         mock_tmdb.suggestions.side_effect = lambda tid, mt: _ranked([])
         mock_tmdb.genre_names.return_value = {}
-        mock_tmdb.search.side_effect = lambda title, mt, year=None: (
-            {"id": 9001, "name": "Andor", "first_air_date": "2022-09-21", "genre_ids": []} if title == "Andor" else None
+        mock_tmdb.search_all.side_effect = search_results(
+            lambda title, mt, year=None: (
+                {"id": 9001, "name": "Andor", "first_air_date": "2020-09-21", "genre_ids": []}
+                if title == "Andor"
+                else None
+            )
         )
         search = FakeExtractingSearch([make_result("a", "b")], self._titles("Andor"))
         curator = NullCurator()
@@ -639,8 +674,12 @@ class TestWebSearchWithoutAnLlm:
         """
         mock_tmdb.suggestions.side_effect = lambda tid, mt: _ranked([])
         mock_tmdb.genre_names.return_value = {}
-        mock_tmdb.search.side_effect = lambda title, mt, year=None: (
-            {"id": 9001, "name": "Andor", "first_air_date": "2022-09-21", "genre_ids": []} if title == "Andor" else None
+        mock_tmdb.search_all.side_effect = search_results(
+            lambda title, mt, year=None: (
+                {"id": 9001, "name": "Andor", "first_air_date": "2020-09-21", "genre_ids": []}
+                if title == "Andor"
+                else None
+            )
         )
         search = FakeExtractingSearch([make_result("a", "b")], self._titles("Andor"))
 
@@ -959,7 +998,9 @@ class TestPerTitleWebSearchCache:
     def _tmdb(self, mock_tmdb):
         mock_tmdb.suggestions.side_effect = lambda tid, mt: _ranked([])
         mock_tmdb.genre_names.return_value = {}
-        mock_tmdb.search.side_effect = lambda title, mt, year=None: None  # resolution isn't what we're testing
+        mock_tmdb.search_all.side_effect = search_results(
+            lambda title, mt, year=None: None
+        )  # resolution isn't what we're testing
         return mock_tmdb
 
     def test_searches_once_per_title_and_caches_by_id(self, mock_tmdb):
@@ -1394,7 +1435,7 @@ class TestAnAiThatDoesNotAnswer:
 
     def test_the_searchs_own_titles_go_out_and_the_trace_says_the_ai_did_not_answer(self, mock_tmdb):
         mock_tmdb.genre_names.return_value = {}
-        mock_tmdb.search.return_value = {"id": 5, "title": "Exa Pick", "genre_ids": [], "vote_average": 7.0}
+        mock_tmdb.search_all.return_value = [{"id": 5, "title": "Exa Pick", "genre_ids": [], "vote_average": 7.0}]
         stats = GatherStats()
 
         pool = gather_candidates(
@@ -1441,12 +1482,14 @@ class TestGatherStats:
     def test_native_web_tokens_are_recorded(self, mock_tmdb):
         mock_tmdb.suggestions.side_effect = lambda tid, mt: _ranked([])
         mock_tmdb.genre_names.return_value = {}
-        mock_tmdb.search.side_effect = lambda title, mt, year=None: {
-            "id": 77,
-            "title": title,
-            "genre_ids": [],
-            "vote_average": 8.0,
-        }
+        mock_tmdb.search_all.side_effect = search_results(
+            lambda title, mt, year=None: {
+                "id": 77,
+                "title": title,
+                "genre_ids": [],
+                "vote_average": 8.0,
+            }
+        )
 
         class _C(FakeCurator):
             supports_native_web_search = True
@@ -1467,12 +1510,14 @@ class TestGatherStats:
     def test_exa_path_counts_a_search_and_its_completion_tokens(self, mock_tmdb):
         mock_tmdb.suggestions.side_effect = lambda tid, mt: _ranked([])
         mock_tmdb.genre_names.return_value = {}
-        mock_tmdb.search.side_effect = lambda title, mt, year=None: {
-            "id": 55,
-            "title": title,
-            "genre_ids": [],
-            "vote_average": 7.0,
-        }
+        mock_tmdb.search_all.side_effect = search_results(
+            lambda title, mt, year=None: {
+                "id": 55,
+                "title": title,
+                "genre_ids": [],
+                "vote_average": 7.0,
+            }
+        )
         search = FakeExtractingSearch([make_result("Best of 2021", "Exa Pick")], extracted("Exa Pick"))
 
         class _C(FakeCurator):
@@ -1780,7 +1825,7 @@ class TestStructuredExtractionPath:
     def _tmdb(self, mock_tmdb):
         mock_tmdb.suggestions.side_effect = lambda tid, mt: _ranked([])
         mock_tmdb.genre_names.return_value = {}
-        mock_tmdb.search.side_effect = lambda title, mt, year=None: None
+        mock_tmdb.search_all.side_effect = search_results(lambda title, mt, year=None: None)
         return mock_tmdb
 
     def _titles(self, *names):

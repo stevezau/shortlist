@@ -11,6 +11,7 @@ from shortlist.engine.models import (
     HubAnchor,
     RowSpec,
     RunReport,
+    ShelfChanged,
     ShelfRecord,
 )
 from shortlist.engine.row_targets import target_sections
@@ -276,16 +277,25 @@ def _apply_shelf_anchors(ctx: EngineContext, report: RunReport) -> None:
     """Put each library's Recommended shelf into the arrangement the owner configured."""
     names = {spec.slug: (spec.name_template or ctx.config.row_name_template or spec.slug) for spec in ctx.config.rows}
     for section in ctx.delivery_sections:
-        key = str(section.key)
-        rows_here = [spec for spec in ctx.config.rows if target_sections([section], spec)]
-        if not rows_here:
-            continue
-        keys_by_slug = _row_keys_by_slug(ctx, report, key)
-        sequence = _shelf_sequence(rows_here, key, keys_by_slug, section.title, names, report)
-        if not sequence:
-            logger.debug("hub order: nothing to place in {} — leaving its shelf alone", section.title)
-            continue
-        _apply_placement(ctx, report, section, sequence)
+        recorded = len(report.hub_orderings)
+        _order_library(ctx, report, section, names)
+        # Per library, so a run that dies on a later one keeps the record of the shelves already moved.
+        for record in report.hub_orderings[recorded:]:
+            ctx.on_write(ShelfChanged(record))
+
+
+def _order_library(ctx: EngineContext, report: RunReport, section, names: dict[str, str]) -> None:
+    """Order one library's shelf, adding what happened to ``report.hub_orderings``."""
+    key = str(section.key)
+    rows_here = [spec for spec in ctx.config.rows if target_sections([section], spec)]
+    if not rows_here:
+        return
+    keys_by_slug = _row_keys_by_slug(ctx, report, key)
+    sequence = _shelf_sequence(rows_here, key, keys_by_slug, section.title, names, report)
+    if not sequence:
+        logger.debug("hub order: nothing to place in {} — leaving its shelf alone", section.title)
+        return
+    _apply_placement(ctx, report, section, sequence)
 
 
 def _apply_placement(ctx: EngineContext, report: RunReport, section, sequence: list[tuple[str, object]]) -> None:

@@ -201,9 +201,10 @@ class EngineContext:
     # (account id) -> deletes its stored verification. Called BEFORE a trim writes, so a process that dies before
     # the leak check leaves the account untrusted; a clean check records it again (`report.group_verifications`).
     forget_group_verification: Callable[[int], None] = lambda account_id: None
-    # Called as each sweep delete, share-filter write, trim, demotion, orphan delete and cleared verification happens,
-    # from whichever thread made it (`models.WriteEvent`). The server saves each at once, so a pass that raises or
-    # a process that dies keeps the record of what it had done. Must not raise: the write has already been made.
+    # Called as each sweep delete, share-filter write, trim, demotion, orphan delete, cleared verification, shared row
+    # and shelf ordering happens, from whichever thread made it (`models.WriteEvent`). The server saves each at once,
+    # so a pass that raises or a process that dies keeps the record of what it had done. Must not raise: the write has
+    # already been made.
     on_write: Callable[[WriteEvent], None] = lambda event: None
     #: Called when a run has finished putting rows on Home, every share filter already merged. A run that dies
     #: before this may leave delivered rows hidden.

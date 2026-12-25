@@ -39,7 +39,7 @@ def test_a_reset_summarises_long_values_and_hides_secrets(session) -> None:
     assert changed["searxng.url"]["from"].endswith("chars)")
     assert len(changed["searxng.url"]["from"]) < 250
     assert changed["searxng.url"]["to"] == DEFAULTS["searxng.url"]
-    assert changed["plex.token"] == {"from": "<redacted>", "to": "<redacted>", "reset": True}
+    assert changed["plex.token"] == {"from": "<redacted>", "to": "cleared", "reset": True}
 
 
 def test_a_rename_of_a_shared_default_row_is_queued_as_a_shared_rename(session) -> None:

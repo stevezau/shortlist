@@ -112,13 +112,14 @@ class TestGrantConstraints:
         ("resources", "refusal"),
         [
             (ResourceSelection(row_ids=frozenset({11})), "row is outside this grant"),
+            (ResourceSelection(row_ids=frozenset({10, 11})), "row is outside this grant"),
             (ResourceSelection(library_keys=frozenset({"2"})), "library is outside this grant"),
             (ResourceSelection(setting_groups=frozenset({"requests"})), "setting group is outside this grant"),
             (ResourceSelection(destination_ids=frozenset({"https://elsewhere.invalid"})), "destination is outside"),
             (ResourceSelection(dynamic_rows=True), "future rows are outside this grant"),
             (ResourceSelection(dynamic_libraries=True), "future libraries are outside this grant"),
         ],
-        ids=["row", "library", "setting-group", "destination", "dynamic-rows", "dynamic-libraries"],
+        ids=["row", "one-row-of-two", "library", "setting-group", "destination", "dynamic-rows", "dynamic-libraries"],
     )
     def test_a_limited_grant_refuses_anything_outside_it(self, resources: ResourceSelection, refusal: str) -> None:
         grant = _grant(GrantPreset.MANAGE_SELECTED_ROWS, constraints=self.LIMITED)

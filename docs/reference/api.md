@@ -482,6 +482,8 @@ These scopes describe what a pass did to Plex. Each can come from a run (carryin
 
 The first four are added as each change is made and updated in place as the pass goes on, so a run that fails or is killed part way still shows what it had done.
 
+A run also records `run.shared` (one per shared row) and `run.hub_order` or `run.hub_unplaced` (one per Recommended shelf change) as it goes. A job records shelf changes as `shelf.order` or `shelf.unplaced`.
+
 - `run.privacy_sync` (info): one per account written, with the account and each field's before and after.
 - `run.sweep` (warning): one per pass, listing the rows deleted because no share filter could hide them.
 - `run.demote` (info): one per pass, listing the rows taken off Home, with the reason.

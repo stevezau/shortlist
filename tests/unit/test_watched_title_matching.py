@@ -16,7 +16,14 @@ from shortlist.engine.clients.search import TitleCandidate
 from shortlist.engine.curator.base import _title_lines, taste_summary
 from shortlist.engine.models import MediaType, Seed, WatchedItem
 from shortlist.engine.title_match import TitleSet, split_title, title_words
-from tests.unit.candidates_support import DictCache, FakeExtractingSearch, TextCurator, make_result, seed
+from tests.unit.candidates_support import (
+    DictCache,
+    FakeExtractingSearch,
+    TextCurator,
+    make_result,
+    search_results,
+    seed,
+)
 
 
 def _watch(title: str, year: int | None = None, tmdb_id: int | None = None) -> WatchedItem:
@@ -142,7 +149,7 @@ class TestSearchedSeedsAreFilteredToo:
     def test_a_searched_favourite_and_the_history_are_both_left_out_of_the_prompt(self, mock_tmdb):
         mock_tmdb.suggestions.side_effect = lambda tid, mt: []
         mock_tmdb.genre_names.return_value = {}
-        mock_tmdb.search.side_effect = lambda title, mt, year=None: None
+        mock_tmdb.search_all.side_effect = search_results(lambda title, mt, year=None: None)
         found = [
             TitleCandidate(title="Bluey", year=2018, media="show"),
             TitleCandidate(title="Severance", year=2022, media="show"),

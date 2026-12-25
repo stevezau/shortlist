@@ -10,13 +10,12 @@ from __future__ import annotations
 import json
 import math
 import re
-import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from loguru import logger
 
-from shortlist.engine.clients.tmdb import TmdbClient, release_year
+from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.curator.base import Curator, taste_summary
 from shortlist.engine.models import (
     MAX_RUNTIME_MINUTES,
@@ -32,6 +31,7 @@ from shortlist.engine.picker import sanitise_ai_reason
 from shortlist.engine.seasons import CollectionReader
 from shortlist.engine.taste import RECENT_TITLES_MAX
 from shortlist.engine.themes import GENRE_IDS_BY_NAME, ThemePick, ThemeSpec, load_theme
+from shortlist.engine.title_match import best_match
 from shortlist.server.services.plex_reachability import log_failure
 from shortlist.server.services.theme_models import (
     BRIEF_MAX,
@@ -585,7 +585,7 @@ def _resolve_titles(
         year = _number(entry.get("year"), int)
         title = entry["title"].strip()[:_MAX_PHRASE]
         try:
-            hit = _best_match(tmdb.search_all(title, media), title, year)
+            hit = best_match(tmdb.search_all(title, media), title, year)
             key = TitleKey(int(hit["id"]), media) if hit else None
         except Exception as e:
             log_failure("theme author: TMDB search failed for a title", e, "WARNING")
@@ -597,77 +597,6 @@ def _resolve_titles(
         picks.append(ThemePick(tmdb_id=key.tmdb_id, media=media, origin="ai", reason=reason or None))
         titles[key] = str(hit.get("title") or hit.get("name") or title)
     return picks, titles, len(entries), asked_kinds
-
-
-_ARTICLES = frozenset({"the", "a", "an"})
-_NUMBER_WORDS = {
-    word: str(number)
-    for number, word in enumerate(
-        (
-            *("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"),
-            *("eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen"),
-            *("nineteen", "twenty"),
-        )
-    )
-}
-_SUBTITLE = re.compile(r"\s*:\s*|\s+-\s+")
-
-
-def _fold(title: str, *, numbers: bool = True) -> str:
-    """A title as comparable words: no accents, case, punctuation or articles; "&" is "and"; numbers are digits
-    (unless ``numbers`` is off)."""
-    plain = "".join(c for c in unicodedata.normalize("NFKD", title) if not unicodedata.combining(c))
-    plain = re.sub(r"['\u2019]", "", plain.casefold().replace("&", " and "))
-    words = re.sub(r"[^\w\s]", " ", plain).split()
-    return " ".join((_NUMBER_WORDS.get(w, w) if numbers else w) for w in words if w not in _ARTICLES)
-
-
-def _main_title(title: str) -> str:
-    return _fold(_SUBTITLE.split(title, maxsplit=1)[0])
-
-
-def _title_closeness(asked: str, name: str, *, original: bool = False) -> int:
-    """How well one title name matches the asked one: 3 the same (``exact``), then looser: 2 the same once number
-    words are digits, or one contains the other with a small length gap, 1 the same before a subtitle
-    ("Rogue One" / "Rogue One: A Star Wars Story"). 0 is not the same. An original-language name is never exact."""
-    want, got = _fold(asked), _fold(name)
-    if not want or not got:
-        return 0
-    if _fold(asked, numbers=False) == _fold(name, numbers=False):
-        return 2 if original else 3
-    if want == got:
-        return 2
-    shorter, longer = sorted((want, got), key=len)
-    if shorter in longer and (len(longer) - len(shorter)) <= 0.3 * len(longer):
-        return 2
-    main = _main_title(asked)
-    return 1 if main and main == _main_title(name) else 0
-
-
-def _match_rank(asked: str, year: int | None, hit: dict) -> tuple[int, int] | None:
-    """How well a TMDB hit is the title the AI named, or None when it is not that title.
-
-    ``TmdbClient.search`` ranks by year but never filters, so its top result can be anything ("The Italian Job"
-    resolved to a docuseries). An exact title match needs no year, but when both sides have one they may differ
-    by 1. Any looser match (a subtitle, containment, number words, an original-language name) is only believed
-    when both sides HAVE a year and they agree within 1. Better is lower, for ``min``.
-    """
-    closeness = max(
-        _title_closeness(asked, str(hit.get(field) or ""), original=field.startswith("original"))
-        for field in ("title", "name", "original_title", "original_name")
-    )
-    if closeness == 0:
-        return None
-    hit_year = release_year(hit)
-    if year is None or hit_year is None:
-        return (-closeness, 0) if closeness == 3 else None
-    gap = abs(hit_year - year)
-    return (-closeness, gap) if gap <= 1 else None
-
-
-def _best_match(results: list[dict], asked: str, year: int | None) -> dict | None:
-    ranked = [(rank, i, hit) for i, hit in enumerate(results) if (rank := _match_rank(asked, year, hit)) is not None]
-    return min(ranked, key=lambda r: (r[0], r[1]))[2] if ranked else None
 
 
 def _resolve_tags(proposal: dict, tmdb: TmdbClient) -> tuple[int, ...]:

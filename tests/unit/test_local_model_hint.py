@@ -42,7 +42,7 @@ def _tmdb():
     tmdb = MagicMock()
     tmdb.suggestions.return_value = []
     tmdb.genre_names.return_value = {}
-    tmdb.search.return_value = {"id": 5, "title": "Dune", "genre_ids": [], "vote_average": 8.0}
+    tmdb.search_all.return_value = [{"id": 5, "title": "Dune", "genre_ids": [], "vote_average": 8.0}]
     return tmdb
 
 

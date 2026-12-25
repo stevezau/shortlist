@@ -222,6 +222,47 @@ class TestAFailedSyncSaysSo:
 
         assert not any(_stamps(seeded_sessions))
 
+    def test_reading_nobody_stamps_nothing_even_when_every_cache_is_warm(self, seeded_sessions):
+        profiles = _people(seeded_sessions, 2)
+        _connect_plex(seeded_sessions)
+        pms = UnreadablePms([1, 2], refused=set())
+        ctx = _ctx(pms, concurrency=1)
+        _run_sync(seeded_sessions, profiles, build_context=lambda **_: ctx)
+        stamped = _stamps(seeded_sessions)
+        pms.refused = {1, 2}
+        reconciled: dict[str, set[int]] = {}
+
+        def reconcile(people) -> None:
+            reconciled.update({p.slug: {item.rating_key for item in p.history} for p in people})
+
+        with pytest.raises(RuntimeError, match="nobody"):
+            _run_sync(seeded_sessions, profiles, build_context=lambda **_: ctx, reconcile=reconcile)
+
+        assert _stamps(seeded_sessions) == stamped
+        # What the cache holds is still what gets built from.
+        assert reconciled == {
+            p.slug: _keys_of(p.plex_account_id, "1") | _keys_of(p.plex_account_id, "2") for p in profiles
+        }
+
+    def test_one_unreadable_library_with_a_warm_cache_is_only_partly_read(self, seeded_sessions):
+        profiles = _people(seeded_sessions, 1)
+        _connect_plex(seeded_sessions)
+        pms = FakePms([1])
+        ctx = _ctx(pms, concurrency=1)
+        _run_sync(seeded_sessions, profiles, build_context=lambda **_: ctx)
+        read = pms.watched_titles
+
+        def watched_titles(section_key, media_type, token):
+            if str(section_key) == "1":
+                raise TimeoutError("library 1 is down")
+            return read(section_key, media_type, token)
+
+        pms.watched_titles = watched_titles
+
+        published = _run_sync(seeded_sessions, profiles, build_context=lambda **_: ctx)
+
+        assert ("sync.finished", {"kind": "watched", "ok": True, "count": 1}) in published
+
     def test_one_unreadable_person_does_not_fail_the_sweep(self, seeded_sessions):
         profiles = _people(seeded_sessions, 2)
         _connect_plex(seeded_sessions)

@@ -30,11 +30,16 @@ def seed(tmdb_id: int, title: str = "Seed", media: MediaType = MediaType.MOVIE, 
     return Seed(tmdb_id=tmdb_id, title=title, media_type=media, weight=weight)
 
 
+def search_results(find):
+    """A ``tmdb.search_all`` answering each title with the one result ``find(title, media)`` names, if any."""
+    return lambda title, media: [hit] if (hit := find(title, media)) else []
+
+
 def quiet_tmdb(mock_tmdb, resolved: dict[str, dict] | None = None):
     """A TMDB with no similar titles and no genres, whose title search finds only what ``resolved`` names."""
     mock_tmdb.suggestions.side_effect = lambda tid, mt: []
     mock_tmdb.genre_names.return_value = {}
-    mock_tmdb.search.side_effect = lambda title, mt, year=None: (resolved or {}).get(title)
+    mock_tmdb.search_all.side_effect = search_results(lambda title, mt, year=None: (resolved or {}).get(title))
     return mock_tmdb
 
 

@@ -18,6 +18,7 @@ from shortlist.engine.models import (
     MediaType,
     Pick,
     RowSpec,
+    SharedRowChanged,
     SkipReason,
     UserProfile,
     UserRunReport,
@@ -74,6 +75,7 @@ def run_shared(
         # other participant in the run.
         if user_report.status == "skipped":
             emit(ctx, slug, "skipped", {}, user_report.reason)
+        ctx.on_write(SharedRowChanged(user_report))
     return user_report, agg
 
 

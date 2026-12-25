@@ -180,8 +180,8 @@ class WatchSync:
             ctx: The run context.
             profile: Whose watched set.
             sweep_dead: Also forget libraries gone from the server.
-            on_unread: Called when a library failed and the direct read returned nothing either, so
-                an empty answer means "not read" rather than "has watched nothing".
+            on_unread: Called when a library failed and nothing was read for this person, by the direct
+                read either. What is returned then (empty, or the cache) is not this pass's reading.
         """
         with self._sessions() as session:
             row = session.query(User).filter(User.slug == profile.slug).one_or_none()
@@ -309,12 +309,15 @@ class WatchSync:
             # every pick in the unreadable library.
             profile.history_complete = False
             cached, history = history, ctx.history_source.fetch(profile)
+            read_nothing = not history
             if profile.history_read_failed and cached:
                 # The direct read failed too. The cache holds what each library last answered, which is a
                 # history to build from; a short one is not.
                 profile.history_read_failed = False
-                return cached
-            if not history and on_unread is not None:
+                history = cached
+                # A library synced above was still read, whatever the direct read did.
+                read_nothing = read_nothing and not outcomes
+            if read_nothing and on_unread is not None:
                 on_unread()
             return history
 
