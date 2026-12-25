@@ -200,7 +200,7 @@ class WatchSync:
         if user_id is None:
             # A profile with no DB row — there is nothing to cache against.
             profile.history_complete = False
-            return ctx.history_source.fetch(profile, min_completion=ctx.config.min_completion)
+            return ctx.history_source.fetch(profile)
 
         cache = self._watch_cache()
         token_source = ctx.history_source
@@ -337,7 +337,7 @@ class WatchSync:
             # would let credit withdrawal read "absent" as "un-watched" and permanently clear the credit on
             # every pick in the unreadable library.
             profile.history_complete = False
-            history = ctx.history_source.fetch(profile, min_completion=ctx.config.min_completion)
+            history = ctx.history_source.fetch(profile)
             if not history and on_unread is not None:
                 on_unread()
             return history

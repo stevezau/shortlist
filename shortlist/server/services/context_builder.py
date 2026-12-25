@@ -764,7 +764,7 @@ class ContextBuilder:
         connection = self._connect(session, SettingsStore(session, self._secrets))
         profile = self._profile(user, {})
         history = ShareTokenWatchSource(connection.plex, connection.plextv, owner_token=connection.token)
-        profile.take_history(history.fetch(profile, min_completion=EngineConfig().min_completion))
+        profile.take_history(history.fetch(profile))
         return profile
 
     def user_history(self, user_id: int, *, limit: int = 25) -> list[dict] | None:
@@ -785,11 +785,10 @@ class ContextBuilder:
             )
             connection = self._connect(session, store)
             history = ShareTokenWatchSource(connection.plex, connection.plextv, owner_token=connection.token)
-        # A lower completion bar than a run uses: this is "what they've been watching", not seeds.
         # Distinct titles, newest first: a show's episodes collapse to the one show (keeping its most
         # recent episode's detail), so a binge shows as one entry and the list reflects real variety —
         # looking back through the whole history to fill `limit` distinct titles.
-        items = history.fetch(profile, min_completion=0.5)
+        items = history.fetch(profile)
         return [
             {
                 "title": w.title,

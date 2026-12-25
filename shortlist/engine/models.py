@@ -1486,7 +1486,6 @@ class EngineConfig:
     # RowSpec.cold_start. Defaults to "popular": the pre-existing behaviour, so an upgrade never
     # silently takes rows away.
     cold_start: str = "popular"
-    min_completion: float = 0.7  # history completion threshold for "meaningful" watch
     # How many watched titles seed a row (the most recently watched win, balanced across media types).
     # Row-overridable via RowSpec.max_seeds.
     max_seeds: int = 30

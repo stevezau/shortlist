@@ -45,7 +45,7 @@ from shortlist.engine.delivery import (
     target_sections,
 )
 from shortlist.engine.discover_watched import DiscoverWatched
-from shortlist.engine.history import RatingsPolicy, derive_seeds, ratings_policy
+from shortlist.engine.history import FAVOURITE_RATING, RatingsPolicy, derive_seeds, ratings_policy
 from shortlist.engine.models import _KEEP_FRACTION as _KEEP_FRACTION
 from shortlist.engine.models import (
     SHARED_SLUG_PREFIX,
@@ -454,8 +454,6 @@ def _prefer_watched(
     return [replace(p, rank=i + 1) for i, p in enumerate(kept)]
 
 
-#: A rating at or above this (four of Plex's five stars) marks a favourite on a rewatch row.
-_FAVOURITE_RATING = 8.0
 #: What Plex stands in for a title it has no watch date for (`plex_pms` substitutes the epoch).
 _UNDATED_BEFORE = datetime(1971, 1, 1, tzinfo=UTC)
 #: How many finished titles a rewatch row carries per library slot: the row itself, the spares a
@@ -546,7 +544,7 @@ def _in_excluded_genre(policy: RowPolicy, tmdb_id: int, kind: MediaType) -> bool
 
 
 def _rewatch_reason(f: _Finished, taste: bool) -> str:
-    if f.rating is not None and f.rating >= _FAVOURITE_RATING:
+    if f.rating is not None and f.rating >= FAVOURITE_RATING:
         return f"You rated it {f.rating / 2:g} stars"
     if taste:
         return "Close to what you've been watching lately"
@@ -603,7 +601,7 @@ def _rewatch_candidates(
             continue
         if season is not None and not season.contains(tid, media):
             continue
-        favourite = f.rating is not None and f.rating >= _FAVOURITE_RATING
+        favourite = f.rating is not None and f.rating >= FAVOURITE_RATING
         order = (0 if favourite else 1, -(f.rating or 0.0) if favourite else 0.0, key not in taste, f.last_watched)
         eligible.append((order, key, f))
     eligible.sort(key=lambda e: e[0])
@@ -661,8 +659,7 @@ def _is_refresh_night(row_slug: str, owner_slug: str, run_day: int, refresh_days
 
     A per-(row, owner) phase — a STABLE crc32, never Python's per-process-salted ``hash`` — spreads
     refreshes across the cycle so the whole server never re-curates (and re-writes to Plex) on one
-    night. ``run_day <= 0`` (direct engine calls and tests, which pass no day) always refreshes,
-    preserving the pre-cadence behaviour.
+    night. ``run_day <= 0`` (direct engine calls and tests, which pass no day) always refreshes.
     """
     if run_day <= 0:
         return True
@@ -4162,7 +4159,7 @@ def _run_user(
     # pre-fills it from its watched-title cache, which turns the run's second complete per-user read
     # of the night into a no-op; a direct engine run leaves it empty and reads here as before.
     if not user.history:
-        user.take_history(ctx.history_source.fetch(user, min_completion=cfg.min_completion))
+        user.take_history(ctx.history_source.fetch(user))
     user_report.counts.history = len(user.history)
 
     # Decided BEFORE the policy is built, because a row set to skip a cold start is not this person's
@@ -4631,14 +4628,10 @@ def _shared_row(
     watchers: dict[tuple[int, MediaType], set[int]] = {}
     example: dict[tuple[int, MediaType], WatchedItem] = {}
     for user in audience:
-        # Reuse the history _run_user already fetched (same min_completion) rather than re-fetching
-        # it per shared row — that was S*A redundant Tautulli/PMS calls. Fall back to a fetch only
+        # Reuse the history _run_user already fetched rather than re-fetching
+        # it per shared row — that was S*A redundant PMS calls. Fall back to a fetch only
         # when it's empty (a user with genuinely none, or whose per-user pass errored before fetching).
-        user_history = user.history or [
-            item
-            for item in ctx.history_source.fetch(user, min_completion=cfg.min_completion)
-            if not item.only_played_earlier
-        ]
+        user_history = user.history or [item for item in ctx.history_source.fetch(user) if not item.only_played_earlier]
         for item in user_history:
             tmdb_id = resolve(item)
             if tmdb_id is None:

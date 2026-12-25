@@ -3,8 +3,7 @@
 ``ShareTokenWatchSource`` is the one source. plex.tv mints a per-user server token for every shared
 invite; passed to the PMS it reads the library with that user's own ``viewCount``/``viewedLeafCount``
 — so a mark-as-watched (which the playback-history API never returns, issue #12) is seen, and no PMS
-database mount is needed. It supersedes the old Tautulli / Plex-history-API sources, which saw only
-playback sessions and capped at ~200 rows.
+database mount is needed.
 """
 
 from __future__ import annotations
@@ -27,6 +26,9 @@ from shortlist.engine.clients.plex_pms import (
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.models import MediaType, Seed, UserProfile, UserType, WatchedItem, is_human_rating
 
+#: A Plex rating (0..10) at or above this marks a favourite: four stars or more.
+FAVOURITE_RATING = 8.0
+
 # Seed weight halves every ~6 weeks since the watch: a title seen today weighs ~2x one from 6 weeks
 # ago, ~4x one from 3 months ago. Long enough that a season finished last month still seeds strongly,
 # short enough that a years-old rewatch fades to near-zero.
@@ -45,7 +47,7 @@ class NoWatchToken(RuntimeError):
 class HistorySource(Protocol):
     """What a run and the server's watch sync ask of a source of watched titles."""
 
-    def fetch(self, user: UserProfile, *, min_completion: float) -> list[WatchedItem]: ...
+    def fetch(self, user: UserProfile) -> list[WatchedItem]: ...
 
     def fetch_section(
         self, user: UserProfile, section: LibrarySection, media_type: MediaType, *, since: datetime | None = None
@@ -61,8 +63,8 @@ class ShareTokenWatchSource:
 
     plex.tv mints a per-user server ``accessToken`` for every shared invite; passed to the PMS it
     reads the library AS that user — with their ``viewCount``/``viewedLeafCount``, which INCLUDE a
-    mark-as-watched. The playback-history API never returns a mark (issue #12) and capped at ~200
-    rows; this returns everything, marks and all, in one read per library, with no PMS database mount.
+    mark-as-watched. The playback-history API never returns a mark (issue #12); this returns everything,
+    marks and all, in one read per library.
 
     Token per user (rule 9 — a live per-user credential, kept in memory for the run, never logged):
       * OWNER  — the owner is not shared to their own server, so read with the admin token.
@@ -96,15 +98,10 @@ class ShareTokenWatchSource:
     def server_token_for(self, user: UserProfile) -> str | None:
         """The server token to read this user's watched state with, or None if none can be obtained.
 
-        Public because the watching-account transfer needs exactly this and must not reimplement it:
-        the three cases below are the whole reason a shared account can be a transfer SOURCE at all,
-        and a second copy of them would be a second place to get the owner/shared/managed split
-        wrong. See `plex-safety` rule 9 — the token is live and per-user, never logged.
+        The one place the owner/shared/managed split is made (see the class docstring); the watching-account
+        transfer and the privacy checks read Plex as an account through it too. The token is live and
+        per-user: never logged (`plex-safety` rule 9).
         """
-        return self._token_for(user)
-
-    def _token_for(self, user: UserProfile) -> str | None:
-        """The server token to read this user's watched state with, or None if none can be obtained."""
         if user.user_type is UserType.OWNER:
             return self._owner_token
         token = self._tokens().get(user.plex_account_id)
@@ -130,7 +127,7 @@ class ShareTokenWatchSource:
         Raises:
             NoWatchToken: no server token could be obtained for this user.
         """
-        token = self._token_for(user)
+        token = self.server_token_for(user)
         if token is None:
             raise NoWatchToken(f"no server token for {user.username}")
         return self._plex.newest_episode_dates(section.key, token, show_keys)
@@ -153,10 +150,9 @@ class ShareTokenWatchSource:
         and for the cache it must be — advancing a cursor past a read that failed would silently
         skip whatever it missed.
 
-        That includes a missing token, which used to return `[]` here in flat contradiction of the
-        line above. The cache treats what a read returns as the truth for the window it covers and
-        deletes the rest, so "plex.tv would not mint a token just now" arriving as "they have watched
-        nothing" wiped a person's cached history and stamped the sync a success.
+        That includes a missing token: the cache treats what a read returns as the truth for the window
+        it covers and deletes the rest, so an empty list for "plex.tv would not mint a token just now"
+        would wipe the person's cached history and stamp the sync a success.
 
         Returns:
             A `WatchedRead` — the titles PLUS whether the read provably covered its window. The
@@ -166,7 +162,7 @@ class ShareTokenWatchSource:
         Raises:
             NoWatchToken: No server token could be obtained for this user.
         """
-        token = self._token_for(user)
+        token = self.server_token_for(user)
         if token is None:
             raise NoWatchToken(f"no server token for {user.username}")
         read = self._plex.watched_titles(section.key, media_type, token, since=since)
@@ -231,13 +227,12 @@ class ShareTokenWatchSource:
                 len(people),
             )
 
-    def fetch(self, user: UserProfile, *, min_completion: float) -> list[WatchedItem]:
+    def fetch(self, user: UserProfile) -> list[WatchedItem]:
         """Watched titles across every movie/show library, as this user. Always the complete read.
 
-        ``min_completion`` needs no reconstruction here: ``unwatched=0`` already excludes a
-        partially-watched movie (Plex counts a title watched only at ``viewCount>0``).
+        What counts as watched is Plex's own rule: a partly-watched movie is not.
         """
-        token = self._token_for(user)
+        token = self.server_token_for(user)
         if token is None:
             logger.warning("{}: treating them as having watched nothing", user.username)
             return []
@@ -480,13 +475,12 @@ def derive_seeds(
 ) -> list[Seed]:
     """Collapse history into weighted seeds: distinct titles, weighted purely by RECENCY.
 
-    Weight is ``0.5 ** (recency_days / RECENCY_HALF_LIFE_DAYS)`` — an exponential decay off the
-    person's most-recent watch, with NO frequency term. What someone reached for lately is the honest
-    signal of what to recommend tonight; watch_count is deliberately excluded from the weight because
-    an old favourite rewatched many times years ago (a guest account: The Girl on the Train, 18x but
-    ~8.7 years ago) would otherwise dominate the seeds over a title watched once yesterday. Because
-    the weight is strictly monotonic in recency, the seed ORDER now matches the "recent watches" panel
-    exactly. ``watch_count`` is still carried on each Seed for display ("watched 4x"), just not scored.
+    Weight is ``0.5 ** (recency_days / RECENCY_HALF_LIFE_DAYS)``, an exponential decay off the
+    person's most-recent watch, with no frequency term: what someone reached for lately is the signal
+    of what to recommend tonight, and counting plays would let an old favourite rewatched many times
+    years ago outweigh a title watched yesterday. ``watch_count`` is carried on each Seed for display,
+    not scored. Seeds come back heaviest first, except that cycling (``window``) and the share reserved
+    for each media type can reorder them.
 
     Args:
         history: Watched titles, any order.
@@ -547,9 +541,8 @@ def derive_seeds(
     seeds.sort(key=lambda s: s.weight, reverse=True)
 
     # Guarantee each media type the person watches a share of the seed budget. Otherwise the global
-    # top-N by weight can be entirely one type — a TV-heavy watcher's 30 seeds are all shows, so the
-    # movie half of a `media=both` row gets no candidates and never builds (a guest account: 58 of her
-    # last 60 watches were TV, so her Movies row stayed empty despite 598 movie watches; 2026-07-20).
+    # top-N by weight can be entirely one type: a TV-heavy watcher's seeds are then all shows, so the
+    # movie half of a `media=both` row gets no candidates and never builds.
     movies = [s for s in seeds if s.media_type is MediaType.MOVIE]
     shows = [s for s in seeds if s.media_type is MediaType.SHOW]
     if window > 1:
