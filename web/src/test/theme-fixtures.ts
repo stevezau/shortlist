@@ -11,7 +11,6 @@ export function themeStats(patch: Partial<ThemePreview["stats"]> = {}): ThemePre
     runtime_total: 0,
     runtime_checked: 0,
     ai_kept: 12,
-    unwatched_median: null,
     ...patch,
   };
 }
