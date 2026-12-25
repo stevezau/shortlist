@@ -2,7 +2,7 @@
 title: "Where a row shows"
 description: Which Plex screens a row appears on, where it sits on the Recommended shelf next to other collections, and its poster, description and sort title.
 heading: Where a row shows
-updated: 2026-10-03
+updated: 2026-12-25
 ---
 
 Each row sets where it shows: the Home screen, the library's Recommended shelf, both, or neither.
