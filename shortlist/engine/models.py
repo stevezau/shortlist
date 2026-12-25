@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Callable, Iterable, Mapping, Set
+from collections.abc import Callable, Collection, Iterable, Mapping, Set
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
@@ -52,6 +52,11 @@ def is_blocked(blocked: Set[BlockedSeed], tmdb_id: int | None, media_type: Media
 def is_group_label(value: str) -> bool:
     """Decoded and case-folded, because Plex title-cases what it stores."""
     return unquote(value).casefold().startswith(f"{GROUP_LABEL_PREFIX}_")
+
+
+def in_audience(audience: Collection[int] | None, plex_account_id: int) -> bool:
+    """Whether a row built for ``audience`` (Plex account ids; None is everyone) is for this account."""
+    return audience is None or plex_account_id in audience
 
 
 def owner_labels(names: Iterable[str]) -> list[str]:
@@ -802,6 +807,10 @@ class RowSpec:
     person_themes: tuple[tuple[str, ThemeSpec], ...] = ()
     # Appended to preserve positional callers. Frozen with this run's delivery audience.
     muted_accounts: set[int] = field(default_factory=set)
+
+    def is_for(self, plex_account_id: int) -> bool:
+        """Whether this row's audience includes the account. Says nothing about muting (`rows.wants_row`)."""
+        return in_audience(self.audience, plex_account_id)
 
     def for_person(self, user_slug: str) -> RowSpec:
         """This row as ``user_slug`` sees it: with their own theme when they have one."""

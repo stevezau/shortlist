@@ -2023,7 +2023,7 @@ def promote_user_rows(
     static_rows = [
         (spec, template)
         for spec in effective_rows
-        if (spec.audience is None or user.plex_account_id in spec.audience)
+        if spec.is_for(user.plex_account_id)
         and not names_a_seed(template := resolve_row_template(spec, user, ctx.config))
     ]
     # Two passes, so a row's title in a library it BUILDS in always beats another row's leftover there.
@@ -2078,8 +2078,7 @@ def promote_user_rows(
     by_key = {
         key: spec_by_slug[slug]
         for key, slug in (placement_keys or {}).items()
-        if slug in spec_by_slug
-        and (spec_by_slug[slug].audience is None or user.plex_account_id in spec_by_slug[slug].audience)
+        if slug in spec_by_slug and spec_by_slug[slug].is_for(user.plex_account_id)
     }
     for section in ctx.plex.sections():
         for collection in ctx.plex.find_owned_collections(section, user.label):
