@@ -16,7 +16,7 @@ interface SourceInfo {
   requires?: "trakt" | "web_search";
 }
 
-/** Curator providers that can search the web themselves (a native web-search tool). Ollama can't. */
+/** Curator providers that can search the web themselves (a native web-search tool). Ollama and OpenAI-compatible servers can't. */
 const NATIVE_WEB_SEARCH_PROVIDERS = ["anthropic", "openai", "google"];
 
 export const SOURCES: readonly SourceInfo[] = [
@@ -158,7 +158,10 @@ export function sourceBlockedReason(
         : "Needs an AI provider to read SearXNG's results (Connections), or switch the search backend to Exa.";
     if (mode === "keenable")
       return "Needs an AI provider to read Keenable's results (Connections), or switch the search backend to Exa.";
-    return "Needs Claude, GPT or Gemini, because Ollama can't search the web. Change your AI provider in Connections, or switch the search backend to Exa, Keenable or SearXNG.";
+    // SearXNG and Keenable need a model too, so with no provider only Exa is a way out.
+    return hasCurator(settings)
+      ? "Your AI provider can't search the web by itself. Change it to Claude, GPT or Gemini in Connections, or switch the search backend to Exa, Keenable or SearXNG."
+      : "Needs Claude, GPT or Gemini (add one in Connections), or switch the search backend to Exa.";
   }
   return null;
 }
