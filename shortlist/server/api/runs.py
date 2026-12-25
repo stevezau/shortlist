@@ -590,7 +590,8 @@ async def cancel_run(run_id: int, request: Request) -> dict:
     filters and promotes every row delivered so far. It sends no requests to Radarr, Sonarr or Overseerr
     from then on.
 
-    Asking twice succeeds. Answers 409 only when this server is not executing that run.
+    Asking twice succeeds. A queued run is cancelled at once. Answers 409 only when the run is neither queued
+    nor executing on this server.
     """
     if not request.app.state.run_service.cancel_run(run_id):
         raise HTTPException(status_code=409, detail="This run isn't currently running.")
