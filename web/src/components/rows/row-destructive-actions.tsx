@@ -82,8 +82,7 @@ export function RowDestructiveActions({
           <p className="text-sm text-muted-foreground">
             {reach === null
               ? "Removes this row from Plex for everyone who has it."
-              : `Removes this row from Plex for ${reach} ${reach === 1 ? "person" : "people"}.`}{" "}
-            Its share filter entries are cleaned up on the next run.
+              : `Removes this row from Plex for ${reach} ${reach === 1 ? "person" : "people"}.`}
           </p>
         </div>
         <Button
@@ -145,6 +144,9 @@ export function RowDestructiveActions({
       <Dialog
         open={cleanupOpen}
         onOpenChange={(open) => {
+          // A started removal runs on whether or not anyone is watching, and this dialog is the only
+          // place its result shows.
+          if (!open && cleanup.isPending) return;
           setCleanupOpen(open);
           if (!open) {
             preview.reset();
@@ -187,7 +189,7 @@ export function RowDestructiveActions({
             </p>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setCleanupOpen(false)}>
+            <Button variant="outline" disabled={cleanup.isPending} onClick={() => setCleanupOpen(false)}>
               {cleanup.isSuccess ? "Close" : "Cancel"}
             </Button>
             {!cleanup.isSuccess && (

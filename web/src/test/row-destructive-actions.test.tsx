@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -131,6 +131,26 @@ describe("RowDestructiveActions", () => {
     );
     expect(await screen.findByText("Removed 1 collection from Plex.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove from Plex" })).toBeNull();
+  });
+
+  it("stays open until a running removal has answered, then shows how it ended", async () => {
+    let fail: (error: Error) => void = () => {};
+    cleanupCollection
+      .mockResolvedValueOnce({ removed: ["Sarah / Movies"], message: "" })
+      .mockReturnValueOnce(new Promise((_resolve, reject) => (fail = reject)));
+    renderActions();
+    await userEvent.click(screen.getByRole("button", { name: /Remove Hidden Gems from Plex/i }));
+    await screen.findByText("This will remove 1 collection from Plex.");
+    await userEvent.click(screen.getByRole("button", { name: "Remove from Plex" }));
+
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    act(() => fail(new ApiError(502, "Removed 1, then Plex stopped answering.")));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Removed 1, then Plex stopped answering.");
   });
 
   it("keeps the real removal disabled when the dry run FAILED", async () => {
