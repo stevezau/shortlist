@@ -259,23 +259,25 @@ def _web_system(
     return prompt.head.format(**fmt) + middle + prompt.tail.format(**fmt) + (_BECAUSE if because else "")
 
 
-def web_system_prompt(backend: str, *, k: int, year: int, guidance: Guidance | None) -> str:
+def web_system_prompt(backend: str, *, k: int, year: int, guidance: Guidance | None, wide: bool = False) -> str:
     """The system prompt AI web search sends for ``backend`` ("native", "exa", "searxng", "keenable").
 
     Exa is shown with its pick prompt, the one used whenever Exa extracts titles. An unknown backend is
-    treated as native, as ``web_recommendations`` does.
+    treated as native, as ``web_recommendations`` does. ``wide`` is as for `_web_system`.
     """
-    return _web_system(_PROMPT_FOR_BACKEND.get(backend, _WEB), k=k, year=year, guidance=guidance)
+    return _web_system(_PROMPT_FOR_BACKEND.get(backend, _WEB), k=k, year=year, guidance=guidance, wide=wide)
 
 
-def _builtin_guide(backend: str, lean: Lean) -> str:
+def _builtin_guide(backend: str, lean: Lean, *, wide: bool = False) -> str:
+    prompt = _PROMPT_FOR_BACKEND.get(backend, _WEB)
+    guide = prompt.guide_wide if wide else prompt.guide
     # Only the native prompt names release years; on the others this finds nothing to swap.
-    return _PROMPT_FOR_BACKEND.get(backend, _WEB).guide.replace(_RELEASE_GUIDE["newer"], _RELEASE_GUIDE[lean])
+    return guide.replace(_RELEASE_GUIDE["newer"], _RELEASE_GUIDE[lean])
 
 
-def builtin_guidance(backend: str, *, k: int, year: int, lean: Lean = "newer") -> str:
+def builtin_guidance(backend: str, *, k: int, year: int, lean: Lean = "newer", wide: bool = False) -> str:
     """The built-in guidance passage an owner's text would replace, for showing in Settings."""
-    return _builtin_guide(backend, lean).format(k=k, year=year, last_year=year - 1).strip()
+    return _builtin_guide(backend, lean, wide=wide).format(k=k, year=year, last_year=year - 1).strip()
 
 
 def builtin_template(backend: str, *, lean: Lean = "newer") -> str:
@@ -321,7 +323,7 @@ def build_web_prompt(
     now = year if year is not None else datetime.now(UTC).year
     wide = taste is not None and taste.wide
     system = _web_system(_WEB, k=k, year=now, guidance=guidance, wide=wide)
-    if wide:
+    if taste and taste.wide:
         watched = taste.text
     elif liked:
         # A recent-list taste is ignored here: the seeds are already scoped to the row.

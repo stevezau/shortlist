@@ -126,14 +126,22 @@ export type CollectionBody = Partial<CollectionInput> & {
  *
  *  `hub_anchor` needs no override: its dynamic keys are Plex section keys, which the schema already
  *  expresses as an index signature, and its VALUES are modelled (`HubAnchorOut`). */
-export type Collection = Schemas["CollectionOut"];
+// The two fields named here are as the server declares them, until the generated schema is rebuilt.
+export type Collection = {
+  last_delivered_at: string | null;
+  req_auto_user_tag: boolean | null;
+} & Schemas["CollectionOut"];
 /** What AI web search should look for on a row (#138): the default, added to, or replaced. */
 export type AiInstructions = Collection["ai_instructions"];
 /** POST /api/ai/web-prompt-preview: a row's instructions and/or unsaved server-wide text to preview. */
-// `recency` is named here until the generated schema carries it.
-export type WebPromptPreviewInput = Schemas["WebPromptPreviewIn"] & { recency?: number | null };
+// The history fields and `wide` below are named here until the generated schema carries them.
+export type WebPromptPreviewInput = Schemas["WebPromptPreviewIn"] & {
+  favourite_count?: number | null;
+  older_count?: number | null;
+  max_seeds?: number | null;
+};
 /** The system prompt AI web search would send, the built-in wording, and whether instructions apply. */
-export type WebPromptPreview = Schemas["WebPromptPreviewOut"];
+export type WebPromptPreview = { wide?: boolean } & Schemas["WebPromptPreviewOut"];
 /** A season a row can follow (GET /api/seasons): a built-in, or one of the owner's own (#137). */
 export type Season = Schemas["SeasonOut"];
 /** Where a seasonal row is today. */

@@ -132,10 +132,11 @@ export const queryKeys = {
   jobsOfKind: (kind: string) => ["jobs", kind] as const,
   jobsActivityFeed: (filter: string) => ["jobs", "activity", filter] as const,
   // The built-in wording and the preview both follow Recent releases, so it is part of their keys.
-  webPromptPreviewBuiltin: (backend: string, recency: number | null) =>
-    ["web-prompt-preview", "builtin", backend, recency] as const,
-  webPromptPreview: (backend: string, mode: string, text: string, recency: number | null) =>
-    ["web-prompt-preview", backend, mode, text, recency] as const,
+  /** `history` is the row's own history counts and watch budget, which change the wording sent. */
+  webPromptPreviewBuiltin: (backend: string, recency: number | null, history: object = {}) =>
+    ["web-prompt-preview", "builtin", backend, recency, history] as const,
+  webPromptPreview: (backend: string, mode: string, text: string, recency: number | null, history: object) =>
+    ["web-prompt-preview", backend, mode, text, recency, history] as const,
   assistantStatus: ["assistant", "status"] as const,
   assistantGrants: ["assistant", "grants"] as const,
   assistantGrantsFor: (clientId: string | undefined) => ["assistant", "grants", clientId] as const,
