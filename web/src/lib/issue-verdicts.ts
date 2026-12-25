@@ -107,7 +107,7 @@ function verdictSettingsHistory(data: CheckData): Verdict | null {
   return data.change_after_last_build
     ? {
         bad: true,
-        text: "A setting changed after the last build and has not taken effect yet.",
+        text: "A settings change has not reached every row yet.",
       }
     : {
         bad: false,
