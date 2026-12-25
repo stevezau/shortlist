@@ -66,7 +66,7 @@ Python 3.12 is the only interpreter the image ships and CI tests.
   A branch run publishes nothing. A green branch run is the bar before opening a pull request into `dev`; when the
   branch contains the `dev` tip, the push after the owner merges it skips the tests and only publishes.
 - One pytest at a time. Every run fans out to xdist workers, and overlapping runs from several sessions have
-  swapped a host to a halt. `.claude/hooks/pytest-serialize.sh` denies a pytest while another is in flight;
+  swapped a host to a halt. `.claude/hooks/pytest_serialize.py` denies a pytest while another is in flight;
   wait and retry.
 - Locally, before pushing: the scoped test files plus `ruff check . && ruff format --check .`.
 - One push per review round. Once a pull request is open, wait for its CI run to finish (and `ai-review`, which
