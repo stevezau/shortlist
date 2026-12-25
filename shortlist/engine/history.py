@@ -105,17 +105,22 @@ class ShareTokenWatchSource:
         transfer and the privacy checks read Plex as an account through it too. The token is live and
         per-user: never logged (`plex-safety` rule 9).
         """
+        return self._lookup_token(user)[0]
+
+    def _lookup_token(self, user: UserProfile) -> tuple[str | None, bool]:
+        """(`server_token_for`, whether there is none only because plex.tv did not answer)."""
         if user.user_type is UserType.OWNER:
-            return self._owner_token
+            return self._owner_token, False
         token = self._tokens().get(user.plex_account_id)
         if token is not None:
-            return token
+            return token, False
         # Not in the shared list: a managed Home profile with no invite of its own. Switch + exchange.
         try:
-            return self._plextv.home_user_server_token(user.plex_account_id)
+            return self._plextv.home_user_server_token(user.plex_account_id), False
         except Exception as e:
             logger.warning("{}: no server token available ({})", user.username, type(e).__name__)
-            return None
+            # PIN-protected, not a Home user, or given no access to this server: asking again changes nothing.
+            return None, not isinstance(e, PermissionError | LookupError)
 
     def episode_dates(self, user: UserProfile, section: LibrarySection, show_keys: set[int]) -> dict[int, datetime]:
         """When each of these shows was last watched, read from its episodes AS this user.
@@ -233,11 +238,13 @@ class ShareTokenWatchSource:
     def fetch(self, user: UserProfile) -> list[WatchedItem]:
         """Watched titles across every movie/show library, as this user. Always the complete read.
 
-        What counts as watched is Plex's own rule: a partly-watched movie is not.
+        What counts as watched is Plex's own rule: a partly-watched movie is not. A read that could not
+        finish returns what it got and sets ``user.history_read_failed``.
         """
-        token = self.server_token_for(user)
+        token, user.history_read_failed = self._lookup_token(user)
         if token is None:
-            logger.warning("{}: treating them as having watched nothing", user.username)
+            if not user.history_read_failed:
+                logger.warning("{}: treating them as having watched nothing", user.username)
             return []
         items: list[WatchedItem] = []
         for section in self._plex.sections():
@@ -252,8 +259,8 @@ class ShareTokenWatchSource:
                 # every library a person isn't given is expected to land here on every single read.
                 logger.debug("{}: section {} not shared — skipped", user.username, section.key)
             except Exception as e:
-                # One unreadable library degrades to "nothing watched there" (it may re-surface a title
-                # they've seen), never a failed run — the same fail-soft stance the old sources took.
+                # The rest is still returned: a history long enough to build from is used as it is.
+                user.history_read_failed = True
                 logger.warning(
                     "{}: watched read failed for section {} ({})", user.username, section.key, type(e).__name__
                 )

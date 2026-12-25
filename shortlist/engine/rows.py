@@ -2143,6 +2143,14 @@ def _leave_uncovered_libraries(
     return covered
 
 
+def _has_history_row(ctx: EngineContext, user: UserProfile, specs: list[RowSpec]) -> bool:
+    """Whether an earlier run delivered this person one of the ``specs`` that are built from their history."""
+    slugs = {spec.slug for spec in specs if not spec.ledger_row}
+    return any(
+        person == user.slug and row in slugs for person, row, _library in (*ctx.previous_picks, *ctx.delivered_keys)
+    )
+
+
 def _drop_cold_skipped_rows(
     ctx: EngineContext,
     user: UserProfile,
@@ -4159,7 +4167,20 @@ def run_user(
     # Decided BEFORE the policy is built, because a row set to skip a cold start is not this person's
     # row tonight at all: it must not seed a pool or appear in the trace.
     cold = len(user.history) < cfg.min_history
-    if cold:
+    # A read that failed cannot show someone is new. Where they already have a row built from their history,
+    # leave it: a cold start would rewrite it as popular titles, or delete it where the row skips one.
+    unread = cold and user.history_read_failed and _has_history_row(ctx, user, specs)
+    if unread:
+        user_report.status = "error"
+        user_report.error = (
+            "Their watch history could not be read, so their rows were left as they were. "
+            "The next run that can read it rebuilds them."
+        )
+        logger.warning("{}: {}", user.username, user_report.error)
+        specs = [spec for spec in specs if spec.ledger_row]
+        if not specs:
+            return owes_hiding
+    elif cold:
         due = specs
         # A DELTA, not a total: `_remove_muted_and_retired` above appends to this same diff, so a
         # total would credit the skip with a muted row's deletion and tell the owner the skip removed
@@ -4196,7 +4217,8 @@ def run_user(
         if all(spec.ledger_row for spec in specs):
             # A requests or watchlist row is built from a ledger, not a pool: no seeds, no TMDB, no cold-start
             # fallback. A person whose only rows are ledger rows gathers nothing at all.
-            user_report.status = "cold_start" if cold else "ok"
+            if not unread:
+                user_report.status = "cold_start" if cold else "ok"
         elif cold:
             _cold_start(policy, library_of_watch, library_of_seed)
         else:
