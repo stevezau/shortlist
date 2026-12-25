@@ -5,14 +5,13 @@ from __future__ import annotations
 from contextlib import suppress
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.mdblist import API as MDBLIST_API
 from shortlist.engine.clients.search import KEENABLE_DESTINATION
 from shortlist.engine.clients.tmdb import API as TMDB_API
 from shortlist.engine.clients.trakt import TRAKT_API
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 
 
 class ConfiguredDestination(PassthroughModel):
@@ -25,10 +24,8 @@ class ConfiguredDestination(PassthroughModel):
     host: str
 
 
-class DestinationSelection(BaseModel):
+class DestinationSelection(StrictRequestModel):
     """The exact catalog choice the owner saw before saving."""
-
-    model_config = ConfigDict(extra="forbid")
 
     service_id: str
     destination_id: str

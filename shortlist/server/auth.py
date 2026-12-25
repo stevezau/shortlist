@@ -16,9 +16,10 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from loguru import logger
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 
 from shortlist.server import settings_store, sso_store
+from shortlist.server.schema_base import PassthroughModel
 
 PLEXTV = "https://plex.tv"
 PRODUCT = "Shortlist"
@@ -461,15 +462,10 @@ def require_setup_access(request: Request) -> dict:
     return session or {"unclaimed": True}
 
 
-class PinOut(BaseModel):
+class PinOut(PassthroughModel):
     """A newly created plex.tv PIN. `code` is what the owner types at plex.tv/link. It is short-lived, useless
     without the same `client_id`, and is not a Shortlist credential.
     """
-
-    # extra="allow" is on every response model in this file: a strict Pydantic response model drops any key it
-    # does not declare.
-
-    model_config = ConfigDict(extra="allow")
 
     id: int
     code: str
@@ -509,14 +505,12 @@ async def create_pin(request: Request, response: Response) -> dict:
     return {"id": data["id"], "code": data["code"], "client_id": request.app.state.client_id}
 
 
-class PinStatusOut(BaseModel):
+class PinStatusOut(PassthroughModel):
     """The poll result. Until the owner approves in Plex it is `linked: false` and the identity fields are
     null. The Plex auth token is never part of this payload.
     """
 
     # The token is held server-side, keyed to the session, so an XSS in the SPA cannot steal it.
-
-    model_config = ConfigDict(extra="allow")
 
     linked: bool
     account_id: int | None = None
@@ -621,14 +615,12 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
     return {"linked": True, "account_id": account_id, "username": payload["username"]}
 
 
-class SessionOut(BaseModel):
+class SessionOut(PassthroughModel):
     """Who the caller is, and whether this instance requires a sign-in.
 
     `account_id` and `username` are set only once signed in, and `via` only for a single sign-on session.
     `sso_name` is the single sign-on button's name, or null when no account is connected.
     """
-
-    model_config = ConfigDict(extra="allow")
 
     authenticated: bool
     # Not "has someone claimed it": an instance holding a Plex token seeded from the environment has
@@ -662,9 +654,7 @@ async def get_session(request: Request, response: Response) -> dict:
     return body | {key: session.get(key) for key in ("account_id", "username", "via")}
 
 
-class LogoutOut(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
+class LogoutOut(PassthroughModel):
     ok: bool
 
 

@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from shortlist.server.auth import BrowserOwnerDep
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 
 from .authlib_adapter import ASGIAuthorizationServer, PreparedOAuthRequest
 from .destinations import (
@@ -60,10 +60,8 @@ def _safe_oauth_error(response: JSONResponse) -> JSONResponse:
     return JSONResponse({"error": error}, status_code=status_code)
 
 
-class ConstraintsIn(BaseModel):
+class ConstraintsIn(StrictRequestModel):
     """Strict owner-selected resource bounds for a grant."""
-
-    model_config = ConfigDict(extra="forbid")
 
     row_ids: set[int] = Field(default_factory=set)
     library_keys: set[str] = Field(default_factory=set)
@@ -96,10 +94,8 @@ class ConstraintsIn(BaseModel):
         )
 
 
-class GrantCreateIn(BaseModel):
+class GrantCreateIn(StrictRequestModel):
     """Owner-approved named assistant grant."""
-
-    model_config = ConfigDict(extra="forbid")
 
     client_id: str = Field(min_length=1, max_length=255)
     name: str = Field(min_length=1, max_length=255)
@@ -128,10 +124,8 @@ class GrantCreateIn(BaseModel):
         return self
 
 
-class ConstraintsPatchIn(BaseModel):
+class ConstraintsPatchIn(StrictRequestModel):
     """Sparse owner-selected changes to a grant's resource bounds."""
-
-    model_config = ConfigDict(extra="forbid")
 
     row_ids: set[int] = Field(default_factory=set)
     library_keys: set[str] = Field(default_factory=set)
@@ -148,10 +142,8 @@ class ConstraintsPatchIn(BaseModel):
         return {field: getattr(self, field) for field in self.model_fields_set}
 
 
-class GrantConstraintsPatchIn(BaseModel):
+class GrantConstraintsPatchIn(StrictRequestModel):
     """Revision-guarded owner change to one grant's authority."""
-
-    model_config = ConfigDict(extra="forbid")
 
     expected_revision: int = Field(gt=0)
     constraints: ConstraintsPatchIn | None = None
@@ -255,10 +247,8 @@ class GrantSummaryOut(GrantOut):
     provider_call_quota: ProviderCallQuotaOut
 
 
-class ConsentDecisionIn(BaseModel):
+class ConsentDecisionIn(StrictRequestModel):
     """One exact browser consent decision protected by an independent CSRF token."""
-
-    model_config = ConfigDict(extra="forbid")
 
     flow_id: str
     csrf_token: str
@@ -266,10 +256,8 @@ class ConsentDecisionIn(BaseModel):
     grant_id: str | None = None
 
 
-class OAuthAuthorizeIn(BaseModel):
+class OAuthAuthorizeIn(StrictRequestModel):
     """Bounded authorization request copied from the browser URL by the SPA."""
-
-    model_config = ConfigDict(extra="forbid")
 
     response_type: str = "code"
     client_id: str = Field(min_length=1, max_length=255)
@@ -281,10 +269,8 @@ class OAuthAuthorizeIn(BaseModel):
     code_challenge_method: str = "S256"
 
 
-class LocalCredentialIn(BaseModel):
+class LocalCredentialIn(StrictRequestModel):
     """Lifetime for a one-time local credential handoff."""
-
-    model_config = ConfigDict(extra="forbid")
 
     expires_in_days: int = Field(default=90, ge=1, le=365)
 
