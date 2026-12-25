@@ -74,6 +74,15 @@ describe("AudiencePicker", () => {
     expect(within(screen.getByRole("group", { name: "Audience" })).getByRole("button", { name: "Everyone" })).toBeVisible();
   });
 
+  it.each([
+    ["nobody is enabled", [false, false], "Nobody is enabled. Enable people on the Users page."],
+    ["some are enabled", [true, false], "Everyone enabled (1 of 2). Enable more on the Users page."],
+  ])("says who Everyone means when %s", (_case, enabled, said) => {
+    const users = enabled.map((on, index) => ({ ...user(index + 1, `viewer${index}`), enabled: on }));
+    render(<Picker users={users} />);
+    expect(screen.getByText((_, element) => element?.tagName === "P" && element.textContent === said)).toBeVisible();
+  });
+
   it("warns in the summary when nobody is chosen", () => {
     render(<Picker users={[user(4, "sarah")]} initial={{ audience: "subset", audience_user_ids: [] }} />);
     expect(screen.getByText(/Pick at least one person/i)).toBeTruthy();
@@ -121,7 +130,7 @@ describe("audience search and pagination", () => {
     expect(screen.getByRole("status")).toHaveTextContent("1-10 of 30 people");
   });
 
-  it("offers10,25,50 and All, resets the page on a size change and bounds the final page", async () => {
+  it("offers 10, 25, 50 and All, resets the page on a size change and bounds the final page", async () => {
     render(<Picker users={roster} />);
     const size = screen.getByRole("combobox", { name: "People per page" });
     expect(within(size).getAllByRole("option").map((option) => option.textContent)).toEqual(["10", "25", "50", "All"]);
