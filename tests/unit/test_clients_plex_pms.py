@@ -21,6 +21,7 @@ from shortlist.engine.clients.plex_pms import (
     CollectionRejectedItems,
     LibraryTitle,
     PlexClient,
+    log_title,
     parse_pms_version,
     plex_status,
     sentinel_title,
@@ -35,6 +36,25 @@ _DEMOTE_THEN_DELETE = [
     call.visibility().updateVisibility(recommended=False, home=False, shared=False),
     call.delete(),
 ]
+
+
+class TestLogTitle:
+    def test_a_log_title_is_legible_and_says_whose_row_it_is(self):
+        """Every delivery/promote/ordering line printed the raw title — which carries a 64-character
+        zero-width per-account marker. The log looked corrupted, wrapped absurdly, and two users'
+        rows were impossible to tell apart by eye, because the ONLY thing distinguishing them is
+        invisible. That is the log an operator reads to debug a user's report."""
+        marked = "✨ Movies Picked for You" + row_marker(1000001)
+        assert len(marked) == len("✨ Movies Picked for You") + 64
+
+        rendered = log_title(marked)
+        assert rendered == "✨ Movies Picked for You [acct 1000001]"
+        # No invisible characters survive into the log line.
+        assert not any(c in ("\u200b", "\u200c") for c in rendered)
+
+    def test_a_log_title_leaves_an_unmarked_title_alone(self):
+        """Kometa's collections and anything else on the server must pass through untouched."""
+        assert log_title("Christmas Favourites") == "Christmas Favourites"
 
 
 class TestPmsVersion:
