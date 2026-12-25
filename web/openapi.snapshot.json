@@ -950,6 +950,9 @@
             "title": "Kind",
             "type": "string"
           },
+          "lines": {
+            "$ref": "#/components/schemas/ReviewLinesOut"
+          },
           "operation_id": {
             "anyOf": [
               {
@@ -980,6 +983,7 @@
           "summary",
           "requirements",
           "effects",
+          "lines",
           "content_hash",
           "expires_at",
           "approved",
@@ -6746,6 +6750,17 @@
             "title": "Has Image",
             "type": "boolean"
           },
+          "image_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Version"
+          },
           "mode": {
             "description": "Poster source; \"\" leaves Plex artwork alone.",
             "enum": [
@@ -6776,7 +6791,8 @@
           "title",
           "subtitle",
           "style",
-          "has_image"
+          "has_image",
+          "image_version"
         ],
         "title": "PosterOut",
         "type": "object"
@@ -7544,6 +7560,10 @@
       "ReportRequestsOut": {
         "additionalProperties": true,
         "properties": {
+          "old_unwatched": {
+            "title": "Old Unwatched",
+            "type": "integer"
+          },
           "pending": {
             "title": "Pending",
             "type": "integer"
@@ -7560,7 +7580,8 @@
         "required": [
           "sent",
           "pending",
-          "watched_after_sent"
+          "watched_after_sent",
+          "old_unwatched"
         ],
         "title": "ReportRequestsOut",
         "type": "object"
@@ -7952,6 +7973,40 @@
           "restored"
         ],
         "title": "RestoredOut",
+        "type": "object"
+      },
+      "ReviewLinesOut": {
+        "additionalProperties": true,
+        "description": "The plan in everyday words: what changes, what it may touch, and what happens next.",
+        "properties": {
+          "access": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Access",
+            "type": "array"
+          },
+          "after": {
+            "items": {
+              "type": "string"
+            },
+            "title": "After",
+            "type": "array"
+          },
+          "change": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Change",
+            "type": "array"
+          }
+        },
+        "required": [
+          "change",
+          "access",
+          "after"
+        ],
+        "title": "ReviewLinesOut",
         "type": "object"
       },
       "RootFolderOut": {
