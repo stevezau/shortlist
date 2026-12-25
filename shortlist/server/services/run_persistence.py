@@ -1960,7 +1960,7 @@ def _finalize_run(
     # and every badge. Absent now means "this run did not measure", which is what they already
     # assumed it meant.
     if report.unhideable_measured:
-        stats["unhideable_rows"] = {name: list(keys) for name, keys in report.unhideable_rows.items()}
+        stats["unhideable_rows"] = dict(report.unhideable_rows)
         # Same measured-flag discipline, same reason: the privacy loop that fills it ran, so empty is a
         # finding that clears the alert (#116 — filters Plex itself cannot read).
         stats["unreadable_filters"] = dict(report.unreadable_filters)
@@ -1975,7 +1975,7 @@ def _finalize_run(
     # newest run carrying the key: writing only when non-empty pinned an undismissable error card
     # through every clean run that followed one bad night.
     if report.filters_enforcement_measured:
-        stats["filters_not_enforced"] = {name: list(keys) for name, keys in report.filters_not_enforced.items()}
+        stats["filters_not_enforced"] = dict(report.filters_not_enforced)
     # Written only on a run that measured, empty included: the notification reads the newest run carrying the key.
     if report.slow_smart_collections is not None:
         stats["slow_smart_collections"] = [

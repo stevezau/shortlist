@@ -68,6 +68,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.db.session import title_contains
 from shortlist.server.notifications import unresolved_run_problem
+from shortlist.server.run_measurements import findings_by_username
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import plex_reachability, privacy_status
@@ -2874,7 +2875,9 @@ def recent_runs(request: Request) -> dict:
             # silently dropped them is exactly the artifact someone attaches when reporting the leak.
             for key in ("filters_not_enforced", "left_alone_failures", "unreadable_filters"):
                 if stats.get(key):
-                    block.line(f"    !! {key}={stats[key]}")
+                    # Those two are stored by account id; the bundle names people, which it redacts.
+                    found = stats[key] if key == "left_alone_failures" else findings_by_username(stats[key])
+                    block.line(f"    !! {key}={found}")
         for failure in run["failed"][:5]:
             block.line(f"    FAILED {failure['user']}: {failure['error'] or '(no message)'}")
     return {"runs": out, "text": block.render()}

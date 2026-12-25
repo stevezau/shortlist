@@ -1424,7 +1424,7 @@ def _privacy_sync(state, payload: dict) -> dict:
         names = ", ".join(sorted(report.restrictions_restored.values()))
         detail += f"; switched the Plex restriction you set back on for {names}"
     if report.unreadable_filters:
-        names = ", ".join(sorted(report.unreadable_filters))
+        names = ", ".join(sorted(f["username"] for f in report.unreadable_filters.values()))
         detail += f"; could NOT hide rows from {names}. Plex can't read their share filter (a label with '&')"
     # Kept, though this job no longer orders: `report.hub_orderings` is empty when
     # `manage_shelf_order` is off, so this adds nothing to the detail line — and it is the one place
@@ -1442,7 +1442,8 @@ def _privacy_sync(state, payload: dict) -> dict:
     if report.converged:
         detail += f"; took {len(report.converged)} row(s) off Home that nothing should have promoted"
     if report.filters_not_enforced or report.unhideable_rows:
-        seeing = sorted({*report.filters_not_enforced, *report.unhideable_rows})
+        exposed = {**report.filters_not_enforced, **report.unhideable_rows}
+        seeing = sorted(f["username"] for f in exposed.values())
         detail += f"; {', '.join(seeing)} can still see other people's rows"
     # Quiet = started by the schedule, and nothing changed or went wrong. Only a quiet pass is kept out of
     # the header's Recent list: at every 30 minutes it would otherwise own it. Anything someone started —
@@ -1453,9 +1454,9 @@ def _privacy_sync(state, payload: dict) -> dict:
     # that fails for one pass drops a warning and the next brings it back: two extra Recent entries, never
     # a hidden warning.
     standing = sorted(
-        {f"unreadable: {name}" for name in report.unreadable_filters}
-        | {f"not enforced: {name}" for name in report.filters_not_enforced}
-        | {f"can see others' rows: {name}" for name in report.unhideable_rows}
+        {f"unreadable: {f['username']}" for f in report.unreadable_filters.values()}
+        | {f"not enforced: {f['username']}" for f in report.filters_not_enforced.values()}
+        | {f"can see others' rows: {f['username']}" for f in report.unhideable_rows.values()}
     )
     quiet = bool(payload.get("scheduled")) and not (
         reason

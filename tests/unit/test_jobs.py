@@ -890,7 +890,9 @@ class TestRestoreAfterUnpause:
         self._engine_run(
             lambda ctx, users: _report(
                 restrictions_restored={201: "sarah"},
-                unreadable_filters={"mike": "their Plex restriction uses the label 'Kids & Family'"},
+                unreadable_filters={
+                    3: {"username": "mike", "found": "their Plex restriction uses the label 'Kids & Family'"}
+                },
             )
         )
 
@@ -2636,9 +2638,9 @@ class TestAPrivacySyncSaysWhenItWasQuiet:
             {"converged": ["sarah's row taken off your Home"]},
             {"left_alone_failures": {300: "mike: plex.tv refused the write"}},
             {"restrictions_restored": {201: "sarah"}},
-            {"unreadable_filters": {"sarah": "Movies: a&b"}},
-            {"filters_not_enforced": {"sarah": [5001]}},
-            {"unhideable_rows": {"kid": [5001]}},
+            {"unreadable_filters": {100: {"username": "sarah", "found": "Movies: a&b"}}},
+            {"filters_not_enforced": {100: {"username": "sarah", "found": [5001]}}},
+            {"unhideable_rows": {200: {"username": "kid", "found": [5001]}}},
         ],
         ids=[
             "caused by a change",
@@ -2675,20 +2677,32 @@ class TestAPrivacySyncSaysWhenItWasQuiet:
     def test_a_warning_the_last_pass_already_gave_is_not_news_again(self, monkeypatch, app_sessions):
         """A kid profile Plex will not take a hide-list for is reported by EVERY pass. Counting it as news each
         time would put all 48 passes a day in Recent on exactly the server that has one."""
-        first = self._run(monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={"kid": [5001]})
+        first = self._run(
+            monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={200: {"username": "kid", "found": [5001]}}
+        )
         self._previous_pass(app_sessions, first)
 
-        again = self._run(monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={"kid": [5001]})
+        again = self._run(
+            monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={200: {"username": "kid", "found": [5001]}}
+        )
 
         assert first["quiet"] is False
         assert again["quiet"] is True
 
     def test_a_warning_about_someone_new_is_news(self, monkeypatch, app_sessions):
         self._previous_pass(
-            app_sessions, self._run(monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={"kid": [5001]})
+            app_sessions,
+            self._run(
+                monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={200: {"username": "kid", "found": [5001]}}
+            ),
         )
 
-        later = self._run(monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={"kid": [5001], "teen": [5002]})
+        later = self._run(
+            monkeypatch,
+            app_sessions,
+            self.SCHEDULED,
+            unhideable_rows={200: {"username": "kid", "found": [5001]}, 201: {"username": "teen", "found": [5002]}},
+        )
 
         assert later["quiet"] is False
 
@@ -2718,7 +2732,9 @@ class TestAPrivacySyncSaysWhenItWasQuiet:
             session.add(Job(kind="privacy.sync", status="failed", payload={}, result={"standing": []}, finished_at=now))
             session.commit()
 
-        again = self._run(monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={"kid": [5001]})
+        again = self._run(
+            monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={200: {"username": "kid", "found": [5001]}}
+        )
 
         assert again["quiet"] is True
 
