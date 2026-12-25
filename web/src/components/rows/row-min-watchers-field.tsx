@@ -1,3 +1,4 @@
+import { rowReach } from "@/components/rows/row-facts";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { CollectionInput, User } from "@/lib/types";
@@ -19,17 +20,9 @@ function SharedRowReachWarning({
   audienceUserIds: number[];
   minWatchers: number;
 }) {
-  // Unknown user list (still loading) — say nothing rather than cry wolf.
-  if (users.length === 0) return null;
-  // The engine's audience is enabled AND not paused (a paused user is dropped before any row is
-  // built), so counting only `enabled` would stay silent on a row that genuinely cannot build.
-  const reach = users.filter(
-    (user) =>
-      user.enabled &&
-      !user.prefs?.paused &&
-      (audience === "everyone" || audienceUserIds.includes(user.id)),
-  ).length;
-  if (reach >= minWatchers) return null;
+  // Null while the roster is still loading: say nothing rather than cry wolf.
+  const reach = rowReach({ audience, audience_user_ids: audienceUserIds }, users);
+  if (reach === null || reach >= minWatchers) return null;
   return (
     <p
       role="status"
