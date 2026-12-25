@@ -96,7 +96,7 @@ describe("RefreshDaysField", () => {
     /**
      * The row editor's inherit toggle seeds the global into this field, and the presets set it from
      * outside the input. The buffer is adjusted DURING RENDER rather than in an effect (the pattern
-     * `row-size-field` uses): an effect paints the stale number for a frame first, and ESLint's
+     * `number-field.tsx` uses): an effect paints the stale number for a frame first, and ESLint's
      * `react-hooks/set-state-in-effect` rejects it outright — which is how CI caught it.
      */
     const { rerender } = render(

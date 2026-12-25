@@ -102,7 +102,7 @@ type QuickLink = {
 };
 
 /** Quick look-it-up links: TMDB and Trakt jump straight to the title by its TMDB id; IMDb is a
- *  title search (Shortlist doesn't store an IMDb id). `lead` prepends extra links (e.g. the sent
+ *  too when its id is known, and otherwise searches by name. `lead` prepends extra links (e.g. the sent
  *  log's "Open in Sonarr/Radarr") so they sit in the same row. All open in a new tab. */
 function ExternalLinks({
   item,
@@ -231,7 +231,7 @@ function TitleMeta({
         ) : null}
         <span className="inline-flex items-center gap-1">
           <Star
-            className="h-3.5 w-3.5 fill-current text-amber-500"
+            className="h-3.5 w-3.5 fill-current text-primary"
             aria-hidden="true"
           />
           <span className="font-medium text-foreground">
@@ -990,8 +990,8 @@ export function FilterChip({
 
 /** One person offered by the "Wanted by" filter, and how many titles on this tab they wanted.
  *  `name` is the Plex username stored in `wanters` — the key everything filters on, so two people
- *  who happen to answer to the same display name stay separate; `label` is what the chip shows. */
-/** `count` is how many titles ON THIS TAB they wanted, and 0 means "none here", NOT "none ever" —
+ *  who happen to answer to the same display name stay separate; `label` is what the chip shows.
+ *  `count` is how many titles ON THIS TAB they wanted, and 0 means "none here", NOT "none ever" —
  *  which is why the picker shows a count only when there is one. */
 type PersonOption = { name: string; label: string; count: number };
 

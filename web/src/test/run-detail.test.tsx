@@ -95,8 +95,6 @@ function run(breakdown: RunDetail["users"][number]["breakdown"]): RunDetail {
   } as RunDetail;
 }
 
-/** `query` deep-links a tab (`?tab=users`) — the same URL a person's Runs tab links to, so these
- *  tests exercise the real entry point rather than a state the UI can't reach. */
 /** Open every closed row card. A person's picks live inside the row that built them, and a row with
  *  siblings starts collapsed, so a test that wants picks opens the row first.
  *
@@ -115,6 +113,8 @@ async function expandRows() {
   }
 }
 
+/** `query` deep-links a tab (`?tab=users`) — the same URL a person's Runs tab links to, so these
+ *  tests exercise the real entry point rather than a state the UI can't reach. */
 function renderDetail(query = "") {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },

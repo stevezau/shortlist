@@ -47,7 +47,7 @@ export function SeedWindowField({
   const labelId = useId();
   const [text, setText] = useState(String(value));
   // Re-sync the buffer when the value changes from elsewhere (reset, another tab).
-  // Adjusted during render rather than in an effect — see the note in row-size-field.tsx.
+  // Adjusted during render rather than in an effect — see the note in number-field.tsx.
   const [syncedValue, setSyncedValue] = useState(value);
   if (syncedValue !== value) {
     setSyncedValue(value);
