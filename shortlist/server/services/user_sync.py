@@ -1,9 +1,7 @@
 """Roster reconciliation: pull shared + Home users — and the owner — from plex.tv into `users`.
 
-Lifted out of ``api/users.py``. It was the only thing anywhere outside ``api/`` importing FROM
-``api/`` (``services/jobs.py`` reached in for ``sync_users_from_state``), so the layering ran
-backwards for the one piece of roster logic that runs UNATTENDED on the nightly job. There is no HTTP
-in any of it — it takes ``app.state``, reads plex.tv and Tautulli, and writes users.
+It lives outside ``api/`` because the nightly job runs it unattended. There is no HTTP in any of it:
+it takes ``app.state``, reads plex.tv and Tautulli, and writes users.
 
 The follow-up Plex work lives here too, because it is decided by what the sync found: rows come down
 for anyone who left the share, share filters are written for accounts that are new or back on it, and
@@ -31,6 +29,7 @@ from shortlist.server.db.models import User
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.linked_server import linked_server
+from shortlist.server.services.plex_reachability import log_failure
 from shortlist.server.services.setup_probe import plextv_account
 from shortlist.server.settings_store import SettingsStore
 
@@ -444,9 +443,7 @@ def _save_users(
 async def sync_users_from_state(state: Any) -> dict:
     """The roster sync itself, taking `app.state` rather than a Request.
 
-    Split out so the scheduled sync can run as a durable JOB. It used to build a fake `Request` just
-    to hand this function something to read `app.state` off — which meant the only caller that runs
-    unattended was also the one going through the most contrived path.
+    Takes `app.state` so the scheduled sync can run it as a durable job, with no `Request` to hand.
 
     Streams ``sync.progress``/``sync.finished`` (``kind="users"``) over the SSE bus so the Jobs page
     can show a live bar: an indeterminate ``fetch`` phase for the one opaque plex.tv round-trip, then
@@ -495,7 +492,7 @@ async def sync_users_from_state(state: Any) -> dict:
         except Exception as e:
             # The owner is a bonus here; the shared users we already fetched are the point. Failing
             # the whole sync over it would leave the roster stale for everybody.
-            logger.warning("could not read the owner account from plex.tv ({})", type(e).__name__)
+            log_failure("could not read the owner account from plex.tv", e, "WARNING")
             account = None
         friendly: dict[int, str] = {}
         if tautulli_url:
@@ -503,7 +500,7 @@ async def sync_users_from_state(state: Any) -> dict:
                 friendly = TautulliClient(tautulli_url, tautulli_key or "").friendly_names()
             except Exception as e:
                 # Nicer row titles are a bonus too — never fail a roster sync for them.
-                logger.warning("could not read friendly names from Tautulli ({})", type(e).__name__)
+                log_failure("could not read friendly names from Tautulli", e, "WARNING")
         return users, account, friendly, profiled_known
 
     emit("sync.progress", {"phase": "fetch"})  # indeterminate: one opaque plex.tv + Tautulli round-trip

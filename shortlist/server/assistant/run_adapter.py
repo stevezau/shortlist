@@ -215,7 +215,7 @@ class RunAdapter:
             requirements=requirements,
             effects=(EffectIntent("assistant.run", {"run_id": {"$ref": "run_id"}}, "run", max_attempts=1),),
             summary={
-                "description": "Queue one bounded run; validate its saved scope again before network access.",
+                "description": "Queue one run with limits. What it covers is checked again before it starts.",
                 "row_ids": body.row_ids,
                 "person_ids": body.person_ids,
                 "dry_run": contract["effective_dry_run"],

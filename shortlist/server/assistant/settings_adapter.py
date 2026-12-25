@@ -145,7 +145,7 @@ class SettingsAdapter:
             ),
             effects=effects,
             summary={
-                "description": "Update selected settings and persist their required follow-up work.",
+                "description": "Update selected settings and apply what follows from them.",
                 "configuration_diff": mutation.changed,
                 "declared_effects": [
                     effect.model_dump(mode="json") for definition in definitions for effect in definition.effects

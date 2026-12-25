@@ -191,7 +191,7 @@ describe("RowNewPage", () => {
   it("holds Your requests back when nothing can say who asked for what", async () => {
     getRequestRowSources.mockResolvedValue({ ...CONNECTED, overseerr: "off" });
     renderPage("/rows/new?template=your-requests");
-    expect(await screen.findByText(/Needs Overseerr or Jellyseerr/)).toBeInTheDocument();
+    expect(await screen.findByText(/Needs Overseerr, or Radarr/)).toBeInTheDocument();
     const add = screen.getByRole("button", { name: "Add row" });
     expect(add).toBeDisabled();
     // The note above the button says why and links to Settings; the button does not repeat it.
