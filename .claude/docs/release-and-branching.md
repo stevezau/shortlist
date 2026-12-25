@@ -4,7 +4,7 @@ Read before pushing to `master`, cutting a release, or touching branch protectio
 
 - **Branch model**: `dev` is the default branch; it moves only when the owner merges a pull request, and every
   green `dev` push publishes `ghcr.io/stevezau/shortlist:dev`. `master` advances only by a `dev` → `master` PR at release time;
-  release tags `vX.Y.Z` go on `master` (CI builds `:latest` + `:X.Y.Z` + `:dev`).
+  release tags `vX.Y.Z` go on `master` (CI builds `:latest` + `:X.Y.Z`).
 - **One full CI run per tree.** The suite runs on the branch run that comes before a `dev` push. A release's
   merge commit has dev's tree, so the tag build is the same code that already passed. A push (dev or tag) whose
   tree already has a green push or `workflow_dispatch` run (matched on `head_commit.tree_id`) skips the tests and only
@@ -75,6 +75,4 @@ Only the owner decides to release. The checklist, in order:
    BEFORE the release commit's branch run, so its fixes land ahead of the one CI run. Merge the release commit into
    `dev` by pull request; an agent opens the `dev` → `master` PR, and the owner merges it once its checks show green.
 5. Tag `vX.Y.Z` on `master`. An agent does this once the owner has merged the release PR, pushing over SSH with
-   the owner's key, which passes the tag ruleset. Wait for the tag build to finish before pushing anything to
-   `dev`: a push of the same SHA shares the tag build's concurrency group and can displace it, so `:latest` never
-   publishes.
+   the owner's key, which passes the tag ruleset.
