@@ -1,7 +1,7 @@
 """API contract tests: the AI key stays with its server, safe mode covers the inbox, and every Plex write
 the rows API makes goes through the one-writer lock."""
 
-# ruff: noqa: F811 -- a test requests the imported `client` fixture by name, which reads as a redefinition
+# ruff: noqa: F811 -- a test requests an imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 import pytest
@@ -16,13 +16,12 @@ from shortlist.server.services import jobs
 from shortlist.server.services.connection_choices import CuratorModelChoices
 from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.conftest import client  # noqa: F401  (the shared app + owner-session fixture)
+from tests.integration.api_collections_support import make_theme
 from tests.integration.test_api_collections_ai_row import (  # noqa: F401
     ai_row,
     author,
     explore,
     history,
-    make_theme,
     plain_row,
 )
 from tests.integration.test_requests_api import FakeArr, FakeTmdb

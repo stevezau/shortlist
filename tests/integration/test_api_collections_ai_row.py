@@ -15,6 +15,7 @@ from shortlist.server.db.models import Collection, CollectionAudience, Event, Th
 from shortlist.server.services import theme_rotation
 from shortlist.server.services.theme_author import ThemeAuthorError, ThemeDraft, ThemeStats
 from shortlist.server.settings_store import SettingsStore
+from tests.integration.api_collections_support import make_theme
 
 CONTROLS = {
     "theme_mode": "explore",
@@ -23,19 +24,6 @@ CONTROLS = {
     "refresh_share": 0.5,
     "repeat_cooldown_days": 30,
 }
-
-
-def make_theme(client: TestClient, name: str = "Twist endings") -> int:
-    body = {
-        "name": name,
-        "media": ["movie"],
-        "genres": ["thriller"],
-        "origin": "ai",
-        "picks": [{"tmdb_id": 1, "media": "movie", "origin": "ai", "title": "Se7en"}],
-    }
-    r = client.post("/api/themes", json={"draft": body})
-    assert r.status_code == 201, r.text
-    return r.json()["id"]
 
 
 def ai_row(client: TestClient, theme_id: int | None, name: str = "Twist row", **extra) -> dict:
