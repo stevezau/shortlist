@@ -839,8 +839,8 @@ class TestHybridSplit:
         text = self._blocked_log(self._hybrid(), demand)
 
         assert fake.movie_calls == []
-        assert "auto_min_demand (3)" in text, "the demand-blocked title must name its bar"
-        assert "auto_min_rating (8.0)" in text, "the rating-blocked title must name its bar"
+        assert "wanted by fewer than 3 people" in text, "the demand-blocked title must name its bar"
+        assert "rated below 8.0, your minimum" in text, "the rating-blocked title must name its bar"
         assert "exclusion list" in text, "the excluded title must name its reason"
 
     def test_the_log_names_auto_send_being_off_as_the_reason(self, monkeypatch):
@@ -856,7 +856,7 @@ class TestHybridSplit:
         demand = demand_of(
             *[MissingTitle(i, f"t{i}", MediaType.MOVIE, 2020, rating=9.0, vote_count=900, demand=5) for i in range(4)]
         )
-        assert "max_per_run (2) already filled" in self._blocked_log(self._hybrid(max_per_run=2), demand)
+        assert "over your per-run limit of 2" in self._blocked_log(self._hybrid(max_per_run=2), demand)
 
     def test_auto_send_off_queues_every_qualifying_title(self, monkeypatch):
         fake = FakeArr()
@@ -1074,8 +1074,8 @@ class TestRequestTitles:
 class TestWhyATitleWasNotSent:
     """A queued title records WHY it stayed queued.
 
-    The engine already worked the reason out per title — "demand below auto_min_demand (2)",
-    "max_per_run (3) already filled" — and then dropped it into a Counter for one aggregate log line.
+    The engine already worked the reason out per title — "wanted by fewer than 2 people, ...",
+    "over your per-run limit of 3" — and then dropped it into a Counter for one aggregate log line.
     So every `sent` row carried a detail and every `pending` row carried none, and the one question
     an owner actually asks of the requests inbox ("why didn't THIS one go?") had no answer anywhere
     in the product. The reason is now kept on the title, which is what reaches the DB and the trace.
@@ -1094,7 +1094,7 @@ class TestWhyATitleWasNotSent:
             dry_run=True,
         )
         assert len(report.queued) == 1
-        assert "auto_min_rating" in report.queued[0].detail
+        assert "rated below 8.0" in report.queued[0].detail
 
     def test_a_title_below_the_auto_demand_bar_says_so(self):
         cfg = _cfg(radarr=RADARR, auto_min_demand=3, auto_min_rating=0.0, min_rating=7.0)
@@ -1104,7 +1104,7 @@ class TestWhyATitleWasNotSent:
             demand_of(MissingTitle(1, "Lonely", MediaType.MOVIE, 2020, rating=9.0, vote_count=900, demand=1)),
             dry_run=True,
         )
-        assert "auto_min_demand" in report.queued[0].detail
+        assert "wanted by fewer than 3 people" in report.queued[0].detail
 
     def test_a_title_that_overflowed_the_per_run_cap_says_so(self):
         cfg = _cfg(radarr=RADARR, max_per_run=1, auto_min_demand=1, auto_min_rating=0.0, min_rating=7.0)
@@ -1118,7 +1118,7 @@ class TestWhyATitleWasNotSent:
             dry_run=False,
         )
         assert len(report.queued) == 1
-        assert "max_per_run" in report.queued[0].detail
+        assert "over your per-run limit" in report.queued[0].detail
 
     def test_auto_send_switched_off_says_so(self):
         cfg = _cfg(radarr=RADARR, auto_send=False, min_rating=7.0)
