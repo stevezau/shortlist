@@ -2172,8 +2172,8 @@ def test_a_profiled_account_that_can_see_other_peoples_rows_is_measured_and_repo
     # It looked — and that fact is recorded separately from the findings, so a run that never got
     # here cannot publish an empty result and clear a live alert.
     assert report.unhideable_measured is True
-    assert kid.username in report.unhideable_rows, "the profiled account's exposure was not reported"
-    assert report.unhideable_rows[kid.username], "reported the account but named no rows"
+    assert kid.plex_account_id in report.unhideable_rows, "the profiled account's exposure was not reported"
+    assert report.unhideable_rows[kid.plex_account_id]["found"], "reported the account but named no rows"
     # Not a blocker: one account nothing can hide must not stop everyone else being served.
     assert report.ok
     assert not report.promotion_blockers
@@ -2793,9 +2793,9 @@ def test_a_filter_plex_stores_but_ignores_is_caught_and_reported(fakes, tmp_path
     # Both account KINDS must be represented: the check samples one per type, and the managed
     # (Plex Home) arm is the exact shape #88 reported. Asserting only "something was reported" would
     # stay green if the jess/managed path broke entirely.
-    assert sorted(report.filters_not_enforced) == ["jess", "sarah"]
+    assert sorted(f["username"] for f in report.filters_not_enforced.values()) == ["jess", "sarah"]
     assert report.filters_enforcement_measured is True, "a filter that is stored but ignored has to be reported"
-    exposed = next(iter(report.filters_not_enforced.values()))
+    exposed = next(iter(report.filters_not_enforced.values()))["found"]
     assert exposed, "the finding names the rows the account can actually see"
     # And it stays a REPORT: the removed write gate is not coming back, so the run still completes
     # and still promotes.

@@ -138,8 +138,7 @@ class TestUsersApi:
         nothing hides other people's rows. The last run MEASURED how many each such account can see; the
         Users screen is where the owner would look, so the count has to reach it.
 
-        Keyed by username, because that is the only identifier the engine has when it writes the run —
-        the slug is Shortlist's, and a nickname can change between the run and this request."""
+        This run is in the name-keyed shape stored before findings were keyed by account."""
 
         from shortlist.server.db.models import Run
 
@@ -159,6 +158,25 @@ class TestUsersApi:
 
         assert users["mike"]["unhidden_rows"] == 3
         assert users["sarah"]["unhidden_rows"] == 0, "an account Plex does filter is not implicated"
+
+    def test_the_count_follows_the_plex_account_not_the_name(self, client: TestClient):
+        from shortlist.server.db.models import Run, User
+
+        with client.app.state.sessions() as session:
+            account = session.query(User).filter(User.username == "mike").one().plex_account_id
+            exposed = {
+                str(account): {"username": "mike", "found": [21]},
+                "999999": {"username": "sarah", "found": [31, 32]},
+            }
+            session.add(
+                Run(status="ok", trigger="manual", finished_at=datetime.now(UTC), stats={"unhideable_rows": exposed})
+            )
+            session.commit()
+
+        users = {u["username"]: u["unhidden_rows"] for u in client.get("/api/users").json()}
+
+        assert users["mike"] == 1
+        assert users["sarah"] == 0, "another account called sarah is exposed, not this one"
 
     def test_no_run_yet_is_reported_as_nothing_seen_not_as_a_missing_field(self, client: TestClient):
         """Absent evidence renders as zero, never as null: the SPA branches on the number, and a null

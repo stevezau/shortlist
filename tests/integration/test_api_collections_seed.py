@@ -446,10 +446,10 @@ class TestCollectionsSeed:
         ok = {"max_runtime": 1, "min_year": 1850, "max_year": 2200, "min_rating": 0}
         assert client.post("/api/collections", json={"name": "Edge Row", **ok}).status_code == 201
 
-    def test_min_year_after_max_year_is_rejected_naming_both_fields(self, client: TestClient):
+    def test_min_year_after_max_year_is_rejected_in_plain_words(self, client: TestClient):
         response = client.post("/api/collections", json={"name": "X", "min_year": 2010, "max_year": 2000})
         assert response.status_code == 422
-        assert "min_year" in response.text and "max_year" in response.text
+        assert response.json()["detail"] == "The earliest year can't be later than the latest year."
 
     def test_patch_year_order_is_judged_against_the_stored_row(self, client: TestClient):
         cid = client.post("/api/collections", json={"name": "Years Row", "min_year": 1990, "max_year": 2000}).json()[

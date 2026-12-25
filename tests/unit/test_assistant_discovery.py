@@ -12,7 +12,7 @@ from sqlalchemy.orm import sessionmaker
 from shortlist.server.assistant.discovery import DiscoveryService
 from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantContext, GrantPreset
 from shortlist.server.catalogs.settings import get_setting_definition
-from shortlist.server.catalogs.templates import ROW_INPUT_DEFAULTS
+from shortlist.server.catalogs.templates import ROW_FIELD_DEFINITIONS, ROW_INPUT_DEFAULTS
 from shortlist.server.db.models import Collection, CollectionAudience, Setting, Theme, ThemeHistory, User
 from tests.db_helpers import create_schema, disposing_engine
 
@@ -341,3 +341,7 @@ def test_an_all_libraries_row_is_outside_a_library_limited_grant(service, princi
 
     assert "avoid_rows" not in referring.data["fields"]
     assert referring.data["redacted_fields"]["avoid_rows"]
+
+
+def test_every_row_field_is_described_for_assistants():
+    assert [name for name, definition in ROW_FIELD_DEFINITIONS.items() if not definition.get("description")] == []
