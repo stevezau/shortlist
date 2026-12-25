@@ -18,9 +18,9 @@ import respx
 
 from shortlist.engine import requests as requests_mod
 from shortlist.engine.clients import http_retry
-from shortlist.engine.clients import seerr as seerr_mod
 from shortlist.engine.clients.seerr import PartialRead, SeerrClient, SeerrError
 from shortlist.engine.models import MediaType, MissingTitle, RequestConfig, SeerrTarget, TitleKey
+from tests.log_support import captured_logs, captured_messages
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
@@ -213,14 +213,9 @@ class TestMediaState:
         """
         rows = {"pageInfo": {"pages": 1}, "results": [{"tmdbId": 273481, "status": 5}]}
         # loguru does not route through stdlib logging, so `caplog` sees nothing — sink pattern.
-        lines: list[str] = []
-        sink = seerr_mod.logger.add(lines.append, level="WARNING", format="{message}")
-        try:
-            with respx.mock:
-                respx.get(f"{BASE}/media").mock(return_value=httpx.Response(200, json=rows))
-                state = _client().media_state()
-        finally:
-            seerr_mod.logger.remove(sink)
+        with captured_messages() as lines, respx.mock:
+            respx.get(f"{BASE}/media").mock(return_value=httpx.Response(200, json=rows))
+            state = _client().media_state()
         assert state == {}
         assert any("mediaType" in line for line in lines)
 
@@ -232,19 +227,12 @@ class TestMediaState:
     def test_unusable_rows_are_warned_about_only_past_half(self, usable, unusable, level):
         results = [{"mediaType": "movie", "tmdbId": i, "status": 5} for i in range(usable)]
         results += [{"tmdbId": 100 + i, "status": 5} for i in range(unusable)]
-        levels: list[str] = []
-        sink = seerr_mod.logger.add(
-            lambda m: levels.append(m.record["level"].name), level="DEBUG", filter=lambda r: "mediaType" in r["message"]
-        )
-        try:
-            with respx.mock:
-                respx.get(f"{BASE}/media").mock(
-                    return_value=httpx.Response(200, json={"pageInfo": {"pages": 1}, "results": results})
-                )
-                _client().media_state()
-        finally:
-            seerr_mod.logger.remove(sink)
-        assert levels == [level]
+        with captured_logs() as records, respx.mock:
+            respx.get(f"{BASE}/media").mock(
+                return_value=httpx.Response(200, json={"pageInfo": {"pages": 1}, "results": results})
+            )
+            _client().media_state()
+        assert [r["level"].name for r in records if "mediaType" in r["message"]] == [level]
 
     def test_status_6_is_not_a_known_state(self):
         """6 means blocklisted on one product and deleted on another, so it says nothing."""
@@ -813,17 +801,12 @@ class TestWhatTheReviewCaught:
             "results": [{"mediaType": "movie", "tmdbId": 1, "status": 5}],
         }
         empty = {"pageInfo": {"pages": 27, "pageSize": 1000, "results": 3}, "results": []}
-        lines: list[str] = []
-        sink = seerr_mod.logger.add(lines.append, level="WARNING", format="{message}")
-        try:
-            with respx.mock:
-                # One capped page, then nothing — while pageInfo in the same payload says 3.
-                respx.get(f"{BASE}/media").mock(
-                    side_effect=[httpx.Response(200, json=page), httpx.Response(200, json=empty)]
-                )
-                state = _client().media_state()
-        finally:
-            seerr_mod.logger.remove(sink)
+        with captured_messages() as lines, respx.mock:
+            # One capped page, then nothing — while pageInfo in the same payload says 3.
+            respx.get(f"{BASE}/media").mock(
+                side_effect=[httpx.Response(200, json=page), httpx.Response(200, json=empty)]
+            )
+            state = _client().media_state()
         assert len(state) == 1
         assert any("of the 3 rows" in line for line in lines)
 
@@ -1055,14 +1038,9 @@ class TestRecentlyCompleted:
         client = _client()
         client._PAGE_SIZE, client._RECENT_MAX_PAGES = 1, 2
         full = {"pageInfo": {"pages": 99}, "results": [{"id": 1, "updatedAt": "2026-09-11T00:00:00.000Z"}]}
-        lines: list[str] = []
-        sink = seerr_mod.logger.add(lines.append, level="WARNING", format="{message}")
-        try:
-            with respx.mock:
-                route = respx.get(f"{BASE}/request").mock(return_value=httpx.Response(200, json=full))
-                got = client.recently_completed(self.SINCE)
-        finally:
-            seerr_mod.logger.remove(sink)
+        with captured_messages() as lines, respx.mock:
+            route = respx.get(f"{BASE}/request").mock(return_value=httpx.Response(200, json=full))
+            got = client.recently_completed(self.SINCE)
         assert route.call_count == 2 and len(got) == 2
         assert any("2-page safety cap" in line for line in lines)
 
@@ -1114,15 +1092,10 @@ class TestAFailedBlocklistReadIsSaid:
     """Failing open is deliberate. Doing it without a word, when the app has the feature, is not."""
 
     def _warnings(self, status: int) -> list[str]:
-        lines: list[str] = []
-        sink = seerr_mod.logger.add(lines.append, level="WARNING", format="{message}")
-        try:
-            with respx.mock:
-                respx.get(f"{BASE}/blocklist").mock(return_value=httpx.Response(status))
-                respx.get(f"{BASE}/blacklist").mock(return_value=httpx.Response(status))
-                assert _client().blocklisted() == set()
-        finally:
-            seerr_mod.logger.remove(sink)
+        with captured_messages() as lines, respx.mock:
+            respx.get(f"{BASE}/blocklist").mock(return_value=httpx.Response(status))
+            respx.get(f"{BASE}/blacklist").mock(return_value=httpx.Response(status))
+            assert _client().blocklisted() == set()
         return lines
 
     def test_a_missing_permission_is_warned_about_by_name(self):

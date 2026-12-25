@@ -18,7 +18,7 @@ from tests.unit.assistant_fixtures import (
     candidate,
     request_env,  # noqa: F401
 )
-from tests.unit.test_requests import FakeArr, FakeTmdb
+from tests.unit.requests_support import FakeArr, FakeTmdb
 
 
 def prepare_send(env):

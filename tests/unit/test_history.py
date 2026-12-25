@@ -13,7 +13,6 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from loguru import logger
 
 from shortlist.engine.clients.plex_pms import PlexClient, SectionNotShared, WatchedRead
 from shortlist.engine.history import (
@@ -27,6 +26,7 @@ from shortlist.engine.history import (
 from shortlist.engine.models import MediaType, UserType
 from shortlist.engine.timestamps import as_utc
 from tests.conftest import NOW, make_profile, make_watched
+from tests.log_support import captured_messages
 
 
 def _section(key: str, section_type: str) -> SimpleNamespace:
@@ -37,12 +37,8 @@ def _section(key: str, section_type: str) -> SimpleNamespace:
 @contextmanager
 def _warnings():
     """Every WARNING logged inside the block, as stripped message text."""
-    lines: list[str] = []
-    handler = logger.add(lambda m: lines.append(m.strip()), level="WARNING", format="{message}")
-    try:
+    with captured_messages() as lines:
         yield lines
-    finally:
-        logger.remove(handler)
 
 
 def _read(*items) -> WatchedRead:

@@ -19,8 +19,8 @@ from shortlist.engine.watch_replica import WatchState
 from shortlist.server.db.models import Event, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
 from shortlist.server.services import watching_account
 from shortlist.server.services.watching_account import PlexStoppedAnswering, stamp_true_dates, undo_transfer
-from tests.unit import test_watching_account as base
-from tests.unit.test_watching_account import FakePlex, leaf, replicate
+from tests.unit import watching_account_support as base
+from tests.unit.watching_account_support import FakePlex, leaf, replicate
 
 sessions = base.sessions
 session = base.session

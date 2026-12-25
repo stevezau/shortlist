@@ -16,6 +16,7 @@ from shortlist.server.api.settings import _TESTED_SERVICE
 from shortlist.server.db.models import User
 from shortlist.server.services.connection_checks import TESTABLE_SERVICES
 from shortlist.server.settings_store import REDACTED_PLACEHOLDER, SettingsStore
+from tests.log_support import captured_messages
 
 
 def _web_search_fails(self, profile, seeds, k, **_kwargs):
@@ -358,14 +359,9 @@ class TestSettingsValidation:
         # handler logs only the exception CLASS, never the exception itself — prove the secret never
         # reaches the log. loguru doesn't route through stdlib logging, so `caplog` sees nothing here;
         # capture with a real sink instead (same pattern as test_ranking.py's `_captured`).
-        from loguru import logger
 
-        lines: list[str] = []
-        sink_id = logger.add(lines.append, level="DEBUG", format="{message}")
-        try:
+        with captured_messages("DEBUG") as lines:
             body = client.post("/api/settings/curator/models").json()
-        finally:
-            logger.remove(sink_id)
         captured = "".join(lines)
 
         assert body == {"provider": "anthropic", "models": []}
@@ -1271,17 +1267,12 @@ class TestRepointingPlexAtAnotherServer:
         assert client.get("/api/settings").json()["plex.url"] == "http://not-up-yet:32400"
 
     def test_a_changed_plex_address_logs_what_kind_it_now_is(self, client: TestClient, monkeypatch):
-        from loguru import logger
 
         self._machine(client, monkeypatch, None)
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="INFO", format="{level}|{message}")
-        try:
+        with captured_messages("INFO", format="{level}|{message}") as lines:
             client.put("/api/settings", json={"values": {"plex.url": "https://localhost:34000"}})
-        finally:
-            logger.remove(sink)
 
-        assert "INFO|settings: the Plex address is now a loopback address (https)\n" in lines
+        assert "INFO|settings: the Plex address is now a loopback address (https)" in lines
 
     def test_a_redacted_token_sent_with_a_new_address_probes_with_the_stored_one(self, client: TestClient, monkeypatch):
         """Probed with the placeholder, the read fails, a failed read is allowed, and another server saves."""

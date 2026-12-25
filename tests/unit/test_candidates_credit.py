@@ -11,6 +11,7 @@ from shortlist.engine.curator.base import build_web_pick_prompt, build_web_promp
 from shortlist.engine.models import MediaType
 from shortlist.engine.ranking import WEB_ONLY_SCALE
 from tests.unit.candidates_support import (
+    TASTE,
     DictCache,
     FakeExtractingSearch,
     FakeSnippetSearch,
@@ -19,7 +20,6 @@ from tests.unit.candidates_support import (
     extracted,
     seed,
 )
-from tests.unit.test_candidates_favourites import TASTE
 
 
 def _by_watch(found: dict[str, list[str]]) -> FakeExtractingSearch:

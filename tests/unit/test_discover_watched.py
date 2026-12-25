@@ -11,6 +11,7 @@ import pytest
 from shortlist.engine.clients.plextv import DiscoverState
 from shortlist.engine.discover_watched import DiscoverWatched, read_discover_watched
 from shortlist.engine.models import MediaType
+from tests.log_support import captured_messages
 
 MOVIES = SimpleNamespace(key="1", type="movie")
 SHOWS = SimpleNamespace(key="2", type="show")
@@ -157,15 +158,10 @@ class TestReadDiscoverWatched:
         ],
     )
     def test_a_failed_read_is_empty_and_the_warning_names_no_credential(self, error, capsys):
-        from loguru import logger
 
-        messages: list[str] = []
-        sink = logger.add(messages.append, level="WARNING")
-        try:
+        with captured_messages() as messages:
             ctx = _trailer_only_ctx(error)
             found = read_discover_watched(ctx, [MOVIES, SHOWS])
-        finally:
-            logger.remove(sink)
 
         assert found == DiscoverWatched()
         assert len(messages) == 1 and type(error).__name__ in messages[0]

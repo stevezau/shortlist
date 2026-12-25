@@ -5,13 +5,12 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from loguru import logger
-
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.delivery import row_marker
 from shortlist.engine.marker import log_title
 from shortlist.engine.models import EngineConfig, MediaType, RowSpec
 from tests.conftest import make_profile
+from tests.log_support import captured_messages
 from tests.unit.delivery_support import _labelling_plex_mock, _section, deliver_rows, movies, picks, shows  # noqa: F401
 
 
@@ -30,12 +29,8 @@ def _plex(movies: MagicMock, *, gone: tuple[int, ...] = ()) -> MagicMock:
 
 
 def _lines(run) -> list[str]:
-    lines: list[str] = []
-    sink = logger.add(lambda message: lines.append(message.record["message"]), level="DEBUG")
-    try:
+    with captured_messages("DEBUG") as lines:
         run()
-    finally:
-        logger.remove(sink)
     return lines
 
 

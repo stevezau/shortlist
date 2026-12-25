@@ -14,8 +14,8 @@ from shortlist.engine.clients.tautulli import TautulliClient
 from shortlist.engine.clients.tmdb import TmdbClient, TmdbError, release_year
 from shortlist.engine.clients.trakt import TraktClient, TraktError
 from shortlist.engine.models import MediaType
+from tests.log_support import captured_logs
 from tests.unit.clients_support import FIXTURES
-from tests.unit.log_support import captured_logs
 
 
 class _MemoryCache:
@@ -136,18 +136,10 @@ class TestTmdbClient:
             return httpx.Response(200, json={"page": page, "total_pages": 3, "results": [{"id": page}]})
 
         respx.get("https://api.themoviedb.org/3/discover/movie").mock(side_effect=serve)
-        tagged: dict[str, object] = {}
-        handler = logger.add(
-            lambda message: tagged.__setitem__(message.record["message"], message.record["extra"].get("probe_run")),
-            level="WARNING",
-            filter=lambda record: record["message"].startswith("probe page"),
-        )
-        try:
-            with logger.contextualize(probe_run=7):
-                TmdbClient("k").discover_all(MediaType.MOVIE, {"with_genres": "27"})
-        finally:
-            logger.remove(handler)
+        with captured_logs("WARNING") as records, logger.contextualize(probe_run=7):
+            TmdbClient("k").discover_all(MediaType.MOVIE, {"with_genres": "27"})
 
+        tagged = {r["message"]: r["extra"].get("probe_run") for r in records if r["message"].startswith("probe page")}
         assert tagged == {"probe page 1": 7, "probe page 2": 7, "probe page 3": 7}
 
     @respx.mock
