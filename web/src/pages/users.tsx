@@ -738,7 +738,15 @@ export function UsersPage() {
           <>
             {/* Neither the trigger nor its items carry `loading` — they merely OPEN a confirmation; the
                 mutation (and its loading state) belongs to the confirm button inside it. */}
-            <HeaderPopover open={allActionsOpen} onOpenChange={setAllActionsOpen} align="right" label="All user actions" width={192} className="grid gap-2 p-2" trigger={<Button variant="outline">All users…</Button>}>
+            <HeaderPopover
+              open={allActionsOpen}
+              onOpenChange={setAllActionsOpen}
+              align="right"
+              label="All user actions"
+              width={192}
+              className="grid gap-2 p-2"
+              trigger={<Button variant="outline">All users…</Button>}
+            >
               <Button variant="outline" onClick={() => confirmSetAll(true)}>Enable all</Button>
               <Button variant="outline" onClick={() => confirmSetAll(false)}>Disable all</Button>
             </HeaderPopover>
