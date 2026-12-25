@@ -412,7 +412,7 @@ export const ROW_SETTING_KEYS = [
 
 export type RowSettingKey = (typeof ROW_SETTING_KEYS)[number];
 
-/** Short names for the dialog's lists. */
+/** Each setting's name in the words on its control, for the dialog's lists and the save bar. */
 export const SETTING_LABELS: Readonly<Record<RowSettingKey, string>> = {
   kind: "What kind of row is this?",
   name: "Name",
@@ -427,9 +427,9 @@ export const SETTING_LABELS: Readonly<Record<RowSettingKey, string>> = {
   requests_sources: "Where requests are read from",
   requests_tag_pattern: "Use my own tags",
   libraries: "Libraries",
-  size: "Row size",
+  size: "How many titles",
   sorted_by: "Who sorts this row",
-  pick_order: "Pick order",
+  pick_order: "Order",
   rated_by: "Rated by",
   max_seeds: "Recent watches to match",
   based_on: "Based on",
@@ -450,7 +450,7 @@ export const SETTING_LABELS: Readonly<Record<RowSettingKey, string>> = {
   placement: "Where it shows",
   hub_anchor: "Position in the Recommended shelf",
   show_days: "Show this row",
-  sort_title_prefix: "Sort prefix",
+  sort_title_prefix: "Sort title prefix",
   requests: "Requests",
   enabled: "On or off",
 };
