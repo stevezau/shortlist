@@ -246,14 +246,9 @@ class TestTheConstantLabelCannotSelectEveryRow:
         plex.find_owned_collections.assert_not_called()
 
     def test_they_still_accept_the_title_cased_label_plex_actually_stores(self, engine_config: EngineConfig, movies):
-        """The other half of the guard, and the half that was wrong.
-
-        `User.label` holds Plex's title-cased `Shortlist_sarah`, so a case-SENSITIVE
-        `startswith("shortlist_")` rejects a legitimate caller — and both of these return `[]` on
-        rejection, which is indistinguishable from "nothing matched". A rename would leave the row
-        under its old title and a poster reset would leave the old artwork, with a warning in the log
-        and no error anywhere the operator looks. Removal already had the `.lower()`; these two were
-        edited in the same commit and did not.
+        """`User.label` holds Plex's title-cased `Shortlist_sarah`, so a case-SENSITIVE
+        `startswith("shortlist_")` would reject a legitimate caller. `reset_row_posters` returns `[]` on
+        rejection, which reads like "nothing matched", and the old artwork would stay.
         """
         from shortlist.engine.delivery import reset_row_posters
 
@@ -265,8 +260,7 @@ class TestTheConstantLabelCannotSelectEveryRow:
 
         reset_row_posters(plex, engine_config, label="Shortlist_sarah", displays=None, dry_run=True)
 
-        # Reached the search rather than being turned away at the door — asserted per function, since
-        # one of the two passing would otherwise hide the other failing.
+        # Reached the search rather than being turned away at the door.
         assert plex.find_owned_collections.call_count == 1
         assert {c.args[1] for c in plex.find_owned_collections.call_args_list} == {"Shortlist_sarah"}
 
@@ -278,7 +272,6 @@ class TestTheDiffReportsWhatLandedNotWhatWasAsked:
     run says it delivered it" is exactly what plex-safety rule 10 exists to make answerable."""
 
     def test_a_vanished_pick_is_not_reported_as_added(self, engine_config: EngineConfig):
-        from shortlist.engine.delivery import deliver_rows
         from shortlist.engine.models import RowSpec
 
         movies = _section("Movies", "movie", "1")
@@ -294,7 +287,7 @@ class TestTheDiffReportsWhatLandedNotWhatWasAsked:
         gone = Pick(2, 202, "Deleted Since", rank=2, reason="r", media_type=MediaType.MOVIE)
         breakdown = []
 
-        reports = deliver_rows(
+        diff, _ = deliver_rows(
             plex,
             make_profile(),
             [alive, gone],
@@ -306,11 +299,8 @@ class TestTheDiffReportsWhatLandedNotWhatWasAsked:
             breakdown=breakdown,
         )
 
-        # `deliver_rows` returns (diff, label) — the diff is what the run report and the stats read.
-        diff = reports[0] if isinstance(reports, tuple) else reports
-        added = diff.added if hasattr(diff, "added") else diff[0].added
-        assert "Still Here" in added
-        assert "Deleted Since" not in added, "the run must not claim it delivered a title Plex dropped"
+        assert "Still Here" in diff.added
+        assert "Deleted Since" not in diff.added, "the run must not claim it delivered a title Plex dropped"
         assert [p["rating_key"] for p in breakdown[0]["picks"]] == [101], "watch membership must use actual delivery"
 
 

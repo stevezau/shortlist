@@ -52,10 +52,10 @@ class TestSweepBrokenRows:
         plex.delete_owned_collection.assert_called_once_with(stranded, "shortlist")
 
     def test_deletes_a_name_freeing_helper_a_killed_run_left_behind(self, engine_config: EngineConfig, movies, shows):
-        from shortlist.engine.delivery import FREED_NAME_HELPER_KEY
-
         """`_reclaim_orphaned_name` deletes its helper in a `finally`, which a killed process never reaches.
         Nothing else matches the helper to a row, so it would sit on that person's Home for good."""
+        from shortlist.engine.delivery import FREED_NAME_HELPER_KEY
+
         marker = row_marker(4242)
         helper = self._collection(movies, "Shortlist_mike", title=f"Shortlist freed name 0123456789ab{marker}")
         plex = self._plex(movies, shows, helper)
@@ -80,11 +80,7 @@ class TestSweepBrokenRows:
         plex.matches_section.return_value = True
         plex.confirm_unlabelled.side_effect = lambda c, _prefix: c is helper
 
-        deleted = sweep_broken_rows(
-            plex,
-            engine_config.__class__(**{**engine_config.__dict__, "orphan_confirm_delay_s": 0}),
-            markers={"mike": marker},
-        )
+        deleted = sweep_broken_rows(plex, engine_config, markers={"mike": marker})
 
         assert deleted == {f"{FREED_NAME_HELPER_KEY}mike": [helper.title]}
 
@@ -157,8 +153,6 @@ class TestSweepBrokenRows:
     def test_the_log_names_the_orphan_by_key_type_size_and_age(self, engine_config: EngineConfig, movies, shows):
         """Plex has created a stray itself mid-run, and its own log rotates within hours. The title alone
         could not say which collection it was or when it appeared."""
-        from loguru import logger
-
         orphan = self._collection(movies, title="✨ Movies Picked for You" + row_marker(202))
         orphan.ratingKey, orphan.subtype, orphan.childCount, orphan.addedAt = 720684, "movie", 12, "2026-12-13 12:12:22"
         plex = self._plex(movies, shows, orphan)
@@ -234,7 +228,7 @@ class TestSweepBrokenRows:
 
         assert deleted == {}
         plex.delete_owned_collection.assert_not_called()
-        plex.confirm_unlabelled.assert_not_called(), "the aggregate check must short-circuit first"
+        plex.confirm_unlabelled.assert_not_called()  # the aggregate check must short-circuit first
 
     def test_one_orphan_beside_healthy_labelled_rows_is_still_deleted(self, engine_config: EngineConfig, movies, shows):
         """The guard must not become a blanket refusal. Labels ARE readable here — other rows came
@@ -695,8 +689,6 @@ class TestRemoveRowCollections:
 
         assert removed == ["🔥 Popular", "🔥 Popular"]  # every library
         # The exact objects the SUT selected were the ones deleted — not just "two deletes happened".
-        from unittest.mock import call
-
         assert plex.delete_owned_collection.call_count == 2
         plex.delete_owned_collection.assert_has_calls([call(m, "shortlist"), call(s, "shortlist")], any_order=True)
 
@@ -721,18 +713,11 @@ class TestMutingNeverDeletesADifferentRow:
     """`remove_row` matches a muted row's collection by its rendered title — and per-person rows share
     ONE label, told apart by title alone.
 
-    A `{top_seed}` (or blank) template renders to the bare default with no picks, so matching on that
-    finds whatever else is titled that: the user's live default row, or a cold-start row. Muting one
-    row deleted a different row's collection, in every library, every run.
-
-    `_retired_rows` guards the identical collision for DISABLED rows and its docstring claimed the mute
-    path already did the same. It did not.
+    A `{top_seed}` (or blank) template renders to no title with no picks. Falling back to the default
+    title would find whatever else is titled that: the user's live default row, or a cold-start row.
     """
 
     def _plex(self, titles: list[str]):
-        from types import SimpleNamespace
-        from unittest.mock import MagicMock
-
         deleted: list[str] = []
         section = SimpleNamespace(title="Movies", key="1", type="movie")
         plex = MagicMock()
@@ -743,7 +728,7 @@ class TestMutingNeverDeletesADifferentRow:
 
     def _remove(self, plex, sections, template, delivered_keys=None):
         from shortlist.engine.delivery import remove_row
-        from shortlist.engine.models import CollectionDiff, EngineConfig, RowSpec, UserProfile, UserType
+        from shortlist.engine.models import CollectionDiff, RowSpec, UserProfile, UserType
 
         diff = CollectionDiff()
         remove_row(
@@ -759,8 +744,6 @@ class TestMutingNeverDeletesADifferentRow:
         return diff
 
     def test_a_top_seed_row_leaves_the_live_default_row_alone(self):
-        from shortlist.engine.delivery import row_marker
-
         plex, sections, deleted = self._plex(["✨ Picked for You" + row_marker(100)])
 
         diff = self._remove(plex, sections, "Because you watched {top_seed}")
@@ -771,8 +754,6 @@ class TestMutingNeverDeletesADifferentRow:
     def test_a_blank_template_is_equally_refused(self):
         """A whitespace-only template renders to no title at all — test the RESULT, not a substring,
         or '   ' slips through and matches a title nobody gave this row."""
-        from shortlist.engine.delivery import row_marker
-
         plex, sections, deleted = self._plex(["✨ Picked for You" + row_marker(100)])
 
         self._remove(plex, sections, "   ")
@@ -783,8 +764,6 @@ class TestMutingNeverDeletesADifferentRow:
         """The guard is per LIBRARY, not once up front: `{library_name}` collapses to the bare default
         only when there is no library name, and here there always is. Guarding globally would stop the
         default row — the one nearly every server has — from ever being un-muted correctly."""
-        from shortlist.engine.delivery import row_marker
-
         plex, sections, deleted = self._plex(["✨ Movies Picked for You" + row_marker(100)])
 
         diff = self._remove(plex, sections, "✨ {library_name} Picked for You")
@@ -793,8 +772,6 @@ class TestMutingNeverDeletesADifferentRow:
         assert diff.deleted == ["✨ Movies Picked for You"]
 
     def test_a_static_titled_row_is_still_removed(self):
-        from shortlist.engine.delivery import row_marker
-
         plex, sections, deleted = self._plex(["Hidden Gems" + row_marker(100)])
 
         self._remove(plex, sections, "Hidden Gems")
@@ -813,9 +790,6 @@ class TestTheLedgerRemovesAnUnrenderableRow:
     """
 
     def _plex(self, collections):
-        from types import SimpleNamespace
-        from unittest.mock import MagicMock
-
         deleted: list[str] = []
         section = SimpleNamespace(title="Movies", key="1", type="movie")
         plex = MagicMock()
@@ -825,13 +799,11 @@ class TestTheLedgerRemovesAnUnrenderableRow:
         return plex, [section], deleted
 
     def _collection(self, title: str, rating_key: int):
-        from types import SimpleNamespace
-
         return SimpleNamespace(title=title, ratingKey=rating_key)
 
     def _remove(self, plex, sections, template, delivered_keys):
         from shortlist.engine.delivery import remove_row
-        from shortlist.engine.models import CollectionDiff, EngineConfig, RowSpec, UserProfile, UserType
+        from shortlist.engine.models import CollectionDiff, RowSpec, UserProfile, UserType
 
         diff = CollectionDiff()
         remove_row(
@@ -847,8 +819,6 @@ class TestTheLedgerRemovesAnUnrenderableRow:
         return diff
 
     def test_a_top_seed_row_is_removed_by_its_ledger_key(self):
-        from shortlist.engine.delivery import row_marker
-
         target = self._collection("Because you watched The Bear" + row_marker(100), 4242)
         plex, sections, deleted = self._plex([target])
 
@@ -863,8 +833,8 @@ class TestTheLedgerRemovesAnUnrenderableRow:
         """With no picks a `{top_seed}` row renders its FALLBACK name, but a seeded person's collection wears
         "Because you watched X". Matched on the fallback, removal would find nothing of this row's and could
         delete a sibling row that happens to carry that title, so only the ledger may select one."""
-        from shortlist.engine.delivery import remove_row, row_marker
-        from shortlist.engine.models import CollectionDiff, EngineConfig, RowSpec, UserProfile, UserType
+        from shortlist.engine.delivery import remove_row
+        from shortlist.engine.models import CollectionDiff, RowSpec, UserProfile, UserType
 
         sibling = self._collection("Weekend picks" + row_marker(100), 777)
         plex, sections, deleted = self._plex([sibling])
@@ -887,8 +857,6 @@ class TestTheLedgerRemovesAnUnrenderableRow:
     def test_a_ledger_key_never_reaches_a_different_row(self):
         """Identity must select ONE object. The user's live default row shares this label and is the
         exact collection the title guard exists to protect."""
-        from shortlist.engine.delivery import row_marker
-
         other = self._collection("✨ Picked for You" + row_marker(100), 999)
         target = self._collection("Because you watched The Bear" + row_marker(100), 4242)
         plex, sections, deleted = self._plex([other, target])
@@ -901,8 +869,6 @@ class TestTheLedgerRemovesAnUnrenderableRow:
         """0 means "the PMS never gave us one" — a dry run records it, and `_rating_key` also returns 0
         for a collection carrying no key. Treating it as a match would delete every keyless collection
         under this label."""
-        from shortlist.engine.delivery import row_marker
-
         keyless = self._collection("✨ Picked for You" + row_marker(100), 0)
         plex, sections, deleted = self._plex([keyless])
 
@@ -918,8 +884,6 @@ class TestTheLedgerRemovesAnUnrenderableRow:
         Matching a static-titled row by key as well as by title deleted the user's live default row
         and logged it as an ordinary removal.
         """
-        from shortlist.engine.delivery import row_marker
-
         live_default = self._collection("✨ Picked for You" + row_marker(100), 4242)
         plex, sections, deleted = self._plex([live_default])
 
