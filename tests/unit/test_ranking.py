@@ -451,9 +451,9 @@ class TestWatchedCap:
         from shortlist.engine.rows import _apply_watched_cap
 
         watched = {(1, MediaType.MOVIE)}
-        picks = [self._pick(i) for i in (2, 3, 1)]  # ranking happened to put the rewatch last
+        picks = [self._pick(i) for i in (1, 2, 3)]  # ranking put the finished title first
         out = _apply_watched_cap(picks, [make_candidate(i, f"c{i}") for i in (1, 2, 3)], watched, k=3, pct=1.0)
-        assert [p.tmdb_id for p in out] == [2, 3, 1], "the cap never PROMOTES a finished title"
+        assert [(p.tmdb_id, p.rank) for p in out] == [(2, 1), (3, 2), (1, 3)]
 
 
 class TestPreferWatched:

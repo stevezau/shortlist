@@ -378,10 +378,10 @@ def _apply_watched_cap(
 ) -> list[Pick]:
     """Keep at most ``floor(k * pct)`` already-finished picks; backfill freed slots with fresh ones.
 
-    The row shows unwatched titles first and lets at most ``pct`` of it be things the person has
-    already finished. Only used when ``pct`` > 0 — at 0 the pool already excludes finished titles.
-    Backfill prefers fresh candidates the curator didn't pick; it re-admits finished ones only if
-    the row still can't reach ``k`` and the cap has room.
+    The row shows unwatched titles first, however high a finished one ranked, and lets at most ``pct`` of it
+    be things the person has already finished. Only used when ``pct`` > 0 — at 0 the pool already excludes
+    finished titles. Backfill prefers fresh candidates the curator didn't pick; it re-admits finished ones only
+    if the row still can't reach ``k`` and the cap has room.
     """
     max_watched = int(k * pct)  # floor: 20% of a 15-row is 3
     kept: list[Pick] = []
@@ -397,6 +397,7 @@ def _apply_watched_cap(
         room = max_watched - watched_kept
         spare_watched = [c for c in candidates if (c.tmdb_id, c.media_type) in watched][: max(0, room)]
         kept = _pad_picks(kept, [*fresh, *spare_watched], k)
+    kept.sort(key=lambda p: (p.tmdb_id, p.media_type) in watched)  # stable: ranking order within each half
     return [replace(p, rank=i + 1) for i, p in enumerate(kept)]
 
 
