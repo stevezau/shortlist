@@ -727,6 +727,20 @@ class TestRetiringASharedRowsPersonalCopies:
 
         assert deleted == [503]
 
+    def test_a_ledger_key_naming_another_collection_does_not_unlock_a_claimed_title(self):
+        from shortlist.engine.models import RowSpec
+
+        same_title = self._collection(501, "Popular Here" + self.MARK, "shortlist_sarah", "shortlist")
+
+        deleted = self._remove(
+            RowSpec(slug="popular", name_template="Popular Here", size=5),
+            {"1": [same_title]},
+            ledger={"1": 777},
+            other_rows=[RowSpec(slug="gems", name_template="Popular Here", size=5, library_keys=["1"])],
+        )
+
+        assert deleted == []
+
     @pytest.mark.parametrize("key", [900, 504], ids=["shared-collection", "foreign-collection"])
     def test_a_top_seed_copys_ledger_key_cannot_reach_a_collection_under_another_label(self, key: int):
         from shortlist.engine.models import RowSpec
