@@ -25,7 +25,14 @@ import respx
 from fastapi import HTTPException, Response
 
 from shortlist.server.api.setup import LinkRequest, link_server
-from shortlist.server.auth import PIN_COOKIE, PLEXTV, owned_machine_ids, pin_serializer, poll_pin
+from shortlist.server.auth import (
+    PIN_COOKIE,
+    PLEXTV,
+    SESSION_COOKIE,
+    owned_machine_ids,
+    pin_serializer,
+    poll_pin,
+)
 
 OWNED = {
     "name": "Home Server",
@@ -45,6 +52,11 @@ SHARED = {
 PLAYER = {"name": "Living Room", "clientIdentifier": "machine-player", "provides": "player", "owned": True}
 
 RESOURCES = f"{PLEXTV}/api/v2/resources"
+
+
+def _issued_a_session(response: Response) -> bool:
+    """By name: every successful poll also sets a header, to delete the PIN cookie."""
+    return any(header.startswith(f"{SESSION_COOKIE}=") for header in response.headers.getlist("set-cookie"))
 
 
 def _resources(*servers, **kwargs):
@@ -235,7 +247,7 @@ class TestLoginRejectsNonOwners:
         response = Response()
         body = asyncio.run(poll_pin(1, _request(owner=None), response))
         assert body["linked"] is True and body["account_id"] == 42
-        assert response.headers.get("set-cookie")
+        assert _issued_a_session(response)
 
     @respx.mock
     def test_fails_closed_when_plextv_cannot_be_reached(self):
@@ -311,7 +323,7 @@ class TestASeededTokenNamesWhoMayClaimTheInstance:
         response = Response()
         body = asyncio.run(poll_pin(1, _request(owner=None, seeded_token="seed-tok"), response))
         assert body["linked"] is True and body["account_id"] == 42
-        assert response.headers.get("set-cookie")
+        assert _issued_a_session(response)
 
     @respx.mock
     def test_a_dead_seeded_token_falls_back_rather_than_bricking_first_run(self):
@@ -328,7 +340,7 @@ class TestASeededTokenNamesWhoMayClaimTheInstance:
         response = Response()
         body = asyncio.run(poll_pin(1, _request(owner=None, seeded_token="stale"), response))
         assert body["linked"] is True
-        assert response.headers.get("set-cookie")
+        assert _issued_a_session(response)
 
     @pytest.mark.parametrize(
         "answer",
