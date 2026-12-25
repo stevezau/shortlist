@@ -181,6 +181,7 @@ rows are never shared rows, so two people on the same row can be on different th
   what to change (you see what would be added and removed first) and **Pick another** asks for a
   different one. Both need AI not to be paused, and neither touches Plex. The row picks up the new
   theme the next time it builds.
+- Someone who muted the row stays listed, marked **Muted**. No theme is written for them.
 - The last six themes for each person are listed, and Shortlist won't pick those again soon.
 
 The **Pick new row themes** job does the switching and writing. It runs once a day by default. Change
