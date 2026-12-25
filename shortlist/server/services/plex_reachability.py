@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ipaddress
 import socket
+import traceback
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -17,6 +18,7 @@ from urllib.parse import urlsplit
 
 import httpx
 import requests
+from loguru import logger
 
 from shortlist.engine.clients.http_retry import redact
 
@@ -247,3 +249,16 @@ def error_text(error: Exception) -> str:
     if isinstance(error, PlexUnreachable):
         return str(error)
     return redact(f"{type(error).__name__}: {error}")
+
+
+def log_failure(what: str, error: Exception, level: str) -> None:
+    """Log a swallowed exception with enough to find it: its redacted message and where it was raised.
+
+    Args:
+        what: What could not be done.
+        error: The exception being swallowed.
+        level: A loguru level name.
+    """
+    frames = traceback.extract_tb(error.__traceback__)
+    where = f" at {Path(frames[-1].filename).name}:{frames[-1].lineno}" if frames else ""
+    logger.opt(depth=1).log(level, "{} ({}{})", what, error_text(error), where)
