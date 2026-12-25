@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -112,6 +112,32 @@ describe("RunLogPanel — Follow", () => {
 
     expect(follow).toBeChecked();
     expect(screen.queryByRole("button", { name: "Jump to latest" })).not.toBeInTheDocument();
+  });
+
+  it("turns Follow off when the reader scrolls up, and not while they stay at the bottom", () => {
+    render(<RunLogPanel runId={5} entries={entries} running people={["sarah"]} />);
+    const follow = screen.getByRole("switch", { name: "Follow new log lines" });
+    const log = screen.getByRole("log", { name: /Run activity log/i });
+    // jsdom has no layout, so the box's geometry is supplied.
+    Object.defineProperty(log, "scrollHeight", { configurable: true, value: 1000 });
+    Object.defineProperty(log, "clientHeight", { configurable: true, value: 300 });
+    Object.defineProperty(log, "scrollTop", { configurable: true, writable: true, value: 700 });
+    fireEvent.scroll(log);
+    expect(follow).toBeChecked();
+
+    log.scrollTop = 200;
+    fireEvent.scroll(log);
+    expect(follow).not.toBeChecked();
+  });
+});
+
+describe("RunLogPanel — download", () => {
+  it("links to this run's log as a text file", () => {
+    renderPanel();
+
+    const link = screen.getByRole("link", { name: "Download" });
+    expect(link).toHaveAttribute("href", "/api/runs/5/log?format=text");
+    expect(link).toHaveAttribute("download");
   });
 });
 

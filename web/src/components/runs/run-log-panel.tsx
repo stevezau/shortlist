@@ -22,7 +22,7 @@ function LogLine({ entry, name }: { entry: RunLogEntry; name: string }) {
   const time = entry.ts ? clockTime(entry.ts) : "";
   const label = STAGE_LABELS[entry.stage] ?? entry.stage;
   const detail = describeCounts(entry.counts ?? {});
-  // A line the run logged at a level carries no person either, so it shares the server-wide dash.
+  // A line the run logged at a level carries no person either, so its subject column is empty too.
   const server = isServerStage(entry.user) || !entry.user;
 
   return (
