@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from loguru import logger
@@ -17,9 +16,9 @@ from sqlalchemy import String, and_, cast, func, or_
 from sqlalchemy.orm import Session, defer
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.models import DEFAULT_ROW_TEMPLATE
+from shortlist.engine.models import DEFAULT_ROW_TEMPLATE, MediaType
 from shortlist.engine.timestamps import as_utc
-from shortlist.server.api.offload import MAX_SEARCH_CHARS, off_loop, service_error_detail
+from shortlist.server.api.offload import MAX_SEARCH_CHARS, off_loop, service_error_detail, tmdb_or_503
 from shortlist.server.api.schemas_users import BlockSeedBody, UserPatch, UserPrefs
 from shortlist.server.api.serializers import UserOut, UserPickOut, pick_dict, user_dict
 from shortlist.server.auth import require_owner
@@ -126,9 +125,6 @@ class WatchItemOut(PassthroughModel):
     media_type: str
     watched_at: str
     year: int | None
-    season: int | None
-    episode: int | None
-    episode_title: str | None
 
 
 class WatchedTitleOut(PassthroughModel):
@@ -475,6 +471,13 @@ def _change_blocked_seeds(request: Request, user_id: int, change: Callable[[list
     return {"blocked_seeds": entries}
 
 
+def _same_title(entry: dict, tmdb_id: int, media_type: str) -> bool:
+    """Whether a stored block names this title. A blank type, on either side, stands for both."""
+    return entry["tmdb_id"] == tmdb_id and (
+        not entry["media_type"] or not media_type or entry["media_type"] == media_type
+    )
+
+
 @router.post("/{user_id}/blocked-seeds", response_model=BlockedSeedsOut)
 def block_seed(user_id: int, body: BlockSeedBody, request: Request) -> dict:
     """Stop a title being used as a seed for this person's recommendations.
@@ -484,23 +487,28 @@ def block_seed(user_id: int, body: BlockSeedBody, request: Request) -> dict:
     """
 
     def add(entries: list[dict]) -> list[dict]:
-        kept = [e for e in entries if e["tmdb_id"] != body.tmdb_id]
+        kept = [e for e in entries if not _same_title(e, body.tmdb_id, body.media_type)]
         return sorted([*kept, body.model_dump()], key=lambda e: (e["title"].lower(), e["tmdb_id"]))
 
     return _change_blocked_seeds(request, user_id, add)
 
 
 @router.delete("/{user_id}/blocked-seeds/{tmdb_id}", response_model=BlockedSeedsOut)
-def unblock_seed(user_id: int, tmdb_id: int, request: Request) -> dict:
-    """Unblock a title so it can be used as a seed again."""
-    return _change_blocked_seeds(request, user_id, lambda entries: [e for e in entries if e["tmdb_id"] != tmdb_id])
+def unblock_seed(user_id: int, tmdb_id: int, request: Request, media_type: MediaType | None = None) -> dict:
+    """Unblock a title so it can be used as a seed again.
+
+    A movie and a show can share a TMDB number. ``media_type`` unblocks only that one; omitted, both.
+    """
+    return _change_blocked_seeds(
+        request, user_id, lambda entries: [e for e in entries if not _same_title(e, tmdb_id, media_type or "")]
+    )
 
 
 @router.get("/search/titles", response_model=list[TitleMatchOut])
 async def search_titles(
     request: Request,
     q: str = Query(..., max_length=MAX_SEARCH_CHARS),
-    media_type: Literal["movie", "show"] = "movie",
+    media_type: MediaType = MediaType.MOVIE,
 ) -> list[dict]:
     """Look a title up on TMDB, for the "block a seed" picker.
 
@@ -510,12 +518,7 @@ async def search_titles(
     query = q.strip()
     if not query:
         return []
-    # The requests-only context: a TMDB client without connecting to the PMS or building the LLM
-    # curator, neither of which a title lookup needs.
-    _config, tmdb = request.app.state.run_service.build_requests_context()
-    if tmdb is None:
-        raise HTTPException(status_code=503, detail="TMDB is not configured. Add an API key in Settings.")
-
+    tmdb = tmdb_or_503(request.app.state)
     found = await off_loop(lambda: tmdb.search(query, media_type), "TMDB title search")
     if not found:
         return []

@@ -93,7 +93,7 @@ class TestTransferredRowsSurviveTheSync:
         watched(session, 2, "Recent Film", key=101, viewed_at=OLD, source=NEWER)
         watched(session, 2, "Old Film", key=100, viewed_at=NEWER, source=OLD)
 
-        assert [i.title for i in WatchCache(lambda: session).watched_set(session, 2)] == [
+        assert [i.title for i in WatchCache().watched_set(session, 2)] == [
             "Recent Film",
             "Old Film",
         ]
@@ -103,7 +103,7 @@ class TestTransferredRowsSurviveTheSync:
         date off each item, so `_to_item` has to hand back the true one too."""
         watched(session, 2, "Dune", key=100, viewed_at=NEWER, source=OLD)
 
-        assert WatchCache(lambda: session).watched_set(session, 2)[0].watched_at == OLD
+        assert WatchCache().watched_set(session, 2)[0].watched_at == OLD
 
     def test_a_full_sync_does_not_erase_a_scrobbled_transfer(self, session):
         """The complete read rewrites what Plex reports, stamped today, and must not take the true
@@ -114,7 +114,7 @@ class TestTransferredRowsSurviveTheSync:
             title="Dune", media_type=MediaType.MOVIE, watched_at=utcnow(), tmdb_id=100, rating_key=100
         )
 
-        WatchCache(lambda: session).sync_section(
+        WatchCache().sync_section(
             session,
             STEVE,
             2,
@@ -134,9 +134,9 @@ class TestTransferredRowsSurviveTheSync:
         full read returns nothing for them. A blind replace deletes the whole transfer, and the only
         symptom is the new account's picks quietly reverting to cold-start."""
         watched(session, 2, "Dune", key=100, viewed_at=OLD, source=OLD)
-        watched(session, 2, "Arrival", key=101, viewed_at=OLD, source=NEWER)
+        watched(session, 2, "Arrival", key=101, viewed_at=NEWER, source=NEWER)  # never scrobbled: one date in both
         watched(session, 2, "Ordinary Watch", key=102, viewed_at=OLD)  # no transfer put it there, so it goes
-        cache = WatchCache(lambda: session)
+        cache = WatchCache()
 
         cache.sync_section(
             session,
@@ -159,7 +159,7 @@ class TestTransferredRowsSurviveTheSync:
         """The exemption must not blunt the thing the full read exists for: a row Plex no longer
         reports, and that no transfer put there, is still an un-watch and still goes."""
         watched(session, 2, "Ordinary Watch", key=100, viewed_at=OLD)  # source_viewed_at stays NULL
-        cache = WatchCache(lambda: session)
+        cache = WatchCache()
 
         cache.sync_section(
             session,

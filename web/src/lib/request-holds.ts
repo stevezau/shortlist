@@ -1,4 +1,3 @@
-import { joinList } from "@/lib/format";
 import type { SeasonTag } from "@/lib/types";
 
 /** The server's own cap (`_MAX_HOLD_TAGS`), for tags and studios alike. */
@@ -110,9 +109,4 @@ export function writeHolds(draft: HoldDraft, media: HoldMedia): Record<string, u
 /** How many exceptions a panel has, for its collapsed row. */
 export function exceptionCount(draft: HoldDraft): number {
   return draft.companies.length + (draft.minRating === null ? 0 : 1);
-}
-
-/** "A", "A and B", "A, B and C" — the house list style (no serial comma). */
-export function joinTitles(titles: readonly string[]): string {
-  return joinList([...titles]);
 }

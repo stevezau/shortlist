@@ -47,7 +47,7 @@ def fake_collection_plex(
         for title, owner, *key in collections
         if owner == label and (key or [MOVIES.key]) == [section.key]
     ]
-    plex.delete_owned_collection.side_effect = lambda c, prefix: deleted.append((c.title, c.library_key))
+    plex.delete_owned_collection.side_effect = lambda c: deleted.append((c.title, c.library_key))
     ctx = SimpleNamespace(plex=plex, config=EngineConfig())
 
     def build(**kw):

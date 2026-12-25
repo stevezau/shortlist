@@ -4,24 +4,31 @@ import type { ReactNode } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
-import { ApiError } from "@/lib/api";
+import { apiErrorMessage } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 export function ErrorState({
   error,
   onRetry,
   message = "Couldn’t load this. Try again, and check the server log if it keeps failing.",
+  compact = false,
 }: {
   error: unknown;
   onRetry: () => void;
   /** Shown when the failure carries no reason of its own (no server-written message). */
   message?: string;
+  /** One line with the button beside it, for a part of a form rather than a whole view. */
+  compact?: boolean;
 }) {
   return (
     <div
       role="alert"
-      className="flex flex-col items-start gap-3 rounded-lg border border-destructive/40 bg-destructive/10 p-4"
+      className={cn(
+        "flex gap-3 border border-destructive/40",
+        compact ? "flex-wrap items-center rounded-md p-3" : "flex-col items-start rounded-lg bg-destructive/10 p-4",
+      )}
     >
-      <p className="text-sm text-foreground">{error instanceof ApiError ? error.message : message}</p>
+      <p className="text-sm text-foreground">{apiErrorMessage(error, message)}</p>
       <Button variant="outline" size="sm" onClick={onRetry}>
         <RefreshCw aria-hidden="true" />
         Try again

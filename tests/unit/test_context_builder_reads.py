@@ -204,7 +204,7 @@ class TestHandledRequests:
         with sessions() as session:
             handled = builder._handled_requests(session)
 
-        assert handled == {(5, "movie")}
+        assert handled == {("movie", 5)}
         assert not any("request_candidates.title" in s for s in statements)
 
 

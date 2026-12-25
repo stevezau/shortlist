@@ -6,6 +6,7 @@ from loguru import logger
 
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.curator.base import (
+    CuratorError,
     ThreadLocalTokenCounts,
     build_web_prompt,
     parse_web_titles,
@@ -94,12 +95,13 @@ class AnthropicCurator(ThreadLocalTokenCounts):
     ) -> list[dict]:
         """Propose up to k titles to watch next via Claude's web-search tool (the ``llm_web`` source).
 
-        Returns ``[{title, year, media}]`` for the caller to resolve against TMDB. Degrades to an
-        empty list on a provider error; the source's own try/except in candidates.py is the backstop
-        for any other failure (unexpected response shape, etc.), so a run never fails here.
+        Returns ``[{title, year, media}]`` for the caller to resolve against TMDB.
 
         ``guidance`` is the row's AI instructions (#138); None sends the built-in prompt. ``taste`` is the
         history text (#152); only a wide one changes the prompt.
+
+        Raises:
+            CuratorError: the provider call failed.
         """
         import anthropic
 
@@ -148,7 +150,7 @@ class AnthropicCurator(ThreadLocalTokenCounts):
                 )
         except anthropic.APIError as e:
             logger.warning("llm_web (anthropic): {}", describe_error(e))
-            return []
+            raise CuratorError(type(e).__name__) from None
         usage = response.usage
         self._record_tokens(usage.input_tokens + usage.output_tokens, usage.output_tokens)
         # The model may emit several text blocks around its searches, so join them; the parser finds the list.
@@ -181,7 +183,7 @@ class AnthropicCurator(ThreadLocalTokenCounts):
                 )
         except anthropic.APIError as e:
             logger.warning("complete (anthropic): {}", describe_error(e))
-            return ""
+            raise CuratorError(type(e).__name__) from None
         usage = response.usage
         self._record_tokens(usage.input_tokens + usage.output_tokens, usage.output_tokens)
         return "".join(b.text for b in response.content if b.type == "text")

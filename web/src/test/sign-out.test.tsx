@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
+import { toast } from "sonner";
 import { expect, it, vi } from "vitest";
 
 import { NavBody } from "@/components/layout/app-shell";
@@ -42,4 +43,21 @@ it("signing out forgets every remembered report", async () => {
   await vi.waitFor(() => expect(localStorage.getItem("shortlist.report.v1.30")).toBeNull());
   expect(localStorage.getItem("shortlist.report.90")).toBeNull();
   expect(localStorage.getItem("shortlist.other")).toBe("keep");
+});
+
+it("says so when signing out fails, and stays signed in", async () => {
+  logout.mockRejectedValue(new Error("offline"));
+  const failed = vi.spyOn(toast, "error");
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>
+        <NavBody />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  await userEvent.click(await screen.findByRole("button", { name: /sign out/i }));
+
+  await vi.waitFor(() => expect(failed).toHaveBeenCalledWith("Couldn’t sign out. Try again."));
+  expect(screen.getByRole("button", { name: /sign out/i })).toBeInTheDocument();
 });

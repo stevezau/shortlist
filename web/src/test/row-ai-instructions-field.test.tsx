@@ -6,6 +6,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RowAiInstructionsField } from "@/components/rows/row-ai-instructions-field";
+import type * as ApiModule from "@/lib/api";
 import type { AiInstructionsInert } from "@/lib/sources";
 import type { AiInstructions, Settings } from "@/lib/types";
 
@@ -14,7 +15,8 @@ const { getSettings, previewWebPrompt } = vi.hoisted(() => ({
   previewWebPrompt: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: { getSettings: () => getSettings(), previewWebPrompt: (body: unknown) => previewWebPrompt(body) },
 }));
 
@@ -24,6 +26,7 @@ type Props = {
   otherSources?: string[];
   backend?: string;
   inert?: AiInstructionsInert;
+  recency?: number | null;
 };
 
 function wrap(children: ReactNode) {
@@ -35,7 +38,14 @@ function wrap(children: ReactNode) {
   );
 }
 
-function renderField({ value, onChange = vi.fn(), otherSources = [], backend = "native", inert = null }: Props) {
+function renderField({
+  value,
+  onChange = vi.fn(),
+  otherSources = [],
+  backend = "native",
+  inert = null,
+  recency = null,
+}: Props) {
   render(
     wrap(
       <RowAiInstructionsField
@@ -44,6 +54,7 @@ function renderField({ value, onChange = vi.fn(), otherSources = [], backend = "
         otherSources={otherSources}
         backend={backend}
         inert={inert}
+        recency={recency}
       />,
     ),
   );
@@ -63,6 +74,7 @@ function renderLive(initial: AiInstructions, onChange: (next: AiInstructions) =>
         otherSources={[]}
         backend="native"
         inert={null}
+        recency={null}
       />
     );
   }
@@ -94,6 +106,13 @@ describe("RowAiInstructionsField", () => {
       "/settings/defaults#sources",
     );
     expect(previewWebPrompt).not.toHaveBeenCalled();
+  });
+
+  it("asks for the default text that goes with the row's own Recent releases", async () => {
+    renderField({ value: { mode: "default", text: "" }, recency: -0.5 });
+
+    expect(await screen.findByText("BUILT IN")).toBeInTheDocument();
+    expect(previewWebPrompt).toHaveBeenCalledWith({ recency: -0.5 });
   });
 
   it("switching to Add to the default reveals a 2000-character textarea and reports the change", async () => {
@@ -244,7 +263,7 @@ describe("RowAiInstructionsField", () => {
     read.mockRejectedValueOnce(new Error("boom"));
     renderField({ value: { mode: "default", text: "" } });
     expect(await screen.findByText("Couldn't load the default instructions.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("BUILT IN")).toBeInTheDocument();
   });
 
@@ -254,7 +273,7 @@ describe("RowAiInstructionsField", () => {
     await userEvent.click(screen.getByText("What's sent"));
     expect(await screen.findByText("Couldn't load the preview.")).toBeInTheDocument();
     previewWebPrompt.mockResolvedValue({ backend: "native", system: "SYSTEM TEXT", builtin_guidance: "", inert: false });
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/SYSTEM TEXT/)).toBeInTheDocument();
   });
 });

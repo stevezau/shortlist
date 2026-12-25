@@ -1,64 +1,8 @@
 import { useId } from "react";
 
-import { Input } from "@/components/ui/input";
+import { NumberInput } from "@/components/number-input";
 import { Label } from "@/components/ui/label";
 import type { CollectionInput } from "@/lib/types";
-import { useNumberBuffer } from "@/lib/use-number-buffer";
-import { oneDecimal } from "@/lib/utils";
-
-/** Round (to a whole number, or one decimal) and clamp into the API's range. */
-function clamp(n: number, min: number, max: number, whole: boolean): number {
-  const rounded = whole ? Math.round(n) : oneDecimal(n);
-  return Math.max(min, Math.min(max, rounded));
-}
-
-/** One optional number, saved once it is finished (`useNumberBuffer`); blank commits null. */
-export function LimitInput({
-  id,
-  label,
-  value,
-  onChange,
-  min,
-  max,
-  step,
-  whole = true,
-  placeholder = "No limit",
-  className = "w-28",
-}: {
-  id?: string;
-  label: string;
-  value: number | null;
-  onChange: (next: number | null) => void;
-  min: number;
-  max: number;
-  step?: number;
-  /** Whole numbers only; false allows one decimal. */
-  whole?: boolean;
-  placeholder?: string;
-  className?: string;
-}) {
-  const buffer = useNumberBuffer(value, (typed) => {
-    const parsed = typed.trim() === "" ? null : Number(typed);
-    const next =
-      parsed === null || Number.isNaN(parsed) ? null : clamp(parsed, min, max, whole);
-    if (next !== value) onChange(next);
-  });
-
-  return (
-    <Input
-      id={id}
-      aria-label={label}
-      type="number"
-      inputMode="decimal"
-      min={min}
-      max={max}
-      step={step}
-      {...buffer}
-      placeholder={placeholder}
-      className={className}
-    />
-  );
-}
 
 /**
  * Length, release-year and rating limits for a row (`max_runtime`, `min_year`/`max_year`,
@@ -86,32 +30,41 @@ export function RowLimitsFields({
       </p>
       <div className="space-y-1.5">
         <Label htmlFor={runtimeId}>Longest it can run (minutes)</Label>
-        <LimitInput
+        <NumberInput
+          optional
           id={runtimeId}
-          label="Longest it can run (minutes)"
+          aria-label="Longest it can run (minutes)"
           value={input.max_runtime}
-          onChange={(max_runtime) => set({ max_runtime })}
+          onCommit={(max_runtime) => set({ max_runtime })}
           min={1}
           max={600}
+          placeholder="No limit"
+          className="w-28"
         />
       </div>
       <div className="space-y-1.5" role="group" aria-labelledby={yearsId}>
         <Label id={yearsId}>Released between</Label>
         <div className="flex items-center gap-2">
-          <LimitInput
-            label="Released from year"
+          <NumberInput
+            optional
+            aria-label="Released from year"
             value={input.min_year}
-            onChange={(min_year) => set({ min_year })}
+            onCommit={(min_year) => set({ min_year })}
             min={1870}
             max={2100}
+            placeholder="No limit"
+            className="w-28"
           />
           <span className="text-sm text-muted-foreground">and</span>
-          <LimitInput
-            label="Released up to year"
+          <NumberInput
+            optional
+            aria-label="Released up to year"
             value={input.max_year}
-            onChange={(max_year) => set({ max_year })}
+            onCommit={(max_year) => set({ max_year })}
             min={1870}
             max={2100}
+            placeholder="No limit"
+            className="w-28"
           />
         </div>
         {yearsBackwards ? (
@@ -126,15 +79,17 @@ export function RowLimitsFields({
       </div>
       <div className="space-y-1.5">
         <Label htmlFor={ratingId}>Lowest rating (out of 10)</Label>
-        <LimitInput
+        <NumberInput
+          optional
           id={ratingId}
-          label="Lowest rating (out of 10)"
+          aria-label="Lowest rating (out of 10)"
           value={input.min_rating}
-          onChange={(min_rating) => set({ min_rating })}
+          onCommit={(min_rating) => set({ min_rating })}
           min={0}
           max={10}
           step={0.1}
-          whole={false}
+          placeholder="No limit"
+          className="w-28"
         />
       </div>
     </div>

@@ -6,7 +6,7 @@ whose three branches (genre / bare-seed / seedless) are otherwise only hit incid
 
 import pytest
 
-from shortlist.engine.models import MediaType, Seed
+from shortlist.engine.models import Attribution, MediaType, Seed
 from shortlist.engine.picker import build_picks, reason_for
 from tests.conftest import make_candidate
 
@@ -15,15 +15,22 @@ def _seed() -> Seed:
     return Seed(tmdb_id=1, title="Dune", media_type=MediaType.MOVIE, weight=1.0)
 
 
+def _shared(genres: str) -> list[Attribution]:
+    """The record a gather writes on a candidate compared with `_seed()` (`candidates.mark_shared_genres`)."""
+    return [Attribution("genre", "Dune", 1, genres)]
+
+
 class TestReasonFor:
     def test_genres_are_preferred_when_the_candidate_has_them(self):
         """The primary reason format: name the shared tastes AND the seeding title."""
-        candidate = make_candidate(2, "Arrival", seeds=[_seed()], genres=["Sci-Fi", "Drama"])
+        candidate = make_candidate(
+            2, "Arrival", seeds=[_seed()], genres=["Sci-Fi", "Drama"], attributions=_shared("sci-fi and drama")
+        )
         assert reason_for(candidate) == "Because you watched Dune: more sci-fi and drama"
 
-    def test_at_most_two_genres_are_named(self):
-        candidate = make_candidate(2, "Arrival", seeds=[_seed()], genres=["Sci-Fi", "Drama", "Action"])
-        assert reason_for(candidate) == "Because you watched Dune: more sci-fi and drama"
+    def test_a_candidate_nothing_compared_claims_no_genre(self):
+        candidate = make_candidate(2, "Arrival", seeds=[_seed()], genres=["Sci-Fi", "Drama"])
+        assert reason_for(candidate) == "Because you watched Dune"
 
     def test_bare_seed_when_no_genres(self):
         candidate = make_candidate(2, "Arrival", seeds=[_seed()], genres=[])

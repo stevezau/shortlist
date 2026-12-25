@@ -598,6 +598,9 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
             : "Shortlist's entries taken out of the share filter";
       return { who: str(m.user), what: "Uninstall", change };
     }
+    case "runs.cleared":
+      // api/runs.py `clear_runs` — `deleted` counts the runs removed with their per-person results and logs.
+      return { who: "Whole server", what: "Run history", change: `${plural(num(m.deleted), "run")} of history deleted` };
     case "system.uninstall":
       // api/system.py `uninstall` — the whole-server summary of an uninstall.
       return { who: "Whole server", what: "Uninstall", change: uninstallSummary(m, dry) };

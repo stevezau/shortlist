@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RequestHoldsField } from "@/components/request-holds-field";
 import {
   exceptionCount,
-  joinTitles,
   MAX_HOLD_TAGS,
   readHoldTags,
   readHolds,
@@ -218,7 +217,7 @@ describe("RequestHoldsField", () => {
     renderField({ movies: { genres: [37] } });
     expect(await screen.findByText(/Couldn.t check your inbox just now/i)).toBeInTheDocument();
     previewHolds.mockResolvedValue({ checked: 3, waiting: 3, held: [], unread: 0, excepted: [] });
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/Holds none of the 3 movies/i)).toBeInTheDocument();
   });
 
@@ -521,12 +520,5 @@ describe("hold storage", () => {
     // A rating bar counts as an exception; only null is off.
     expect(exceptionCount(draft)).toBe(2);
     expect(exceptionCount(EMPTY_HOLDS)).toBe(0);
-  });
-
-  it("joins titles the house way", () => {
-    expect(joinTitles([])).toBe("");
-    expect(joinTitles(["A"])).toBe("A");
-    expect(joinTitles(["A", "B"])).toBe("A and B");
-    expect(joinTitles(["A", "B", "C"])).toBe("A, B and C");
   });
 });

@@ -1388,6 +1388,42 @@ def _scheduled_jobs_failed(session: Session) -> dict | None:
     }
 
 
+#: A failed source in the words the Sources settings use.
+_SOURCE_NAMES = {
+    "tmdb_similar": "TMDB similar titles",
+    "tmdb_discover": "TMDB genre discovery",
+    "trakt": "Trakt",
+    "llm_web": "AI web search",
+    "season": "The season's list",
+    "theme": "The AI row's theme",
+}
+
+
+def _sources_failed(session: Session) -> dict | None:
+    """A candidate source that failed in the last run that searched. The rows are built from the others, so
+    nothing else says it: a revoked AI key would go unnoticed for as long as the other sources work."""
+    run = newest_run_with(session, "failed_sources")
+    failed = ((run.stats or {}).get("failed_sources") or {}) if run else {}
+    if not failed:
+        return None
+    lines = "\n".join(
+        f"• {_SOURCE_NAMES.get(source, source)}: {people} {'person' if people == 1 else 'people'}"
+        for source, people in sorted(failed.items(), key=lambda kv: (-kv[1], kv[0]))
+    )
+    return {
+        "id": f"sources-failed-{run.id}",
+        "severity": "warning",
+        "title": "A source failed in the last run",
+        "body": (
+            f"These sources failed, so rows were built without them or left as they were:\n\n{lines}\n\n"
+            "Check the service's key and account in Settings. The run's log says what it answered."
+        ),
+        "action_url": f"/runs/{run.id}",
+        "action_label": "See the run",
+        "dismissable": True,
+    }
+
+
 def build_notifications(session: Session, store: SettingsStore, current_version: str) -> list[dict]:
     """Every currently-firing notification the owner hasn't dismissed, most severe first. Dismissal is
     by id, and each dismissable id encodes its state (the run id, the version), so a NEW failure or a
@@ -1405,6 +1441,7 @@ def build_notifications(session: Session, store: SettingsStore, current_version:
         _mdblist_unavailable(session),
         _requests_found_nothing(session),
         _recent_service_errors(session),
+        _sources_failed(session),
         _rows_with_no_name_for_newcomers(session, store),
         _rows_we_cannot_hide(session),
         _filters_not_enforced(session),

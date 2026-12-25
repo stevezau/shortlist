@@ -151,6 +151,136 @@ class StatusOut(PassthroughModel):
     seconds_remaining: int
 
 
+class SupportHealthCheckOut(PassthroughModel):
+    name: str
+    ok: bool
+    detail: str
+
+
+class SupportHealthOut(PassthroughModel):
+    checks: list[SupportHealthCheckOut]
+    text: str
+
+
+class SupportTitleDeliveryOut(PassthroughModel):
+    """One row the title is in right now, judged by that row's own cap."""
+
+    row: str
+    rank: int
+    library: str
+    counts_as_watched: bool
+    cap_pct: float
+    cap_source: str
+    rewatch: bool
+    watched_since_delivery: bool
+    problem: bool
+
+
+class SupportPastDeliveryOut(PassthroughModel):
+    row: str
+    until: str
+
+
+class SupportTitleRowOut(PassthroughModel):
+    """One person and one title: the watched record, the verdict and where it was delivered."""
+
+    user: str
+    title: str
+    tmdb_id: int | None
+    watched_record: bool
+    media_type: str
+    viewed_leaf_count: int | None
+    leaf_count: int | None
+    counts_as_watched: bool
+    cap_pct: float
+    cap_source: str
+    rewatch: bool
+    delivered: list[SupportTitleDeliveryOut]
+    delivered_before: SupportPastDeliveryOut | None
+    problem: bool
+
+
+class SupportTitleLookupOut(PassthroughModel):
+    query: str
+    rows: list[SupportTitleRowOut]
+    flagged: list[str]
+    flagged_detail: list[str]
+    capped: bool
+    text: str
+
+
+class SupportPersonLibraryOut(PassthroughModel):
+    section_key: str
+    library: str
+    titles_known: int
+    last_full_at: str | None
+    last_incremental_at: str | None
+    ever_read: bool
+
+
+class SupportPersonOut(PassthroughModel):
+    slug: str
+    display_name: str
+    user_type: str
+    enabled: bool
+    cold_start: bool
+    restricted: bool
+    restriction_profile: str
+    watched_movies: int
+    watched_shows: int
+    libraries: list[SupportPersonLibraryOut]
+    never_read: list[str]
+    error: str | None
+    muted_rows: list[int]
+    text: str
+
+
+class SupportLibraryOut(PassthroughModel):
+    key: str
+    title: str
+    type: str
+    items: int
+
+
+class SupportLibrariesOut(PassthroughModel):
+    libraries: list[SupportLibraryOut]
+    error: str | None
+    text: str
+
+
+class SupportRowSettingOut(PassthroughModel):
+    slug: str
+    name: str
+    enabled: bool
+    media: str
+    size: int
+    watched_pct: float
+    watched_pct_source: str
+    refresh_days: int
+    refresh_days_source: str
+    idle_hold_days: int
+    idle_hold_source: str
+    rewatch: bool
+    unstarted_only: bool
+
+
+class SupportRowSettingsOut(PassthroughModel):
+    rows: list[SupportRowSettingOut]
+    global_watched_pct: float
+    text: str
+
+
+class SupportSuggestedPersonOut(PassthroughModel):
+    slug: str
+    display_name: str
+    enabled: bool
+
+
+class SupportSuggestionsOut(PassthroughModel):
+    people: list[SupportSuggestedPersonOut]
+    titles: list[str]
+
+
 def _status_payload(session) -> dict:
     when = _expiry(session)
     if when is None:
@@ -203,7 +333,7 @@ def _scrub_payload(value: Any) -> Any:
     return value
 
 
-def _diagnostic(path: str) -> Callable:
+def _diagnostic(path: str, response_model: type = dict) -> Callable:
     """Register a tool behind both gates, with everything it returns scrubbed.
 
     Handlers registered this way are plain `def`: they call Plex, plex.tv and the database, which block, so
@@ -215,7 +345,7 @@ def _diagnostic(path: str) -> Callable:
         def scrubbed(*args: Any, **kwargs: Any) -> dict:
             return _scrub_payload(handler(*args, **kwargs))
 
-        _tool.get(path)(scrubbed)
+        _tool.get(path, response_model=response_model)(scrubbed)
         return scrubbed
 
     return register
@@ -377,7 +507,7 @@ def _plex_client(store: SettingsStore):
 
 
 def _counts_as_watched(
-    viewed: int | None, total: int | None, media_type: str, show_pct: float, *, cap: float, rewatch: bool = False
+    viewed: int | None, total: int | None, media_type: str, *, cap: float, rewatch: bool = False
 ) -> bool:
     """Whether the row this title was delivered into treats it as already-watched.
 
@@ -404,7 +534,7 @@ def _counts_as_watched(
         # (`WatchedItem.only_played_earlier`, #173). Started, never finished — `RowPolicy.started`.
         return cap == 0 and not rewatch
     shows = {1: (viewed or 0, total)}
-    finished = watched_titles(set(), shows, show_pct)
+    finished = watched_titles(set(), shows)
     if cap == 0 and not rewatch:
         finished = finished | started_shows(shows)
     return (1, MediaType.SHOW) in finished
@@ -438,16 +568,14 @@ def _until(pick: PickRow) -> str:
     return f"run #{pick.run_id}" if pick.run_id else f"{pick.created_at:%d %b}"
 
 
-def _row_verdict(
-    watched: WatchedTitle | None, collection: Collection | None, global_pct: float, show_pct: float
-) -> dict:
+def _row_verdict(watched: WatchedTitle | None, collection: Collection | None, global_pct: float) -> dict:
     """Whether one row treats the title as watched, with the cap and rewatch rule it judged by."""
     cap, cap_from, rewatch = global_pct, "global", False
     if collection is not None:
         cap, cap_from = _effective_cap(collection, global_pct)
         rewatch = bool(collection.rewatch)
     counts = watched is not None and _counts_as_watched(
-        watched.viewed_leaf_count, watched.leaf_count, watched.media_type, show_pct, cap=cap, rewatch=rewatch
+        watched.viewed_leaf_count, watched.leaf_count, watched.media_type, cap=cap, rewatch=rewatch
     )
     return {"counts_as_watched": counts, "cap_pct": cap, "cap_source": cap_from, "rewatch": rewatch}
 
@@ -492,7 +620,7 @@ def _check(name: str, fn) -> dict:
         return {"name": name, "ok": False, "detail": detail}
 
 
-@_diagnostic("/support/health")
+@_diagnostic("/support/health", SupportHealthOut)
 def health(request: Request) -> dict:
     """The overview strip: is each moving part working, answered independently."""
     state = request.app.state
@@ -627,7 +755,7 @@ def _probe_last_run(session) -> tuple[bool, str]:
 # --------------------------------------------------------------------------------------------
 
 
-@_diagnostic("/support/title")
+@_diagnostic("/support/title", SupportTitleLookupOut)
 def title_lookup(request: Request, q: str = Query(min_length=1, max_length=MAX_SEARCH_CHARS)) -> dict:
     """Where one title stands for every person: watched record, episodes, whether it counts, and delivery."""
     # A run log records how many titles a watch read returned but not which, so this fills that gap.
@@ -635,7 +763,6 @@ def title_lookup(request: Request, q: str = Query(min_length=1, max_length=MAX_S
     state = request.app.state
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
-        show_pct = EngineConfig.watched_show_pct
         global_pct = float(store.get("recommendations.watched_pct") or 0.0)
 
         # Capped, and the cap is reported. A one-character query against a deep watched cache would
@@ -705,7 +832,7 @@ def title_lookup(request: Request, q: str = Query(min_length=1, max_length=MAX_S
             # `_counts_as_watched`.
             delivered: list[dict] = []
             for p in current:
-                verdict = _row_verdict(w, collections.get(p.collection_slug), global_pct, show_pct)
+                verdict = _row_verdict(w, collections.get(p.collection_slug), global_pct)
                 # The pick is persisted again by every run that redelivers it, so `created_at` is the latest
                 # delivery. Watching a pick afterwards is the point of it: it leaves at the next run.
                 since = w is not None and as_utc(w.source_viewed_at or w.viewed_at) > as_utc(p.created_at)
@@ -723,7 +850,7 @@ def title_lookup(request: Request, q: str = Query(min_length=1, max_length=MAX_S
                 )
             # The row that breaks its rule speaks for the title, else the first one.
             shown = next((d for d in delivered if d["problem"]), delivered[0] if delivered else None)
-            judged = shown or _row_verdict(w, None, global_pct, show_pct)
+            judged = shown or _row_verdict(w, None, global_pct)
             last = max(found["picks"], key=lambda p: p.id) if found["picks"] and not current else None
             rows.append(
                 {
@@ -813,7 +940,7 @@ def title_lookup(request: Request, q: str = Query(min_length=1, max_length=MAX_S
 # --------------------------------------------------------------------------------------------
 
 
-@_diagnostic("/support/person/{slug}")
+@_diagnostic("/support/person/{slug}", SupportPersonOut)
 def person(request: Request, slug: str) -> dict:
     """One person's watch read, library by library. Separates a person who watches nothing from a library that
     refused their token.
@@ -933,7 +1060,7 @@ def person(request: Request, slug: str) -> dict:
 # --------------------------------------------------------------------------------------------
 
 
-@_diagnostic("/support/libraries")
+@_diagnostic("/support/libraries", SupportLibrariesOut)
 def libraries(request: Request) -> dict:
     """Every library with its key, type and TMDB id coverage."""
     # A library whose type is not what people assume, or that holds far fewer titles than expected, is invisible
@@ -982,7 +1109,7 @@ def libraries(request: Request) -> dict:
 # --------------------------------------------------------------------------------------------
 
 
-@_diagnostic("/support/rows")
+@_diagnostic("/support/rows", SupportRowSettingsOut)
 def rows(request: Request) -> dict:
     """Every row's effective settings, with the source of each winning value (global default or per-row
     override).
@@ -2591,7 +2718,7 @@ def drift(request: Request) -> dict:
     }
 
 
-@_tool.get("/support/suggestions")
+@_tool.get("/support/suggestions", response_model=SupportSuggestionsOut)
 def suggestions(request: Request) -> dict:
     """People and titles to offer as you type, for the checks that take a name.
 
