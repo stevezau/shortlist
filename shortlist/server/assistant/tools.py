@@ -6,12 +6,15 @@ import asyncio
 import functools
 import inspect
 import json
+import traceback
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Literal
 
 from fastapi import HTTPException
+from loguru import logger
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
@@ -114,8 +117,16 @@ class PreviewRowInput(StrictModel):
     include_shared: bool = False
 
 
+def _log_refusal(tool: str, error: Exception) -> None:
+    """Record where a refusal came from. The message is left out: it can repeat what the caller sent."""
+    frame = traceback.extract_tb(error.__traceback__)[-1]
+    logger.info(
+        "assistant tool {} refused ({} at {}:{})", tool, type(error).__name__, Path(frame.filename).name, frame.lineno
+    )
+
+
 @contextmanager
-def _tool_errors() -> Iterator[None]:
+def _tool_errors(tool: str) -> Iterator[None]:
     """Turn a refusal into the structured error an assistant can act on."""
     try:
         yield
@@ -134,7 +145,11 @@ def _tool_errors() -> Iterator[None]:
                 }
             )
         ) from None
-    except (HTTPException, ValidationError):
+    except (HTTPException, ValidationError) as exc:
+        # A result the tool itself built wrongly is our fault; let the SDK report the crash with its traceback.
+        if isinstance(exc, ValidationError) and exc.title == ToolResult.__name__:
+            raise
+        _log_refusal(tool, exc)
         # Legacy validators can name another person's row or include their input in errors.
         raise ToolError(
             json.dumps(
@@ -148,7 +163,11 @@ def _tool_errors() -> Iterator[None]:
                 }
             )
         ) from None
+    except json.JSONDecodeError:
+        # A service answered with something unreadable: nothing the caller can fix by choosing differently.
+        raise
     except ValueError as exc:
+        _log_refusal(tool, exc)
         # These originate from assistant-specific, bounded validators, never provider failures.
         raise ToolError(json.dumps({"code": "invalid_selection", "message": str(exc), "retryable": False})) from None
 
@@ -163,14 +182,14 @@ def _guard(function):
 
         @functools.wraps(function)
         async def wrapped(*args, **kwargs):
-            with _tool_errors():
+            with _tool_errors(function.__name__):
                 return await function(*args, **kwargs)
 
     else:
 
         @functools.wraps(function)
         def wrapped(*args, **kwargs):
-            with _tool_errors():
+            with _tool_errors(function.__name__):
                 return function(*args, **kwargs)
 
     return wrapped
