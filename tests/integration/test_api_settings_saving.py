@@ -1,0 +1,79 @@
+"""API contract tests: what PUT /api/settings and its sibling routes do with an address before using it."""
+
+from __future__ import annotations
+
+import asyncio
+import socket
+
+import pytest
+from fastapi.testclient import TestClient
+
+pytestmark = pytest.mark.integration
+
+
+def _plex_answers_as(monkeypatch, machine_id: str) -> list[str]:
+    """Stand in for the PMS probe and return the addresses it was asked for."""
+    asked: list[str] = []
+
+    class Fake:
+        def __init__(self, url, token, **kw):
+            asked.append(url)
+            self.machine_id = machine_id
+
+    monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", Fake)
+    return asked
+
+
+@pytest.fixture
+def lookups_on_the_loop(monkeypatch) -> list[bool]:
+    """One entry per DNS lookup of a `.test` host: True when it ran on the event loop."""
+    seen: list[bool] = []
+    real = socket.getaddrinfo
+
+    def getaddrinfo(host, *args, **kwargs):
+        if not str(host).endswith(".test"):
+            return real(host, *args, **kwargs)
+        try:
+            asyncio.get_running_loop()
+            seen.append(True)
+        except RuntimeError:
+            seen.append(False)
+        raise OSError("unresolvable")
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    return seen
+
+
+class TestSavingAPlexAddress:
+    def test_a_trailing_space_does_not_skip_the_different_server_check(self, client: TestClient, monkeypatch):
+        asked = _plex_answers_as(monkeypatch, "some-other-server")
+
+        r = client.put("/api/settings", json={"values": {"plex.url": "http://elsewhere:32400 ", "plex.token": "t"}})
+
+        assert asked == ["http://elsewhere:32400"]
+        assert r.status_code == 409, r.text
+
+
+class TestAddressChecksRunOffTheEventLoop:
+    def test_saving_an_address(self, client: TestClient, lookups_on_the_loop: list[bool]):
+        r = client.put("/api/settings", json={"values": {"requests.radarr.url": "http://radarr.test:7878"}})
+
+        assert r.status_code == 200, r.text
+        assert lookups_on_the_loop and not any(lookups_on_the_loop)
+
+    def test_listing_models_for_an_unsaved_server(self, client: TestClient, lookups_on_the_loop: list[bool]):
+        r = client.post("/api/settings/curator/models", json={"ollama_url": "http://ollama.test:11434"})
+
+        assert r.status_code == 200, r.text
+        assert lookups_on_the_loop == [False]
+
+
+class TestAStoredAddressWithABadPort:
+    @pytest.mark.parametrize("url", ["http://radarr.test:99999", "http://radarr.test:78x8"])
+    def test_the_options_route_still_answers_plainly(self, client: TestClient, url: str):
+        client.put("/api/settings", json={"values": {"requests.radarr.url": url, "requests.radarr.apikey": "k"}})
+
+        r = client.get("/api/settings/arr/radarr/options")
+
+        assert r.status_code == 502, r.text
+        assert "the address you entered" in r.json()["detail"]
