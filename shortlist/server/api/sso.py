@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import deque
-from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
@@ -134,7 +133,7 @@ async def put_settings(body: SsoSettingsIn, request: Request) -> dict:
             if secret:
                 store.set_in_transaction("sso.client_secret", secret)
             # TODO: record who changed what, as settings.change does.
-            add_audit(session, "sso.settings", "info", at=datetime.now(UTC).isoformat())
+            add_audit(session, "sso.settings", "info")
             session.commit()
 
     await asyncio.to_thread(save)

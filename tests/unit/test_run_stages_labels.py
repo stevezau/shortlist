@@ -11,11 +11,11 @@ RUN_STAGES_TS = ROOT / "web" / "src" / "lib" / "run-stages.ts"
 
 
 def _emitted_stages() -> set[str]:
-    """The stage names passed to `_emit(ctx, subject, stage, ...)` anywhere in the engine."""
+    """The stage names passed to `emit(ctx, subject, stage, ...)` anywhere in the engine."""
     stages: set[str] = set()
     for path in (ROOT / "shortlist" / "engine").rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "_emit":
+            if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "emit":
                 stage = node.args[2]
                 assert isinstance(stage, ast.Constant), f"{path.name}:{node.lineno} passes a computed stage name"
                 stages.add(stage.value)
@@ -31,5 +31,5 @@ def test_every_emitted_stage_has_a_label() -> None:
     }
     emitted = _emitted_stages()
 
-    assert emitted, "no _emit calls found in shortlist/engine"
+    assert emitted, "no emit calls found in shortlist/engine"
     assert emitted - labelled == set()

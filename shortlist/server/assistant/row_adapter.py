@@ -169,9 +169,7 @@ class RowAdapter:
                     SimpleNamespace(key=str(section.key), type=str(section.type)) for section in client.sections()
                 ]
             finally:
-                transport = getattr(getattr(client, "_server", None), "_session", None)
-                if transport is not None:
-                    transport.close()
+                client.close()
         except Exception as error:
             logger.warning("assistant row library verification failed ({})", type(error).__name__)
             raise ValueError(

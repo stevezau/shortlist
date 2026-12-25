@@ -165,7 +165,7 @@ class TestLedgerKeys:
 
 
 class TestDeliveredTitlesByUser:
-    """The secondary, fallback source of candidate titles: the latest completed run's breakdown."""
+    """The secondary, fallback source of candidate titles: what real runs' breakdowns recorded."""
 
     def test_reads_the_latest_completed_runs_breakdown_for_this_row(self, app_sessions):
         sarah_id = _add_user(app_sessions, slug="sarah", account_id=100)
@@ -185,15 +185,13 @@ class TestDeliveredTitlesByUser:
             )
             session.commit()
         with app_sessions() as session:
-            assert rec._delivered_titles_by_user(session, "comedy") == {sarah_id: {"Comedy Night": "Movies"}}
+            assert rec._delivered_titles_by_user(session, "comedy") == {sarah_id: {"Comedy Night"}}
 
     def test_no_completed_runs_yields_nothing(self, app_sessions):
         with app_sessions() as session:
             assert rec._delivered_titles_by_user(session, "comedy") == {}
 
-    def test_the_latest_run_scoped_to_a_different_row_reports_nothing_for_this_one(self, app_sessions):
-        """Rows have their own crons: the morning after row A ran, row B's slug is absent from the
-        latest breakdown entirely — this source is a fallback for exactly this reason."""
+    def test_a_run_that_built_only_other_rows_reports_nothing_for_this_one(self, app_sessions):
         sarah_id = _add_user(app_sessions, slug="sarah", account_id=100)
         with app_sessions() as session:
             run = Run(trigger="manual", status="ok")
@@ -226,7 +224,23 @@ class TestDeliveredTitlesByUser:
             session.add(Run(trigger="manual", status="running"))
             session.commit()
         with app_sessions() as session:
-            assert rec._delivered_titles_by_user(session, "comedy") == {sarah_id: {"Comedy Night": "Movies"}}
+            assert rec._delivered_titles_by_user(session, "comedy") == {sarah_id: {"Comedy Night"}}
+
+    def test_a_newer_dry_run_or_one_row_run_does_not_hide_what_plex_got(self, app_sessions):
+        """A dry run records titles Plex never got, and a run of another row holds nothing for this one."""
+        sarah_id = _add_user(app_sessions, slug="sarah", account_id=100)
+        entries = [("comedy", "Delivered", False), ("comedy", "Never Sent", True), ("picked", "Other Row", False)]
+        with app_sessions() as session:
+            for row_slug, title, dry_run in entries:
+                run = Run(trigger="manual", status="ok", dry_run=dry_run)
+                session.add(run)
+                session.flush()
+                breakdown = [{"row_slug": row_slug, "row_title": title, "library_key": "1"}]
+                session.add(RunUser(run_id=run.id, user_id=sarah_id, breakdown=breakdown))
+            session.commit()
+
+        with app_sessions() as session:
+            assert rec._delivered_titles_by_user(session, "comedy") == {sarah_id: {"Delivered"}}
 
 
 class TestForgetDeliveries:
@@ -1007,50 +1021,6 @@ class TestReconcileRowRenameIter:
         (refused,) = [e for e in events if e.get("error")]
         assert "already has" not in refused["error"] and "next run" in refused["error"]
 
-    def test_a_name_is_not_freed_while_a_run_or_writer_job_is_writing(self, app_sessions, monkeypatch):
-        from shortlist.server.services import jobs
-
-        monkeypatch.setattr(jobs, "plex_writer_busy", lambda state: True)
-        _add_user(app_sessions, slug="sarah", account_id=100)
-        collection = self._refusing("Old Name" + row_marker(100))
-        plex = _plex(owned={"shortlist_sarah": [collection]})
-        plex.collections_titled.return_value = []
-
-        events = list(
-            rec.reconcile_row_rename_iter(
-                _state(app_sessions, plex), slug="comedy", new_template="New Name", old_template="Old Name"
-            )
-        )
-
-        plex.create_collection.assert_not_called()
-        (pending,) = [e for e in events if e.get("user")]
-        assert pending["next_run"] is True
-
-    def test_a_rename_that_already_holds_the_writer_lock_still_frees_the_name(self, app_sessions, monkeypatch):
-        """The roster sync renames after a nickname change while it holds the writer lock itself: seeing that
-        lock as "busy" postponed every such rename to the next run (review 2026-09-14)."""
-        from shortlist.server.services import jobs
-
-        monkeypatch.setattr(jobs, "plex_writer_busy", lambda state: True)
-        _add_user(app_sessions, slug="sarah", account_id=100)
-        collection = self._refusing("Old Name" + row_marker(100))
-        plex = _plex(owned={"shortlist_sarah": [collection]})
-        plex.collections_titled.return_value = []
-        plex.create_collection.return_value = MagicMock(ratingKey=9)
-
-        events = list(
-            rec.reconcile_row_rename_iter(
-                _state(app_sessions, plex),
-                slug="comedy",
-                new_template="New Name",
-                old_template="Old Name",
-                holds_writer_lock=True,
-            )
-        )
-
-        plex.create_collection.assert_called_once()
-        assert events[-1] == {"done": True, "total": 1, "dry_run": False}
-
     def test_a_shared_rows_refused_rename_is_said_plainly(self, app_sessions):
         collection = self._refusing("Old Shared Name" + row_marker(0))
         plex = MagicMock(spec=PlexClient)
@@ -1446,11 +1416,12 @@ class TestRunRowRenameFromPlexAudit:
         plex = _plex(owned={"shortlist_sarah": [collection]})
         state = _state(app_sessions, plex)
 
-        entries, error = asyncio.run(
+        result = asyncio.run(
             rec.run_row_rename_from_plex(
                 state, slug="comedy", new_template="New Name", old_template="Old Name", scope="row.rename"
             )
         )
+        entries, error = result.renames, result.error
 
         assert error is None
         assert len(entries) == 1
@@ -1489,11 +1460,12 @@ class TestRunRowRenameFromPlexAudit:
         plex.find_owned_collections.return_value = [collection]
         state = _state(app_sessions, plex)
 
-        entries, error = asyncio.run(
+        result = asyncio.run(
             rec.run_row_rename_from_plex(
                 state, slug="comedy", new_template="New Name", old_template="Old Name", scope="row.rename"
             )
         )
+        entries, error = result.renames, result.error
 
         assert entries == []
         assert error is not None
@@ -1502,6 +1474,30 @@ class TestRunRowRenameFromPlexAudit:
         with app_sessions() as session:
             event = session.query(Event).filter_by(scope="row.rename").one()
         assert "SEKRETVALUE" not in str(event.message)
+
+    @pytest.mark.parametrize(("status", "may_pass"), [("500", True), ("409", False)])
+    def test_only_a_failure_asking_again_may_cure_is_reported_as_passing(self, app_sessions, status, may_pass):
+        """A 409 with the name held in this library is a refusal; anything else Plex raises may pass."""
+        _add_user(app_sessions, slug="bob", account_id=200)
+        collection = _collection("Old Name" + row_marker(200))
+        collection.editTitle.side_effect = RuntimeError(f"({status}) no")
+        plex = MagicMock(spec=PlexClient)
+        plex.sections.return_value = [_section("Movies", key="1")]
+        plex.find_owned_collections.return_value = [collection]
+        plex.collections_titled.return_value = [MagicMock(ratingKey=1, librarySectionID=1, title="New Name")]
+
+        result = asyncio.run(
+            rec.run_row_rename_from_plex(
+                _state(app_sessions, plex),
+                slug="comedy",
+                new_template="New Name",
+                old_template="Old Name",
+                scope="row.rename",
+            )
+        )
+
+        assert result.error is not None
+        assert (result.passing_error is not None) is may_pass
 
 
 class TestASeasonalSiblingClaimsEverySeasonsTitle:

@@ -315,7 +315,7 @@ class TestRequestsRow:
         self, ctx: EngineContext, mock_plextv, monkeypatch
     ):
         """A requests row that is not due tonight (another row's own cron) is neither built nor removed:
-        `_run_user` drops not-due rows before its requests branch, and the ledger is not even read."""
+        `run_user` drops not-due rows before its requests branch, and the ledger is not even read."""
         monkeypatch.setattr(pipeline_mod, "collect_requests", lambda *a, **kw: pytest.fail("read for a row not due"))
         self._seed_server(ctx)
         ctx.config = replace(

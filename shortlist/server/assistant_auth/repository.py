@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from shortlist.server.db.models import Event
+from shortlist.server.services.audit import add_audit
 
 from .credentials import CredentialHasher, IssuedSecret, as_utc, credential_is_active
 from .destinations import DestinationSelection, configured_destinations, validate_selected_destinations
@@ -122,17 +122,14 @@ def _apply_revisioned_update(
     if changed != 1:
         session.rollback()
         raise GrantUpdateConflict("assistant grant changed, expired, or was revoked")
-    session.add(
-        Event(
-            scope=event_scope,
-            level="info",
-            message={
-                "grant_id": grant_id,
-                "actor": {"via": "browser", "account_id": owner_account_id},
-                **(event_details or {}),
-                "revision": expected_revision + 1,
-            },
-        )
+    add_audit(
+        session,
+        event_scope,
+        "info",
+        grant_id=grant_id,
+        actor={"via": "browser", "account_id": owner_account_id},
+        **(event_details or {}),
+        revision=expected_revision + 1,
     )
     session.commit()
 
@@ -574,9 +571,7 @@ class AssistantAuthRepository:
             )
             if changed == 1:
                 actor = {"via": "browser", "account_id": owner_account_id} if owner_account_id else {"via": "system"}
-                session.add(
-                    Event(scope="assistant.grant.revoked", level="info", message={"grant_id": grant_id, "actor": actor})
-                )
+                add_audit(session, "assistant.grant.revoked", "info", grant_id=grant_id, actor=actor)
             session.commit()
             return changed == 1
 
@@ -604,16 +599,13 @@ class AssistantAuthRepository:
             if row.revoked_at is None:
                 session.rollback()
                 raise GrantRemovalConflict("revoke the connection before removing it")
-            session.add(
-                Event(
-                    ts=timestamp,
-                    scope="assistant.grant.removed",
-                    level="info",
-                    message={
-                        "grant_id": grant_id,
-                        "actor": {"via": "browser", "account_id": owner_account_id},
-                    },
-                )
+            add_audit(
+                session,
+                "assistant.grant.removed",
+                "info",
+                ts=timestamp,
+                grant_id=grant_id,
+                actor={"via": "browser", "account_id": owner_account_id},
             )
             session.delete(row)
             session.commit()

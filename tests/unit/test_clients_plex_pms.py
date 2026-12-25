@@ -976,7 +976,7 @@ class TestPmsPromoteRetry:
             if calls["n"] < 3:
                 raise requests.exceptions.ReadTimeout("slow PMS")
 
-        plex_pms._retry_idempotent(flaky, label="row")
+        plex_pms.retry_idempotent(flaky, label="row")
         assert calls["n"] == 3  # failed twice, third try landed
 
     def test_gives_up_after_the_last_attempt(self, monkeypatch):
@@ -992,7 +992,7 @@ class TestPmsPromoteRetry:
             raise requests.exceptions.ConnectTimeout("dead PMS")
 
         with pytest.raises(requests.exceptions.ConnectTimeout):
-            plex_pms._retry_idempotent(always_times_out, label="row", attempts=4)
+            plex_pms.retry_idempotent(always_times_out, label="row", attempts=4)
         assert calls["n"] == 4  # tried the full budget, then re-raised
 
     def test_a_non_timeout_error_is_not_retried(self, monkeypatch):
@@ -1006,7 +1006,7 @@ class TestPmsPromoteRetry:
             raise ValueError("a real bug, not a timeout")
 
         with pytest.raises(ValueError):
-            plex_pms._retry_idempotent(boom, label="row")
+            plex_pms.retry_idempotent(boom, label="row")
         assert calls["n"] == 1  # surfaced immediately, no retry
 
 

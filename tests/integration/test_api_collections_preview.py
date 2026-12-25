@@ -153,26 +153,18 @@ class TestDryRunPreview:
         assert plan[0]["only_user_ids"] == [drop_id]
         assert deleted == []
 
-    def test_a_dry_run_reports_the_wipe_that_ids_without_an_audience_actually_perform(
-        self, client: TestClient, monkeypatch
-    ):
-        """`audience_user_ids` sent WITHOUT `audience` clears the row's whole membership.
+    def test_a_dry_run_and_the_save_agree_on_ids_sent_without_an_audience(self, client: TestClient, monkeypatch):
+        """`audience_user_ids` sent WITHOUT `audience` narrows a subset row to those people.
 
-        `_set_audience` gates on the RAW `body.audience`, which `CollectionIn` defaults to "everyone"
-        — so it deletes every membership row and adds none back, while the `audience` COLUMN stays
-        "subset". Everyone is dropped, not just the ids left out.
-
-        Whether that is the right live behaviour is a separate question; what this pins is that the
-        preview tells the truth about it. Reasoning from the row's merged audience instead made the
-        preview name one person's collection while the save removed every one of them — on a 40-user
-        server, "1 collection would go" followed by 40 deletions.
+        The half not sent is read from the row, not from `CollectionIn`'s "everyone" default. The preview
+        has to name exactly what the save removes.
         """
-        cid, keep_id, _drop_id, deleted = self._subset_row_of_two(client, monkeypatch)
+        cid, keep_id, drop_id, deleted = self._subset_row_of_two(client, monkeypatch)
 
         preview = client.patch(
             f"/api/collections/{cid}", json={"name": "Gems", "audience_user_ids": [keep_id], "dry_run": True}
         )
-        previewed = preview.json()["plan"][0]["collections"]
+        plan = preview.json()["plan"][0]
 
         client.patch(f"/api/collections/{cid}", json={"name": "Gems", "audience_user_ids": [keep_id]})
 
@@ -180,10 +172,11 @@ class TestDryRunPreview:
         # still carries the invisible ownership marker.
         from shortlist.engine.delivery import strip_marker
 
-        assert sorted(previewed) == sorted(strip_marker(title) for title, _section in deleted), (
+        assert plan["only_user_ids"] == [drop_id]
+        assert sorted(plan["collections"]) == sorted(strip_marker(title) for title, _section in deleted), (
             "the preview must name exactly the collections the save removes"
         )
-        assert len(deleted) == 2, "both copies go — the membership was wiped, not narrowed"
+        assert len(deleted) == 1, "only the dropped person's copy goes"
 
     def test_a_preview_says_it_could_not_find_out_when_plex_is_unreadable(self, client: TestClient, monkeypatch):
         """The third state. `_stranded_sections` answers an unreachable Plex with an EMPTY set —
@@ -585,7 +578,7 @@ class TestAiInstructions:
         with client.app.state.sessions() as session:
             store = SettingsStore(session, client.app.state.secrets)
             specs = builder._build_rows(session, store, catalogue=load_catalogue(session))
-            config = builder._engine_config(session, store)
+            config = builder.engine_config(session, store)
         return next(s for s in specs if s.slug == slug), config
 
     def test_ai_instructions_round_trip_and_reach_the_spec(self, client: TestClient):

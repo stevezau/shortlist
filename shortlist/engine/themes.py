@@ -21,7 +21,7 @@ from shortlist.engine.seasons import (
     DateRule,
     Season,
     SeasonTitles,
-    _read_sources,
+    read_sources,
 )
 
 __all__ = [
@@ -213,7 +213,7 @@ def load_theme(
             a list.
     """
     season = theme_as_season(spec)
-    reads = _read_sources(tmdb, plex, season, tmdb.discover_all)
+    reads = read_sources(tmdb, plex, season, tmdb.discover_all)
     items = {
         (tmdb_id, media_type): item
         for (tmdb_id, media_type), item in reads.all_titles().items()
