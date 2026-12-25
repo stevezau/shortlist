@@ -24,10 +24,11 @@ from shortlist.engine.models import (
     UserRunReport,
 )
 from shortlist.server.db.adapters import DbCache, DbSnapshotStore
-from shortlist.server.db.models import Delivery, Event, Job, PickRow, Run, RunUser, User
+from shortlist.server.db.models import Delivery, Event, Job, PickRow, Run, RunLogLine, RunUser, User
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.services.plex_reachability import PlexUnreachable
+from shortlist.server.services.run_log import _RUN_KEY, RunLogBuffer
 from shortlist.server.services.run_service import RunService
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
@@ -158,6 +159,50 @@ async def _wait_for_run(sessions, run_id: int, timeout_s: float = 3.0) -> Run:
         return run
 
 
+def run_to_completion(service: RunService, sessions, *, trigger: str = "manual", dry_run: bool = False) -> Run:
+    """Start a run and return it once it has ended."""
+
+    async def scenario() -> Run:
+        run_id = await service.start_run(trigger=trigger, dry_run=dry_run)
+        return await _wait_for_run(sessions, run_id)
+
+    return asyncio.run(scenario())
+
+
+@pytest.fixture
+def service(sessions, tmp_path, monkeypatch) -> RunService:
+    """A RunService with a stand-in engine context, whose engine returns `fake_report()`."""
+    service = RunService(sessions, EventBus(), SecretBox(tmp_path))
+    monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
+    monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: fake_report())
+    return service
+
+
+def cancel_while_queued(service: RunService) -> int:
+    """Start a run behind the held writer lock, cancel it there, and let it reach the lock."""
+
+    async def scenario() -> int:
+        async with service._lock:
+            run_id = await service.start_run(trigger="manual", dry_run=False)
+            assert service.cancel_run(run_id) is True
+        (task,) = service._tasks
+        await asyncio.wait({task}, timeout=5)
+        assert task.done()
+        return run_id
+
+    return asyncio.run(scenario())
+
+
+def healthy_report() -> RunReport:
+    return RunReport(
+        started_at=datetime.now(UTC),
+        finished_at=datetime.now(UTC),
+        dry_run=False,
+        users=[UserRunReport(username="sarah", slug="sarah", status="ok", diff=CollectionDiff(added=["Movie"]))],
+        unhideable_measured=True,
+    )
+
+
 class TestRunExecution:
     def test_cancel_run_signals_an_armed_run_and_ignores_others(self, sessions, tmp_path):
         import threading
@@ -197,12 +242,10 @@ class TestRunExecution:
         with sessions() as session:
             assert session.get(Run, 7).stats.get("cancel_requested") is True
 
-    def test_a_skipped_user_is_counted_as_skipped_not_as_a_success(self, sessions, tmp_path, monkeypatch):
+    def test_a_skipped_user_is_counted_as_skipped_not_as_a_success(self, service, sessions, monkeypatch):
         """A skipped person built nothing. Folding them into `users_ok` is what made a run where
         EVERY person was skipped report "3 succeeded · all succeeded" over three "Skipped" rows —
         the summary contradicting the rows right beneath it (issue #3 follow-up)."""
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
         report = RunReport(
             started_at=datetime.now(UTC),
             finished_at=datetime.now(UTC),
@@ -214,11 +257,7 @@ class TestRunExecution:
         )
         monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: report)
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        run = asyncio.run(scenario())
+        run = run_to_completion(service, sessions)
 
         assert run.stats["users_skipped"] == 1
         assert run.stats["users_ok"] == 1, "the skipped user must not be counted as a success"
@@ -228,17 +267,8 @@ class TestRunExecution:
             rows = {r.user.username: (r.status, r.reason) for r in session.query(RunUser).all()}
         assert rows["sarah"] == ("skipped", "No per-person rows.")
 
-    def test_run_persists_report_picks_and_events(self, sessions, tmp_path, monkeypatch):
-        bus = EventBus()
-        service = RunService(sessions, bus, SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: fake_report())
-
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        run = asyncio.run(scenario())
+    def test_run_persists_report_picks_and_events(self, service, sessions):
+        run = run_to_completion(service, sessions)
         assert run.status == "error"  # one user errored -> run status error
         assert run.stats == {
             "users_ok": 1,
@@ -285,23 +315,16 @@ class TestRunExecution:
             assert len(events) == 2
             assert any(e.level == "error" for e in events)
 
-    def test_a_failed_run_queues_the_external_alert(self, sessions, tmp_path, monkeypatch):
+    def test_a_failed_run_queues_the_external_alert(self, service, sessions):
         """The wiring, driven through the real `RunService` rather than by calling the hook.
 
         The hook itself is covered in `test_notify_delivery.py`; what only this can show is that
         `_run_locked` actually calls it, on the path where the engine RETURNS a not-ok report.
         """
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: fake_report())
         with sessions() as session:
             SettingsStore(session).set("notify.webhook.enabled", True)
 
-        async def scenario():
-            run_id = await service.start_run(trigger="schedule", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        run = asyncio.run(scenario())
+        run = run_to_completion(service, sessions, trigger="schedule")
         assert run.status == "error"
         with sessions() as session:
             queued = session.query(Job).filter(Job.kind == "notify.send").all()
@@ -309,13 +332,11 @@ class TestRunExecution:
         # The payload is the bell's own alert for THIS run, not a message written twice.
         assert queued[0].payload["item"]["id"] == f"run-failed-{run.id}"
 
-    def test_a_run_that_crashes_queues_the_alert_too(self, sessions, tmp_path, monkeypatch):
+    def test_a_run_that_crashes_queues_the_alert_too(self, service, sessions, monkeypatch):
         """The other path to `error`, and the one worth waking up for: the engine RAISED.
 
         Hooking only the tidy path would stay silent exactly when Plex or plex.tv fell over.
         """
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
 
         def _boom(ctx, profiles):
             raise RuntimeError("plex.tv went away")
@@ -324,62 +345,32 @@ class TestRunExecution:
         with sessions() as session:
             SettingsStore(session).set("notify.webhook.enabled", True)
 
-        async def scenario():
-            run_id = await service.start_run(trigger="schedule", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        run = asyncio.run(scenario())
+        run = run_to_completion(service, sessions, trigger="schedule")
         assert run.status == "error"
         with sessions() as session:
             queued = session.query(Job).filter(Job.kind == "notify.send").all()
         assert len(queued) == 1 and queued[0].payload["item"]["id"] == f"run-failed-{run.id}"
 
-    def test_a_healthy_run_queues_no_alert(self, sessions, tmp_path, monkeypatch):
+    def test_a_healthy_run_queues_no_alert(self, service, sessions, monkeypatch):
         """The guard at the call site. Without it the hook fires on every run and the owner mutes it."""
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
-        healthy = RunReport(
-            started_at=datetime.now(UTC),
-            finished_at=datetime.now(UTC),
-            dry_run=False,
-            users=[UserRunReport(username="sarah", slug="sarah", status="ok", diff=CollectionDiff(added=["Movie"]))],
-            unhideable_measured=True,
-        )
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: healthy)
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: healthy_report())
         with sessions() as session:
             SettingsStore(session).set("notify.webhook.enabled", True)
 
-        async def scenario():
-            run_id = await service.start_run(trigger="schedule", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        run = asyncio.run(scenario())
+        run = run_to_completion(service, sessions, trigger="schedule")
         assert run.status == "ok"
         with sessions() as session:
             assert session.query(Job).filter(Job.kind == "notify.send").count() == 0
 
-    def test_a_run_announces_its_start_and_its_finish_when_the_owner_chose_them(self, sessions, tmp_path, monkeypatch):
+    def test_a_run_announces_its_start_and_its_finish_when_the_owner_chose_them(self, service, sessions, monkeypatch):
         """The wiring for `run.started` and `run.finished`, through the real `RunService`."""
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
-        healthy = RunReport(
-            started_at=datetime.now(UTC),
-            finished_at=datetime.now(UTC),
-            dry_run=False,
-            users=[UserRunReport(username="sarah", slug="sarah", status="ok", diff=CollectionDiff(added=["Movie"]))],
-            unhideable_measured=True,
-        )
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: healthy)
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: healthy_report())
         with sessions() as session:
             store = SettingsStore(session)
             store.set("notify.webhook.enabled", True)
             store.set("notify.webhook.events", ["run.started", "run.finished"])
 
-        async def scenario():
-            run_id = await service.start_run(trigger="schedule", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        run = asyncio.run(scenario())
+        run = run_to_completion(service, sessions, trigger="schedule")
         with sessions() as session:
             queued = session.query(Job).filter(Job.kind == "notify.send").order_by(Job.id).all()
         assert [(j.payload["item"]["event"], j.payload["item"]["id"]) for j in queued] == [
@@ -401,11 +392,7 @@ class TestRunExecution:
         monkeypatch.setattr(service, "build_context", fake_build_context)
         monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: fake_report(dry_run=True))
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)  # caller asked for a REAL run
-            return await _wait_for_run(sessions, run_id)
-
-        run = asyncio.run(scenario())
+        run = run_to_completion(service, sessions)
         assert captured["dry_run"] is True  # engine built in dry-run despite the caller's dry_run=False
         assert run.dry_run is True  # and the persisted run is marked dry
         assert run.stats["dry_run"] is True
@@ -522,14 +509,11 @@ class TestRunExecution:
             events = s.query(Event).filter_by(scope="privacy.restriction_restored").all()
             assert [e.message for e in events] == [{"account_id": 201, "username": "sarah"}]
 
-    def test_a_shared_rows_write_is_audited(self, sessions, tmp_path, monkeypatch):
+    def test_a_shared_rows_write_is_audited(self, service, sessions, monkeypatch):
         """A shared row files its report under `shared_<slug>`, which is nobody's user slug — so
         _persist_report's `if user is None: continue` dropped it whole. A real Plex collection was
         created, labelled and promoted with NO audit event at all (plex-safety rule 10), and a failed
         shared row produced an errored run with nothing to show for it."""
-        bus = EventBus()
-        service = RunService(sessions, bus, SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
 
         shared = UserRunReport(
             username="Popular on this server",
@@ -543,11 +527,7 @@ class TestRunExecution:
         report = RunReport(started_at=datetime.now(UTC), finished_at=datetime.now(UTC), users=[shared])
         monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: report)
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        run = asyncio.run(scenario())
+        run = run_to_completion(service, sessions)
 
         with sessions() as session:
             events = session.query(Event).filter_by(scope="run.shared").all()
@@ -557,26 +537,7 @@ class TestRunExecution:
             assert events[0].message["picks"] == 1
         assert run.status == "ok"
 
-    def test_cancelling_a_QUEUED_run_stops_it_without_waiting_for_the_one_ahead(self, sessions, tmp_path):
-        """Runs serialise on the Plex writer lock, and the cancel flag is only read BETWEEN users —
-        which a queued run has not reached. So pressing Cancel on a queued run did nothing until the
-        run in front finished: on a real server, half an hour of "Stopping…" on four runs at once.
-
-        Nothing has been built at that point, so there is nothing to unwind."""
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        run_id = self._new_run(sessions)
-        # Queued: the cancel Event exists from the moment `start_run` arms it.
-        service._cancels[run_id] = threading.Event()
-        assert service.cancel_run(run_id) is True
-
-        asyncio.run(service._run_locked(run_id, False, None, None, asyncio.new_event_loop()))
-
-        with sessions() as session:
-            run = session.get(Run, run_id)
-            assert run.status == "aborted", "a cancelled queued run must not sit in the queue"
-            assert run.finished_at is not None, "it has to stop being 'in flight' or the UI waits for ever"
-
-    def test_a_shared_row_gets_a_queryable_run_record_not_just_an_event(self, sessions, tmp_path, monkeypatch):
+    def test_a_shared_row_gets_a_queryable_run_record_not_just_an_event(self, service, sessions, monkeypatch):
         """The audit event carries status and diff TITLES and nothing else — no trace, no breakdown,
         no token spend, no picks. So a run whose only work was a shared row could show a wall of
         skipped people and never say what it built, and "why did this row pick that" was answerable
@@ -584,8 +545,6 @@ class TestRunExecution:
         a shared row that had just built 40 picks."""
         from shortlist.server.db.models import RunSharedRow
 
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
         shared = UserRunReport(
             username="Shared · popular",
             slug="shared_popular",
@@ -602,11 +561,7 @@ class TestRunExecution:
         report = RunReport(started_at=datetime.now(UTC), finished_at=datetime.now(UTC), users=[shared])
         monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: report)
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        run = asyncio.run(scenario())
+        run = run_to_completion(service, sessions)
 
         with sessions() as session:
             row = session.get(RunSharedRow, (run.id, "popular"))
@@ -624,15 +579,13 @@ class TestRunExecution:
                 "PickRow.user_id is RESTRICT-keyed to a real account; a shared row must not invent one"
             )
 
-    def test_a_shared_rows_collections_reach_the_delivery_ledger(self, sessions, tmp_path, monkeypatch):
+    def test_a_shared_rows_collections_reach_the_delivery_ledger(self, service, sessions, monkeypatch):
         """`_record_deliveries` was only ever called from `_persist_user_report`, which a shared row
         never reached — so its collections were absent from the ledger, and a later reconcile had no
         ratingKey for a row whose title it cannot re-derive. `delivery.py` files them under this same
         `shared_<slug>` key, so the ledger and the deliverer must agree on it."""
         from shortlist.server.db.models import Delivery
 
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
         shared = UserRunReport(
             username="Shared · popular",
             slug="shared_popular",
@@ -651,22 +604,16 @@ class TestRunExecution:
         report = RunReport(started_at=datetime.now(UTC), finished_at=datetime.now(UTC), users=[shared])
         monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: report)
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        asyncio.run(scenario())
+        run_to_completion(service, sessions)
 
         with sessions() as session:
             entry = session.get(Delivery, ("popular", "shared_popular", "1"))
             assert entry is not None, "a shared row's collection never entered the delivery ledger"
             assert entry.rating_key == 9001
 
-    def test_a_skipped_shared_row_is_counted_as_skipped_and_still_audited(self, sessions, tmp_path, monkeypatch):
+    def test_a_skipped_shared_row_is_counted_as_skipped_and_still_audited(self, service, sessions, monkeypatch):
         """A shared row has no RunUser row, so this event is the only record of its outcome (rule 10)
         — and a row that built nothing must not inflate the run's success count."""
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
         shared = UserRunReport(
             username="Shared · popular",
             slug="shared_popular",
@@ -677,11 +624,7 @@ class TestRunExecution:
         report = RunReport(started_at=datetime.now(UTC), finished_at=datetime.now(UTC), users=[shared])
         monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: report)
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        run = asyncio.run(scenario())
+        run = run_to_completion(service, sessions)
 
         assert run.stats["users_skipped"] == 1
         assert run.stats["users_ok"] == 0 and run.stats["users_error"] == 0
@@ -690,11 +633,7 @@ class TestRunExecution:
             assert len(events) == 1, "a shared row's outcome must still be audited"
             assert "at least 2 people" in events[0].message["reason"]
 
-    def test_a_failed_shared_row_makes_the_run_an_error(self, sessions, tmp_path, monkeypatch):
-        bus = EventBus()
-        service = RunService(sessions, bus, SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
-
+    def test_a_failed_shared_row_makes_the_run_an_error(self, service, sessions, monkeypatch):
         shared = UserRunReport(
             username="Popular",
             slug="shared_popular",
@@ -706,11 +645,7 @@ class TestRunExecution:
         report = RunReport(started_at=datetime.now(UTC), finished_at=datetime.now(UTC), users=[shared])
         monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: report)
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        run = asyncio.run(scenario())
+        run = run_to_completion(service, sessions)
 
         assert run.stats["users_error"] == 1  # it used to be 0 — an errored run naming nobody
         with sessions() as session:
@@ -718,7 +653,7 @@ class TestRunExecution:
             assert event.level == "error"
             assert event.message["error"] == "plex timed out"
 
-    def test_hit_rate_marks_the_picks_a_person_actually_watched(self, sessions, tmp_path, monkeypatch):
+    def test_hit_rate_marks_the_picks_a_person_actually_watched(self, service, sessions, monkeypatch):
         """`picks.watched_at` was declared, migrated and READ by the hit-rate query — and written by
         nothing. Every hit rate was structurally 0%, while the docs promised "expect 20-40%".
 
@@ -731,10 +666,6 @@ class TestRunExecution:
 
         from shortlist.engine.models import UserProfile, UserType, WatchedItem
         from shortlist.server.db.models import DEFAULT_SLUG, User
-
-        bus = EventBus()
-        service = RunService(sessions, bus, SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
 
         # The `sessions` fixture already seeds sarah. Last night's run put tmdb 1 and 2 in her row;
         # she has since watched 1 and ignored 2.
@@ -782,11 +713,7 @@ class TestRunExecution:
         monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: report)
         monkeypatch.setattr(service, "enabled_profiles", lambda session, user_ids=None: [profile])
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        asyncio.run(scenario())
+        run_to_completion(service, sessions)
 
         with sessions() as session:
             picks = {p.tmdb_id: p for p in session.query(PickRow).all()}
@@ -795,16 +722,12 @@ class TestRunExecution:
             user = session.query(User).filter_by(slug="sarah").one()
             assert user.prefs["history_depth"] == 1  # also written by nothing before
 
-    def test_an_auto_sent_title_is_filed_and_never_re_requested(self, sessions, tmp_path, monkeypatch):
+    def test_an_auto_sent_title_is_filed_and_never_re_requested(self, service, sessions, monkeypatch):
         """The starvation bug, end to end. An auto-sent title used to leave NO ledger row — only
         titles the owner sent by hand did — so tomorrow it was 'missing' again, out-ranked everything
         by demand, re-consumed one of max_per_run, and the queue starved on the same few titles."""
         from shortlist.engine.models import MissingTitle, RequestOutcome, RequestReport, RequestWhy
         from shortlist.server.db.models import RequestCandidate
-
-        bus = EventBus()
-        service = RunService(sessions, bus, SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
 
         why = RequestWhy(user="Sarah", row="Sarah's Picks", seed="Blade Runner", source="tmdb_similar")
         sent = MissingTitle(42, "Dune", MediaType.MOVIE, 2021, rating=8.5, vote_count=900, demand=4, why=[why])
@@ -820,11 +743,7 @@ class TestRunExecution:
         )
         monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: report)
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        asyncio.run(scenario())
+        run_to_completion(service, sessions)
 
         with sessions() as session:
             row = session.query(RequestCandidate).filter_by(tmdb_id=42).one()
@@ -860,26 +779,15 @@ class TestRunExecution:
         monkeypatch.setattr(service, "build_context", lambda **kw: ctx)
         monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: fake_report(dry_run=True))
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=True)
-            return await _wait_for_run(sessions, run_id)
-
-        asyncio.run(scenario())
+        run_to_completion(service, sessions, dry_run=True)
 
         with sessions() as session:
             assert session.query(User).filter_by(username="sarah").one().seerr_identity == identity
 
-    def test_dry_run_persists_no_picks(self, sessions, tmp_path, monkeypatch):
-        bus = EventBus()
-        service = RunService(sessions, bus, SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
+    def test_dry_run_persists_no_picks(self, service, sessions, monkeypatch):
         monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: fake_report(dry_run=True))
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=True)
-            return await _wait_for_run(sessions, run_id)
-
-        asyncio.run(scenario())
+        run_to_completion(service, sessions, dry_run=True)
         with sessions() as session:
             assert session.query(PickRow).count() == 0
 
@@ -891,11 +799,7 @@ class TestRunExecution:
 
         monkeypatch.setattr(service, "build_context", boom)
 
-        async def scenario():
-            run_id = await service.start_run(trigger="schedule", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        run = asyncio.run(scenario())
+        run = run_to_completion(service, sessions, trigger="schedule")
         assert run.status == "error"
         assert "not configured" in run.stats["error"]
 
@@ -910,11 +814,7 @@ class TestRunExecution:
 
         monkeypatch.setattr(service, "build_context", boom)
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        run = asyncio.run(scenario())
+        run = run_to_completion(service, sessions)
         assert run.stats["error"] == "Shortlist could not reach Plex at http://pms:32400: it did not answer in time."
 
     def test_a_failed_runs_error_is_scrubbed_of_tokens(self, sessions, tmp_path, monkeypatch):
@@ -925,11 +825,7 @@ class TestRunExecution:
 
         monkeypatch.setattr(service, "build_context", boom)
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        run = asyncio.run(scenario())
+        run = run_to_completion(service, sessions)
         assert run.stats["error"].startswith("RuntimeError: GET http://pms:32400/library")
         assert "abcdefghij0123456789" not in run.stats["error"]
 
@@ -943,12 +839,7 @@ class TestRunExecution:
 
         monkeypatch.setattr(service, "build_context", boom)
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)
-            await _wait_for_run(sessions, run_id)
-            return run_id
-
-        run_id = asyncio.run(scenario())
+        run_id = run_to_completion(service, sessions).id
         errors = [line for line in service.run_log(run_id) if line["level"] == "error"]
         assert [line["reason"] for line in errors] == [
             "The run failed: RuntimeError: Plex connection is not configured yet"
@@ -1078,11 +969,7 @@ class TestAFinishedRunStartsTheWorkItWasBlocking:
         service, drained = self._service_with_a_drain_spy(sessions, tmp_path, monkeypatch)
         monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: fake_report())
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        asyncio.run(scenario())
+        run_to_completion(service, sessions)
 
         assert drained == [False], "expected exactly one drain, with the run no longer in flight"
 
@@ -1099,35 +986,33 @@ class TestAFinishedRunStartsTheWorkItWasBlocking:
 
         monkeypatch.setattr(run_service_mod, "engine_run", boom)
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        run = asyncio.run(scenario())
+        run = run_to_completion(service, sessions)
 
         assert run.status == "error"
         assert drained == [False], "a failed run still owes the queue its turn"
 
-    def test_a_broken_queue_never_fails_an_otherwise_good_run(self, sessions, tmp_path, monkeypatch):
+    def test_a_broken_queue_never_fails_an_otherwise_good_run(self, sessions, service, monkeypatch):
         """The drain is opportunistic: the queue is durable and the worker re-ticks regardless."""
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: fake_report())
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: healthy_report())
+        drains: list[str] = []
 
         async def exploding_drain(state, reason):
+            drains.append(reason)
             raise RuntimeError("the queue is on fire")
 
         monkeypatch.setattr(run_service_mod.jobs, "drain_now", exploding_drain)
         service.state = SimpleNamespace(run_service=service)
 
-        async def scenario():
+        async def scenario() -> tuple[Run, asyncio.Task]:
             run_id = await service.start_run(trigger="manual", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
+            (task,) = service._tasks
+            return await _wait_for_run(sessions, run_id), task
 
-        run = asyncio.run(scenario())
+        run, task = asyncio.run(scenario())
 
-        assert run.status == "error"  # fake_report has one errored user; the DRAIN did not cause it
-        assert run.stats["users_ok"] == 1, "the run's own results survived the queue blowing up"
+        assert drains == [f"run {run.id} finished"], "the failure was never injected"
+        assert task.exception() is None, "the queue's failure escaped the run's task"
+        assert run.status == "ok"
 
     def test_a_run_stopped_with_cancel_run_still_drains(self, sessions, tmp_path, monkeypatch):
         """`cancel_run` is not task cancellation. It sets the engine's flag, the engine stops between
@@ -1173,11 +1058,9 @@ class TestShutdownNeverStartsAWriterBesideALiveEngine:
     retaining ownership until its engine settles. Neither path may start a second writer beside it.
     """
 
-    def test_a_cancelled_run_task_starts_no_writer_while_its_engine_thread_runs(self, sessions, tmp_path, monkeypatch):
+    def test_a_cancelled_run_task_starts_no_writer_while_its_engine_thread_runs(self, service, sessions, monkeypatch):
         from shortlist.server.services import jobs
 
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
         service.state = SimpleNamespace(run_service=service, sessions=sessions)
         engine_started, release_engine, engine_done = threading.Event(), threading.Event(), threading.Event()
 
@@ -1243,7 +1126,25 @@ class TestRunLogBuffer:
         # Only the most-recent runs' logs are kept in memory; older ones are evicted.
         for run_id in range(2, 2 + service._log._run_log_runs + 1):
             service._new_run_log(run_id)
-        assert service.run_log(999_999) == [], "a run that never ran, and has no rows, has an empty log"
+        assert 1 not in service._log._run_logs, "the oldest run's tail was never evicted"
+
+    def test_a_full_batch_is_written_without_waiting_for_the_run_to_end(self, sessions, tmp_path):
+        """The sink flushes after releasing the lock `flush` takes; inside it, this would hang."""
+        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
+        with sessions() as session:
+            run = Run(trigger="manual", status="running")
+            session.add(run)
+            session.commit()
+            run_id = run.id
+        sink = service._new_run_log(run_id)
+
+        for n in range(RunLogBuffer._LOG_FLUSH_EVERY):
+            sink({"stage": "history", "user": "sarah", "reason": "x" * 2000 if n == 0 else ""})
+
+        with sessions() as session:
+            stored = session.query(RunLogLine).filter_by(run_id=run_id).order_by(RunLogLine.seq).all()
+        assert [line.seq for line in stored] == list(range(RunLogBuffer._LOG_FLUSH_EVERY))
+        assert len(stored[0].reason) == 1024, "an over-long reason is cut to the column's size"
 
     def test_stamps_a_monotonic_seq_so_the_live_tail_can_be_deduped(self, sessions, tmp_path):
         """The client merges a seeded fetch with the SSE tail. Timestamps are not unique enough to
@@ -1380,12 +1281,7 @@ class TestTheRunLogCarriesTheEnginesWarnings:
         monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
         monkeypatch.setattr(run_service_mod, "engine_run", engine)
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)
-            await _wait_for_run(sessions, run_id)
-            return run_id
-
-        return service, asyncio.run(scenario())
+        return service, run_to_completion(service, sessions).id
 
     @staticmethod
     def _levelled(service: RunService, run_id: int) -> list[tuple]:
@@ -1477,7 +1373,9 @@ class TestTheRunLogCarriesTheEnginesWarnings:
         from loguru import logger
 
         service, run_id = self._run(sessions, tmp_path, monkeypatch, lambda ctx, profiles: fake_report())
-        logger.warning("after the run")
+        # Carrying the run's own context, so only the handler's removal can keep this line out.
+        with logger.contextualize(**{_RUN_KEY: run_id}):
+            logger.warning("after the run")
         service.flush_run_log(run_id)
 
         assert self._levelled(service, run_id) == []
@@ -1509,47 +1407,25 @@ class TestCancellingAQueuedRunIsImmediate:
             assert run.status == "aborted", "a queued run must not wait on the run ahead of it"
             assert run.finished_at is not None, "it has to stop being in-flight or the UI waits for ever"
 
-    def test_a_queued_run_that_is_cancelled_never_gets_a_start_time(self, sessions, tmp_path):
+    def test_a_queued_run_that_is_cancelled_never_gets_a_start_time(self, sessions, service):
         """NULL `began_at` is what makes the Runs page say "never ran" instead of billing the queue
         wait as work. Three runs queued together and cancelled nine minutes later each reported
-        "9m 26s" (a large production server, 2026-08-13) — measured from `started_at`, which is stamped at INSERT."""
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        with sessions() as session:
-            run = Run(trigger="manual", status="queued", stats={})
-            session.add(run)
-            session.commit()
-            run_id = run.id
-        service._cancels[run_id] = threading.Event()
-
-        service.cancel_run(run_id)
+        "9m 26s" (a large production server, 2026-08-13) — measured from `started_at`, stamped at INSERT."""
+        run_id = cancel_while_queued(service)
 
         with sessions() as session:
             run = session.get(Run, run_id)
             assert run.status == "aborted"
             assert run.began_at is None, "it never executed, so it has no duration to report"
 
-    def test_a_run_that_executes_is_stamped_with_when_it_actually_began(self, sessions, tmp_path):
-        """The stamp has no other coverage, and `run.status = "running"` has already been moved once
-        in this file (the cancel-while-queued fix). Move it again without this and every run on the
-        page reads "never ran", with nothing failing."""
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        with sessions() as session:
-            run = Run(trigger="manual", status="queued", stats={})
-            session.add(run)
-            session.commit()
-            run_id, queued_at = run.id, run.started_at
+    def test_a_run_that_executes_is_stamped_with_when_it_actually_began(self, sessions, service):
+        """Without the stamp on the run path, every run on the page reads "never ran"."""
+        run = run_to_completion(service, sessions)
 
-        service._mark_started(run_id)
+        assert run.began_at is not None
+        assert run.began_at >= run.started_at
 
-        with sessions() as session:
-            run = session.get(Run, run_id)
-            assert run.status == "running"
-            assert run.began_at is not None, "a run that starts must say when, or it reads as never having run"
-            began = run.began_at if run.began_at.tzinfo else run.began_at.replace(tzinfo=UTC)
-            queued = queued_at if queued_at.tzinfo else queued_at.replace(tzinfo=UTC)
-            assert began >= queued, "it cannot have begun before it was asked for"
-
-    def test_the_abort_releases_the_job_queue_instead_of_parking_it_for_ever(self, sessions, tmp_path):
+    def test_the_abort_releases_the_job_queue_instead_of_parking_it_for_ever(self, service):
         """The cancel Event must be dropped on the abort path too, or the job queue stops for good.
 
         `is_running()` is `bool(self._cancels)`, and the job worker reads it to decide whether to
@@ -1559,17 +1435,7 @@ class TestCancellingAQueuedRunIsImmediate:
         claimed again — silently, looking like a backlog rather than a fault, until a restart. On a
         Watchtower host that means a departed user's `label!=` excludes are never pruned.
         """
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        with sessions() as session:
-            run = Run(trigger="manual", status="queued", stats={})
-            session.add(run)
-            session.commit()
-            run_id = run.id
-        service._cancels[run_id] = threading.Event()
-        service.cancel_run(run_id)  # marks it aborted; the task is still queued for the lock
-
-        # It finally gets the lock and takes the abort path.
-        asyncio.run(service._run_locked(run_id, False, None, None, asyncio.new_event_loop()))
+        cancel_while_queued(service)
 
         assert service._cancels == {}, "the cancel Event must not outlive the run"
         assert service.is_running() is False, "a finished run must not hold the job queue shut"
@@ -1599,7 +1465,7 @@ class TestThePerRowRequestBreakdownIsPersisted:
     the run page could not answer "which row was starved" — the question they were added for. Found
     when a live two-row experiment could not be interpreted from its own run record (2026-08-18)."""
 
-    def test_the_breakdown_reaches_the_run_stats(self, sessions, tmp_path, monkeypatch):
+    def test_the_breakdown_reaches_the_run_stats(self, service, sessions, monkeypatch):
         from shortlist.engine.models import RequestReport
 
         report = fake_report()
@@ -1610,15 +1476,9 @@ class TestThePerRowRequestBreakdownIsPersisted:
             claimed_by_row={"picked": 6, "because": 1},
             sent_by_row={"picked": 5},
         )
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
         monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: report)
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        stats = asyncio.run(scenario()).stats
+        stats = run_to_completion(service, sessions).stats
         # `claimed` is what the caps allocated; `sent` is what the Arr accepted. They differ when a
         # claim is skipped (no TheTVDB id), which is exactly what made a live two-row test read as
         # "because got nothing" when its cap had in fact allocated it one.
@@ -1631,17 +1491,10 @@ class TestThePerRowRequestBreakdownIsPersisted:
         }
         assert stats["requests_by_row"]["picked"]["sent"] == 5
 
-    def test_a_run_with_no_request_phase_records_no_empty_dict(self, sessions, tmp_path, monkeypatch):
+    def test_a_run_with_no_request_phase_records_no_empty_dict(self, service, sessions):
         """An empty key would read as "measured, and every row was zero" — it wasn't measured."""
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: fake_report())
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        assert "requests_by_row" not in asyncio.run(scenario()).stats
+        assert "requests_by_row" not in run_to_completion(service, sessions).stats
 
 
 class TestTheLiveRowSnapshotIsTakenBeforeTheRebuild:
@@ -1654,15 +1507,11 @@ class TestTheLiveRowSnapshotIsTakenBeforeTheRebuild:
     tell the two orderings apart, which is why this test delivers a different pick set.
     """
 
-    def test_a_watch_is_credited_even_though_tonights_run_replaced_the_row(self, sessions, tmp_path, monkeypatch):
+    def test_a_watch_is_credited_even_though_tonights_run_replaced_the_row(self, service, sessions, monkeypatch):
         from datetime import timedelta
 
         from shortlist.engine.models import UserProfile, UserType, WatchedItem
         from shortlist.server.db.models import DEFAULT_SLUG, User
-
-        bus = EventBus()
-        service = RunService(sessions, bus, SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
 
         now = datetime.now(UTC)
         with sessions() as session:
@@ -1735,11 +1584,7 @@ class TestTheLiveRowSnapshotIsTakenBeforeTheRebuild:
         monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: report)
         monkeypatch.setattr(service, "enabled_profiles", lambda session, user_ids=None: [profile])
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        asyncio.run(scenario())
+        run_to_completion(service, sessions)
 
         with sessions() as session:
             watched = session.query(PickRow).filter_by(tmdb_id=1).one()
@@ -1782,11 +1627,7 @@ class TestARunSettlesOffTheEventLoop:
         monkeypatch.setattr(service, "_reconcile_watched", spy("reconcile"))
         monkeypatch.setattr(run_service_mod.notify, "enqueue_run_outcome", spy("outcome"))
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        asyncio.run(scenario())
+        run_to_completion(service, sessions)
 
         assert set(seen) == {"build_context", "persist", "reconcile", "outcome"}
         assert all(tid != loop_thread for tid in seen.values()), seen
@@ -1860,19 +1701,12 @@ class TestARunSettlesOffTheEventLoop:
 class TestAFinishedRunDropsTheCachedReport:
     """The dashboard report is cached for a couple of minutes; a run changes what it reads."""
 
-    def test_a_run_that_completes_clears_the_cache(self, sessions, tmp_path, monkeypatch):
+    def test_a_run_that_completes_clears_the_cache(self, service, sessions):
         from shortlist.server.services import report_cache
 
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: fake_report())
         report_cache.store_report("30", {"stale": True})
 
-        async def scenario():
-            run_id = await service.start_run(trigger="manual", dry_run=False)
-            return await _wait_for_run(sessions, run_id)
-
-        asyncio.run(scenario())
+        run_to_completion(service, sessions)
 
         assert report_cache.get_cached_report("30") is None
 
@@ -1892,11 +1726,8 @@ class TestAFinishedRunDropsTheCachedReport:
 
         assert report_cache.get_cached_report("30") is None
 
-    def test_a_run_that_errors_clears_the_cache(self, sessions, tmp_path, monkeypatch):
+    def test_a_run_that_errors_clears_the_cache(self, service, sessions, monkeypatch):
         from shortlist.server.services import report_cache
-
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
 
         def boom(ctx, profiles):
             raise RuntimeError("plex went away mid-run")
@@ -1913,11 +1744,9 @@ class TestAFinishedRunDropsTheCachedReport:
         assert run.status == "error"
         assert report_cache.get_cached_report("30") is None
 
-    def test_a_run_stopped_mid_run_clears_the_cache(self, sessions, tmp_path, monkeypatch):
+    def test_a_run_stopped_mid_run_clears_the_cache(self, service, sessions, monkeypatch):
         from shortlist.server.services import report_cache
 
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
         engine_started = threading.Event()
 
         def engine_that_stops_when_asked(ctx, profiles):
@@ -1944,14 +1773,10 @@ class TestAFinishedRunDropsTheCachedReport:
             assert session.get(Run, run_id).status == "aborted"
         assert report_cache.get_cached_report("30") is None
 
-    def test_a_run_cancelled_as_it_reaches_the_lock_clears_the_cache(self, sessions, tmp_path, monkeypatch):
+    def test_a_run_cancelled_as_it_reaches_the_lock_clears_the_cache(self, service, sessions):
         """The flag is set while the run waits behind another one, without `cancel_run` marking it
         aborted first — so only the in-lock early exit can drop the cached report."""
         from shortlist.server.services import report_cache
-
-        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
-        monkeypatch.setattr(service, "build_context", lambda **kw: _fake_ctx())
-        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: fake_report())
 
         async def scenario() -> int:
             async with service._lock:
@@ -1965,5 +1790,7 @@ class TestAFinishedRunDropsTheCachedReport:
         run_id = asyncio.run(scenario())
 
         with sessions() as session:
-            assert session.get(Run, run_id).status == "aborted"
+            run = session.get(Run, run_id)
+            assert run.status == "aborted"
+            assert run.finished_at is not None, "it has to stop being in flight or the UI waits for ever"
         assert report_cache.get_cached_report("30") is None

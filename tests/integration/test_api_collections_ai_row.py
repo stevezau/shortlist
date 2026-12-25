@@ -1,6 +1,5 @@
 """Explore and over-time controls on an AI row (#138): the fields, their validation, and the rotation routes."""
 
-# ruff: noqa: F811 -- a test requests the imported `client` fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
@@ -12,10 +11,11 @@ from fastapi.testclient import TestClient
 from shortlist.engine.models import MediaType, RowLimits
 from shortlist.engine.themes import ThemeSpec
 from shortlist.server.db.models import Collection, CollectionAudience, Event, Theme, ThemeHistory, User
-from shortlist.server.services import theme_rotation
+from shortlist.server.services import person_up_next, theme_rotation
 from shortlist.server.services.theme_author import ThemeAuthorError, ThemeDraft, ThemeStats
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.conftest import client  # noqa: F401  (the shared app + owner-session fixture)
+
+pytestmark = pytest.mark.integration
 
 CONTROLS = {
     "theme_mode": "explore",
@@ -392,9 +392,9 @@ class TestExploreRowEditsCheckEachPersonsThemeTitles:
 
     def test_moving_the_explore_row_into_a_siblings_library_is_refused(self, client: TestClient, setup):
         row = setup["row"]
-        patch(client, row, name_template="{theme}", theme_mode="fixed")
+        assert patch(client, row, name_template="{theme}", theme_mode="fixed").status_code == 200
         plain_row(client, "Cosy Nights", library_keys=["2"])
-        patch(client, row, theme_mode="explore")
+        assert patch(client, row, theme_mode="explore").status_code == 200
 
         r = patch(client, row, library_keys=["2"])
 
@@ -402,7 +402,7 @@ class TestExploreRowEditsCheckEachPersonsThemeTitles:
 
     def test_adding_a_person_to_a_siblings_audience_is_refused(self, client: TestClient, setup):
         row, ann, bob = setup["row"], setup["ann"], setup["bob"]
-        patch(client, row, name_template="{theme}", theme_mode="fixed")
+        assert patch(client, row, name_template="{theme}", theme_mode="fixed").status_code == 200
         sibling = plain_row(client, "Cosy Nights", library_keys=["1"], audience="subset", audience_user_ids=[bob])
         assert patch(client, row, theme_mode="explore").status_code == 200
 
@@ -412,9 +412,11 @@ class TestExploreRowEditsCheckEachPersonsThemeTitles:
 
     def test_a_save_that_moves_nothing_still_works_on_a_row_that_already_clashes(self, client: TestClient, setup):
         row, ann, bob = setup["row"], setup["ann"], setup["bob"]
-        patch(client, row, name_template="{theme}", theme_mode="fixed")
+        assert patch(client, row, name_template="{theme}", theme_mode="fixed").status_code == 200
         sibling = plain_row(client, "Cosy Nights", library_keys=["1"], audience="subset", audience_user_ids=[bob])
-        patch(client, row, theme_mode="explore")
+        assert patch(client, row, theme_mode="explore").status_code == 200
+        refused = patch(client, sibling, audience="subset", audience_user_ids=[bob, ann])
+        assert refused.status_code == 422, "the clash the rest of this test lives with must be real"
         with client.app.state.sessions() as session:
             session.add(CollectionAudience(collection_id=sibling["id"], user_id=ann))
             session.commit()
@@ -491,35 +493,39 @@ class TestFallbackNamesCountInPersonTitleChecks:
 
 
 class TestWritesTakeThePersonsRotationLock:
-    @pytest.fixture
-    def locked(self, monkeypatch) -> list[tuple[int, int]]:
-        taken: list[tuple[int, int]] = []
-        real = theme_rotation.target_lock
+    """The nightly rotation writes the same person's themes, so the lock must still be held at the write."""
 
-        def recording(collection_id: int, user_id: int):
-            taken.append((collection_id, user_id))
-            return real(collection_id, user_id)
+    @staticmethod
+    def held_during(monkeypatch, module, name: str, row_id: int, user_id: int) -> list[bool]:
+        """Record whether the person's lock is held each time `module.name` writes."""
+        held: list[bool] = []
+        real = getattr(module, name)
 
-        monkeypatch.setattr(theme_rotation, "target_lock", recording)
-        return taken
+        def recording(*args, **kwargs):
+            held.append(theme_rotation.target_lock(row_id, user_id).locked())
+            return real(*args, **kwargs)
 
-    def test_up_next_put_holds_the_lock(self, client: TestClient, explore, locked):
+        monkeypatch.setattr(module, name, recording)
+        return held
+
+    def test_up_next_put_holds_the_lock(self, client: TestClient, explore, monkeypatch):
         row, ann = explore["row"], explore["ann"]
+        theme_id = make_theme(client, "Fresh")
+        held = self.held_during(monkeypatch, person_up_next, "apply_up_next_in_session", row["id"], ann)
 
-        r = client.put(
-            f"/api/collections/{row['id']}/up-next", json={"user_id": ann, "theme_id": make_theme(client, "Fresh")}
-        )
+        r = client.put(f"/api/collections/{row['id']}/up-next", json={"user_id": ann, "theme_id": theme_id})
 
         assert r.status_code == 200, r.text
-        assert locked == [(row["id"], ann)]
+        assert held == [True]
 
-    def test_regenerate_holds_the_lock(self, client: TestClient, explore, author, locked):
+    def test_regenerate_holds_the_lock(self, client: TestClient, explore, author, monkeypatch):
         row, ann = explore["row"], explore["ann"]
+        held = self.held_during(monkeypatch, theme_rotation, "queue_next", row["id"], ann)
 
         r = client.post(f"/api/collections/{row['id']}/up-next/regenerate", json={"user_id": ann})
 
         assert r.status_code == 200, r.text
-        assert locked == [(row["id"], ann)]
+        assert held == [True]
 
 
 class _Author:

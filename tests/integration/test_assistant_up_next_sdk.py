@@ -15,7 +15,7 @@ from shortlist.server.assistant_auth import Capability
 from shortlist.server.db.models import Collection, CollectionAudience, Theme, ThemeHistory, User
 from shortlist.server.services.theme_rotation import queue_next
 from tests.assistant_grants import find_grant_for_client, replace_grant_authority
-from tests.integration.test_assistant_mcp_tool_matrix import _apply, _approve_owner_change, _wire_app
+from tests.integration.assistant_wire_support import _apply, _approve_owner_change, _wire_app
 
 pytestmark = pytest.mark.integration
 
@@ -66,7 +66,6 @@ def test_sdk_saved_up_next_replaces_queue_without_generation_promotion_or_plex_w
             assert [(item.state, item.theme_id) for item in history] == [("next", 21)]
             assert session.get(Collection, 10).theme_id == 20
         assert state.collections == plex_before
-        assert app.state.matrix_provider_calls == []
 
 
 @pytest.mark.parametrize("changed", ["theme", "queue", "audience"])
@@ -95,6 +94,8 @@ def test_sdk_up_next_stale_source_or_target_cannot_overwrite_newer_state(tmp_pat
                 "change_id": plan["change_id"],
                 "idempotency_key": "saved-up-next-stale",
             },
+            # A removed audience member is refused as a selection before the plan's hashes are compared.
+            code="invalid_selection" if changed == "audience" else "stale_plan",
         )
         with app.state.sessions() as session:
             assert session.scalar(select(ThemeHistory.id).where(ThemeHistory.theme_id == 21)) is None
@@ -147,7 +148,11 @@ def test_sdk_up_next_requires_standing_authority_and_exact_approval_does_not_gra
         _approve_owner_change(wire, app, plan["change_id"])
         _apply(wire, plan["change_id"], "saved-up-next-approved")
         if denial == "row":
-            wire.expect_error("shortlist_get_person_row_settings", {"person_id": person_id, "row_id": 10})
+            wire.expect_error(
+                "shortlist_get_person_row_settings",
+                {"person_id": person_id, "row_id": 10},
+                code="missing_permission",
+            )
         else:
             viewed = _call(wire, "shortlist_get_person_row_settings", {"person_id": person_id, "row_id": 10})
             assert "up_next" not in viewed

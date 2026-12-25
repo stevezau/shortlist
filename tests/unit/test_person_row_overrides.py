@@ -8,7 +8,7 @@ from contextlib import contextmanager
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
-from sqlalchemy import Engine, create_engine, update
+from sqlalchemy import create_engine, update
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.assistant.people_seasons import PeopleAdapter, PeopleIntent
@@ -24,12 +24,12 @@ from tests.db_helpers import create_schema, disposing_engine
 
 @pytest.fixture
 def sessions():
-    with _seed_sessions() as (_engine, factory):
+    with _seed_sessions() as factory:
         yield factory
 
 
 @contextmanager
-def _seed_sessions() -> Iterator[tuple[Engine, sessionmaker]]:
+def _seed_sessions() -> Iterator[sessionmaker]:
     with disposing_engine(create_engine("sqlite://")) as engine:
         create_schema(engine)
         factory = sessionmaker(engine)
@@ -61,7 +61,7 @@ def _seed_sessions() -> Iterator[tuple[Engine, sessionmaker]]:
             session.add(CollectionAudience(collection_id=2, user_id=1))
             session.add(CollectionUserOverride(collection_id=1, user_id=1, muted=False, row_size=20, recent_count=4))
             session.commit()
-        yield engine, factory
+        yield factory
 
 
 def test_explicit_null_clears_only_that_numeric_override_and_omitted_values_survive(sessions):
@@ -204,41 +204,41 @@ def test_people_plan_requires_runs_execute_only_for_immediate_mute_cleanup(sessi
         assert plan.effects[0].payload["steps"][0]["payload"]["only_user_ids"] == [1]
 
 
+#: Every field a PATCH can carry, with the values it accepts.
+_FIELD_VALUES = {
+    "muted": st.one_of(st.none(), st.booleans()),
+    "row_size": st.one_of(st.none(), st.integers(min_value=5, max_value=40)),
+    "recent_count": st.one_of(st.none(), st.integers(min_value=1, max_value=25)),
+    "favourite_count": st.one_of(st.none(), st.integers(min_value=0, max_value=10)),
+    "older_count": st.one_of(st.none(), st.integers(min_value=0, max_value=10)),
+}
+#: A stored row: the same values, except that `muted` has no inheriting null.
+_STORED_ROW = st.fixed_dictionaries({**_FIELD_VALUES, "muted": st.booleans()})
+
+
 @settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
-@given(
-    supplied=st.sets(st.sampled_from(("muted", "row_size", "recent_count")), min_size=1),
-    muted=st.one_of(st.none(), st.booleans()),
-    row_size=st.one_of(st.none(), st.integers(min_value=5, max_value=40)),
-    recent_count=st.one_of(st.none(), st.integers(min_value=1, max_value=25)),
-)
-def test_sparse_override_patch_preserves_omitted_values_and_declares_only_narrow_mute_cleanup(
-    sessions, supplied, muted, row_size, recent_count
-):
+@given(start=_STORED_ROW, payload=st.fixed_dictionaries({}, optional=_FIELD_VALUES).filter(bool))
+def test_sparse_override_patch_preserves_omitted_values_and_declares_only_narrow_mute_cleanup(sessions, start, payload):
     """PATCH field presence, rather than defaults, decides stored inheritance and Plex work."""
+    assert set(_FIELD_VALUES) == set(RowOverridePatch.model_fields), "a new field needs a strategy here"
     with sessions() as session:
         session.execute(
             update(CollectionUserOverride)
             .where(CollectionUserOverride.collection_id == 1, CollectionUserOverride.user_id == 1)
-            .values(muted=False, row_size=20, recent_count=4)
+            .values(**start)
         )
         session.commit()
-    payload = {name: {"muted": muted, "row_size": row_size, "recent_count": recent_count}[name] for name in supplied}
     with sessions() as session:
         mutation = prepare_person_row_override_in_session(session, 1, 1, RowOverridePatch.model_validate(payload))
         apply_person_row_override_in_session(session, mutation)
         override = session.get(CollectionUserOverride, (1, 1))
 
-        expected = {"muted": False, "row_size": 20, "recent_count": 4}
-        for name, value in payload.items():
-            expected[name] = bool(value) if name == "muted" else value
-        assert (override.muted, override.row_size, override.recent_count) == (
-            expected["muted"],
-            expected["row_size"],
-            expected["recent_count"],
-        )
-        if payload.get("muted") is True:
-            assert mutation.steps[0]["payload"]["only_user_ids"] == [1]
+        expected = {**start, **payload}
+        expected["muted"] = bool(expected["muted"])  # an explicit null unmutes
+        assert {name: getattr(override, name) for name in _FIELD_VALUES} == expected
+        if expected["muted"] and not start["muted"]:
             assert len(mutation.steps) == 1
+            assert mutation.steps[0]["payload"]["only_user_ids"] == [1]
         else:
             assert mutation.steps == ()
 

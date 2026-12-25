@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
-from shortlist.server.db.models import Event, RestrictionSnapshotRow, Server, User
+from shortlist.server.db.models import Collection, Event, RestrictionSnapshotRow, Server, User
 from tests.shared_app import app_for
 
 OWNER_ID = 555000001
@@ -154,7 +154,6 @@ class TestUninstall:
     def test_disables_every_row_and_clears_its_schedule_so_nothing_rebuilds(self, client, monkeypatch):
         """Uninstall must switch every row off AND clear its cron jobs — otherwise the next scheduled
         run rebuilds the collections it just deleted and re-applies the restrictions it just undid."""
-        from shortlist.server.db.models import Collection
         from shortlist.server.scheduler import rebuild_schedule
 
         fake_context(monkeypatch, client)
@@ -331,7 +330,6 @@ class TestUninstallSurvivesADepartedUser:
         """Disabling rows LAST meant a failure in any Plex phase left the schedule armed, so the
         nightly run rebuilt the collections and re-merged the excludes the operator just removed —
         the "silently reinstalling Shortlist" outcome the flow exists to prevent."""
-        from shortlist.server.db.models import Collection
 
         plex, _plextv = fake_context(monkeypatch, client)
         with client.app.state.sessions() as session:
@@ -547,6 +545,24 @@ class TestUninstallSurvivesADepartedUser:
 
         assert held == [False], "a preview took the one-writer lock"
 
+    def test_safe_mode_turns_a_confirmed_uninstall_into_a_preview(self, client: TestClient, monkeypatch):
+        """SHORTLIST_DRY_RUN points a demo or test instance at a real server. The handler guards its writes on
+        the request's own `dry_run`, so forcing that is all that stands between it and a real uninstall."""
+        plex, plextv = fake_context(monkeypatch, client)
+        with client.app.state.sessions() as session:
+            rows_before = session.query(Collection).filter_by(enabled=True).count()
+        monkeypatch.setenv("SHORTLIST_DRY_RUN", "1")
+
+        body = client.post("/api/system/uninstall", json={"confirm": "UNINSTALL"}).json()
+
+        assert body["dry_run"] is True
+        assert body["collections_deleted"], "the preview found nothing, so it proves nothing"
+        plex.delete_owned_collection.assert_not_called()
+        plex.delete_privacy_sentinel.assert_not_called()
+        plextv.update_user_filters.assert_not_called()
+        with client.app.state.sessions() as session:
+            assert session.query(Collection).filter_by(enabled=True).count() == rows_before > 0
+
     def test_a_uninstall_that_dies_partway_still_records_what_it_changed(self, client: TestClient, monkeypatch):
         """Rule 10: every write is auditable. The audit events were written AFTER the whole job, so an
         exception in any later phase threw away the record of what had already changed on Plex —
@@ -560,5 +576,5 @@ class TestUninstallSurvivesADepartedUser:
         with client.app.state.sessions() as session:
             summary = session.query(Event).filter_by(scope="system.uninstall").all()
         assert summary, "a partial uninstall must still leave an audit row"
-        assert summary[0].message["collections_deleted"] == ["✨ Picked for You"]
+        assert summary[0].message["rows_disabled"], "the rows Phase 1 switched off are part of what changed"
         assert "PMS refused the delete" in summary[0].message["stopped_by"]

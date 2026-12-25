@@ -106,10 +106,17 @@ class TestPagingNeverRepeatsOrSkips:
         # Few distinct demand and rating values, so almost every row ties and only the id decides.
         _seed(client, [{"demand": i % 3, "rating": float(i % 4), "updated_at": _EPOCH} for i in range(330)])
 
+        # SQLite happens to break ties the same way on every page, so "each id once" would pass without the id
+        # tie-break. The exact order is what needs it.
+        columns = {"recent": ("updated_at",), "rating": ("rating", "demand"), "demand": ("demand", "rating")}[sort]
+        with client.app.state.sessions() as session:
+            rows = session.query(RequestCandidate).all()
+            expected = [r.id for r in sorted(rows, key=lambda r: (*(getattr(r, c) for c in columns), r.id))][::-1]
+
         walked = _walk(client, limit=100, sort=sort)
 
-        assert len(walked) == 330
-        assert len(set(walked)) == 330
+        assert len(expected) == 330
+        assert walked == expected
 
     def test_each_sort_orders_as_the_page_always_did(self, client: TestClient):
         _seed(
@@ -466,6 +473,14 @@ def _connect_overseerr(client: TestClient) -> None:
         session.commit()
 
 
+def _connect_radarr(client: TestClient) -> None:
+    with client.app.state.sessions() as session:
+        store = SettingsStore(session, client.app.state.secrets)
+        store.set("requests.radarr.url", "http://radarr")
+        store.set("requests.radarr.apikey", "k")
+        session.commit()
+
+
 class TestRowSourcesSetupCheck:
     """`GET /requests/row-sources` is the owner's "is the requests row going to work?" screen: which
     source is connected, whether Overseerr tags what it sends, and who is linked to an account."""
@@ -516,10 +531,8 @@ class TestRowSourcesSetupCheck:
         """A disabled person is still on the Users page and still owns their tag: the check lists them,
         and a tag typed on them and on someone enabled reads ambiguous here exactly as the run reads it
         — an enabled-only preview would have shown the tag resolved to the one person switched on."""
+        _connect_radarr(client)
         with client.app.state.sessions() as session:
-            store = SettingsStore(session, client.app.state.secrets)
-            store.set("requests.radarr.url", "http://radarr")
-            store.set("requests.radarr.apikey", "k")
             session.query(User).filter_by(username="sarah").update({"requested_by_tag": "fam"})
             session.query(User).filter_by(username="mike").update({"enabled": False, "requested_by_tag": "fam"})
             session.commit()
@@ -558,10 +571,8 @@ class TestRowSourcesSetupCheck:
     ):
         """Sarah is nicknamed mike and Mike's username is mike: `req-mike` is Mike's under `req-{username}`
         alone, and nobody's once another enabled row renders `req-{name}` too — what a run decides."""
+        _connect_radarr(client)
         with client.app.state.sessions() as session:
-            store = SettingsStore(session, client.app.state.secrets)
-            store.set("requests.radarr.url", "http://radarr")
-            store.set("requests.radarr.apikey", "k")
             session.query(User).filter_by(username="sarah").update({"nickname": "mike"})
             session.query(User).filter_by(username="mike").update({"enabled": True})
             session.add_all(
@@ -602,11 +613,7 @@ class TestRowSourcesSetupCheck:
     def test_row_sources_radarr_alone_is_connected_even_when_its_tags_need_overseerr(self, client: TestClient):
         """The Arr-tags-without-Overseerr setup this screen exists for: the engine's advice names
         Overseerr, and that must not read as a Radarr outage."""
-        with client.app.state.sessions() as session:
-            store = SettingsStore(session, client.app.state.secrets)
-            store.set("requests.radarr.url", "http://radarr")
-            store.set("requests.radarr.apikey", "k")
-            session.commit()
+        _connect_radarr(client)
         with respx.mock:
             respx.get("http://radarr/api/v3/tag").mock(
                 return_value=httpx.Response(200, json=[{"id": 1, "label": "10-sarah"}])

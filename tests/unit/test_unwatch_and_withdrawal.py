@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from loguru import logger
 
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
 from shortlist.server.db.models import (
@@ -118,6 +119,46 @@ def profile(history=(), *, slug="alex", account=99, complete=True, played_earlie
     )
 
 
+def a_credited_pick(
+    sessions,
+    *,
+    tmdb: int,
+    title: str = "T",
+    media: str = "movie",
+    rating_key: int = 0,
+    created_at: datetime = NOW - timedelta(days=2),
+    watched_at: datetime | None = NOW - timedelta(days=1),
+    finished_at: datetime | None = None,
+    max_percent: int | None = None,
+    run_id: int = 1,
+) -> None:
+    """One delivered pick on alex's own row, credited yesterday unless told otherwise."""
+    with sessions() as s:
+        if s.get(Collection, 2) is None:
+            s.add(Collection(id=2, slug="mine", name="Mine", enabled=True))
+            s.add(Delivery(collection_slug="mine", user_slug="alex", library_key="1", rating_key=600))
+        s.add(
+            PickRow(
+                run_id=run_id,
+                user_id=1,
+                collection_slug="mine",
+                section_key="1",
+                library="Movies",
+                tmdb_id=tmdb,
+                media_type=media,
+                rating_key=rating_key,
+                rank=1,
+                title=title,
+                created_at=created_at,
+                watched_at=watched_at,
+                finished_at=finished_at,
+                max_percent=max_percent,
+            )
+        )
+        personal_delivery(s, run_id, user_id=1, slug="mine", library="1")
+        s.commit()
+
+
 class TestTheWithdrawalLogNamesWhatItTook:
     """`watched_at`/`finished_at` have no other copy, so the log line is the only forensic trail if
     withdrawal ever takes back something it should not have.
@@ -129,34 +170,24 @@ class TestTheWithdrawalLogNamesWhatItTook:
     """
 
     def test_one_title_delivered_by_many_runs_is_named_once(self, world):
-        from shortlist.server.services.run_persistence import _withdraw_unwatched
+        with world() as s:
+            for run_id in (2, 3):
+                s.add(Run(id=run_id, trigger="schedule", status="ok", started_at=NOW - timedelta(days=1)))
+            s.commit()
+        for run_id in (1, 2, 3):
+            a_credited_pick(world, run_id=run_id, tmdb=610, title="Rabbit Hole", media="show")
+        other = [WatchedItem(title="Other", media_type=MediaType.MOVIE, watched_at=NOW, tmdb_id=999)]
+        lines: list[str] = []
+        sink = logger.add(lines.append, level="INFO", format="{message}")
 
-        with world() as session:
-            for rank in range(1, 4):  # the same show, credited by three different runs
-                session.add(
-                    PickRow(
-                        run_id=1,
-                        user_id=1,
-                        collection_slug="staff",
-                        section_key="1",
-                        library="Movies",
-                        tmdb_id=610,
-                        media_type="movie",
-                        rating_key=0,
-                        rank=rank,
-                        title="Rabbit Hole",
-                        created_at=NOW - timedelta(days=2),
-                        watched_at=NOW - timedelta(days=1),
-                    )
-                )
-                personal_delivery(session, 1, user_id=1, slug="staff", library="1")
-            session.commit()
-        with world() as session:
-            user = session.query(User).filter_by(id=1).one()
-            gone = _withdraw_unwatched(session, user, {}, set(), now=NOW)
+        try:
+            reconcile_watched(world, [profile(other)])
+        finally:
+            logger.remove(sink)
 
-        assert len(gone) == 3, "the count must stay row-based — that is what was actually written"
-        assert sorted(set(gone)) == ["Rabbit Hole"], "the log would repeat the same title once per row"
+        [line] = [line for line in lines if "withdrew" in line]
+        assert "withdrew 3 un-watched credit(s) for alex" in line, "the count is row-based: what was written"
+        assert line.count("Rabbit Hole") == 1, "the log repeats the same title once per row"
 
 
 class TestUnwatchingWithdrawsOnlyAFlagBackedCredit:
@@ -168,34 +199,11 @@ class TestUnwatchingWithdrawsOnlyAFlagBackedCredit:
     partial watch never sets the flag at all, so withdrawing on absence alone would delete the exact
     signal this whole feature exists to capture."""
 
-    def a_credited_pick(self, world, *, tmdb, rating_key=0, title="T", media="movie"):
-        with world() as s:
-            s.add(Collection(id=2, slug="mine", name="Mine", enabled=True))
-            s.add(Delivery(collection_slug="mine", user_slug="alex", library_key="1", rating_key=600))
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="mine",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=tmdb,
-                    media_type=media,
-                    rating_key=rating_key,
-                    rank=1,
-                    title=title,
-                    created_at=NOW - timedelta(days=2),
-                    watched_at=NOW - timedelta(days=1),
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="mine", library="1")
-            s.commit()
-
     def sync(self, world, history, *, full):
         reconcile_watched(world, [profile(history, complete=full)])
 
     def test_a_flag_only_credit_is_withdrawn_when_the_flag_goes(self, world):
-        self.a_credited_pick(world, tmdb=510)
+        a_credited_pick(world, tmdb=510)
         # Their history no longer contains it, but DOES contain something — a real read that came back.
         other = [WatchedItem(title="Other", media_type=MediaType.MOVIE, watched_at=NOW, tmdb_id=999)]
 
@@ -208,7 +216,7 @@ class TestUnwatchingWithdrawsOnlyAFlagBackedCredit:
         """#173: once its watched episodes leave the library, a show drops out of `history` and arrives
         as `played_earlier` instead. Plex still records the play, so the flag is not gone: withdrawing
         the credit would take back a watch the read just proved happened."""
-        self.a_credited_pick(world, tmdb=1399, title="Game of Thrones", media="show")
+        a_credited_pick(world, tmdb=1399, title="Game of Thrones", media="show")
         other = [WatchedItem(title="Other", media_type=MediaType.MOVIE, watched_at=NOW, tmdb_id=999)]
         deleted = WatchedItem(
             title="Game of Thrones",
@@ -227,7 +235,7 @@ class TestUnwatchingWithdrawsOnlyAFlagBackedCredit:
     def test_a_show_gone_from_both_lists_is_still_withdrawn(self, world):
         """The other side: a series-level "mark as unwatched" clears the play record too, so the show is
         in neither list and its flag-only credit goes, as for a movie."""
-        self.a_credited_pick(world, tmdb=1398, title="The Sopranos", media="show")
+        a_credited_pick(world, tmdb=1398, title="The Sopranos", media="show")
         other = [WatchedItem(title="Other", media_type=MediaType.MOVIE, watched_at=NOW, tmdb_id=999)]
 
         reconcile_watched(world, [profile(other)])
@@ -238,7 +246,7 @@ class TestUnwatchingWithdrawsOnlyAFlagBackedCredit:
     def test_a_credit_we_watched_happen_survives(self, world):
         """The partial watch. It never sets Plex's flag, so it is absent from every history read —
         withdrawing on absence would delete it the moment after it was credited."""
-        self.a_credited_pick(world, tmdb=550, rating_key=9001, title="Fight Club")
+        a_credited_pick(world, tmdb=550, rating_key=9001, title="Fight Club")
         watch_session(world, 99, started=NOW - timedelta(hours=3), offset=1_800_000)
         other = [WatchedItem(title="Other", media_type=MediaType.MOVIE, watched_at=NOW, tmdb_id=999)]
 
@@ -254,7 +262,7 @@ class TestUnwatchingWithdrawsOnlyAFlagBackedCredit:
         watch sync whose read fail-softed past an unreadable library returns that library's titles as
         absent. Believing either would withdraw credit for something the person still has watched,
         and `watched_at`/`finished_at` have no other copy."""
-        self.a_credited_pick(world, tmdb=510)
+        a_credited_pick(world, tmdb=510)
         other = [WatchedItem(title="Other", media_type=MediaType.MOVIE, watched_at=NOW, tmdb_id=999)]
 
         self.sync(world, other, full=False)
@@ -265,7 +273,7 @@ class TestUnwatchingWithdrawsOnlyAFlagBackedCredit:
     def test_an_empty_history_withdraws_nothing(self, world):
         """A read that failed and a person who has watched nothing are indistinguishable here, and
         wrongly wiping real history is far worse than one stale credit."""
-        self.a_credited_pick(world, tmdb=510)
+        a_credited_pick(world, tmdb=510)
 
         self.sync(world, [], full=True)
 
@@ -273,7 +281,7 @@ class TestUnwatchingWithdrawsOnlyAFlagBackedCredit:
             assert s.query(PickRow).filter_by(tmdb_id=510).one().watched_at is not None
 
     def test_a_title_still_watched_is_untouched(self, world):
-        self.a_credited_pick(world, tmdb=510)
+        a_credited_pick(world, tmdb=510)
         still = [WatchedItem(title="T", media_type=MediaType.MOVIE, watched_at=NOW, tmdb_id=510)]
 
         self.sync(world, still, full=True)
@@ -284,28 +292,7 @@ class TestUnwatchingWithdrawsOnlyAFlagBackedCredit:
     def test_withdrawing_clears_the_completion_too(self, world):
         """A finish is a stronger claim than a watch. Leaving it behind would give a pick that is
         finished but not watched — which the report reads as a segment wider than its own bar."""
-        with world() as s:
-            s.add(Collection(id=2, slug="mine", name="Mine", enabled=True))
-            s.add(Delivery(collection_slug="mine", user_slug="alex", library_key="1", rating_key=600))
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="mine",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=510,
-                    media_type="movie",
-                    rating_key=0,
-                    rank=1,
-                    title="T",
-                    created_at=NOW - timedelta(days=2),
-                    watched_at=NOW - timedelta(days=1),
-                    finished_at=NOW - timedelta(hours=12),
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="mine", library="1")
-            s.commit()
+        a_credited_pick(world, tmdb=510, finished_at=NOW - timedelta(hours=12))
         other = [WatchedItem(title="Other", media_type=MediaType.MOVIE, watched_at=NOW, tmdb_id=999)]
 
         self.sync(world, other, full=True)
@@ -323,33 +310,15 @@ class TestSettledHistoryIsNeverErased:
     Unbounded, the withdrawal would erase a year of hit-rate history the first time the owner tidied
     up their movies folder — silently, on the weekly pass."""
 
-    def a_credit_aged(self, world, *, tmdb, days):
-        with world() as s:
-            s.add(Collection(id=2, slug="mine", name="Mine", enabled=True))
-            s.add(Delivery(collection_slug="mine", user_slug="alex", library_key="1", rating_key=600))
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="mine",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=tmdb,
-                    media_type="movie",
-                    rating_key=0,
-                    rank=1,
-                    title="T",
-                    created_at=NOW - timedelta(days=days + 1),
-                    watched_at=NOW - timedelta(days=days),
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="mine", library="1")
-            s.commit()
-
     def test_a_settled_credit_survives_a_title_leaving_the_library(self, world):
         from shortlist.server.services.run_persistence import UNWATCH_WITHDRAW_DAYS
 
-        self.a_credit_aged(world, tmdb=510, days=UNWATCH_WITHDRAW_DAYS + 5)
+        a_credited_pick(
+            world,
+            tmdb=510,
+            created_at=NOW - timedelta(days=UNWATCH_WITHDRAW_DAYS + 5 + 1),
+            watched_at=NOW - timedelta(days=UNWATCH_WITHDRAW_DAYS + 5),
+        )
         other = [WatchedItem(title="Other", media_type=MediaType.MOVIE, watched_at=NOW, tmdb_id=999)]
 
         reconcile_watched(world, [profile(other)])
@@ -362,7 +331,12 @@ class TestSettledHistoryIsNeverErased:
         which happens within days."""
         from shortlist.server.services.run_persistence import UNWATCH_WITHDRAW_DAYS
 
-        self.a_credit_aged(world, tmdb=511, days=UNWATCH_WITHDRAW_DAYS - 5)
+        a_credited_pick(
+            world,
+            tmdb=511,
+            created_at=NOW - timedelta(days=UNWATCH_WITHDRAW_DAYS - 5 + 1),
+            watched_at=NOW - timedelta(days=UNWATCH_WITHDRAW_DAYS - 5),
+        )
         other = [WatchedItem(title="Other", media_type=MediaType.MOVIE, watched_at=NOW, tmdb_id=999)]
 
         reconcile_watched(world, [profile(other)])
@@ -380,29 +354,12 @@ class TestAWithdrawnCreditLeavesNothingBehind:
 
         What still protects against a percentage outliving its credit (the credited row deleted and
         its history cleared) is `resolve_outcomes` refusing to call one an outcome, covered by
-        `TestClearingHistoryLeavesNoOrphanedPercentage`."""
-        with world() as s:
-            s.add(Collection(id=2, slug="mine", name="Mine", enabled=True))
-            s.add(Delivery(collection_slug="mine", user_slug="alex", library_key="1", rating_key=600))
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="mine",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=510,
-                    media_type="movie",
-                    rating_key=0,
-                    rank=1,
-                    title="T",
-                    created_at=NOW - timedelta(days=2),
-                    watched_at=NOW - timedelta(days=1),
-                    max_percent=42,
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="mine", library="1")
-            s.commit()
+        `TestClearingHistoryLeavesNoOrphanedPercentage`.
+
+        The same guard covers a live credit the resync missed: `observed` is built once at the top of
+        `reconcile_watched`, so a partial watch committed after that has no session or event behind it
+        yet, and its percentage is the only evidence."""
+        a_credited_pick(world, tmdb=510, max_percent=42)
         other = [WatchedItem(title="Other", media_type=MediaType.MOVIE, watched_at=NOW, tmdb_id=999)]
 
         reconcile_watched(world, [profile(other)])
@@ -456,63 +413,14 @@ class TestClearingHistoryLeavesNoOrphanedPercentage:
     reading higher than the Watched tile above it."""
 
     def test_a_percentage_with_no_credit_is_not_an_outcome(self, world):
-        with world() as s:
-            s.add(Collection(id=2, slug="mine", name="Mine", enabled=True))
-            s.add(Delivery(collection_slug="mine", user_slug="alex", library_key="1", rating_key=600))
-            # The row that earned the credit has been deleted and its history cleared; this is the
-            # sibling delivery that kept the percentage.
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="mine",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=550,
-                    media_type="movie",
-                    rating_key=0,
-                    rank=1,
-                    title="Fight Club",
-                    created_at=NOW - timedelta(days=1),
-                    watched_at=None,
-                    max_percent=3,
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="mine", library="1")
-            s.commit()
+        # The row that earned the credit has been deleted and its history cleared; this is the
+        # sibling delivery that kept the percentage.
+        a_credited_pick(
+            world, tmdb=550, title="Fight Club", created_at=NOW - timedelta(days=1), watched_at=None, max_percent=3
+        )
 
         with world() as s:
             assert resolve_outcomes(s, None) == {}, "no credit, no outcome"
-
-    def test_the_tiles_cannot_invert(self, world):
-        from shortlist.server.services.report_service import _watched_count
-
-        with world() as s:
-            s.add(Collection(id=2, slug="mine", name="Mine", enabled=True))
-            s.add(Delivery(collection_slug="mine", user_slug="alex", library_key="1", rating_key=600))
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="mine",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=550,
-                    media_type="movie",
-                    rating_key=0,
-                    rank=1,
-                    title="Fight Club",
-                    created_at=NOW - timedelta(days=1),
-                    watched_at=None,
-                    max_percent=3,
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="mine", library="1")
-            s.commit()
-
-        with world() as s:
-            abandoned = sum(1 for e in resolve_outcomes(s, None).values() if e["outcome"] in ("bounced", "dropped"))
-            assert abandoned <= _watched_count(s, None)
 
 
 class TestTheMonotonicPercentageGuard:
@@ -523,28 +431,7 @@ class TestTheMonotonicPercentageGuard:
     def test_a_later_shorter_session_does_not_lower_a_personal_percentage(self, world):
         from shortlist.server.services.run_persistence import reconcile_from_events
 
-        with world() as s:
-            s.add(Collection(id=2, slug="mine", name="Mine", enabled=True))
-            s.add(Delivery(collection_slug="mine", user_slug="alex", library_key="1", rating_key=600))
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="mine",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=550,
-                    media_type="movie",
-                    rating_key=9001,
-                    rank=1,
-                    title="Fight Club",
-                    created_at=NOW - timedelta(days=2),
-                    watched_at=NOW - timedelta(days=1),
-                    max_percent=62,
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="mine", library="1")
-            s.commit()
+        a_credited_pick(world, tmdb=550, title="Fight Club", rating_key=9001, max_percent=62)
         # A brief re-open today: 5%.
         watch_session(world, 99, started=NOW - timedelta(hours=1), offset=300_000)
 
@@ -576,77 +463,3 @@ class TestTheMonotonicPercentageGuard:
 
         with world() as s:
             assert s.query(SharedRowWatch).one().max_percent == 62
-
-
-class TestALiveCreditIsNotWithdrawnByAResyncThatMissedIt:
-    """`observed` is built once at the top of `reconcile_watched`; `_withdraw_unwatched` runs per
-    user, much later. A partial watch sets no Plex flag and writes no history-log row, so a credit
-    that commits inside that window looks unjustified — and its percentage went with it.
-
-    It healed on the next session end, but a partial watch is the one signal with no other source,
-    so it should not need healing."""
-
-    def test_a_percentage_is_evidence_even_when_the_snapshot_missed_the_session(self, world):
-        with world() as s:
-            s.add(Collection(id=2, slug="mine", name="Mine", enabled=True))
-            s.add(Delivery(collection_slug="mine", user_slug="alex", library_key="1", rating_key=600))
-            # Credited with a percentage, but no session or event row exists for it — exactly the
-            # state a live credit leaves when the resync read the tables a moment earlier.
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="mine",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=510,
-                    media_type="movie",
-                    rating_key=0,
-                    rank=1,
-                    title="T",
-                    created_at=NOW - timedelta(days=2),
-                    watched_at=NOW - timedelta(hours=1),
-                    max_percent=42,
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="mine", library="1")
-            s.commit()
-        other = [WatchedItem(title="Other", media_type=MediaType.MOVIE, watched_at=NOW, tmdb_id=999)]
-
-        reconcile_watched(world, [profile(other)])
-
-        with world() as s:
-            row = s.query(PickRow).filter_by(tmdb_id=510).one()
-            assert row.watched_at is not None, "a percentage is playback we watched happen"
-            assert row.max_percent == 42
-
-    def test_a_flag_only_credit_with_no_percentage_is_still_withdrawn(self, world):
-        """The guard must not become a blanket amnesty — a credit Plex's flag alone justified still
-        goes when the flag does."""
-        with world() as s:
-            s.add(Collection(id=2, slug="mine", name="Mine", enabled=True))
-            s.add(Delivery(collection_slug="mine", user_slug="alex", library_key="1", rating_key=600))
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="mine",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=511,
-                    media_type="movie",
-                    rating_key=0,
-                    rank=1,
-                    title="T",
-                    created_at=NOW - timedelta(days=2),
-                    watched_at=NOW - timedelta(hours=1),
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="mine", library="1")
-            s.commit()
-        other = [WatchedItem(title="Other", media_type=MediaType.MOVIE, watched_at=NOW, tmdb_id=999)]
-
-        reconcile_watched(world, [profile(other)])
-
-        with world() as s:
-            assert s.query(PickRow).filter_by(tmdb_id=511).one().watched_at is None

@@ -116,8 +116,9 @@ def test_prepared_change_cannot_target_an_identical_replacement(row_identity_wor
     replacement_id = _replace_row(world, same_configuration=True)
     current = world.repository.get_grant_context(world.principal.grant_id)
 
-    with pytest.raises((ChangeError, AuthorizationDenied, ValueError, HTTPException)):
+    with pytest.raises(HTTPException) as refused:
         world.changes.apply(current, plan["change_id"], "cannot-apply-to-an-identical-replacement")
+    assert (refused.value.status_code, refused.value.detail) == (404, "collection not found")
     with world.state.sessions() as session:
         assert session.get(Collection, replacement_id).size == world.body.size
 
@@ -129,7 +130,9 @@ def test_replacement_scope_does_not_inherit_prior_same_slug_history(row_identity
     with world.state.sessions() as session:
         original = session.get(Collection, world.original_id)
         slug = original.slug
-        run = Run(status="ok", trigger="manual", stats={"expected_rows": [{"slug": slug}]})
+        # Only in its own case: a slug named in Run.stats is reserved whatever the other lookups do.
+        stats = {"expected_rows": [{"slug": slug}]} if history == "expected_only" else {}
+        run = Run(status="ok", trigger="manual", stats=stats)
         session.add(run)
         session.flush()
         run_id = run.id

@@ -27,19 +27,20 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+def as_utc(value: datetime) -> datetime:
+    """Re-attach UTC to a DB datetime: SQLite hands timezone-aware columns back naive."""
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
 def iso_utc(value: datetime | None) -> str | None:
     """Serialize a DB datetime with an explicit UTC offset.
 
-    SQLite hands timezone-aware columns back as naive datetimes; without re-attaching UTC,
-    `isoformat()` has no offset and browsers parse it as local time — shifting the audit
-    trail by the viewer's UTC offset.
+    Without one, browsers parse the text as local time and shift the audit trail by the viewer's UTC offset.
     """
-    if value is None:
-        return None
-    return (value if value.tzinfo else value.replace(tzinfo=UTC)).isoformat()
+    return None if value is None else as_utc(value).isoformat()
 
 
-# The seeded "Picked for You" row (migration 0003). It is the one row whose name, size and curation
+# The seeded "Picked for You" row. It is the one row whose name, size and curation
 # style come from the global Settings rather than its own columns, so that the wizard and Settings
 # stay the single place to change them. Every module that special-cases it uses this constant.
 DEFAULT_SLUG = "picked"
@@ -74,33 +75,34 @@ class Server(Base):
 class User(Base):
     """A person on the server.
 
-    **FK cascade policy for everything keyed to a user.** Five tables reference `users.id`, and they
-    split on one question: *is this row regenerable from Plex?*
+    **FK cascade policy for everything keyed to a user.** The question is what a row is worth without the
+    person. `tests/unit/test_user_delete_policy.py` pins the answer per table, so a new one has to pick a side.
 
-    * ``ondelete="CASCADE"`` — `watched_titles` and `watch_sync_state`. Both are a CACHE of what the
-      PMS already knows; their own docstrings say so. Losing them costs one full re-read, nothing
-      more, so they follow the person out.
-    * ``ondelete="RESTRICT"`` — `picks`, `run_users` and `restriction_snapshots`. Each is the ONLY
-      copy of something: the impact ledger behind every lifetime dashboard metric, the run history,
-      and — the one that matters most — `restriction_snapshots`, which holds a person's share filters
-      *as they were before Shortlist touched them* and is what uninstall restores from (plex-safety
-      rule 2). Cascading those away would silently destroy an irreplaceable record.
+    * ``ondelete="CASCADE"`` — rows that mean nothing without them. `watched_titles` and `watch_sync_state`
+      are a CACHE of what the PMS already knows, rebuilt by one full read. `collection_audience`,
+      `collection_user_overrides` and `theme_history` are the owner's settings for this person's rows and
+      which theme each row is on.
+    * ``ondelete="RESTRICT"`` — the ONLY copy of something. `picks`, `run_users`, `row_delivery_snapshots`
+      and `shared_row_watches` record what happened, and every lifetime dashboard metric is built on them.
+      `restriction_snapshots` and `watch_state_snapshots` hold an account as it was BEFORE Shortlist changed
+      it: the share filters uninstall restores from (plex-safety rule 2), and the watch history an undone
+      transfer restores from. Cascading those away would silently destroy an irreplaceable record.
 
-    So a `DELETE FROM users` fails loudly today, and that is the designed outcome: nothing in the
-    codebase deletes a user (they are disabled instead), and the first code that wants to must state,
-    per table, what happens to the three records that cannot be rebuilt.
+    So a `DELETE FROM users` fails loudly for anyone with such a row, by design: nothing in the codebase
+    deletes a user (they are disabled instead), and the first code that wants to must state, per RESTRICT
+    table, what happens to its rows.
 
     **The one sanctioned exception**, stating it as that rule requires: `DELETE /api/users/{id}`
-    ("Remove", for someone plex.tv no longer lists) deletes `picks` and `run_users` and KEEPS
-    `restriction_snapshots`. It does not delete the users row at all — it sets `removed_at` — precisely
-    so the snapshot keeps its anchor, since uninstall skips any snapshot whose user has gone. The cost
-    of the two it does drop is real and deliberate: lifetime dashboard figures change retroactively for
-    the whole server, and past run pages lose a user that `runs.stats` still counts. The app's engine sets
-    `PRAGMA foreign_keys=ON` (`db/session.py`), so both halves of this policy are actually enforced.
+    ("Remove", for someone plex.tv no longer lists) deletes the four tables that record what happened and
+    KEEPS both before-state snapshots. It does not delete the users row at all — it sets `removed_at` —
+    precisely so the snapshots keep their anchor, since uninstall skips any share-filter snapshot whose user
+    has gone. The cost of what it does drop is real and deliberate: lifetime dashboard figures change
+    retroactively for the whole server, and past run pages lose a user that `runs.stats` still counts. The
+    app's engine sets `PRAGMA foreign_keys=ON` (`db/session.py`), so both halves of this policy are actually
+    enforced.
 
-    RESTRICT is spelled out rather than left to SQLite's default NO ACTION, which behaves the same
-    here but says nothing: the policy above lived only in this docstring until 0055 put it in the
-    schema, and a comment is not something a `DELETE` can trip over.
+    RESTRICT is spelled out rather than left to SQLite's default NO ACTION, which behaves the same here but
+    says nothing.
     """
 
     __tablename__ = "users"
@@ -678,12 +680,13 @@ class PickRow(Base):
     media_type: Mapped[str] = mapped_column(String(16))  # no default: a forgotten one is the bug
     rating_key: Mapped[int] = mapped_column(Integer)
     rank: Mapped[int] = mapped_column(Integer)
-    # Which row this pick belongs to (Collection.slug). Blank on pre-0004 rows and legacy single-row
-    # runs; the user page groups a person's picks by this so each row shows its own titles.
+    # Which row this pick belongs to (Collection.slug). Blank means the default row; the
+    # user page groups a person's picks by this so each row shows its own titles.
     collection_slug: Mapped[str] = mapped_column(String(255), default="", index=True)
     # The library this pick was delivered into: `section_key` is the stable Plex section key,
     # `library` its display name ("Movies"). A row spanning >1 library is one Plex collection PER
-    # library, so the effectiveness report splits it into one line per library. Blank on pre-0020 rows.
+    # library, so the effectiveness report splits it into one line per library. Blank means
+    # the library was not recorded.
     section_key: Mapped[str] = mapped_column(String(64), default="")
     library: Mapped[str] = mapped_column(String(255), default="")
     title: Mapped[str] = mapped_column(String(512), default="")
@@ -746,7 +749,7 @@ class RestrictionSnapshotRow(Base):
     # There is no second copy anywhere. See User's cascade policy.
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
     taken_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-    reason: Mapped[str] = mapped_column(String(32), default="initial")  # initial | sync | uninstall_restore
+    reason: Mapped[str] = mapped_column(String(32), default="initial")  # only "initial" is written
     filters_before: Mapped[dict] = mapped_column(JSON, default=dict)
     filters_after: Mapped[dict] = mapped_column(JSON, default=dict)
 
@@ -874,17 +877,12 @@ class CacheRow(Base):
 
 
 class WatchedTitle(Base):
-    """One title a person has watched, cached so it does not have to be re-read every night.
+    """One title a person has watched, as Plex last reported it.
 
-    The watched set drives every recommendation and the dashboard's hit rate, and it used to be read
-    in FULL — per user, per library, 500 titles a page with full metadata and GUIDs — on the nightly
-    sync AND again inside every run. On a 40-user server that is hundreds of large XML responses a
-    night for a set that changes by a handful of items.
-
-    Caching it makes the nightly read incremental — back to the cursor, applied client-side against
-    `sort=lastViewedAt:desc` because the PMS silently ignores a `lastViewedAt>=` filter. The cache is
-    not the source of truth: an incremental read deletes nothing, so
-    `watch_sync_state.last_full_at` drives the periodic complete re-read that reconciles.
+    The watched set drives every recommendation and the dashboard's hit rate, and the pages that show it must
+    work while Plex is down, so they read it from here. Every sync and every run reads each library in FULL and
+    writes the result here, so an un-watch lands on the next one. `WatchCache` decides when a title the read
+    did not return may be deleted.
     """
 
     __tablename__ = "watched_titles"
@@ -903,8 +901,8 @@ class WatchedTitle(Base):
     # "" on rows written before 0087 and on any row whose sync did not know the name; the page shows
     # no library for those rather than a guess, and the next sync fills them in.
     library: Mapped[str] = mapped_column(String(255), default="", server_default="")
-    # Plex's own id for the item in this library — the stable key within a section, and what an
-    # incremental upsert matches on.
+    # Plex's own id for the item in this library — the stable key within a section, and what the
+    # upsert matches on.
     rating_key: Mapped[int] = mapped_column(Integer)
     tmdb_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     media_type: Mapped[str] = mapped_column(String(16))
@@ -937,28 +935,19 @@ class WatchedTitle(Base):
     # overwhelming majority (0.27% of watched rows carried one on a real 50-account server). NULL is
     # therefore the load-bearing value and must stay distinguishable from 0.0, an actual rating.
     #
-    # A rating change does NOT move `lastViewedAt`, which decides how soon it lands — but only for an
-    # OLD title. The incremental walk is ordered by that stamp and stops at the cursor, and every row
-    # it does return is upserted with its current `userRating`, so rating something watched since the
-    # last sync arrives on the next one. It is a rating on a title older than the cursor that waits
-    # for the full re-read (`sync.watch_full_days`).
-    #
-    # Measured on a live server after the 1.2.0 upgrade: of three accounts with ratings, two landed
-    # on an ordinary incremental sync and only the third — an older watch — needed the full pass. An
-    # earlier version of this comment claimed the incremental read "cannot see one", which is wrong
-    # and undersold the common case: people rate what they just finished watching.
+    # Every sync reads each library in full and upserts the current `userRating`, so a rating lands on the
+    # next one. A rating change does NOT move `lastViewedAt`, so a read that stopped at a cursor would miss one
+    # on an older title.
     user_rating: Mapped[float | None] = mapped_column(Float, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class WatchSyncState(Base):
-    """How far the watched-title cache has been read for one (person, library).
+    """When one (person, library) was last read into the watched-title cache, and how far.
 
-    `cursor_viewed_at` is advanced ONLY after a complete successful page walk, and deliberately set
-    slightly behind the newest thing seen — see `WatchCache` for why. `last_full_at` is what makes
-    the incremental read safe: an incremental read sees an un-watch only inside the window it
-    covered, never one further back or a title deleted from the library, so a complete re-read has
-    to happen on a schedule regardless.
+    `last_full_at` is stamped only by a read that proved it covered the whole library, and `cursor_viewed_at`
+    is left slightly behind the newest thing seen — see `WatchCache` for why. Every sync reads in full
+    whatever the cursor says; an incremental read, which resumes from it, sees no un-watch and deletes nothing.
     """
 
     __tablename__ = "watch_sync_state"
@@ -968,7 +957,7 @@ class WatchSyncState(Base):
     # CASCADE: this is a cursor into a cache, rebuilt by one full read. See User's cascade policy.
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     section_key: Mapped[str] = mapped_column(String(64))
-    # None means "never read" — which always forces a full read, never a guess at where to resume.
+    # None means "never read" — which forces a full read, never a guess at where to resume.
     cursor_viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_full_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_incremental_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -1183,11 +1172,9 @@ class SharedRowWatch(Base):
     #: Part of the key: TMDB ids are namespaced per type, so movie 1399 is not show 1399.
     media_type: Mapped[str] = mapped_column(String(16), primary_key=True)
     title: Mapped[str] = mapped_column(String(512), default="")
-    # `timezone=True` to match every other DateTime in this file. SQLite ignores the flag, so this is
-    # not a behaviour change — but `_recent_watches` now sorts one list whose keys come from BOTH this
-    # column and `picks.watched_at`, and `deleted_rows` takes min/max across this and
-    # `picks.created_at`. Those are correct only because the two columns deserialise identically, and
-    # the odd one out reads as deliberate to the next editor.
+    # `timezone=True` to match the `picks` columns it is compared with: `_recent_watches` sorts one list whose
+    # keys come from BOTH this column and `picks.watched_at`, and `deleted_rows` takes min/max across this and
+    # `picks.created_at`. Those are correct only because the columns deserialise identically.
     watched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     #: Films only, same rule as `picks.max_percent` — an episode's progress is not the series'.

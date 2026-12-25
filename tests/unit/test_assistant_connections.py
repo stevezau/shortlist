@@ -7,10 +7,11 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from shortlist.server.assistant.connections import ConnectionService
+from shortlist.server.assistant.connections import _CONNECTIONS, ConnectionService
 from shortlist.server.assistant_auth import AuthorizationDenied, Capability, GrantConstraints, GrantContext, GrantPreset
 from shortlist.server.assistant_auth.models import AssistantGrant
 from shortlist.server.db.models import CacheRow, Server, Setting
+from shortlist.server.services.connection_checks import READ_ONLY_PROBES
 from tests.db_helpers import create_schema, disposing_engine
 
 
@@ -101,13 +102,39 @@ def test_handoff_requires_its_own_capability(connections, principal):
         connections.start(replace(principal, capabilities=frozenset({Capability.CONFIG_WRITE})), "tmdb")
 
 
-def test_paid_and_notification_probes_require_browser_action(connections, principal, monkeypatch):
+# Written out, not derived: adding a paid service to READ_ONLY_PROBES by mistake must fail a test.
+_BROWSER_ONLY = ("curator", "exa", "searxng", "keenable", "notify")
+
+
+@pytest.mark.parametrize("kind", _BROWSER_ONLY)
+def test_paid_and_notification_probes_require_browser_action(connections, principal, monkeypatch, kind):
     monkeypatch.setattr(
         "shortlist.server.assistant.connections.probe_read_only_connection",
         lambda *args: pytest.fail("a paid or mutating probe was dispatched"),
     )
-    for kind in ("curator", "exa", "notify"):
-        assert connections.check(principal, kind).data["checked"] is False
+    assert connections.check(principal, kind).data["checked"] is False
+
+
+def test_every_connection_kind_is_classified_as_read_only_or_browser_only():
+    assert set(_CONNECTIONS) - READ_ONLY_PROBES == set(_BROWSER_ONLY)
+
+
+def test_the_twenty_first_active_handoff_is_refused_for_that_connection_only(connections, principal):
+    for _ in range(20):
+        connections.start(principal, "tmdb")
+    with pytest.raises(ValueError, match="20 active handoffs"):
+        connections.start(principal, "tmdb")
+    other = replace(principal, grant_id="another-grant")
+    assert connections.start(other, "tmdb").data["flow_id"]
+
+
+def test_checking_an_unconfigured_connection_probes_nothing(connections, principal, monkeypatch):
+    monkeypatch.setattr(
+        "shortlist.server.assistant.connections.probe_read_only_connection",
+        lambda *args: pytest.fail("there are no credentials to probe with"),
+    )
+    result = connections.check(principal, "tmdb")
+    assert (result.data["checked"], result.data["configured"]) == (False, False)
 
 
 def test_check_enforces_destination_and_never_returns_provider_error(connections, principal, monkeypatch):
@@ -201,11 +228,3 @@ def test_choosing_keenable_is_what_makes_it_configured_because_it_runs_without_a
     flow = connections.start(principal, "keenable")
     assert flow.data["configured"] is True
     assert flow.data["browser_url"].endswith("#connection-llm")
-
-
-def test_keenable_live_test_requires_a_browser_action(connections, principal, monkeypatch):
-    monkeypatch.setattr(
-        "shortlist.server.assistant.connections.probe_read_only_connection",
-        lambda *args: pytest.fail("a search test was dispatched without a browser action"),
-    )
-    assert connections.check(principal, "keenable").data["checked"] is False

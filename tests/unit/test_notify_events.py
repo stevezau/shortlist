@@ -95,6 +95,15 @@ def make_job(sessions, kind: str, *, payload: dict | None = None, attempts: int 
         return job.id
 
 
+def seed_pending(sessions, n: int) -> None:
+    """Replace the requests waiting for approval with `n` of them."""
+    with sessions() as session:
+        session.query(RequestCandidate).delete()
+        for i in range(n):
+            session.add(RequestCandidate(tmdb_id=i + 1, media_type="movie", title=f"T{i}", status="pending"))
+        session.commit()
+
+
 def assert_names_nobody(item: dict) -> None:
     text = f"{item['title']} {item['body']}".lower()
     assert "sarah" not in text and "mike" not in text, item
@@ -121,7 +130,7 @@ class TestChoosingEvents:
         notify.enqueue_job_event(sessions, make_job(sessions, "backup.take"), "job.started")
         assert queued(sessions) == []
 
-    def test_every_event_is_in_the_body_that_leaves_the_server(self):
+    def test_the_webhook_body_carries_the_items_event(self):
         item = {"id": "x", "severity": "info", "title": "t", "body": "b", "action_url": "/", "event": "run.started"}
         assert notify.webhook_body(item)["event"] == "run.started"
         assert notify.webhook_body(notify.sample_item())["event"] == "test"
@@ -341,21 +350,14 @@ class TestPrivacyExposure:
 
 
 class TestRequestsWaiting:
-    def _pending(self, sessions, n: int) -> None:
-        with sessions() as session:
-            session.query(RequestCandidate).delete()
-            for i in range(n):
-                session.add(RequestCandidate(tmdb_id=i + 1, media_type="movie", title=f"T{i}", status="pending"))
-            session.commit()
-
     def test_it_is_sent_only_when_more_titles_wait_than_last_time(self, sessions, secrets):
         configure(sessions, secrets, events=["requests.waiting"])
-        self._pending(sessions, 3)
+        seed_pending(sessions, 3)
         notify.after_run(sessions, make_run(sessions), "1.9.0")
         notify.after_run(sessions, make_run(sessions), "1.9.0")  # still 3: nothing new
-        self._pending(sessions, 1)
+        seed_pending(sessions, 1)
         notify.after_run(sessions, make_run(sessions), "1.9.0")  # fewer: nothing, and the count follows
-        self._pending(sessions, 2)
+        seed_pending(sessions, 2)
         notify.after_run(sessions, make_run(sessions), "1.9.0")
         items = queued(sessions)
         assert [i["event"] for i in items] == ["requests.waiting", "requests.waiting"]
@@ -401,6 +403,16 @@ class TestAfterRun:
         monkeypatch.setattr(notify, "check_for_update", failing_check)
         notify.after_run(sessions, make_run(sessions), "1.9.0")
         assert reached, "the update check was never reached, so nothing was proven"
+
+    def test_one_failing_check_does_not_stop_the_later_ones(self, sessions, secrets, monkeypatch):
+        configure(sessions, secrets, events=ALL_EVENTS)
+        monkeypatch.setattr(notify.notifications, "exposed_accounts", _raise)  # the first check
+        monkeypatch.setattr(notify, "check_for_update", lambda _current: {"latest": "2.0.0", "url": "https://x"})
+        seed_pending(sessions, 1)
+
+        notify.after_run(sessions, make_run(sessions), "1.9.0")
+
+        assert sorted(events_queued(sessions)) == ["requests.waiting", "update.available"]
 
 
 class TestAuthHeader:

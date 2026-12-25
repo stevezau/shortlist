@@ -8,13 +8,12 @@ from copy import deepcopy
 
 import pytest
 
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
+from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
 from shortlist.server.db.models import Collection, Event, RequestCandidate, Run, RunSharedRow, RunUser
-from tests.integration.test_assistant_mcp_tool_matrix import (
-    OWNER_ACCOUNT_ID,
-    McpWire,
+from tests.integration.assistant_wire_support import (
     _apply,
+    _constrained_wire,
     _wait_for_operation,
     _wire_app,
 )
@@ -82,21 +81,6 @@ def test_sdk_cancellation_stops_an_actually_running_engine_and_releases_the_writ
         assert app.state.matrix_provider_calls == []
 
 
-def _constrained_wire(wire, app, *, capabilities=ASSISTANT_CAPABILITIES):
-    repository = app.state.assistant_auth.repository
-    grant = repository.create_grant(
-        owner_account_id=OWNER_ACCOUNT_ID,
-        client_id="pagination-scope-client",
-        name="Pagination scope test",
-        preset=GrantPreset.INSPECT,
-        capabilities=capabilities,
-        constraints=GrantConstraints(
-            row_ids=frozenset({10, 12}), library_keys=frozenset({"1"}), setting_groups=frozenset({"system"})
-        ),
-    )
-    return McpWire(wire.url, repository.issue_local_credential(grant.grant_id).take())
-
-
 def _all_pages(wire, name, *, key):
     pages = []
     offset = 0
@@ -113,7 +97,7 @@ def _all_pages(wire, name, *, key):
     empty = wire.exercise([(name, {"limit": 1, "offset": 100})])[name]["data"]
     assert empty == {"items": [], "next_offset": None}
     for invalid in ({"limit": 0}, {"limit": 101}, {"offset": -1}):
-        wire.expect_error(name, invalid)
+        wire.expect_error(name, invalid, message="validation error")
     return pages
 
 
@@ -172,7 +156,7 @@ def test_sdk_pagination_filters_rows_runs_and_request_provenance_before_returnin
         assert [item["id"] for item in requests] == [102, 100]
         assert [item["title"] for item in requests] == ["Permitted second", "Permitted first"]
         for tool, request in (("shortlist_get_row", {"id": 11}), ("shortlist_get_run_report", {"id": 101})):
-            limited.expect_error(tool, request)
+            limited.expect_error(tool, request, code="missing_permission")
         public = json.dumps([rows, runs, requests])
         for private in (
             "foreign-secret-row",

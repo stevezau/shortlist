@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import User
+from tests.integration.api_plex_support import MOVIES, TV
 
 pytestmark = pytest.mark.integration
 
@@ -21,18 +22,20 @@ class TestDeliveryLedger:
     run and erased outright by `DELETE /api/runs`.
     """
 
-    def _plex(self, monkeypatch, client, *, collections):
-        """collections: [(title, label, ratingKey)]. Returns the list of deleted (title, ratingKey)."""
+    def _plex(self, monkeypatch, client, *, collections, libraries=(MOVIES,)):
+        """collections: [(title, label, ratingKey)], or with a fourth library key when there is more than one
+        library. Returns the list of deleted (title, ratingKey)."""
         from unittest.mock import MagicMock
 
         from shortlist.engine.models import EngineConfig
 
         deleted: list[tuple[str, int]] = []
-        section = SimpleNamespace(title="Movies", key="1", type="movie")
         plex = MagicMock()
-        plex.sections.return_value = [section]
+        plex.sections.return_value = list(libraries)
         plex.find_owned_collections.side_effect = lambda s, label: [
-            SimpleNamespace(title=title, ratingKey=key) for (title, lbl, key) in collections if lbl == label
+            SimpleNamespace(title=title, ratingKey=key)
+            for title, lbl, key, *library in collections
+            if lbl == label and (library or [MOVIES.key]) == [s.key]
         ]
         plex.delete_owned_collection.side_effect = lambda c, prefix: deleted.append((c.title, c.ratingKey))
         ctx = SimpleNamespace(plex=plex, config=EngineConfig())
@@ -118,10 +121,12 @@ class TestDeliveryLedger:
             uslug = session.query(User).order_by(User.id).first().slug
             session.add(Delivery(collection_slug=slug, user_slug=uslug, library_key="1", rating_key=9001, title="Gems"))
             session.commit()
-        self._plex(monkeypatch, client, collections=[("Gems", f"shortlist_{uslug}", 9001)])
+        deleted = self._plex(monkeypatch, client, collections=[("Gems", f"shortlist_{uslug}", 9001)])
 
-        client.post(f"/api/collections/{cid}/cleanup", json={"dry_run": False})
+        r = client.post(f"/api/collections/{cid}/cleanup", json={"dry_run": False})
 
+        assert r.status_code == 200
+        assert deleted == [("Gems", 9001)], "forgetting a collection still on Plex can strand it for good"
         with client.app.state.sessions() as session:
             assert session.query(Delivery).filter_by(collection_slug=slug).count() == 0
 
@@ -153,10 +158,7 @@ class TestDeliveryLedger:
         could ever address it: its title cannot be re-rendered, and a row with a blank schedule has no
         next run to re-populate the ledger. The collection would be stranded on Plex for good.
         """
-        from unittest.mock import MagicMock
-
-        from shortlist.engine.models import EngineConfig
-        from shortlist.server.db.models import Delivery, User
+        from shortlist.server.db.models import Delivery
 
         created = client.post(
             "/api/collections",
@@ -178,27 +180,20 @@ class TestDeliveryLedger:
                 )
             session.commit()
 
-        deleted: list[int] = []
-        movies = SimpleNamespace(title="Movies", key="1", type="movie")
-        shows = SimpleNamespace(title="TV", key="2", type="show")
-        plex = MagicMock()
-        plex.sections.return_value = [movies, shows]
-        plex.find_owned_collections.side_effect = lambda s, label: (
-            [SimpleNamespace(title="Because you watched Dune", ratingKey=9001 if str(s.key) == "1" else 9002)]
-            if label == f"shortlist_{uslug}"
-            else []
-        )
-        plex.delete_owned_collection.side_effect = lambda c, prefix: deleted.append(c.ratingKey)
-        monkeypatch.setattr(
-            client.app.state.run_service,
-            "build_context",
-            lambda **kw: SimpleNamespace(plex=plex, config=EngineConfig()),
+        title, label = "Because you watched Dune", f"shortlist_{uslug}"
+        deleted = self._plex(
+            monkeypatch,
+            client,
+            collections=[(title, label, 9001, "1"), (title, label, 9002, "2")],
+            libraries=(MOVIES, TV),
         )
 
         r = client.patch(f"/api/collections/{cid}", json={"name": "Because", "media": "movie"})
 
         assert r.status_code == 200
-        assert deleted == [9002], "only the TV copy — the Movies one is still targeted and live"
+        assert [key for _title, key in deleted] == [9002], (
+            "only the TV copy — the Movies one is still targeted and live"
+        )
         with client.app.state.sessions() as session:
             left = {d.library_key for d in session.query(Delivery).filter_by(collection_slug=slug)}
         assert left == {"1"}, "the live Movies collection must stay addressable"

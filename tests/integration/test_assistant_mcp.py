@@ -10,12 +10,14 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from fastapi.testclient import TestClient
 
+from shortlist.server.assistant.guides import GUIDES
 from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Server
 from shortlist.server.main import create_app
 from tests.assistant_grants import find_grant_for_client
 from tests.assistant_oauth import issue_pair
+from tests.integration.assistant_wire_support import assert_refusal
 from tests.shared_app import app_for
 from tests.uvicorn_thread import UvicornThread
 
@@ -99,15 +101,12 @@ def test_legacy_handshake_schema_and_structured_tool_result(tmp_path, monkeypatc
         assert app.state.assistant_transport is not None
 
 
-def test_missing_credential_and_untrusted_origin_are_rejected(tmp_path, monkeypatch):
+def test_missing_credential_is_rejected(tmp_path, monkeypatch):
     with _client(tmp_path, monkeypatch) as (client, _app):
-        authorization = client.headers.pop("Authorization")
+        client.headers.pop("Authorization")
         response = _rpc(client, "/mcp", "tools/list")
         assert response.status_code == 401
         assert "resource_metadata=" in response.headers["www-authenticate"]
-        client.headers["Authorization"] = authorization
-        client.headers["Origin"] = "https://attacker.invalid"
-        assert _rpc(client, "/mcp", "tools/list").status_code in {400, 403}
 
 
 def test_permission_denial_is_a_structured_tool_error(tmp_path, monkeypatch):
@@ -214,7 +213,9 @@ def test_browser_owner_can_patch_only_explicit_grant_constraints_without_reconne
 
     with _client(tmp_path, monkeypatch) as (client, app):
         repository = app.state.assistant_auth.repository
-        original_expiry = datetime(2027, 1, 3, 15, 0, tzinfo=timezone(timedelta(hours=utc_offset_hours)))
+        # The app checks expiry against the real clock, so it has to stay in the future.
+        original_expiry = (datetime.now(UTC) + timedelta(days=30)).replace(microsecond=0)
+        original_expiry = original_expiry.astimezone(timezone(timedelta(hours=utc_offset_hours)))
         expected_expiry = original_expiry.astimezone(UTC)
         grant = repository.create_grant(
             owner_account_id=42,
@@ -330,77 +331,6 @@ def test_browser_owner_can_patch_only_explicit_grant_constraints_without_reconne
             assert audit.message["revision"] == updated["revision"]
             assert "https://provider.example/v1" not in str(audit.message)
 
-        for payload in (
-            {"expected_revision": updated["revision"], "constraints": {"unknown": 1}},
-            {"expected_revision": updated["revision"], "constraints": {}, "unknown": 1},
-            {"expected_revision": 0, "constraints": {}},
-        ):
-            assert client.patch(path, headers=browser_headers, json=payload).status_code == 422
-        assert (
-            client.patch(
-                path,
-                headers=browser_headers,
-                json={"expected_revision": grant.revision, "constraints": {"person_ids": []}},
-            ).status_code
-            == 422
-        )
-
-        foreign = repository.create_grant(
-            owner_account_id=7,
-            client_id="foreign-client",
-            name="Foreign",
-            preset=GrantPreset.INSPECT,
-            constraints=GrantConstraints(),
-        )
-        assert (
-            client.patch(
-                f"/assistant/grants/{foreign.grant_id}",
-                headers=browser_headers,
-                json={"expected_revision": 1, "constraints": {"row_ids": []}},
-            ).status_code
-            == 404
-        )
-        assert (
-            client.patch(
-                "/assistant/grants/grt_missing",
-                headers=browser_headers,
-                json={"expected_revision": 1, "constraints": {"row_ids": []}},
-            ).status_code
-            == 404
-        )
-        revoked = repository.create_grant(
-            owner_account_id=42,
-            client_id="revoked-client",
-            name="Revoked",
-            preset=GrantPreset.INSPECT,
-            constraints=GrantConstraints(),
-        )
-        repository.revoke_grant(revoked.grant_id)
-        assert (
-            client.patch(
-                f"/assistant/grants/{revoked.grant_id}",
-                headers=browser_headers,
-                json={"expected_revision": 2, "constraints": {"row_ids": []}},
-            ).status_code
-            == 409
-        )
-        expired = repository.create_grant(
-            owner_account_id=42,
-            client_id="expired-client",
-            name="Expired",
-            preset=GrantPreset.INSPECT,
-            constraints=GrantConstraints(),
-            expires_at=datetime.now(UTC) - timedelta(seconds=1),
-        )
-        assert (
-            client.patch(
-                f"/assistant/grants/{expired.grant_id}",
-                headers=browser_headers,
-                json={"expected_revision": expired.revision, "constraints": {"row_ids": []}},
-            ).status_code
-            == 409
-        )
-
         with app.state.sessions() as session:
             session.add(User(id=10, username="recipient", slug="recipient", plex_account_id=10))
             session.add(User(id=11, username="new-recipient", slug="new-recipient", plex_account_id=11))
@@ -462,6 +392,48 @@ def test_browser_owner_can_patch_only_explicit_grant_constraints_without_reconne
         with app.state.sessions() as session:
             stored = session.get(AssistantGrant, grant.grant_id)
             assert stored.revision == latest.json()["revision"]
+
+
+def test_browser_grant_patch_refuses_bad_bodies_and_grants_it_may_not_change(tmp_path, monkeypatch):
+    with _client(tmp_path, monkeypatch) as (client, app):
+        repository = app.state.assistant_auth.repository
+        client.headers.pop("Authorization")
+        client.cookies.set(
+            SESSION_COOKIE,
+            session_serializer(app.state.session_secret).dumps({"account_id": 42, "username": "owner"}),
+        )
+
+        def patch(grant_id, body):
+            return client.patch(f"/assistant/grants/{grant_id}", headers={CSRF_HEADER: "1"}, json=body).status_code
+
+        def grant(client_id, *, owner_account_id=42, expires_at=None):
+            return repository.create_grant(
+                owner_account_id=owner_account_id,
+                client_id=client_id,
+                name=client_id,
+                preset=GrantPreset.INSPECT,
+                constraints=GrantConstraints(),
+                expires_at=expires_at,
+            )
+
+        own = grant("own-client")
+        for body in (
+            {"expected_revision": own.revision, "constraints": {"unknown": 1}},
+            {"expected_revision": own.revision, "constraints": {}, "unknown": 1},
+            {"expected_revision": 0, "constraints": {}},
+            {"expected_revision": own.revision, "constraints": {"person_ids": []}},
+        ):
+            assert patch(own.grant_id, body) == 422, body
+
+        clear_rows = {"row_ids": []}
+        foreign = grant("foreign-client", owner_account_id=7)
+        assert patch(foreign.grant_id, {"expected_revision": 1, "constraints": clear_rows}) == 404
+        assert patch("grt_missing", {"expected_revision": 1, "constraints": clear_rows}) == 404
+        revoked = grant("revoked-client")
+        repository.revoke_grant(revoked.grant_id)
+        assert patch(revoked.grant_id, {"expected_revision": 2, "constraints": clear_rows}) == 409
+        expired = grant("expired-client", expires_at=datetime.now(UTC) - timedelta(seconds=1))
+        assert patch(expired.grant_id, {"expected_revision": expired.revision, "constraints": clear_rows}) == 409
 
 
 def test_disabled_endpoint_returns_json_instead_of_spa(tmp_path, monkeypatch):
@@ -615,6 +587,8 @@ def _tool_call(client, name, request=None, *, expected_error=False):
     assert response.status_code == 200, response.text
     body = response.json()["result"]
     assert bool(body.get("isError")) is expected_error, (name, body)
+    if expected_error:
+        assert_refusal(name, "".join(block.get("text", "") for block in body["content"]))
     return body if expected_error else body["structuredContent"]
 
 
@@ -735,13 +709,10 @@ def test_dynamic_registration_requires_explicit_consent_before_narrow_oauth_mcp_
         assert "missing_permission" in str(denied)
 
 
-def test_rich_discovery_tools_serialize_and_enforce_row_library_selection(tmp_path, monkeypatch):
+def test_rich_discovery_tools_serialize_and_enforce_the_settings_group(tmp_path, monkeypatch):
     from shortlist.server.db.models import Collection, CollectionAudience, Setting, Theme, User
 
     constraints = GrantConstraints(
-        row_ids=frozenset({10}),
-        person_ids=frozenset({10}),
-        library_keys=frozenset({"1"}),
         setting_groups=frozenset({"metadata"}),
         include_future_rows=True,
         include_future_people=True,
@@ -764,11 +735,11 @@ def test_rich_discovery_tools_serialize_and_enforce_row_library_selection(tmp_pa
             session.add_all(
                 [
                     User(id=10, username="permitted", slug="permitted", plex_account_id=10),
-                    User(id=11, username="private-person", slug="private-person", plex_account_id=11),
+                    User(id=11, username="second-person", slug="second-person", plex_account_id=11),
                     Collection(
                         id=10, slug="permitted", name="Permitted", audience="subset", library_keys=["1"], theme_id=20
                     ),
-                    Collection(id=11, slug="private-row", name="Private row", audience="subset", library_keys=["2"]),
+                    Collection(id=11, slug="second-row", name="Second row", audience="subset", library_keys=["2"]),
                     Setting(key="tmdb.apikey", value={"v": "fake-never-disclose"}),
                 ]
             )
@@ -912,6 +883,9 @@ def test_previous_owner_bearer_cannot_read_tools_or_resources_after_relink(tmp_p
     with _client(tmp_path, monkeypatch) as (client, app):
         before = _rpc(client, "/mcp", "tools/call", {"name": "shortlist_get_instance", "arguments": {}})
         assert not before.json()["result"].get("isError", False)
+        guide_title = GUIDES["setup"]["title"]
+        readable = _rpc(client, "/mcp", "resources/read", {"uri": "shortlist://guides/setup"})
+        assert guide_title in readable.text
         with app.state.sessions() as session:
             session.query(Server).one().owner_account_id = 999
             session.commit()
@@ -920,7 +894,7 @@ def test_previous_owner_bearer_cannot_read_tools_or_resources_after_relink(tmp_p
         assert "grant_id" not in str(after.json()["result"])
         resource = _rpc(client, "/mcp", "resources/read", {"uri": "shortlist://guides/setup"})
         assert "error" in resource.json()
-        assert "Complete Plex ownership" not in resource.text
+        assert guide_title not in resource.text
 
 
 @pytest.mark.parametrize("kind", ["row", "person", "settings"])

@@ -171,6 +171,14 @@ def stored(sessions, theme_id: int) -> Theme:
         return theme
 
 
+def set_theme_fields(sessions, theme_id: int, **fields) -> None:
+    with sessions() as s:
+        theme = s.get(Theme, theme_id)
+        for key, value in fields.items():
+            setattr(theme, key, value)
+        s.commit()
+
+
 def _answered(error: ThemeAuthorError, tokens: int = 0) -> ThemeAuthorError:
     error.answered, error.tokens = True, tokens
     return error
@@ -179,6 +187,9 @@ def _answered(error: ThemeAuthorError, tokens: int = 0) -> ThemeAuthorError:
 class TestAThemeIsToppedUpOnce:
     def test_filler_in_the_latest_run_triggers_one_call_that_merges_new_titles(self, sessions):
         row_id, theme_id, (uid,) = seed(sessions)
+        with sessions() as s:
+            s.get(Collection, row_id).prompt = {"mode": "own", "text": "Only films from the 1970s."}
+            s.commit()
         ran(sessions, uid, [1, 500])
         author = _Author(new=[2, 3, 4])
 
@@ -190,6 +201,8 @@ class TestAThemeIsToppedUpOnce:
         assert call["media"] == (MediaType.MOVIE, MediaType.SHOW)
         assert call["current"].slug == "twists"
         assert call["brief"] == "films with a twist"
+        assert call["guidance"] == "Only films from the 1970s."
+        assert call["current_tag_names"] == {7: "twist ending"}
         theme = stored(sessions, theme_id)
         assert [p["tmdb_id"] for p in theme.picks] == [1, 2, 3, 4]
         assert theme.picks[0]["year"] == 2000 and theme.picks[2]["title"] == "Film 3"
@@ -287,17 +300,9 @@ class TestAThemeIsToppedUpOnce:
 
 
 class TestOnlyTagAndGenreMatchesCountAsRunningOut:
-    @staticmethod
-    def _theme_with(sessions, theme_id: int, **fields) -> None:
-        with sessions() as s:
-            theme = s.get(Theme, theme_id)
-            for key, value in fields.items():
-                setattr(theme, key, value)
-            s.commit()
-
     def test_an_owner_added_pick_in_the_row_is_not_filler(self, sessions):
         _, theme_id, (uid,) = seed(sessions)
-        self._theme_with(
+        set_theme_fields(
             sessions,
             theme_id,
             picks=[{"tmdb_id": 9, "media": "movie", "origin": "owner", "reason": None, "title": "Mine", "year": 1}],
@@ -311,7 +316,7 @@ class TestOnlyTagAndGenreMatchesCountAsRunningOut:
     def test_a_collection_member_in_the_row_is_not_filler(self, sessions):
         _, theme_id, (uid,) = seed(sessions)
         collection = {"section_key": "1", "section_title": "Movies", "title": "Favourites"}
-        self._theme_with(sessions, theme_id, collections=[collection])
+        set_theme_fields(sessions, theme_id, collections=[collection])
         ran(sessions, uid, [1, 77])
         author = _Author()
 
@@ -321,7 +326,7 @@ class TestOnlyTagAndGenreMatchesCountAsRunningOut:
     def test_a_title_outside_picks_and_collections_is_filler(self, sessions):
         _, theme_id, (uid,) = seed(sessions)
         collection = {"section_key": "1", "section_title": "Movies", "title": "Favourites"}
-        self._theme_with(sessions, theme_id, collections=[collection])
+        set_theme_fields(sessions, theme_id, collections=[collection])
         ran(sessions, uid, [1, 77, 500])
         author = _Author()
 
@@ -332,7 +337,7 @@ class TestOnlyTagAndGenreMatchesCountAsRunningOut:
     def test_an_unreadable_collection_is_not_low_and_spends_nothing(self, sessions, plex):
         _, theme_id, (uid,) = seed(sessions)
         collection = {"section_key": "1", "section_title": "Movies", "title": "Favourites"}
-        self._theme_with(sessions, theme_id, collections=[collection])
+        set_theme_fields(sessions, theme_id, collections=[collection])
         ran(sessions, uid, [1, 500])
         author = _Author()
 
@@ -373,14 +378,6 @@ class TestExploreTopsUpOnlyTheThemeThatRanLow:
         assert stored(sessions, bob_id).topped_up_at is None
 
 
-def _age_theme(sessions, theme_id: int, **fields) -> None:
-    with sessions() as s:
-        theme = s.get(Theme, theme_id)
-        for key, value in fields.items():
-            setattr(theme, key, value)
-        s.commit()
-
-
 class TestItWaitsForARunOfTheCurrentTheme:
     def test_a_promoted_explore_theme_with_only_an_older_run_is_not_low(self, sessions):
         row_id, _, (uid,) = seed(sessions, mode="explore")
@@ -407,7 +404,7 @@ class TestItWaitsForARunOfTheCurrentTheme:
 
     def test_a_theme_saved_after_the_only_run_is_not_low(self, sessions):
         _, theme_id, (uid,) = seed(sessions)
-        _age_theme(sessions, theme_id, created_at=_ago(days=3))
+        set_theme_fields(sessions, theme_id, created_at=_ago(days=3))
         ran(sessions, uid, [1, 500], started=_ago(hours=1))
         with sessions() as s:
             s.add(Event(scope="theme.build", level="info", message={"theme": "twists"}, ts=_ago(minutes=5)))
@@ -419,7 +416,7 @@ class TestItWaitsForARunOfTheCurrentTheme:
 
     def test_a_run_after_the_save_that_shows_filler_triggers_the_call(self, sessions):
         _, theme_id, (uid,) = seed(sessions)
-        _age_theme(sessions, theme_id, created_at=_ago(days=3))
+        set_theme_fields(sessions, theme_id, created_at=_ago(days=3))
         with sessions() as s:
             s.add(Event(scope="theme.build", level="info", message={"theme": "twists"}, ts=_ago(hours=2)))
             s.commit()
@@ -470,6 +467,45 @@ class TestTheSpendIsOnlyUsedByAnAnswer:
             assert s.get(Collection, row_id).ai_tokens == 45
             event = s.scalars(select(Event).where(Event.scope == "theme.topped_up")).one()
             assert (event.message["tokens"], event.message["ok"]) == (40, False)
+
+    def test_an_answer_that_cannot_be_saved_is_charged_and_not_asked_for_again(self, sessions):
+        """The owner paused the row while the AI was replying: the reply is paid for, the list is left alone."""
+        row_id, theme_id, (uid,) = seed(sessions)
+        ran(sessions, uid, [1, 500])
+        inner = _Author()
+
+        def author(**kwargs):
+            with sessions() as s:
+                s.get(Collection, row_id).ai_paused = True
+                s.commit()
+            return inner(**kwargs)
+
+        assert top_up(sessions, author) == 1
+
+        theme = stored(sessions, theme_id)
+        assert [p["tmdb_id"] for p in theme.picks] == [1, 2]
+        assert theme.ai_tokens == 80
+        assert theme.topped_up_at is not None
+        with sessions() as s:
+            assert s.get(Collection, row_id).ai_tokens == 75
+            event = s.scalars(select(Event).where(Event.scope == "theme.topped_up")).one()
+            assert (event.message["tokens"], event.message["ok"]) == (70, False)
+
+    def test_a_reply_that_reports_no_tokens_still_counts_as_answered(self, sessions, monkeypatch):
+        """Local models report no usage: the draft coming back is then the only sign the AI replied."""
+        from shortlist.server.services import theme_rotation
+
+        _, theme_id, (uid,) = seed(sessions)
+        ran(sessions, uid, [1, 500])
+
+        def failing_save(*args, **kwargs):
+            raise RuntimeError("database is locked")
+
+        monkeypatch.setattr(theme_rotation, "save_theme", failing_save)
+
+        assert top_up(sessions, _Author(tokens=0)) == 1
+
+        assert stored(sessions, theme_id).topped_up_at is not None
 
     def test_the_theme_is_already_marked_while_the_call_is_in_flight(self, sessions):
         _, theme_id, (uid,) = seed(sessions)

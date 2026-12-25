@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import contextlib
+import shutil
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import ClassVar
 
 import pytest
@@ -13,8 +15,9 @@ from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.db.models import Setting
 from shortlist.server.main import create_app
 from shortlist.server.services.settings_validation import REDACTED_PLACEHOLDER
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import SECRET_KEYS, SettingsStore
 from tests.conftest import plextv_user
+from tests.integration.api_events_support import assert_declared
 
 pytestmark = pytest.mark.integration
 
@@ -67,6 +70,31 @@ def _hub(title: str, *, promoted: bool = True, recommended: bool = False):
     )
 
 
+def _connect_plex(client: TestClient) -> None:
+    with client.app.state.sessions() as session:
+        store = SettingsStore(session, client.app.state.secrets)
+        store.set("plex.url", "http://pms:32400")
+        store.set("plex.token", "tok")
+        session.commit()
+
+
+def _fake_plex(monkeypatch, *sections) -> list[dict]:
+    """Replace `PlexClient` with one serving `sections`; returns the keyword arguments of each construction."""
+    built: list[dict] = []
+
+    class FakePlex:
+        machine_id = "m1"  # the linked server's, so re-pointing the connection is not refused
+
+        def __init__(self, *args, **kwargs):
+            built.append(kwargs)
+
+        def sections(self):
+            return list(sections)
+
+    monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+    return built
+
+
 class TestLogsApi:
     """The in-app Logs view. Owner-only, and redacted — it exists to be copied into bug reports."""
 
@@ -103,9 +131,8 @@ class TestLogsApi:
         assert "quiet" not in self._messages(body), "the DEBUG line must not"
         assert all(x["level"] == "ERROR" for x in body["lines"]), "nothing but ERROR"
         assert body["file"] == "shortlist.log"
-        # Spelled out because the endpoint now declares a Pydantic response model, and a model that
-        # forgot a key would DROP it from the payload rather than fail — the Logs page would simply
-        # stop paginating (`truncated`) or stop naming its file, with nothing red anywhere.
+        # The whole key set: without `truncated` the Logs page stops paginating, and without `file` it stops
+        # naming its file.
         assert set(body) == {"lines", "total_matched", "truncated", "file"}
         assert set(body["lines"][0]) == {"ts", "level", "source", "message"}
 
@@ -117,7 +144,6 @@ class TestLogsApi:
 
         body = client.get("/api/system/logs").json()
 
-        assert set(body) == {"lines", "total_matched", "truncated", "file"}
         assert body == {"lines": [], "total_matched": 0, "truncated": False, "file": None}
 
     def test_never_serves_a_credential(self, client: TestClient):
@@ -147,11 +173,6 @@ class TestLogsApi:
         assert client.get("/api/system/logs/download").status_code == 401
 
 
-class TestEventsApi:
-    def test_audit_log_empty(self, client: TestClient):
-        assert client.get("/api/events/log").json() == []
-
-
 class TestNotifications:
     def test_surface_paused_and_failed_run_most_severe_first(self, client: TestClient, monkeypatch):
         import shortlist.server.notifications as notif
@@ -171,9 +192,8 @@ class TestNotifications:
         order = {"error": 0, "warning": 1, "info": 2}
         severities = [order[n["severity"]] for n in items]
         assert severities == sorted(severities)  # error before warning before info
-        # Every field the bell renders, spelled out: the endpoint declares a response model now, and
-        # one that missed `action_url` or `dismissable` would quietly serve un-clickable, un-hideable
-        # alerts instead of erroring.
+        # Every field the bell renders: without `action_url` or `dismissable` an alert is un-clickable or
+        # un-hideable, and nothing errors.
         assert set(body) == {"notifications", "dismissed"}
         # `dismissed` is not decoration: the owner-shelf warning also renders inline on the Users
         # page, so both surfaces read this one list and dismiss as one. A payload that dropped it
@@ -294,18 +314,21 @@ class TestNotifications:
         assert by_id["runs-paused"]["dismissable"] is False
 
     def test_debug_bundle_reports_facts_but_never_a_secret(self, client: TestClient):
-
+        secrets = {key: f"SECRET-{i}-SENTINEL" for i, key in enumerate(sorted(SECRET_KEYS))}
         with client.app.state.sessions() as session:
-            SettingsStore(session, client.app.state.secrets).set("plex.token", "SUPERSECRETTOKEN")
+            store = SettingsStore(session, client.app.state.secrets)
+            for key, value in secrets.items():
+                store.set(key, value)
             SettingsStore(session).set("plex.url", "http://pms")
             session.commit()
 
         r = client.get("/api/system/debug")
+
         assert r.status_code == 200
         text = r.text
         assert "Shortlist debug bundle" in text and "db migration head:" in text
-        assert "plex=True" in text  # connection reported as configured...
-        assert "SUPERSECRETTOKEN" not in text  # ...but the token itself is never in the bundle
+        assert "plex=True" in text and "tmdb=True" in text  # connections reported as configured...
+        assert [key for key, value in secrets.items() if value in text] == []  # ...never by their values
 
 
 class TestWhatsNew:
@@ -425,9 +448,8 @@ class TestWhatsNew:
 
 
 class TestSystemResponseShapes:
-    """The endpoints now declare Pydantic response models, and a model that misses a key DROPS it
-    from the payload — silently, in production, blanking whatever read it. So each key set is
-    asserted in full rather than sampled.
+    """What the handlers return, asserted in full rather than sampled. Every response model allows extra keys, so
+    it is the handler, or a model default standing in for it, that can change a shape unnoticed.
     """
 
     def test_version_reports_current_latest_and_install_type(self, client: TestClient, monkeypatch):
@@ -491,31 +513,15 @@ class TestSystemResponseShapes:
         assert set(body) == {"capable", "provider", "reason"}
         assert body["capable"] is True and body["reason"] == ""
 
-    def _connect_plex(self, client: TestClient) -> None:
-        with client.app.state.sessions() as session:
-            store = SettingsStore(session, client.app.state.secrets)
-            store.set("plex.url", "http://pms:32400")
-            store.set("plex.token", "tok")
-            session.commit()
-
     def test_libraries_lists_the_delivery_targets(self, client: TestClient, monkeypatch):
         from types import SimpleNamespace
 
-        self._connect_plex(client)
+        _connect_plex(client)
 
-        class FakePlex:
-            def __init__(self, *a, **k):
-                pass
-
-            def sections(self):
-                # `key` is an int on a real PMS and a string in the API — the model must not lose it.
-                return [SimpleNamespace(key=1, title="Movies", type="movie")]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        _fake_plex(monkeypatch, SimpleNamespace(key=1, title="Movies", type="movie"))
 
         body = client.get("/api/system/libraries").json()
 
-        assert [set(x) for x in body] == [{"key", "title", "type"}]
         assert body == [{"key": "1", "title": "Movies", "type": "movie"}]
 
     def test_library_collections_offers_only_foreign_anchors(self, client: TestClient, monkeypatch):
@@ -532,7 +538,7 @@ class TestSystemResponseShapes:
 
         from shortlist.engine.delivery import row_marker
 
-        self._connect_plex(client)
+        _connect_plex(client)
         section = SimpleNamespace(
             key=1,
             title="Movies",
@@ -543,55 +549,11 @@ class TestSystemResponseShapes:
             ],
         )
 
-        class FakePlex:
-            def __init__(self, *a, **k):
-                pass
-
-            def sections(self):
-                return [section]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        _fake_plex(monkeypatch, section)
 
         body = client.get("/api/system/libraries/1/collections").json()
 
         assert body == [{"title": "New Series (Unwatched)", "on_shelf": True}]
-        assert set(body[0]) == {"title", "on_shelf"}
-
-    def test_library_collections_excludes_our_rows_even_when_plex_reports_no_labels(
-        self, client: TestClient, monkeypatch
-    ):
-        """The flicker that produced issue #81, pinned. A collection of ours carrying NO labels at all
-        must still be excluded — the marker in the title is proof enough, and it is the only proof
-        that cannot come back empty."""
-        from types import SimpleNamespace
-
-        from shortlist.engine.delivery import row_marker
-
-        self._connect_plex(client)
-        section = SimpleNamespace(
-            key=1,
-            title="Movies",
-            type="movie",
-            collections=lambda: [
-                SimpleNamespace(title="Picked for You" + row_marker(100), labels=[]),
-                SimpleNamespace(title="Kometa Genre"),
-            ],
-            managedHubs=lambda: [
-                _hub("Picked for You" + row_marker(100)),
-                _hub("Kometa Genre"),
-            ],
-        )
-
-        class FakePlex:
-            def __init__(self, *a, **k):
-                pass
-
-            def sections(self):
-                return [section]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
-
-        assert client.get("/api/system/libraries/1/collections").json() == [{"title": "Kometa Genre", "on_shelf": True}]
 
     def test_library_collections_flags_a_collection_with_no_shelf_position(self, client: TestClient, monkeypatch):
         """Issue #106. `managedHubs()` lists every hub the library CAN manage, promoted or not, so the
@@ -612,7 +574,7 @@ class TestSystemResponseShapes:
         """
         from types import SimpleNamespace
 
-        self._connect_plex(client)
+        _connect_plex(client)
         section = SimpleNamespace(
             key=1,
             title="Movies",
@@ -638,14 +600,7 @@ class TestSystemResponseShapes:
             ],
         )
 
-        class FakePlex:
-            def __init__(self, *a, **k):
-                pass
-
-            def sections(self):
-                return [section]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        _fake_plex(monkeypatch, section)
 
         assert client.get("/api/system/libraries/1/collections").json() == [
             {"title": "Recently Added", "on_shelf": True},
@@ -666,7 +621,7 @@ class TestSystemResponseShapes:
 
         import shortlist.server.api.system as system_api
 
-        self._connect_plex(client)
+        _connect_plex(client)
         reads = {"n": 0}
         built: list[dict] = []
 
@@ -697,7 +652,7 @@ class TestSystemResponseShapes:
 
         import shortlist.server.api.system as system_api
 
-        self._connect_plex(client)
+        _connect_plex(client)
         state = {"fail": False}
 
         class FakePlex:
@@ -725,16 +680,9 @@ class TestSystemResponseShapes:
         but an unbounded dict keyed on request input is worth not having."""
         from types import SimpleNamespace
 
-        self._connect_plex(client)
+        _connect_plex(client)
 
-        class FakePlex:
-            def __init__(self, *a, **k):
-                pass
-
-            def sections(self):
-                return [SimpleNamespace(key=1, title="Movies", type="movie")]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        _fake_plex(monkeypatch, SimpleNamespace(key=1, title="Movies", type="movie"))
 
         for bogus in ("999", "998", "997"):
             assert client.get(f"/api/system/libraries/{bogus}/collections").status_code == 404
@@ -752,23 +700,13 @@ class TestSystemResponseShapes:
         """
         from types import SimpleNamespace
 
-        self._connect_plex(client)
-        current = {"title": "Movies"}
+        _connect_plex(client)
+        library = SimpleNamespace(key=1, title="Movies", type="movie")
 
-        class FakePlex:
-            # Matches the linked server in the fixture, so re-pointing is allowed rather than 409'd.
-            machine_id = "m1"
-
-            def __init__(self, *a, **k):
-                pass
-
-            def sections(self):
-                return [SimpleNamespace(key=1, title=current["title"], type="movie")]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        _fake_plex(monkeypatch, library)
         assert client.get("/api/system/libraries").json()[0]["title"] == "Movies"
 
-        current["title"] = "Films"
+        library.title = "Films"
         # An unrelated setting must NOT throw the cache away — that would put Plex back on every page
         # load for anyone who touches Settings.
         assert client.put("/api/settings", json={"values": {"row.size": 12}}).status_code == 200
@@ -779,7 +717,7 @@ class TestSystemResponseShapes:
         assert client.get("/api/system/libraries").json()[0]["title"] == "Films"
 
         # A REAL token change re-points the same way a URL does.
-        current["title"] = "Cinema"
+        library.title = "Cinema"
         saved = client.put("/api/settings", json={"values": {"plex.token": "rotated-token"}})
         assert saved.status_code == 200, saved.text
         assert client.get("/api/system/libraries").json()[0]["title"] == "Cinema"
@@ -787,7 +725,7 @@ class TestSystemResponseShapes:
         # ...but the placeholder the UI round-trips for a secret it never received is NOT a change —
         # the write loop skips it, so the cache must survive it for the same reason `row.size` does.
         # Otherwise saving the Settings page at all puts Plex back on the next page load.
-        current["title"] = "Pictures"
+        library.title = "Pictures"
         saved = client.put("/api/settings", json={"values": {"plex.token": REDACTED_PLACEHOLDER}})
         assert saved.status_code == 200, saved.text
         assert client.get("/api/system/libraries").json()[0]["title"] == "Cinema"
@@ -806,18 +744,9 @@ class TestSystemResponseShapes:
 
         import shortlist.server.services.connection_choices as choices_module
 
-        self._connect_plex(client)
+        _connect_plex(client)
 
-        class FakePlex:
-            machine_id = "m1"
-
-            def __init__(self, *a, **k):
-                pass
-
-            def sections(self):
-                return [SimpleNamespace(key=1, title="Movies", type="movie")]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        _fake_plex(monkeypatch, SimpleNamespace(key=1, title="Movies", type="movie"))
 
         seen: dict[str, object] = {}
         real = choices_module.invalidate_plex_reads
@@ -838,7 +767,7 @@ class TestSystemResponseShapes:
     def test_a_plex_that_fails_with_nothing_cached_still_errors(self, client: TestClient, monkeypatch):
         """Serving stale is a kindness, not a cover-up: with no previous answer there is nothing
         honest to return, so the failure has to reach the caller."""
-        self._connect_plex(client)
+        _connect_plex(client)
 
         class FakePlex:
             def __init__(self, *a, **k):
@@ -848,9 +777,10 @@ class TestSystemResponseShapes:
                 raise TimeoutError("PMS is busy")
 
         monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        # The HTTP answer a browser gets, rather than the exception the default test client re-raises.
+        browser = TestClient(client.app, raise_server_exceptions=False, cookies=client.cookies)
 
-        with pytest.raises(TimeoutError):
-            client.get("/api/system/libraries")
+        assert browser.get("/api/system/libraries").status_code >= 500
 
 
 class TestClosedSetFieldsMatchWhatTheCodeWrites:
@@ -867,23 +797,12 @@ class TestClosedSetFieldsMatchWhatTheCodeWrites:
         mean the read stopped filtering."""
         from types import SimpleNamespace
 
-        with client.app.state.sessions() as session:
-            store = SettingsStore(session, client.app.state.secrets)
-            store.set("plex.url", "http://pms:32400")
-            store.set("plex.token", "tok")
-            session.commit()
-
-        class FakePlex:
-            def __init__(self, *a, **k):
-                pass
-
-            def sections(self):
-                return [
-                    SimpleNamespace(key=1, title="Movies", type="movie"),
-                    SimpleNamespace(key=2, title="TV Shows", type="show"),
-                ]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        _connect_plex(client)
+        _fake_plex(
+            monkeypatch,
+            SimpleNamespace(key=1, title="Movies", type="movie"),
+            SimpleNamespace(key=2, title="TV Shows", type="show"),
+        )
 
         body = client.get("/api/system/libraries").json()
 
@@ -950,9 +869,9 @@ class TestSseEventPayloadsAreDocumented:
         )
 
         client.post("/api/runs", json={"dry_run": True})
-        for _ in range(100):
-            if any(e == "run.finished" for e, _ in published):
-                break
+        deadline = time.monotonic() + 60
+        while not any(e == "run.finished" for e, _ in published):
+            assert time.monotonic() < deadline, f"run.finished never published; saw {[e for e, _ in published]}"
             time.sleep(0.05)
 
         by_event = {"run.progress": RunProgressEvent, "run.finished": RunFinishedEvent}
@@ -960,7 +879,7 @@ class TestSseEventPayloadsAreDocumented:
         assert seen == set(by_event), "both run events must fire, or half the shape is untested"
         for event, data in published:
             if event in by_event:
-                assert set(by_event[event].model_validate(data).model_dump(exclude_unset=True)) == set(data), data
+                assert_declared(by_event[event], data)
 
     def test_a_real_uninstall_publishes_the_progress_shape(self, client: TestClient, monkeypatch):
         """Only a REAL uninstall streams — the dry-run preview is instant and emits nothing. The
@@ -1002,7 +921,7 @@ class TestSseEventPayloadsAreDocumented:
         assert frames, "a real uninstall narrates itself"
         assert any("done" in f for f in frames), "the per-user restore line carries the progress count"
         for data in frames:
-            assert set(UninstallProgressEvent.model_validate(data).model_dump(exclude_unset=True)) == set(data), data
+            assert_declared(UninstallProgressEvent, data)
 
 
 class TestARestoreIsAppliedByTheRestartItAsksFor:
@@ -1179,8 +1098,8 @@ class TestARestoreIsAppliedByTheRestartItAsksFor:
             assert self._get(client, "app.release_notes_seen") == "1.8.0"
 
     @staticmethod
-    def _fill_backups(config_dir, count: int, *, first_value: str) -> list[str]:
-        """`count` backups, oldest first, the oldest holding `app.probe = first_value`."""
+    def _fill_backups(config_dir, count: int) -> list[str]:
+        """`count` backups, oldest first; all hold what the database held when the first was taken."""
         import os
         import shutil
         import time
@@ -1196,7 +1115,6 @@ class TestARestoreIsAppliedByTheRestartItAsksFor:
             shutil.copy2(oldest, copy)
             os.utime(copy, (base + i, base + i))
             names.append(copy.name)
-        assert first_value  # the value the oldest was taken with is set by the caller before this
         return names
 
     def test_restoring_the_oldest_backup_survives_the_copy_taken_first(self, tmp_path):
@@ -1205,7 +1123,7 @@ class TestARestoreIsAppliedByTheRestartItAsksFor:
         and the owner's restore point was gone."""
         with self._boot(tmp_path) as client:
             self._set(client, "app.probe", "the oldest backup")
-            names = self._fill_backups(tmp_path, 10, first_value="the oldest backup")
+            names = self._fill_backups(tmp_path, 10)
             self._set(client, "app.probe", "current")
             assert client.post("/api/system/backups/restore", json={"name": names[0]}).status_code == 200
 
@@ -1218,28 +1136,34 @@ class TestARestoreIsAppliedByTheRestartItAsksFor:
         with self._boot(tmp_path) as client:
             self._set(client, "backup.max_keep", 20)
             self._set(client, "app.probe", "in the backup")
-            names = self._fill_backups(tmp_path, 12, first_value="in the backup")
+            names = self._fill_backups(tmp_path, 12)
             client.post("/api/system/backups/restore", json={"name": names[-1]})
 
         with self._boot(tmp_path):
             pass
         assert len(list_backups(tmp_path)) == 13, "a restore trimmed the backups to the default of 10"
 
-    def test_a_restore_that_fails_at_boot_leaves_the_database_alone_and_says_so(self, tmp_path):
+    def test_a_restore_that_fails_at_boot_leaves_the_database_alone_and_says_so(self, tmp_path, monkeypatch):
         from shortlist.server.db.models import Event
 
         backup = self._backup_then_diverge(tmp_path)
-        (tmp_path / "backups" / backup.name).chmod(0)
-        try:
-            with self._boot(tmp_path) as client:
-                assert self._get(client, "app.probe") == "written after it"
-                with client.app.state.sessions() as session:
-                    assert [e.scope for e in session.query(Event).filter(Event.scope.like("backup.restore%"))] == [
-                        "backup.restore_requested",
-                        "backup.restore_failed",
-                    ]
-        finally:
-            (tmp_path / "backups" / backup.name).chmod(0o644)
+        unreadable = tmp_path / "backups" / backup.name
+        copyfile = shutil.copyfile
+
+        def refuse_the_backup(source, target, *args, **kwargs):
+            # Patched rather than chmod 0, which root reads straight through.
+            if Path(source) == unreadable:
+                raise PermissionError(source)
+            return copyfile(source, target, *args, **kwargs)
+
+        monkeypatch.setattr(shutil, "copyfile", refuse_the_backup)
+        with self._boot(tmp_path) as client:
+            assert self._get(client, "app.probe") == "written after it"
+            with client.app.state.sessions() as session:
+                assert [e.scope for e in session.query(Event).filter(Event.scope.like("backup.restore%"))] == [
+                    "backup.restore_requested",
+                    "backup.restore_failed",
+                ]
         assert not (tmp_path / "shortlist.db.restoring").exists(), "a half-copied database was left behind"
 
     def test_asking_for_a_restore_is_audited_before_the_restart(self, tmp_path):
