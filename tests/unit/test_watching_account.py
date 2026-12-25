@@ -384,7 +384,7 @@ class TestReplicatingWatchState:
 
     def test_a_watch_the_owner_does_not_have_is_removed(self, session):
         """Mirroring. Add-only would leave it, and the result would not be a replica."""
-        plex = FakePlex({"ADMIN": {}, "TARGET": {77: leaf(77, count=1)}})
+        plex = FakePlex({"ADMIN": {500: leaf(500, count=1)}, "TARGET": {77: leaf(77, count=1)}})
 
         report = replicate(session, plex)
 
@@ -419,7 +419,7 @@ class TestTheSnapshot:
     def test_the_snapshot_keeps_counts_and_offsets_not_just_watched(self, session):
         """Restoring a rewatched film as watched-once, or a part-watched episode as finished, gives a
         third state that existed on neither account — a failure that looks like success."""
-        plex = FakePlex({"ADMIN": {}, "TARGET": {77: leaf(77, count=4, offset=1234)}})
+        plex = FakePlex({"ADMIN": {500: leaf(500, count=1)}, "TARGET": {77: leaf(77, count=4, offset=1234)}})
 
         report = replicate(session, plex)
         session.commit()
@@ -440,7 +440,7 @@ class TestDryRun:
 
     def test_it_names_the_titles_it_would_remove(self, session):
         """A count is not something anyone can check, and this is the only destructive path here."""
-        plex = FakePlex({"ADMIN": {}, "TARGET": {77: leaf(77, count=1, title="Jaws")}})
+        plex = FakePlex({"ADMIN": {500: leaf(500, count=1)}, "TARGET": {77: leaf(77, count=1, title="Jaws")}})
 
         assert replicate(session, plex, dry_run=True).removals_preview == ["Jaws"]
 
@@ -1028,7 +1028,7 @@ class TestAShowWeEmptiedIsCleared:
 
     def test_the_show_key_is_cleared_when_all_its_episodes_are_removed(self, session):
         plex = FakePlex(
-            {"ADMIN": {}, "TARGET": {11: leaf(11, count=1, show=9, kind="episode")}},
+            {"ADMIN": {500: leaf(500, count=1)}, "TARGET": {11: leaf(11, count=1, show=9, kind="episode")}},
         )
 
         report = replicate(session, plex)
@@ -1059,7 +1059,7 @@ class TestAShowWeEmptiedIsCleared:
 
     def test_a_dry_run_reports_the_show_clear_without_performing_it(self, session):
         """A preview that omitted them understated what a real run does (rule 8 and rule 10)."""
-        plex = FakePlex({"ADMIN": {}, "TARGET": {11: leaf(11, count=1, show=9, kind="episode")}})
+        plex = FakePlex({"ADMIN": {500: leaf(500, count=1)}, "TARGET": {11: leaf(11, count=1, show=9, kind="episode")}})
 
         report = replicate(session, plex, dry_run=True)
 
