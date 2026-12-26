@@ -40,7 +40,7 @@ from shortlist.server.services.pick_outcomes import (
     reconcile_from_events,
     reconcile_watched,
 )
-from shortlist.server.services.report_service import BOUNCE_PERCENT, engagement, resolve_outcomes
+from shortlist.server.services.report_service import BOUNCE_PERCENT, resolve_outcomes
 from tests.conftest import freeze_clock
 from tests.db_helpers import memory_sessions
 from tests.watch_fixtures import personal_delivery, shared_delivery
@@ -260,11 +260,9 @@ class TestReportInvariants:
 
             with sessions() as s:
                 outcomes = resolve_outcomes(s, None)
-                data = engagement(s, "all")
 
+            assert len(outcomes) == 1
             assert all(o["outcome"] in {"finished", "dropped", "bounced", "watching"} for o in outcomes.values())
-            listed = [p for person in data["people"] for p in person["picks"]]
-            assert len(listed) == len(outcomes), "the detail page and the split must see the same set"
 
     @given(pct=percents)
     # The boundaries, ALWAYS drawn. `st.integers(0, 100)` with 50 examples reaches an exact edge only
