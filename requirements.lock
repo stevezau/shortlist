@@ -25,7 +25,7 @@ attrs==26.1.0
     # via
     #   jsonschema
     #   referencing
-authlib==1.9.11
+authlib==1.9.12
     # via shortlist (pyproject.toml)
 certifi==2026.11.20
     # via
@@ -101,9 +101,9 @@ mako==1.3.12
     # via alembic
 markupsafe==3.0.3
     # via mako
-mcp==2.3.0
+mcp==2.4.0
     # via shortlist (pyproject.toml)
-mcp-types==2.3.0
+mcp-types==2.4.0
     # via mcp
 openai==2.49.0
     # via shortlist (pyproject.toml)
