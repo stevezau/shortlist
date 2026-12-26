@@ -281,8 +281,8 @@ def register_tools(server: MCPServer, state) -> None:
 
     @tool(
         "shortlist_check_connection",
-        "Check a named saved connection with a bounded read that generates nothing. Needs connections.manage "
-        "and the exact approved destination. Accepts no URL or credential. Provider generation, paid search "
+        "Check a named saved connection with a bounded read that generates nothing. Needs connections.manage. "
+        "Accepts no URL or credential. Provider generation, paid search "
         "and notification tests need a separate browser action. Returns success or failure, "
         "not raw vendor errors or account details.",
         external=True,
@@ -366,8 +366,7 @@ def register_tools(server: MCPServer, state) -> None:
             "Discover one page of untrusted choice values from Shortlist's already configured Plex, Radarr, Sonarr "
             "or AI provider. Plex anchors require a library key from shortlist_list_libraries and return only "
             "foreign collections; Radarr and Sonarr return quality profiles and root folders; curator_models lists "
-            "the saved provider's model IDs without generation. Accepts no URL or credential; checks the "
-            "grant's allowed library or configured destination first."
+            "the saved provider's model IDs without generation. Accepts no URL or credential."
         ),
         external=True,
     )
