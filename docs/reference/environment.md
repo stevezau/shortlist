@@ -20,12 +20,18 @@ Everything else is set in the app and stored in its database; see the
 | `SSL_CERT_FILE` | unset | live. A certificate file for a private certificate authority. See [single sign-on troubleshooting](../guides/single-sign-on.md#troubleshooting) |
 | `PLEX_URL`, `PLEX_TOKEN`, `TAUTULLI_URL`, `TAUTULLI_APIKEY`, `TMDB_APIKEY` | none | seed once: copied into settings on first boot, ignored afterwards. `PLEX_TOKEN` is also read if `secret.key` is lost before a server is linked, to confirm who may sign in |
 | `LOG_LEVEL` | `DEBUG` | seed once: initial value for the `log.level` setting. Change it live in Settings, System |
+| `SHORTLIST_MODEL_DIR` | `/app/model` in the image | live. The folder holding the model for [From your library](../guides/title-sources.md#from-your-library). A source checkout uses `.model`, filled by `python scripts/fetch_model.py` |
 | `SHORTLIST_DRY_RUN` | unset | live. When set (`1` or `true`), every run is a dry run: the app logs the would-be changes and writes nothing to Plex or plex.tv, even from a manual **Run now**. **Send** on the Requests page asks Radarr, Sonarr and Overseerr for nothing. This is safe mode, for a demo or test instance pointed at a real server |
 | `SHORTLIST_ENABLE_DOCS` | unset | live. When set (`1`), serves the API docs at `/api/docs` and `/api/openapi.json` |
 | `SHORTLIST_MCP_URL` | unset | live. Enables assistant access at the exact canonical URL, including `APP_BASE_PATH` and the final `/mcp`, for example `https://media.example.com/shortlist/mcp`. Requires HTTPS outside loopback. Read at startup. See [Connect an assistant](../guides/assistant-access.md) |
 | `APP_BASE_PATH` | `/` | live. Serves the app from a subpath behind a reverse proxy, for example `/shortlist` or `/shortlist/`. Read at startup. The proxy forwards the prefix. See [Serving from a subpath](#serving-from-a-subpath) |
 
 `GIT_SHA` and `GIT_BRANCH` are build arguments baked into the image so the version check can tell which commit it is running. There is nothing to configure.
+
+### Processor
+
+[From your library](../guides/title-sources.md#from-your-library) needs an x86-64-v2 processor (roughly 2009
+or later) or arm64. On an older one it switches itself off with a message, and everything else works.
 
 ### Serving from a subpath
 
@@ -96,5 +102,5 @@ The bridge never accepts a credential in the URL or as a command argument.
 ## Files under /config
 
 `shortlist.db` (SQLite: settings, users, runs, share-filter snapshots) · `library.db` (a searchable copy of your
-libraries' titles; safe to delete, the next run rebuilds it) · `secret.key` (encryption key, mode 600) ·
+libraries' titles and what they are about; safe to delete, the next run rebuilds it) · `secret.key` (encryption key, mode 600) ·
 `session.secret` · `client.id` (this install's Plex client identifier) · `backups/` (database backups) · `logs/`.

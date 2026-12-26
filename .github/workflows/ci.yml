@@ -90,7 +90,7 @@ jobs:
             echo "web=$(touches '^web/')"
             echo "e2e=$(touches '^(shortlist|web)/|^tests/(e2e|fakes)/|^tests/[^/]+$|^(pyproject\.toml|requirements\.lock)$')"
             # What the Dockerfile copies into the image.
-            echo "docker=$(touches '^(Dockerfile|\.dockerignore|docker/|shortlist/|web/)|^scripts/ci_boot_image\.sh$|^(pyproject\.toml|requirements\.lock|README\.md|LICENSE)$')"
+            echo "docker=$(touches '^(Dockerfile|\.dockerignore|docker/|shortlist/|web/)|^scripts/(ci_boot_image\.sh|fetch_model\.py)$|^(pyproject\.toml|requirements\.lock|README\.md|LICENSE)$')"
             echo "website=$(touches '^docs/|^scripts/check_docs_site\.py$')"
           } >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
@@ -594,6 +594,27 @@ jobs:
           if broken:
               sys.exit('::error::the image cannot import provider SDK(s): ' + ', '.join(broken))
           print('all provider SDKs import')
+          "
+      # Booting proves nothing about the model either: it runs in a process of its own, only when there is
+      # something to read. Run as the app's user, on three made-up plots.
+      - name: The image can read a plot with its model
+        run: |
+          set -euo pipefail
+          docker exec -u 99:100 smoke python -c "
+          import os, pathlib, struct, sys
+          from shortlist.engine.library.embedder import Embedder
+
+          plots = [
+              'A crew of thieves plans one last bank robbery.',
+              'Burglars set out to crack the vault of a casino.',
+              'A shy gardener grows prize roses for the village fair.',
+          ]
+          embedder = Embedder(pathlib.Path(os.environ['SHORTLIST_MODEL_DIR']))
+          a, b, c = (struct.unpack('<256e', v) for v in embedder.embed(plots))
+          alike = lambda x, y: sum(i * j for i, j in zip(x, y))
+          if not alike(a, b) > max(alike(a, c), alike(b, c)):
+              sys.exit('::error::the model did not put the two alike plots closest')
+          print('the model reads plots')
           "
       - if: always()
         run: docker rm -f smoke >/dev/null 2>&1 || true

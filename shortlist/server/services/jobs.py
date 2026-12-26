@@ -36,7 +36,6 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.clients.plex_pms import content_sections
 from shortlist.engine.models import LABEL_PREFIX
 from shortlist.engine.plex.delivery import FREED_NAME_HELPER_KEY
 from shortlist.engine.plex.marker import row_marker
@@ -1236,21 +1235,20 @@ async def _sync_history(state, payload: dict) -> dict:
 
 @handler("library.index")
 def _index_library(state, payload: dict) -> dict:
-    """Bring the library table up to date for every film and TV library. Writes nothing to Plex."""
-    from shortlist.engine.library.reader import refresh_library
+    """Bring the library table and its vectors up to date for every film and TV library. Writes nothing to Plex."""
+    from shortlist.server.services.library import index
 
     ctx, _dry_run = _job_context(state, payload, plex_only=True)
-    if ctx.library_table is None:
-        raise RuntimeError("no library table is configured")
-    sections = content_sections(ctx.plex.sections())
-    result = refresh_library(ctx.library_table, ctx.plex, sections)
-    ctx.library_table.drop_sections({str(section.key) for section in sections})
-    if result.failed:
-        raise RuntimeError(
-            f"could not index {result.failed} of {len(sections)} libraries; they keep what they had (see the log)"
-        )
-    detail = f"Indexed {count_of(result.titles, 'title')}; {result.unchanged} of {len(sections)} libraries unchanged"
-    return {"detail": detail}
+    return index.run_index(state, ctx, payload.get("relist") or ())
+
+
+@handler("library.update")
+def _update_library(state, payload: dict) -> dict:
+    """Read again the titles Plex said were added, changed or removed. Writes nothing to Plex."""
+    from shortlist.server.services.library import index
+
+    ctx, _dry_run = _job_context(state, payload, plex_only=True)
+    return index.run_update(state, ctx, payload.get("sections") or {})
 
 
 @handler("rows.suggest")

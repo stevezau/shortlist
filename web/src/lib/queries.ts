@@ -63,6 +63,8 @@ export const queryKeys = {
   settings: ["settings"] as const,
   email: ["email"] as const,
   trailers: ["trailers"] as const,
+  libraryStatus: ["library", "status"] as const,
+  microsoftSignIn: (code: string) => ["microsoftSignIn", code] as const,
   emailPreview: (userId: number | null, count: number) => ["email", "preview", userId, count] as const,
   collections: ["collections"] as const,
   rowRefreshes: (id: number | null) => ["collections", id, "refreshes"] as const,
@@ -579,6 +581,59 @@ export function useEmailPreview(userId: number | null, count: number) {
     queryKey: queryKeys.emailPreview(userId, count),
     queryFn: () => api.getEmailPreview(userId!, count),
     enabled: userId !== null,
+  });
+}
+
+/** How far the library has been read. Polls while its panel is on screen, as the count only moves by itself. */
+export function useLibraryStatus(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.libraryStatus,
+    queryFn: api.getLibraryStatus,
+    enabled,
+    refetchInterval: enabled ? 15_000 : false,
+  });
+}
+
+/** An account change also writes settings (the address, the provider), so both are re-read. */
+export function useEmailChanged() {
+  const queryClient = useQueryClient();
+  return () => {
+    void queryClient.invalidateQueries({ queryKey: queryKeys.email });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.settings });
+  };
+}
+
+export function useConnectEmail() {
+  const changed = useEmailChanged();
+  return useMutation({
+    mutationFn: api.connectEmail,
+    onSuccess: (result) => {
+      if (result.ok) changed();
+    },
+  });
+}
+
+export function useDisconnectEmail() {
+  const changed = useEmailChanged();
+  return useMutation({ mutationFn: api.disconnectEmail, onSuccess: changed });
+}
+
+export function useStartMicrosoftSignIn() {
+  return useMutation({ mutationFn: api.startMicrosoftSignIn });
+}
+
+/** Asks every 5 s whether the code has been entered, until there is an answer or `enabled` goes off. */
+export function useMicrosoftCheck(code: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.microsoftSignIn(code),
+    queryFn: api.checkMicrosoftSignIn,
+    enabled,
+    retry: false,
+    gcTime: 0,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return enabled && (status === undefined || status === "waiting") ? 5000 : false;
+    },
   });
 }
 

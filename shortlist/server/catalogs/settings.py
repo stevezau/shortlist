@@ -46,6 +46,7 @@ from shortlist.server.catalogs.models import (
     ValueType,
 )
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
+from shortlist.server.services.email.providers import PROVIDERS
 from shortlist.server.services.notify import EVENTS as NOTIFICATION_EVENTS
 from shortlist.server.settings_store import DEFAULTS, KNOWN_KEYS, SECRET_KEYS
 
@@ -389,6 +390,13 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "The candidate sources gathered for ordinary recommendation rows; more sources give a wider pool.",
         SettingGroup.RECOMMENDATIONS,
         options=_options(tuple(sorted(KNOWN_SOURCES))),
+        effects=(LOCAL, FUTURE_ROW),
+    ),
+    _setting(
+        "library.similarity",
+        "Titles that are alike",
+        "Work out on this server which titles in your libraries are alike; nothing leaves the server.",
+        SettingGroup.RECOMMENDATIONS,
         effects=(LOCAL, FUTURE_ROW),
     ),
     _setting(
@@ -846,9 +854,18 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "email.enabled",
-        "Send the email",
+        "Send people the email",
         "Email people titles your server does not have.",
         SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.provider",
+        "Email provider",
+        "Who hosts the account the email is sent from. Connect it on the settings page.",
+        SettingGroup.NOTIFICATIONS,
+        options=_options(("", *PROVIDERS), {"": "Not chosen", **{p.id: p.name for p in PROVIDERS.values()}}),
         assistant_writable=False,
         effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
     ),
@@ -1456,6 +1473,13 @@ _CRON_DETAILS["rows.suggest_cron"] = (
         LOCAL,
         _effect(Effect.PROVIDER_SPEND, EffectTiming.RECURRING, "One small AI call a check when a provider is set."),
     ),
+    (),
+)
+
+_CRON_DETAILS["library.index_cron"] = (
+    "Library index schedule",
+    "Cron schedule for reading the libraries into Shortlist's searchable copy of them.",
+    (LOCAL, _effect(Effect.PLEX_READ, EffectTiming.RECURRING, "Reads the Plex libraries on the configured schedule.")),
     (),
 )
 

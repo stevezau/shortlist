@@ -239,6 +239,15 @@ class RunService:
         """The searchable copy of the libraries (`ContextBuilder.library_table`)."""
         return self._ctx.library_table
 
+    @property
+    def embedder(self):
+        """What makes the library's vectors (`ContextBuilder.embedder`)."""
+        return self._ctx.embedder
+
+    def similar_titles(self):
+        """The search by what titles are about, None when it is off (`ContextBuilder.similar_titles`)."""
+        return self._ctx.similar_titles()
+
     def build_context(
         self,
         *,

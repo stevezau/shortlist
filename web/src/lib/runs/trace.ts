@@ -258,6 +258,8 @@ export function sourceRole(source: string, drawnFrom?: ColdOrigin[]): string {
       return "TMDB titles similar to each recent watch above.";
     case "tmdb_discover":
       return "TMDB titles popular in the genres they watch most.";
+    case "library_similar":
+      return "Titles in your libraries most like each recent watch above.";
     case "trakt":
       return "Trakt titles that people who watched the same titles also watched.";
     case "ai_similar":

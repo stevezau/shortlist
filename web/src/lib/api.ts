@@ -1,7 +1,12 @@
 import type {
+  EmailConnect,
   EmailPreview,
   EmailStatus,
   EmailTestResult,
+  LibraryStatus,
+  MailServerLookup,
+  MicrosoftCheck,
+  MicrosoftCode,
   TrailerChecks,
   TrailerStatus,
   AcceptedSuggestion,
@@ -463,6 +468,16 @@ export const api = {
   getEmailPreview: (userId: number, count: number): Promise<EmailPreview> =>
     request(`/api/email/preview?user_id=${userId}&count=${count}`),
   sendEmailTest: (): Promise<EmailTestResult> => request("/api/email/test", { method: "POST" }),
+  connectEmail: (body: EmailConnect): Promise<EmailTestResult> =>
+    request("/api/email/connect", { method: "POST", body: JSON.stringify(body) }),
+  lookupEmail: (address: string): Promise<MailServerLookup | null> =>
+    request("/api/email/lookup", { method: "POST", body: JSON.stringify({ address }) }),
+  startMicrosoftSignIn: (): Promise<MicrosoftCode> => request("/api/email/microsoft/start", { method: "POST" }),
+  checkMicrosoftSignIn: (): Promise<MicrosoftCheck> => request("/api/email/microsoft/check", { method: "POST" }),
+  disconnectEmail: (): Promise<unknown> => request("/api/email/disconnect", { method: "POST" }),
+
+  // --- Library ---
+  getLibraryStatus: (): Promise<LibraryStatus> => request("/api/library/status"),
 
   // --- Trailers ---
   getTrailerStatus: (): Promise<TrailerStatus> => request("/api/trailers"),

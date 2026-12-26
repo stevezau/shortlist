@@ -1445,6 +1445,7 @@ _SOURCE_NAMES = {
     "tmdb_similar": "TMDB similar titles",
     "tmdb_discover": "TMDB genre discovery",
     "trakt": "Trakt",
+    "library_similar": "From your library",
     "llm_web": "AI web search",
     "ai_similar": "AI matches",
     "just_finished": "Just finished",

@@ -694,6 +694,99 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/email/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Email Connect
+         * @description Sign in to the account, sending nothing, and save it only if that works.
+         */
+        post: operations["email_connect_api_email_connect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/email/disconnect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Email Disconnect */
+        post: operations["email_disconnect_api_email_disconnect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/email/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Email Lookup
+         * @description The mail server for an address, or null. Only its domain is ever sent anywhere.
+         *
+         *     A POST so the address stays out of the web server's access log.
+         */
+        post: operations["email_lookup_api_email_lookup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/email/microsoft/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Microsoft Check */
+        post: operations["microsoft_check_api_email_microsoft_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/email/microsoft/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Microsoft Start */
+        post: operations["microsoft_start_api_email_microsoft_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/email/preview": {
         parameters: {
             query?: never;
@@ -803,6 +896,26 @@ export interface paths {
          *     Every filter given applies.
          */
         get: operations["audit_log_api_events_log_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/library/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Library Status
+         * @description What Shortlist holds of the libraries. Reads its own files only.
+         */
+        get: operations["library_status_api_library_status_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5844,6 +5957,31 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** EmailConnectIn */
+        EmailConnectIn: {
+            /** Address */
+            address: string;
+            /**
+             * Password
+             * @default
+             */
+            password: string;
+            /** Port */
+            port?: number | null;
+            /** Provider */
+            provider: string;
+            /** Security */
+            security?: string | null;
+            /** Server */
+            server?: string | null;
+            /** Username */
+            username?: string | null;
+        };
+        /** EmailLookupIn */
+        EmailLookupIn: {
+            /** Address */
+            address: string;
+        };
         /** EmailPersonOut */
         EmailPersonOut: {
             /** Address */
@@ -5876,12 +6014,47 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** EmailProviderOut */
+        EmailProviderOut: {
+            /**
+             * How
+             * @enum {string}
+             */
+            how: "app_password" | "sign_in" | "manual";
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Password Url */
+            password_url: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** EmailServerOut */
+        EmailServerOut: {
+            /** Port */
+            port: number;
+            /** Security */
+            security: string;
+            /** Server */
+            server: string;
+            /** Username */
+            username: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** EmailStatusOut */
         EmailStatusOut: {
             /** Addresses Read */
             addresses_read: boolean;
+            /** Connected As */
+            connected_as: string | null;
             /** People */
             people: components["schemas"]["EmailPersonOut"][];
+            /** Provider */
+            provider: string;
+            /** Providers */
+            providers: components["schemas"]["EmailProviderOut"][];
             /** Safe Mode */
             safe_mode: boolean;
             /** Watchlist Mode */
@@ -6471,6 +6644,31 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** LibraryStatusOut */
+        LibraryStatusOut: {
+            /**
+             * Enabled
+             * @description Shortlist works out which titles are alike.
+             */
+            enabled: boolean;
+            /**
+             * Problem
+             * @description Why titles are not being read, in words for the owner.
+             */
+            problem: string | null;
+            /**
+             * Ready
+             * @description Titles it has read what they are about.
+             */
+            ready: number;
+            /**
+             * Titles
+             * @description Titles held.
+             */
+            titles: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** LibraryTitleOut */
         LibraryTitleOut: {
             /**
@@ -6577,6 +6775,29 @@ export interface components {
          * @enum {string}
          */
         MediaType: "movie" | "show";
+        /** MicrosoftCheckOut */
+        MicrosoftCheckOut: {
+            /** Message */
+            message: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "waiting" | "connected" | "failed";
+        } & {
+            [key: string]: unknown;
+        };
+        /** MicrosoftStartOut */
+        MicrosoftStartOut: {
+            /** Expires In */
+            expires_in: number;
+            /** User Code */
+            user_code: string;
+            /** Verification Uri */
+            verification_uri: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** MovieNightEndsRequest */
         MovieNightEndsRequest: {
             /** Date */
@@ -11803,6 +12024,132 @@ export interface operations {
             };
         };
     };
+    email_connect_api_email_connect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailConnectIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailTestOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    email_disconnect_api_email_disconnect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailTestOut"];
+                };
+            };
+        };
+    };
+    email_lookup_api_email_lookup_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailLookupIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailServerOut"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    microsoft_check_api_email_microsoft_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MicrosoftCheckOut"];
+                };
+            };
+        };
+    };
+    microsoft_start_api_email_microsoft_start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MicrosoftStartOut"];
+                };
+            };
+        };
+    };
     email_preview_api_email_preview_get: {
         parameters: {
             query: {
@@ -11965,6 +12312,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    library_status_api_library_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryStatusOut"];
                 };
             };
         };

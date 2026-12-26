@@ -22,6 +22,7 @@ from shortlist.engine.agent.prompt import first_message, run_facts, system_promp
 from shortlist.engine.agent.tools import Toolbox
 from shortlist.engine.breaker import Breaker
 from shortlist.engine.curator.base import Curator
+from shortlist.engine.library.similar import SimilarTitles
 from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import MediaType, RowLimits, UserProfile
 from shortlist.server.db.models import AgentRun, Collection, Theme, WatchlistTitle
@@ -89,6 +90,8 @@ class AgentDeps:
     tools: Callable[[], AgentTools]
     library: LibraryTable | None
     profile_for: Callable[[Session, int], UserProfile]
+    #: None when the owner switched it off; the AI then searches by words alone.
+    similar_titles: SimilarTitles | None = None
 
 
 def deps_from(state) -> AgentDeps:
@@ -98,6 +101,7 @@ def deps_from(state) -> AgentDeps:
         tools=lambda: agent_tools(state),
         library=state.run_service.library_table,
         profile_for=state.run_service.profile_with_history,
+        similar_titles=state.run_service.similar_titles(),
     )
 
 
@@ -209,6 +213,7 @@ def ask_agent(
             trending="trending" in brief.tools,
             search=built.search if "web" in brief.tools else None,
             similar="similar" in brief.tools,
+            similar_titles=deps.similar_titles,
             popular=popular_recent(deps.sessions) if "popular" in brief.tools else None,
             watchlist=watchlist,
             viewer=viewer,

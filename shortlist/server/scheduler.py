@@ -44,6 +44,7 @@ WATCHLISTS_JOB_ID = "watchlists-read"
 EMAIL_JOB_ID = "email-send"
 TRAILERS_JOB_ID = "trailers-prepare"
 ROWS_SUGGEST_JOB_ID = "rows-suggest"
+LIBRARY_INDEX_JOB_ID = "library-index"
 JOBS_DRAIN_JOB_ID = "jobs.drain"
 JOBS_SWEEP_JOB_ID = "jobs.sweep"
 
@@ -388,6 +389,18 @@ def _privacy_sync_task(app):
     return fire
 
 
+def _library_index_task(app):
+    async def fire() -> None:
+        # A first read queues itself again, and one of those waiting or running will do this tick's work.
+        with app.state.sessions() as session:
+            busy = session.query(Job.id).filter(Job.kind == "library.index", Job.status.in_(("queued", "running")))
+            if busy.first() is not None:
+                return
+        await _queue_and_drain(app, "library.index")
+
+    return fire
+
+
 #: Every fixed job whose cron is a setting, and so what a rebuild must re-derive: (settings key, job id, task).
 #: Whether a blank turns one off is `_OFF_ABLE`'s answer alone, through `effective_cron`. Each is queued, never
 #: called directly, so a failure is retried and shows on the Jobs page instead of being one log line.
@@ -433,6 +446,8 @@ _SETTINGS_JOBS: tuple[tuple[str, str, _TaskFactory], ...] = (
     ("email.send_cron", EMAIL_JOB_ID, _queued("email.send")),
     # Suggested row changes; does nothing while they are switched off.
     ("rows.suggest_cron", ROWS_SUGGEST_JOB_ID, _queued("rows.suggest")),
+    # Reads the libraries into Shortlist's own searchable copy of them.
+    ("library.index_cron", LIBRARY_INDEX_JOB_ID, _library_index_task),
 )
 
 

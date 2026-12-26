@@ -1197,6 +1197,8 @@ feeds one pool. Shortlist ranks the titles that are in your library.
 
 - **TMDB similar titles**: titles TMDB says are similar to what each person watched.
 - **TMDB discover by taste**: popular, well-rated titles in the genres each person watches.
+- **From your library**: titles you already have that are most like what each person watched. It never asks for
+  new ones. See [From your library](#from-your-library).
 - **Trakt related titles**: "what to watch next" picks that TMDB's list often misses. Needs a Trakt API
   key (Connections), which Trakt charges for (VIP).
 - **AI web search**: current titles from the live web, searched by your AI provider, Exa, SearXNG or
@@ -1207,10 +1209,34 @@ feeds one pool. Shortlist ranks the titles that are in your library.
   list per title is shared by everyone and kept for 90 days, and a run makes at most 30 new ones. Titles you
   don't have can show up in [Requests](https://shortlistapp.dev/guides/requests/).
 
+TMDB similar, TMDB discover and From your library are on by default. If you have saved your own list of
+sources, switch on **From your library** there to add it.
+
 If none of a row's sources is set up, the row is left as it is and the run says what is missing.
 
 Each row also chooses its **Libraries**: one Plex collection per library you tick (all by default). See
 [A row in more than one library](https://shortlistapp.dev/guides/rows/how-a-row-is-filled/#a-row-in-more-than-one-library).
+
+### From your library
+
+Shortlist reads what each film and show in your libraries is about: title, year, genres, director, cast,
+tagline and plot. It works out which titles are alike on your own server, with no key, no cost and nothing
+sent to an AI service. The model it uses ([mdbr-leaf-ir](https://huggingface.co/MongoDB/mdbr-leaf-ir) by
+MongoDB, Apache 2.0) comes inside the Docker image.
+
+The source offers the 20 closest titles to each title a person watched. The same comparison is used by
+**Because you just finished** rows, **AI matches**, and the library search of
+[AI agent rows](https://shortlistapp.dev/guides/ai/#ai-agent-rows), which can search by a description such as "a slow, sad film about grief".
+
+A first read of 15,000 titles is about 6 minutes of work on 2 processor threads. It runs at low priority, a
+few minutes at a time, and afterwards reads only new or changed titles. The source adds nothing until 80% of
+the titles a row draws from have been read. **Title sources** shows how many are done.
+
+When Plex reports a title added, changed or removed, Shortlist catches up within about a minute. The
+**Index your libraries** job on **Activity → Jobs** also checks every 6 hours, to catch anything missed.
+
+To stop the reading, switch off **Compare titles by what they are about** under **Title sources**. From your
+library is then unavailable, and the features above match words instead.
 
 ### How often rows rebuild, already-watched, and cost
 
@@ -1386,7 +1412,7 @@ Shortlist works with no AI at all. What AI adds when you turn it on, which searc
 ## What AI does, and what it costs
 
 AI is off by default: the provider is **None** and the AI web-search source is off. You still get
-private, per-person rows built from TMDB and Trakt, ranked by score, with "Because you watched..."
+private, per-person rows built from TMDB, Trakt and your own libraries, ranked by score, with "Because you watched..."
 reasons.
 
 AI is used in these places, each optional:
@@ -1405,7 +1431,8 @@ With the provider set to **None**, all of these are off, except that AI web sear
 
 Each row is built in four steps:
 
-1. Every source you enabled looks for titles. TMDB (similar and discover) and Trakt are free lookups.
+1. Every source you enabled looks for titles. TMDB (similar and discover), Trakt and
+   [From your library](https://shortlistapp.dev/guides/title-sources/#from-your-library) cost nothing.
 2. Titles that are not in your library, or that the person has seen, are dropped. With
    [requests](https://shortlistapp.dev/guides/requests/) on, missing titles can be requested.
 3. Each source gets a fair share, and the titles are scored.
@@ -1614,6 +1641,8 @@ To give these rows their own model, set **Model for AI agent rows** under **Sett
   of it, and their rating. These go to your AI provider without the person's name.
 - **Their Watchlist**, on a list for each person: titles on it that your libraries have.
 - **Similar titles**: titles in your library that are like one it names.
+- **Search by description**: its library search also takes a plain description of a story, unless
+  [Compare titles by what they are about](https://shortlistapp.dev/guides/title-sources/#from-your-library) is off.
 - **What people here watch**: titles two or more people watched in the last 30 days. Nobody is named.
 - **Trending charts**: what is popular on TMDB today and this week.
 - **Web search**: at most 6 searches a list, or as many as you set (up to 20), through the search provider under **Settings → Connections** (Exa,
@@ -2074,13 +2103,38 @@ Settings → Requests → Trailers after a Check.
 
 Shortlist can email someone a few films and shows your server doesn't have. Each has an **Add to Watchlist** button that opens its page on watch.plex.tv. Adding it is what asks for it, so [**Send Watchlist titles**](#titles-from-plex-watchlists) must be on first. It is off until you set it up.
 
-1. Open **Settings → Email** and enter your mail server, its port, the user name and password, and the address the email comes from.
+1. Open **Settings → Email** and [connect the account](#connect-an-email-account) it sends from.
 2. Choose when it goes, who gets it and how many titles it holds.
-3. Save, then press **Send a test to me**. It goes to your own Plex account's address.
-4. Turn on **Send the email**. If you chose **Choose people**, switch each person on from their page under **Users**.
+3. Press **Save changes**, then **Send a test to me**. It goes to your own Plex account's address.
+4. Turn on **Send people the email** and save. If you chose **Choose people**, switch each person on from their page under **Users**.
 
-The Email settings: the mail server, when it goes and who gets it, beside a preview of one person's email with three titles.
+The Email settings: the sending account, when it goes and who gets it, beside a preview of one person's email with three titles.
 Settings → Email, with a preview for one person.
+
+### Connect an email account
+
+Under **Send from**, pick **Gmail**, **Yahoo**, **iCloud**, **AOL** or **Other**. The first four need your address
+and an app password, which is a separate password the provider makes for one app.
+
+For Gmail:
+
+1. Turn on 2-Step Verification on your Google account.
+2. Pick **Gmail**, press **Open Gmail's page** and make an app password.
+3. Enter your Gmail address, paste the 16 letters (spaces are fine) and press **Connect**.
+
+For the others, press the button to the provider's page, then:
+
+- Yahoo and AOL: choose **Create app password**.
+- iCloud: sign in, then choose **App-Specific Passwords**.
+
+For **Other**, type your address. Shortlist looks up the mail server in its own list, then in
+[Mozilla's public list](https://autoconfig.thunderbird.net/), sending only the part after the @. If it finds
+nothing, type the server, port, encryption and user name yourself.
+
+Outlook and Hotmail no longer accept passwords for this, so use another account for now.
+
+The account is saved only once it signs in. To replace or remove it, press **Change**. **Disconnect** also
+turns the email off.
 
 What to know:
 
@@ -3058,7 +3112,8 @@ AI web search card in Settings shows "Last run: N web searches".
 | `recommendations.min_history` | `10` | How many titles someone must have watched before Shortlist recommends from their taste (1-100). Below it they are a cold start and get what `recommendations.cold_start` says. |
 | `recommendations.cold_start` | `popular` | What a cold-start person gets. `popular` is a row of the server's highest-rated titles. `skip` builds no row for them and removes any row they already have. Overridable per row. A `{top_seed}` row is not built for a cold-start person either way unless it has a `fallback_name`, because it still needs a title. |
 | `recommendations.rating_source` | `tmdb` | Whose score a row ordered by **Highest rated** sorts on. `tmdb` is already on every candidate and costs no lookups. `imdb`, `trakt`, `tomatoes` and `metacritic` come from MDBList (one cached lookup per title, shared by every row and person) and need `requests.mdblist.apikey`. Without a key, over the daily quota or with MDBList unreachable, the row is ordered by TMDB. A row Plex sorts uses Plex's own audience rating instead (see [Who sorts this row](https://shortlistapp.dev/guides/rows/how-a-row-is-filled/#who-sorts-this-row)). |
-| `candidates.sources` | `["tmdb_similar","tmdb_discover"]` | Sources to pool: `tmdb_similar`, `tmdb_discover`, `trakt`, `llm_web`, `ai_similar` (AI matches, off by default). Each enabled source gets a fair share of the pooled candidates. A row can override this with `collections.candidate_sources` (`[]` inherits). |
+| `candidates.sources` | `["tmdb_similar","tmdb_discover","library_similar"]` | Sources to pool: `tmdb_similar`, `tmdb_discover`, `library_similar` ([From your library](https://shortlistapp.dev/guides/title-sources/#from-your-library)), `trakt`, `llm_web`, `ai_similar` (AI matches, off by default). Each enabled source gets a fair share of the pooled candidates. A row can override this with `collections.candidate_sources` (`[]` inherits). |
+| `library.similarity` | `true` | **Compare titles by what they are about**, worked out on your server. Off: nothing is read, `library_similar` is unavailable, and other features match words. See [From your library](https://shortlistapp.dev/guides/title-sources/#from-your-library). |
 | `recommendations.blocked_shared_seeds` | `[]` | TMDB ids kept out of every shared row. A bare id blocks the movie and the show with that number; `{"tmdb_id": 1399, "media_type": "show"}` blocks only that one. Separate from each person's own blocked seeds. |
 | `recommendations.use_plex_ratings` | `true` | When on, a title someone rated low in Plex stops being used to find similar things for them. Never applied to a shared row. If an account's ratings are mostly fractional (written by a tool such as Kometa), all of them are ignored. |
 | `recommendations.dislike_threshold` | `2.0` | The 0-10 Plex rating at or below which a title counts as disliked, inclusive. 2 is one star, which is also where a thumbs-down lands. Range 0-6. |
@@ -3121,12 +3176,13 @@ The missing picks email sends people a few titles your libraries don't have. See
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `email.enabled` | `false` | Send the email. Needs `requests.watchlist_mode` to be on, a mail server and a from address. |
+| `email.enabled` | `false` | **Send people the email**. Needs `requests.watchlist_mode` to be on and a connected email account. |
+| `email.provider` | `""` | `gmail`, `yahoo`, `icloud`, `aol` or `other`. Set when you [connect an account](https://shortlistapp.dev/guides/requests/#connect-an-email-account). The first four use their own server, port and encryption. |
 | `email.server` | `""` | The mail server's name or IP address, without a port. |
 | `email.port` | `587` | The mail server's port. |
 | `email.security` | `starttls` | `starttls`, `tls` or `none`. `none` sends the password and every address unencrypted. |
 | `email.username` | `""` | The user name the mail server asks for. Blank sends without signing in. |
-| `email.password` | `""` | Stored encrypted. It is cleared if you change the server, port or encryption without entering it again. |
+| `email.password` | `""` | Stored encrypted. It is cleared if you change the provider, or an `other` account's server, port or encryption, without entering it again. |
 | `email.from_name` | `""` | The name the email comes from. |
 | `email.from_address` | `""` | The address it comes from. Replies and requests to stop go here. |
 | `email.when` | `weekly` | `weekly` on `email.day`, or `monthly` on the first. |
@@ -3175,6 +3231,7 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | `watchlists.read_cron` | `""` (every 30 minutes) | **Read Plex Watchlists**. It reads nothing unless a row or `requests.watchlist_mode` needs it. |
 | `trailers.prepare_cron` | `0 2 * * *` (daily at 02:00) | **Prepare trailers**. It does nothing without a trailer row. |
 | `rows.suggest_cron` | `""` (Mondays at 06:00) | **Suggest changes to rows**. It does nothing while `rows.suggest_enabled` is off. |
+| `library.index_cron` | `25 */6 * * *` (every 6 hours) | **Index your libraries**. Catches library changes that live updates missed, and lists every library in full once a day. Reads Plex only. |
 | `themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. It also makes a new list for each AI agent row that is due. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |
 
 ### System
@@ -3253,10 +3310,10 @@ checked against their known values.
 
 ### Resetting a schedule
 
-Setting a schedule key to `null` means "use the built-in default". For any of the eight schedule keys,
+Setting a schedule key to `null` means "use the built-in default". For any schedule key,
 `PUT /api/settings {"values": {"sync.check_cron": null}}` deletes the stored value and puts the job back
 on the built-in cron that `GET /api/schedule` reports as `default_cron`. For `sync.check_cron` and `themes.rotate_cron` a stored `""` means off, so only `null`
-restores the default. For the other six, `null` and `""` do the same thing.
+restores the default. For the others, `null` and `""` do the same thing.
 
 ### Row changes
 
@@ -3372,12 +3429,18 @@ Everything else is set in the app and stored in its database; see the
 | `SSL_CERT_FILE` | unset | live. A certificate file for a private certificate authority. See [single sign-on troubleshooting](https://shortlistapp.dev/guides/single-sign-on/#troubleshooting) |
 | `PLEX_URL`, `PLEX_TOKEN`, `TAUTULLI_URL`, `TAUTULLI_APIKEY`, `TMDB_APIKEY` | none | seed once: copied into settings on first boot, ignored afterwards. `PLEX_TOKEN` is also read if `secret.key` is lost before a server is linked, to confirm who may sign in |
 | `LOG_LEVEL` | `DEBUG` | seed once: initial value for the `log.level` setting. Change it live in Settings, System |
+| `SHORTLIST_MODEL_DIR` | `/app/model` in the image | live. The folder holding the model for [From your library](https://shortlistapp.dev/guides/title-sources/#from-your-library). A source checkout uses `.model`, filled by `python scripts/fetch_model.py` |
 | `SHORTLIST_DRY_RUN` | unset | live. When set (`1` or `true`), every run is a dry run: the app logs the would-be changes and writes nothing to Plex or plex.tv, even from a manual **Run now**. **Send** on the Requests page asks Radarr, Sonarr and Overseerr for nothing. This is safe mode, for a demo or test instance pointed at a real server |
 | `SHORTLIST_ENABLE_DOCS` | unset | live. When set (`1`), serves the API docs at `/api/docs` and `/api/openapi.json` |
 | `SHORTLIST_MCP_URL` | unset | live. Enables assistant access at the exact canonical URL, including `APP_BASE_PATH` and the final `/mcp`, for example `https://media.example.com/shortlist/mcp`. Requires HTTPS outside loopback. Read at startup. See [Connect an assistant](https://shortlistapp.dev/guides/assistant-access/) |
 | `APP_BASE_PATH` | `/` | live. Serves the app from a subpath behind a reverse proxy, for example `/shortlist` or `/shortlist/`. Read at startup. The proxy forwards the prefix. See [Serving from a subpath](#serving-from-a-subpath) |
 
 `GIT_SHA` and `GIT_BRANCH` are build arguments baked into the image so the version check can tell which commit it is running. There is nothing to configure.
+
+### Processor
+
+[From your library](https://shortlistapp.dev/guides/title-sources/#from-your-library) needs an x86-64-v2 processor (roughly 2009
+or later) or arm64. On an older one it switches itself off with a message, and everything else works.
 
 ### Serving from a subpath
 
@@ -3448,7 +3511,7 @@ The bridge never accepts a credential in the URL or as a command argument.
 ## Files under /config
 
 `shortlist.db` (SQLite: settings, users, runs, share-filter snapshots) · `library.db` (a searchable copy of your
-libraries' titles; safe to delete, the next run rebuilds it) · `secret.key` (encryption key, mode 600) ·
+libraries' titles and what they are about; safe to delete, the next run rebuilds it) · `secret.key` (encryption key, mode 600) ·
 `session.secret` · `client.id` (this install's Plex client identifier) · `backups/` (database backups) · `logs/`.
 
 ---
@@ -3858,6 +3921,7 @@ POST /api/suggestions/{id}/decline
 - `GET /api/system/image-provider` -> `{capable, provider, reason}`. Whether the AI provider can generate poster images.
 - `GET /api/system/logs?level=&q=&limit=&context=` returns parsed, redacted log lines. `level` (default `DEBUG`) means that level or louder, `limit` is 1-5000 (default 1000), and `q` is matched against the message and its source. `context` (0 to 20, default 0) also returns that many lines either side of each match, taken from INFO and louder. `limit` and `total_matched` count the matches, not those extra lines. `GET /api/system/logs/download` returns all log files as a zip with credentials, addresses and this server's machine id removed. The live view strips credentials only.
 - `GET /api/system/libraries` -> `[{key, title, type}]`.
+- `GET /api/library/status` -> `{enabled, titles, ready, problem}`. Owner only. `titles` are held, `ready` have been read for [From your library](https://shortlistapp.dev/guides/title-sources/#from-your-library), and `problem` says why reading has stopped, or is null. It calls neither Plex nor anything else.
 - `GET /api/system/libraries/{key}/collections` -> `[{title, on_shelf}]`. Other tools' managed collections in a library, to place a row next to (rows use `hub_anchor[library].row` for each other). One with `on_shelf: false` is promoted nowhere and can't be an anchor.
 - `GET /api/system/owned-collections` -> `{collections: [{library, title, label, rating_key, kind, slug, orphan}], total, orphans}`. Every Shortlist collection on Plex, found by its label or its title marker. `orphan` means Shortlist's records no longer have that person or shared row. A collection with no label has `label: ""`, and an unlabelled shared one has `slug: ""`.
 - `GET /api/system/backups` -> `[{name, size_bytes, created_at}]`. `POST /api/system/backups` -> `{name, size_bytes}`.
@@ -3994,11 +4058,20 @@ The settings themselves are `email.*` keys, saved with `PUT /api/settings`. Each
 GET  /api/email
 GET  /api/email/preview?user_id=1&count=3
 POST /api/email/test
+POST /api/email/lookup
+POST /api/email/connect
+POST /api/email/disconnect
+POST /api/email/microsoft/start
+POST /api/email/microsoft/check
 ```
 
-- `GET /api/email` -> `{watchlist_mode, safe_mode, addresses_read, people: [{user_id, name, chosen, restricted, address}]}`. `chosen` is that person's `email_picks`. `address` is masked, like `a***@example.com`, or null. It asks plex.tv each time.
+- `GET /api/email` -> `{provider, connected_as, providers: [{id, name, how, password_url}], watchlist_mode, safe_mode, addresses_read, people: [{user_id, name, chosen, restricted, address}]}`. `chosen` is that person's `email_picks`. `address` is masked, like `a***@example.com`, or null. It asks plex.tv each time. `provider` is `""` until an account is set up, `connected_as` is the sending address or null, and `how` is `app_password`, `sign_in` or `manual`.
 - `GET /api/email/preview` -> the words and titles one person would get now. Nothing is sent or recorded, and no AI is called.
 - `POST /api/email/test` -> `{ok, message}`. Sends one email to your own Plex account's address, using the saved settings.
+- `POST /api/email/lookup {address}` -> `{server, port, security, username}` or null. Only the address's domain leaves your server.
+- `POST /api/email/connect {provider, address, password?, server?, port?, security?, username?}` -> `{ok, message}`. Signs in without sending, and saves the account only if that works. `server`, `port`, `security` and `username` apply to `other`. A blank password keeps the saved one for the same account on the same server.
+- `POST /api/email/disconnect` -> `{ok, message}`. Removes the account and turns the email off.
+- `POST /api/email/microsoft/start` and `/check` answer 404: Outlook sign-in is not offered yet.
 
 ## Trailers
 
@@ -4610,6 +4683,8 @@ it. A title several sources found keeps the strongest measured value.
   by up to half, the more of the title's genres the watched title doesn't have.
 - `tmdb_discover`, `trakt` and your AI provider's own web search have no ranking of their own, so their
   titles sit at a neutral `1.0`.
+- From your library sets it from how near the title is among the 20 closest to the watched title, from 1.0
+  down to 0.5. It is then lowered for genres the watched title doesn't have, as TMDB's lists are.
 - A title that Exa, SearXNG or Keenable search found for a particular watched title, and that TMDB's
   lists did not suggest, gets the same genre lowering against that watched title, then 0.7 of the result.
 - A title from a seasonal row's season or an AI row's theme, which neither TMDB's lists nor web search
@@ -4795,8 +4870,8 @@ pass its rules. With the provider set to **None**, no AI is involved.
 
 ## What does the AI do, and do I have to pay?
 
-No, you don't have to pay. Shortlist runs with no AI and no key: titles come from the free TMDB sources,
-and ordinary code chooses and ranks them. An AI model is optional and off by default. It can search the
+No, you don't have to pay. Shortlist runs with no AI and no key: titles come from the free TMDB sources
+and [your own libraries](https://shortlistapp.dev/guides/title-sources/#from-your-library), and ordinary code chooses and ranks them. An AI model is optional and off by default. It can search the
 web for titles, write AI rows from your description and draw row posters. See
 [AI and cost](https://shortlistapp.dev/guides/ai/) for how to control the cost.
 

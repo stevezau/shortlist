@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MediaContainer size="2" allowSync="1" art="/:/resources/movie-fanart.jpg" identifier="com.plexapp.plugins.library" librarySectionID="1" librarySectionTitle="Films" librarySectionUUID="00000000-0000-0000-0000-000000000000" thumb="/:/resources/movie.png" title1="Films" title2="All Films" viewGroup="movie" viewMode="65592">
+<Video ratingKey="1" key="/library/metadata/1" guid="local://1" type="movie" title="Alien" summary="" year="1979" thumb="/library/metadata/1/thumb/1798324242" art="/library/metadata/1/art/1798324242" duration="8000" addedAt="1798324236" updatedAt="1798324242">
+<Media id="1" duration="8000" bitrate="26" width="1280" height="720" aspectRatio="1.78" audioChannels="2" audioCodec="aac" videoCodec="h264" videoResolution="720" container="mp4" videoFrameRate="24p" optimizedForStreaming="1" audioProfile="lc" has64bitOffsets="0" videoProfile="main">
+<Part id="1" key="/library/parts/1/1798324236/file.mp4" duration="8000" file="/path/redacted.mp4" size="26182" audioProfile="lc" container="mp4" has64bitOffsets="0" optimizedForStreaming="1" videoProfile="main" />
+</Media>
+<Image alt="Alien" type="coverPoster" url="/library/metadata/1/thumb/1798324242" />
+<Image alt="Alien" type="background" url="/library/metadata/1/art/1798324242" />
+</Video>
+<Video ratingKey="2" key="/library/metadata/2" guid="local://2" type="movie" title="Heat" summary="" year="1995" thumb="/library/metadata/2/thumb/1798324242" art="/library/metadata/2/art/1798324242" duration="8000" addedAt="1798324236" updatedAt="1798324242">
+<Media id="2" duration="8000" bitrate="26" width="1280" height="720" aspectRatio="1.78" audioChannels="2" audioCodec="aac" videoCodec="h264" videoResolution="720" container="mp4" videoFrameRate="24p" optimizedForStreaming="1" audioProfile="lc" has64bitOffsets="0" videoProfile="main">
+<Part id="2" key="/library/parts/2/1798324236/file.mp4" duration="8000" file="/path/redacted.mp4" size="26182" audioProfile="lc" container="mp4" has64bitOffsets="0" optimizedForStreaming="1" videoProfile="main" />
+</Media>
+<Image alt="Heat" type="coverPoster" url="/library/metadata/2/thumb/1798324242" />
+<Image alt="Heat" type="background" url="/library/metadata/2/art/1798324242" />
+</Video>
+</MediaContainer>

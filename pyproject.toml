@@ -59,6 +59,9 @@ openai = ["openai>=1.66"]
 # >=2.14: AI posters use the Interactions API, and the retry setting in `poster_service` was checked against it.
 google = ["google-genai>=2.14"]
 posters = ["pillow>=10.0"]
+# What each title is about, as 256 numbers, worked out on this server (`engine/library`). The model itself is not a
+# Python package: `scripts/fetch_model.py` fetches it.
+vectors = ["onnxruntime>=1.32", "tokenizers>=1.0,<2", "numpy>=2"]
 dev = [
     "pytest>=8.0",
     "pytest-xdist>=3.5",
@@ -81,6 +84,10 @@ dev = [
     "pyyaml>=6.0",
     # Type-check ratchet on shortlist/engine (see [tool.basedpyright] and ci.yml's lint job).
     "basedpyright>=1.40",
+    # The `vectors` extra, so tests run the real thing.
+    "onnxruntime>=1.32",
+    "tokenizers>=1.0,<2",
+    "numpy>=2",
 ]
 
 [project.urls]

@@ -1,20 +1,22 @@
-"""The missing-picks email: who would get it, what one person would see, and a test to the owner.
+"""The missing-picks email: the account it comes from, who would get it, a preview and a test to the owner.
 
-The settings themselves are saved through `PUT /api/settings`. No response here holds a whole address.
+The account is connected here; the other settings are saved through `PUT /api/settings`. No response holds a
+person's whole address: only the owner's own sending address is returned.
 """
 
 from __future__ import annotations
 
 import asyncio
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import Field
 
 from shortlist.engine.clients.plextv import MailContact
 from shortlist.server.auth import require_owner
 from shortlist.server.safe_mode import force_dry_run
-from shortlist.server.schema_base import PassthroughModel
-from shortlist.server.services.email import sender
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
+from shortlist.server.services.email import account, lookup, microsoft, providers, sender
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/email", tags=["email"], dependencies=[Depends(require_owner)])
@@ -28,7 +30,19 @@ class EmailPersonOut(PassthroughModel):
     address: str | None  # masked, e.g. a***@example.com; null when their account has none
 
 
+class EmailProviderOut(PassthroughModel):
+    id: str
+    name: str
+    how: Literal["app_password", "sign_in", "manual"]
+    password_url: str | None
+
+
 class EmailStatusOut(PassthroughModel):
+    #: "" when nothing is set up, else one of `providers[].id`.
+    provider: str
+    #: The sending address, once an account is set up.
+    connected_as: str | None
+    providers: list[EmailProviderOut]
     #: `requests.watchlist_mode`, or "off" while requests are off: the email cannot be switched on then.
     watchlist_mode: str
     safe_mode: bool
@@ -59,6 +73,46 @@ class EmailTestOut(PassthroughModel):
     message: str
 
 
+class EmailConnectIn(StrictRequestModel):
+    provider: str
+    address: str
+    password: str = ""
+    server: str | None = None
+    port: int | None = None
+    security: str | None = None
+    username: str | None = None
+
+
+class EmailLookupIn(StrictRequestModel):
+    address: str = Field(max_length=254)
+
+
+class EmailServerOut(PassthroughModel):
+    server: str
+    port: int
+    security: str
+    username: str
+
+
+class MicrosoftStartOut(PassthroughModel):
+    user_code: str
+    verification_uri: str
+    expires_in: int
+
+
+class MicrosoftCheckOut(PassthroughModel):
+    status: Literal["waiting", "connected", "failed"]
+    message: str
+
+
+def _offered() -> list[dict]:
+    return [
+        {"id": p.id, "name": p.name, "how": p.how, "password_url": p.password_url}
+        for p in providers.PROVIDERS.values()
+        if p.id != providers.OUTLOOK or microsoft.CLIENT_ID
+    ]
+
+
 @router.get("", response_model=EmailStatusOut)
 async def email_status(request: Request) -> dict:
     state = request.app.state
@@ -78,6 +132,9 @@ async def email_status(request: Request) -> dict:
             except RuntimeError:
                 pass  # said by `addresses_read`
         return {
+            "provider": cfg.provider,
+            "connected_as": cfg.connected_as,
+            "providers": _offered(),
             "watchlist_mode": cfg.mode,
             "safe_mode": force_dry_run(),
             "addresses_read": read_ok,
@@ -115,3 +172,47 @@ async def email_preview(request: Request, user_id: int, count: Annotated[int | N
 async def email_test(request: Request) -> dict:
     ok, message = await asyncio.to_thread(sender.send_test, request.app.state)
     return {"ok": ok, "message": message}
+
+
+@router.post("/connect", response_model=EmailTestOut)
+async def email_connect(request: Request, body: EmailConnectIn) -> dict:
+    """Sign in to the account, sending nothing, and save it only if that works."""
+    given = {key: value for key, value in body.model_dump().items() if value is not None}
+    ok, message = await asyncio.to_thread(account.connect, request.app.state, **given)
+    return {"ok": ok, "message": message}
+
+
+@router.post("/lookup", response_model=EmailServerOut | None)
+async def email_lookup(body: EmailLookupIn) -> dict | None:
+    """The mail server for an address, or null. Only its domain is ever sent anywhere.
+
+    A POST so the address stays out of the web server's access log.
+    """
+    return await asyncio.to_thread(lookup.server_for, body.address)
+
+
+def _require_microsoft() -> None:
+    if not microsoft.CLIENT_ID:
+        raise HTTPException(status_code=404, detail="Outlook sign-in is not available.")
+
+
+@router.post("/microsoft/start", response_model=MicrosoftStartOut)
+async def microsoft_start(request: Request) -> dict:
+    _require_microsoft()
+    try:
+        return await asyncio.to_thread(microsoft.start, request.app.state)
+    except microsoft.SignInError as e:
+        raise HTTPException(status_code=502, detail=str(e)) from None
+
+
+@router.post("/microsoft/check", response_model=MicrosoftCheckOut)
+async def microsoft_check(request: Request) -> dict:
+    _require_microsoft()
+    status, message = await asyncio.to_thread(microsoft.check, request.app.state)
+    return {"status": status, "message": message}
+
+
+@router.post("/disconnect", response_model=EmailTestOut)
+async def email_disconnect(request: Request) -> dict:
+    await asyncio.to_thread(account.disconnect, request.app.state)
+    return {"ok": True, "message": "Disconnected. The email is off."}

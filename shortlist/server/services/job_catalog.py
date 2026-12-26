@@ -190,13 +190,30 @@ CATALOG: tuple[JobKind, ...] = (
         kind="library.index",
         label="Index your libraries",
         description=(
-            "Reads your film and TV libraries into a searchable copy that Shortlist keeps beside its database. "
-            "A library that has not changed is skipped, and a run keeps the copy current as it goes. Nothing on "
-            "Plex changes."
+            "Reads your film and TV libraries into a searchable copy that Shortlist keeps beside its database, "
+            "and works out on this server which titles are alike. A library that has not changed is skipped for "
+            "up to a day, and a run keeps the copy current as it goes. Nothing on Plex changes."
+            "\n\nRuns every 6 hours by default, and when Shortlist connects to Plex again. A first read of a big "
+            "library is done a few minutes at a time."
         ),
         manual=True,
         writes_plex=False,  # reads Plex, writes only its own library.db
+        schedule_job_id="library-index",
+        schedule_setting="library.index_cron",
         # Each pass redoes whatever is out of date, so the next clean one is the retry of a failed one.
+        later_success_clears_failure=True,
+    ),
+    JobKind(
+        kind="library.update",
+        label="Update changed titles",
+        description=(
+            "Reads again the films and shows Plex said were added, changed or removed, so Shortlist's copy of "
+            "your libraries stays current. Nothing on Plex changes."
+        ),
+        manual=False,
+        writes_plex=False,  # reads Plex, writes only its own library.db
+        trigger="Queued when Plex reports a film or show added, changed or removed.",
+        routine=True,  # one per burst of changes; see JobKind.routine
         later_success_clears_failure=True,
     ),
     JobKind(

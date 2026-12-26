@@ -24,7 +24,7 @@ from shortlist.server.db.models import MissingPick, PickOffer, User
 from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.email import transport
+from shortlist.server.services.email import account, microsoft, providers, transport
 from shortlist.server.services.email.message import MailTitle, Words, build_message, watch_url, words_for
 from shortlist.server.services.requests.offering import offers_for
 from shortlist.server.services.requests.title_state import owned_titles
@@ -57,6 +57,33 @@ class EmailConfig:
     count: int
     #: ``requests.watchlist_mode``, or "off" while requests themselves are off.
     mode: str
+    #: `providers.read_provider`; "" is nothing set up.
+    provider: str = ""
+    #: A Microsoft sign-in is saved.
+    signed_in: bool = False
+
+    @property
+    def can_send(self) -> bool:
+        """Enough is saved to try."""
+        if not self.from_address:
+            return False
+        return self.signed_in if self.provider == providers.OUTLOOK else bool(self.server.host)
+
+    @property
+    def connected_as(self) -> str | None:
+        """The sending address, once an account is set up."""
+        missing_password = not self.server.password and (self.provider in providers.PRESETS or self.server.username)
+        if not self.can_send or (self.provider != providers.OUTLOOK and missing_password):
+            return None
+        return self.from_address
+
+    def connect(self, state: State) -> transport.Connection:
+        """Raises:
+        ServerUnreachable: with a sentence the owner can act on.
+        """
+        if self.provider == providers.OUTLOOK:
+            return microsoft.connect(state)
+        return transport.connect(self.server)
 
     def due(self, today: date) -> bool:
         return today.day == 1 if self.when == "monthly" else today.weekday() == self.day
@@ -78,22 +105,34 @@ class Person:
 
 
 def read_config(store: SettingsStore) -> EmailConfig:
-    return EmailConfig(
-        enabled=bool(store.get("email.enabled")),
-        server=transport.MailServer(
+    provider = providers.read_provider(store.get)
+    from_address = str(store.get("email.from_address") or "").strip()
+    password = str(store.get("email.password") or "")
+    preset = providers.PROVIDERS[provider] if provider in providers.PRESETS else None
+    if preset:
+        server = transport.MailServer(
+            preset.host, preset.port, preset.security, from_address, password, refused=preset.refused
+        )
+    else:
+        server = transport.MailServer(
             host=str(store.get("email.server") or "").strip(),
             port=int(store.get("email.port")),
             security=str(store.get("email.security")),
             username=str(store.get("email.username") or ""),
-            password=str(store.get("email.password") or ""),
-        ),
+            password=password,
+        )
+    return EmailConfig(
+        enabled=bool(store.get("email.enabled")),
+        server=server,
         from_name=str(store.get("email.from_name") or ""),
-        from_address=str(store.get("email.from_address") or "").strip(),
+        from_address=from_address,
         when=str(store.get("email.when")),
         day=int(store.get("email.day")),
         audience=str(store.get("email.audience")),
         count=int(store.get("email.count")),
         mode=effective_mode(store.get),
+        provider=provider,
+        signed_in=store.has_secret(account.MICROSOFT_KEY),
     )
 
 
@@ -346,10 +385,10 @@ def _send_to(
     plextv = PlexTvClient(token, "")
     curator = None if dry_run else _curator(state)
     name = server_name(state)
-    smtp = None
+    mail: transport.Connection | None = None
     try:
         if not dry_run:
-            smtp = transport.connect(cfg.server)
+            mail = cfg.connect(state)
         for person in wanted:
             contact = address.get(person.account_id)
             if contact is None:
@@ -380,29 +419,29 @@ def _send_to(
             if not titles:
                 counts.nothing += 1
                 continue
-            if smtp is None:
+            if mail is None:
                 counts.sent += 1
                 continue
-            if not transport.is_alive(smtp):
-                transport.close(smtp)
-                smtp = transport.connect(cfg.server)
-            stopped = _send_one(state, smtp, message, person, linked, today, counts)
+            if not mail.is_alive():
+                mail.close()
+                mail = cfg.connect(state)
+            stopped = _send_one(state, mail, message, person, linked, today, counts)
             if stopped:
                 return stopped
     except transport.ServerUnreachable as e:
         return str(e)
     finally:
-        if smtp is not None:
-            transport.close(smtp)
+        if mail is not None:
+            mail.close()
     return ""
 
 
-def _send_one(state, smtp, message, person: Person, linked, today: date, counts: _Counts) -> str:
+def _send_one(state, mail: transport.Connection, message, person: Person, linked, today: date, counts: _Counts) -> str:
     claimed = _claim(state, person, linked, today, counts)
     if claimed is None:
         return ""
     try:
-        transport.send(smtp, message)
+        mail.send(message)
     except transport.NotSent:
         _settle(state, person, "failed", forget_offers=claimed)
         counts.refused += 1
@@ -458,7 +497,7 @@ def send_test(state: State) -> tuple[bool, str]:
         store = SettingsStore(session, state.secrets)
         cfg = read_config(store)
         token = store.get("plex.token")
-    if not cfg.server.host or not cfg.from_address:
+    if not cfg.can_send:
         return False, "Enter the mail server and the address the email comes from, then save."
     if not token:
         return False, "Plex is not connected yet."
@@ -474,11 +513,11 @@ def send_test(state: State) -> tuple[bool, str]:
         return False, f"Safe mode is on, so nothing was sent. It would have sent {len(titles)} titles to you."
     message = _message(cfg, server_name(state), owner, titles, contact.address)
     try:
-        smtp = transport.connect(cfg.server)
+        mail = cfg.connect(state)
         try:
-            transport.send(smtp, message)
+            mail.send(message)
         finally:
-            transport.close(smtp)
+            mail.close()
     except transport.MailError as e:
         return False, str(e)
     with state.sessions() as session:

@@ -7,7 +7,7 @@ heading: AI and cost
 ## What AI does, and what it costs
 
 AI is off by default: the provider is **None** and the AI web-search source is off. You still get
-private, per-person rows built from TMDB and Trakt, ranked by score, with "Because you watched..."
+private, per-person rows built from TMDB, Trakt and your own libraries, ranked by score, with "Because you watched..."
 reasons.
 
 AI is used in these places, each optional:
@@ -26,7 +26,8 @@ With the provider set to **None**, all of these are off, except that AI web sear
 
 Each row is built in four steps:
 
-1. Every source you enabled looks for titles. TMDB (similar and discover) and Trakt are free lookups.
+1. Every source you enabled looks for titles. TMDB (similar and discover), Trakt and
+   [From your library](title-sources.md#from-your-library) cost nothing.
 2. Titles that are not in your library, or that the person has seen, are dropped. With
    [requests](requests.md) on, missing titles can be requested.
 3. Each source gets a fair share, and the titles are scored.
@@ -238,6 +239,8 @@ To give these rows their own model, set **Model for AI agent rows** under **Sett
   of it, and their rating. These go to your AI provider without the person's name.
 - **Their Watchlist**, on a list for each person: titles on it that your libraries have.
 - **Similar titles**: titles in your library that are like one it names.
+- **Search by description**: its library search also takes a plain description of a story, unless
+  [Compare titles by what they are about](title-sources.md#from-your-library) is off.
 - **What people here watch**: titles two or more people watched in the last 30 days. Nobody is named.
 - **Trending charts**: what is popular on TMDB today and this week.
 - **Web search**: at most 6 searches a list, or as many as you set (up to 20), through the search provider under **Settings → Connections** (Exa,

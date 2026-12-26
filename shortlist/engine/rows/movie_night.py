@@ -19,7 +19,8 @@ from shortlist.engine.picking import ai_similar, ranking
 from shortlist.engine.rows.pools import RowPolicy, rating_key_resolver
 from shortlist.engine.rows.targets import target_sections
 
-#: Sources a movie night never uses: both send titles a person watched to the AI provider.
+#: Sources a movie night never uses: both send titles a person watched to the AI provider. ``library_similar``
+#: compares them on this server, so it stays.
 _NEVER_SOURCES = frozenset({"llm_web", ai_similar.SOURCE})
 #: With fewer titles than this from the pools, the library's best rated are considered too.
 _TOP_UP_BELOW = 100

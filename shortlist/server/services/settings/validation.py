@@ -45,6 +45,7 @@ from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.services.backup import MAX_BACKUPS_CEILING
+from shortlist.server.services.email.providers import PROVIDERS
 from shortlist.server.services.email.transport import MAIL_SECURITY, check_mail_host, is_mail_address, is_mail_host
 from shortlist.server.settings_store import (
     KNOWN_KEYS,
@@ -498,6 +499,7 @@ VALIDATORS = {
     "requests.display_language": _display_language,
     "rows.manage_shelf_order": _is_bool,
     "rows.suggest_enabled": _is_bool,
+    "library.similarity": _is_bool,
     "setup.completed": _is_bool,
     "setup.state": _is_object,
     "setup.step": _bounded_int(0, _MAX_SETUP_STEP),
@@ -526,6 +528,7 @@ VALIDATORS = {
     ),
     "trailers.max_titles": _bounded_int(1, 500),
     "email.enabled": _is_bool,
+    "email.provider": _one_of("", *PROVIDERS),
     "email.server": _mail_server,
     "email.port": _bounded_int(1, 65535),
     "email.security": _one_of(*MAIL_SECURITY),

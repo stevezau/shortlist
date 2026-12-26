@@ -7,6 +7,8 @@ recommendation engine is not locked to TMDB's per-seed similarity. Sources today
 * ``tmdb_similar`` — TMDB /recommendations + /similar for each seed (the recall baseline).
 * ``tmdb_discover`` — TMDB /discover in the genres a person's history skews toward (widens recall).
 * ``trakt`` — Trakt's related-titles graph for each seed.
+* ``library_similar`` — the library's own titles most alike each seed (`library.similar`), worked out on this
+  server. It only ever names owned titles.
 * ``llm_web`` — a live web search proposes titles to watch next, each resolved via TMDB search.
   Backed by the model's own web-search tool (Claude/GPT/Gemini) or an external provider (Exa, SearXNG or
   Keenable), chosen by ``web_search_provider`` — an external backend is the only path for a local Ollama
@@ -20,10 +22,11 @@ import json
 import math
 import threading
 from collections import Counter, defaultdict
-from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
-from concurrent.futures import Future
+from collections.abc import Callable, Collection, Hashable, Iterable, Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import partial
+from typing import TYPE_CHECKING
 
 import httpx
 from loguru import logger
@@ -50,6 +53,7 @@ from shortlist.engine.curator.base import (
     try_parse_web_titles,
 )
 from shortlist.engine.curator.openai_compatible import OLLAMA_CONTEXT_FIX
+from shortlist.engine.library.table import LibraryTable, TitleRow
 from shortlist.engine.models import MAX_ROW_SIZE, Attribution, Candidate, MediaType, Seed, UserProfile
 from shortlist.engine.picking import ai_similar, just_finished
 from shortlist.engine.picking.limits import LookupGuard
@@ -57,6 +61,10 @@ from shortlist.engine.picking.ranking import discount_web_only
 from shortlist.engine.picking.taste import TastePrompt
 from shortlist.engine.picking.title_match import TitleSet, best_match, release_year, title_words
 from shortlist.engine.picking.web_guidance import Guidance
+from shortlist.engine.threads import map_in_context
+
+if TYPE_CHECKING:
+    from shortlist.engine.library.similar import SimilarTitles
 
 # One cached web search PER recent title (Exa bills per search): cache the RESULTS by (media, tmdb_id)
 # so a title many users watched is searched once server-wide.
@@ -96,7 +104,12 @@ _WEB_SEARCH_CACHE_PREFIX = "websearch2"
 # Every candidate source a row or the server may choose. The owner can enable any subset globally
 # (settings ``candidates.sources``) or per row (``collections.candidate_sources``); an unknown value
 # is simply ignored by ``gather_candidates``, but the API validates against this set for good errors.
-KNOWN_SOURCES = ("tmdb_similar", "tmdb_discover", "trakt", "llm_web", ai_similar.SOURCE)
+LIBRARY_SIMILAR = "library_similar"
+KNOWN_SOURCES = ("tmdb_similar", "tmdb_discover", "trakt", LIBRARY_SIMILAR, "llm_web", ai_similar.SOURCE)
+#: Most alike titles taken per watched title.
+_LIBRARY_MATCHES = 20
+#: TMDB lookups made at once for the library's matches.
+_LIBRARY_LOOKUP_WORKERS = 8
 # `web_search_mode` values that mean "search through the external backend the context carries". The
 # engine deliberately does NOT distinguish Exa, SearXNG and Keenable: which client to build is the server's
 # decision (context_builder), and every provider looks the same through `WebSearchProvider`.
@@ -124,6 +137,10 @@ class NoWorkingSource(RuntimeError):
     def __init__(self, message: str, sources: Iterable[str] = ()) -> None:
         super().__init__(message)
         self.sources = frozenset(sources)
+
+
+class _NotReady(Exception):
+    """A source that cannot answer yet. Not a failure: the message is what the run says about it."""
 
 
 class _SingleFlight:
@@ -237,6 +254,15 @@ class WebSearchRequest:
     older_seeds: Sequence[Seed] = ()
     older_count: int = 0
     credit: bool = False
+
+
+@dataclass(frozen=True)
+class LibrarySimilar:
+    """What the ``library_similar`` source searches: which titles are alike, within one row's libraries."""
+
+    similar: SimilarTitles
+    table: LibraryTable | None
+    section_keys: Collection[str]
 
 
 def _web_search_capable(curator, search, mode: str) -> bool:
@@ -1318,6 +1344,7 @@ class _Pool:
         year: int | None,
         genres: list[str] | None,
         source: str,
+        affinity: float | None = None,
     ) -> Candidate:
         """Merge a candidate described by explicit fields (non-TMDB sources) into the pool."""
         key = (tmdb_id, media_type)
@@ -1330,8 +1357,12 @@ class _Pool:
                 genres=list(genres or []),
                 described=False,
             )
-        self.candidates[key].sources.add(source)
-        return self.candidates[key]
+        candidate = self.candidates[key]
+        candidate.sources.add(source)
+        if affinity is not None:
+            self.measured[key] = max(self.measured.get(key, 0.0), affinity)
+            candidate.affinity = self.measured[key]
+        return candidate
 
 
 class _QueryLog:
@@ -1432,6 +1463,66 @@ def _gather_trakt(pool: _Pool, log: _QueryLog, seeds: list[Seed], trakt: TraktCl
             cand.seeds.append(seed)
             returned.append((int(item["tmdb_id"]), item["title"]))
         log.record("trakt", seed.title, seed.media_type.value, returned)
+
+
+def _gather_library_similar(
+    pool: _Pool, log: _QueryLog, seeds: list[Seed], library: LibrarySimilar, guard: _SourceGuard
+) -> None:
+    facts: list[tuple[Seed, TitleRow]] = []
+    for seed in seeds:
+        if not pool.named(guard, seed.media_type):
+            continue
+        # From any library: what a title is about does not depend on which of them this row uses.
+        got = guard.call(seed.title, partial(ai_similar.title_facts, library.table, pool.tmdb, seed))
+        if got:
+            facts.append((seed, got[0]))
+    library.similar.prepare([row for _, row in facts])
+    matches: list[tuple[Seed, list[TitleRow]]] = []
+    unanswered = 0
+    for seed, row in facts:
+        # No rating weight: the ranking multiplies by rating later, and choosing by it here as well left rows
+        # holding far fewer titles people went on to watch.
+        near = library.similar.nearest(
+            row, media=seed.media_type, section_keys=library.section_keys, limit=_LIBRARY_MATCHES
+        )
+        if near is None:
+            unanswered += 1
+        else:
+            matches.append((seed, near))
+    if unanswered and not matches:
+        raise _NotReady("Your library is still being read.")
+
+    wanted = {(row.tmdb_id, row.media): row for _, near in matches for row in near}
+
+    def lookup(row: TitleRow) -> dict | None:
+        got = guard.call(row.title, partial(pool.tmdb.list_item, row.tmdb_id, row.media))
+        return got[0] if got else None
+
+    with ThreadPoolExecutor(max_workers=_LIBRARY_LOOKUP_WORKERS, thread_name_prefix="library-similar") as threads:
+        items = dict(zip(wanted, map_in_context(threads, lookup, list(wanted.values())), strict=True))
+
+    for seed, near in matches:
+        seed_genres = _seed_genre_ids(pool.tmdb, seed)
+        returned: list[tuple[int, str]] = []
+        for position, row in enumerate(near):
+            strength = 1.0 - 0.5 * position / max(len(near) - 1, 1)
+            item = items[(row.tmdb_id, row.media)]
+            if item:
+                coherence = genre_coherence(seed_genres, item.get("genre_ids") or [])
+                candidate = pool.add(item, seed.media_type, LIBRARY_SIMILAR, strength * coherence)
+            else:
+                candidate = pool.merge(
+                    row.tmdb_id,
+                    row.title,
+                    seed.media_type,
+                    row.year,
+                    [genre for genre in row.genres.split("\n") if genre],
+                    LIBRARY_SIMILAR,
+                    strength,
+                )
+            candidate.seeds.append(seed)
+            returned.append((row.tmdb_id, row.title))
+        log.record(LIBRARY_SIMILAR, seed.title, seed.media_type.value, returned)
 
 
 def _gather_ai_similar(
@@ -1615,6 +1706,7 @@ def gather_candidates(
     season_source: str = "season",
     similar: ai_similar.SimilarLists | None = None,
     finished: Callable[[Seed], list[dict]] | None = None,
+    library: LibrarySimilar | None = None,
 ) -> list[Candidate]:
     """Pool candidates from every enabled source, deduped by (tmdb_id, media_type).
 
@@ -1626,6 +1718,7 @@ def gather_candidates(
     ``curator``/``profile`` are only needed by the ``llm_web`` source and ``trakt`` by the Trakt
     source; the TMDB sources ignore them. ``similar`` is the AI matches' saved and new lists, and
     ``finished`` the whole of the ``just_finished`` source (`just_finished.gather`), which runs on its own.
+    ``library`` is what ``library_similar`` searches; None when the owner switched it off.
     ``search`` is the ``llm_web`` source's external-search backend
     (Exa, SearXNG or Keenable) — None when none is configured. ``search_breaker`` is the run's, so a backend
     that stopped answering is not asked again; None gives this call its own.
@@ -1649,6 +1742,8 @@ def gather_candidates(
         gatherers["tmdb_discover"] = partial(_gather_discover, pool, log, seeds, stats)
     if "trakt" in enabled and trakt is not None:
         gatherers["trakt"] = partial(_gather_trakt, pool, log, seeds, trakt)
+    if LIBRARY_SIMILAR in enabled and library is not None:
+        gatherers[LIBRARY_SIMILAR] = partial(_gather_library_similar, pool, log, seeds, library)
     # Whether this source can run is `_web_search_capable`'s question ALONE — also requiring
     # a real (non-Null) curator would quietly outrank it and make that function's Exa branch dead
     # code. Exa returns extracted titles, so Exa with no AI provider is a complete setup.
@@ -1671,12 +1766,20 @@ def gather_candidates(
     attempted: set[str] = set(gatherers)
     failures: dict[str, str] = {}  # source -> why it failed; named in the raise when ALL of them do
     notes: dict[str, str] = {}  # source -> what it lost while still working
+    # An enabled source that could not run for want of setup. Not in `attempted`: it is no failure, but the run
+    # has to say why it added nothing.
+    unavailable: dict[str, str] = {}
     for source, gather in gatherers.items():
         guard = _SourceGuard()
         # Isolated per source: one source's outage must not kill the user's run and discard the pools
         # the other sources gathered.
         try:
             said = gather(guard)
+        except _NotReady as e:
+            attempted.discard(source)
+            unavailable[source] = str(e)
+            logger.info("{}: {}", source, e)
+            continue
         except Exception as e:
             failures[source] = describe_error(e)
             logger.warning("{} source failed ({}); continuing with the other sources", source, type(e).__name__)
@@ -1702,9 +1805,8 @@ def gather_candidates(
         if season_skipped and not any(season_source in c.sources for c in pool.candidates.values()):
             failures[season_source] = season_skipped
 
-    # An enabled source that could not run for want of setup. Not in `attempted`: it is no failure, but the run
-    # has to say why it added nothing.
-    unavailable: dict[str, str] = {}
+    if LIBRARY_SIMILAR in enabled and library is None:
+        unavailable[LIBRARY_SIMILAR] = "From your library is switched off in Settings."
     if "trakt" in enabled and trakt is None:
         unavailable["trakt"] = "Trakt is not set up. Add its API key in Connections."
     if ai_similar.SOURCE in enabled and similar is None:

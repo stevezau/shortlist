@@ -309,6 +309,7 @@ def _gather_pool(
     season_source: str = "season",
     similar: SimilarLists | None = None,
     finished: Callable[[Seed], list[dict]] | None = None,
+    library: candidates_mod.LibrarySimilar | None = None,
 ) -> _Gathered:
     """The first half of the candidate pool: gather, then keep what the libraries hold and this person may see."""
     # The titles this person has already watched (per the row's policy), not just the ~30 seeds — a
@@ -341,6 +342,7 @@ def _gather_pool(
         season_source=season_source,
         similar=similar,
         finished=finished,
+        library=library,
     )
     # `dropped` collects (candidate, reason) as filter_candidates works — observation only, it does
     # not change which candidates are kept.
@@ -821,9 +823,19 @@ class RowPolicy(RowSeeds):
             tmdb=ctx.tmdb,
             table=ctx.library_table,
             section_keys=set(ctx.section_index),
+            similar_titles=ctx.similar_titles,
             budget=ctx.similar_budget,
             model=self.cfg.curator_model,
             make=not self.cfg.contents_only,
+        )
+
+    def library_similar(self, spec: RowSpec) -> candidates_mod.LibrarySimilar | None:
+        """What the ``library_similar`` source searches for one gather; None without the source or when it is off."""
+        ctx = self.ctx
+        if candidates_mod.LIBRARY_SIMILAR not in self.effective_sources(spec) or ctx.similar_titles is None:
+            return None
+        return candidates_mod.LibrarySimilar(
+            ctx.similar_titles, ctx.library_table, set(row_library_index_keys(ctx, spec))
         )
 
     def finished_source(self, spec: RowSpec, similar: SimilarLists | None) -> Callable[[Seed], list[dict]] | None:
@@ -838,6 +850,7 @@ class RowPolicy(RowSeeds):
             table=ctx.library_table,
             section_keys=set(row_library_index_keys(ctx, spec)),
             similar=similar,
+            similar_titles=ctx.similar_titles,
             popular=ctx.popular_recent,
             today=self.now.date(),
         )
@@ -997,6 +1010,7 @@ class RowPolicy(RowSeeds):
                         season_source="theme" if spec.theme is not None else "season",
                         similar=similar,
                         finished=self.finished_source(spec, similar),
+                        library=self.library_similar(gather_spec),
                     )
             except candidates_mod.NoWorkingSource as e:
                 self.pool_failures[gather_key] = describe_error(e)

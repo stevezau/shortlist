@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 from loguru import logger
@@ -66,7 +67,7 @@ def rotate_agent_rows(deps: AgentDeps, *, now: datetime, dry_run: bool = False) 
 
     Once the AI provider stops answering, rows still waiting keep the list they have.
     """
-    deps = AgentDeps(deps.sessions, deps.secrets, call_once(deps.tools), deps.library, deps.profile_for)
+    deps = replace(deps, tools=call_once(deps.tools))
     breaker = Breaker()
     outcomes: list[RotationOutcome] = []
     for collection_id, user_id in agent_targets(deps.sessions):

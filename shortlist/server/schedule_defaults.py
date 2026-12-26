@@ -58,4 +58,7 @@ DEFAULT_CRONS: dict[str, str] = {
     "email.send_cron": "0 6 * * *",
     # Monday morning, after the night's rows have built.
     "rows.suggest_cron": "0 6 * * 1",
+    # Every 6 hours, offset from the other schedules. Live events keep the library copy current; this catches
+    # what they missed (the reader lists a library in full once a day).
+    "library.index_cron": "25 */6 * * *",
 }

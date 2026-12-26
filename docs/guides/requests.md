@@ -418,16 +418,41 @@ library, removes the row there, and treats it as an ordinary library.
 
 Shortlist can email someone a few films and shows your server doesn't have. Each has an **Add to Watchlist** button that opens its page on watch.plex.tv. Adding it is what asks for it, so [**Send Watchlist titles**](#titles-from-plex-watchlists) must be on first. It is off until you set it up.
 
-1. Open **Settings → Email** and enter your mail server, its port, the user name and password, and the address the email comes from.
+1. Open **Settings → Email** and [connect the account](#connect-an-email-account) it sends from.
 2. Choose when it goes, who gets it and how many titles it holds.
-3. Save, then press **Send a test to me**. It goes to your own Plex account's address.
-4. Turn on **Send the email**. If you chose **Choose people**, switch each person on from their page under **Users**.
+3. Press **Save changes**, then **Send a test to me**. It goes to your own Plex account's address.
+4. Turn on **Send people the email** and save. If you chose **Choose people**, switch each person on from their page under **Users**.
 
 <figure class="shot">
   <img src="{{ '/images/email.webp' | relative_url }}" width="1440" height="1099" loading="lazy"
-       alt="The Email settings: the mail server, when it goes and who gets it, beside a preview of one person's email with three titles.">
+       alt="The Email settings: the sending account, when it goes and who gets it, beside a preview of one person's email with three titles.">
   <figcaption><strong>Settings → Email</strong>, with a preview for one person.</figcaption>
 </figure>
+
+### Connect an email account
+
+Under **Send from**, pick **Gmail**, **Yahoo**, **iCloud**, **AOL** or **Other**. The first four need your address
+and an app password, which is a separate password the provider makes for one app.
+
+For Gmail:
+
+1. Turn on 2-Step Verification on your Google account.
+2. Pick **Gmail**, press **Open Gmail's page** and make an app password.
+3. Enter your Gmail address, paste the 16 letters (spaces are fine) and press **Connect**.
+
+For the others, press the button to the provider's page, then:
+
+- Yahoo and AOL: choose **Create app password**.
+- iCloud: sign in, then choose **App-Specific Passwords**.
+
+For **Other**, type your address. Shortlist looks up the mail server in its own list, then in
+[Mozilla's public list](https://autoconfig.thunderbird.net/), sending only the part after the @. If it finds
+nothing, type the server, port, encryption and user name yourself.
+
+Outlook and Hotmail no longer accept passwords for this, so use another account for now.
+
+The account is saved only once it signs in. To replace or remove it, press **Change**. **Disconnect** also
+turns the email off.
 
 What to know:
 

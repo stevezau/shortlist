@@ -80,6 +80,7 @@ nobody sees anyone else's.
 
 - Many kinds of row, from Picked for You to seasonal, themed and movie night rows, each with its own
   audience and schedule.
+- Finds titles in your library that are like what someone watched, worked out on your own server.
 - AI agent rows: say what you want, and the AI looks things up and makes a new list from your library.
 - Works without AI. Add a key for [web search](https://shortlistapp.dev/guides/ai/) that finds new
   releases, and for themed rows you describe in a sentence.

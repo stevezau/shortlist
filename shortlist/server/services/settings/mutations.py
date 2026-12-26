@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from shortlist.server.db.models import DEFAULT_SLUG, Collection
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.services import job_catalog, jobs
+from shortlist.server.services.email import account, providers
 from shortlist.server.services.requests import watchlists
 from shortlist.server.services.rows import title_clashes
 from shortlist.server.services.settings.validation import (
@@ -51,16 +52,28 @@ def ai_key_moves(saved: Callable[[str], object], proposed: Callable[[str], objec
     return _ai_key_destination(proposed) != _ai_key_destination(saved)
 
 
-def _mail_destination(get: Callable[[str], object]) -> tuple[str, str, str]:
+def _mail_destination(get: Callable[[str], object]) -> tuple[str, ...]:
     """Where the saved mail password may be sent, and how."""
+    provider = providers.read_provider(get)
+    if provider in providers.PRESETS or provider == providers.OUTLOOK:
+        return (provider,)
     return str(get("email.server") or "").strip().lower(), str(get("email.port")), str(get("email.security"))
 
 
-def _require_email_setup(proposed: Callable[[str], object]) -> None:
+def _require_email_setup(proposed: Callable[[str], object], store: SettingsStore) -> None:
     """Refuse to switch the email on until a message could be sent and acting on it would do something."""
+    provider = providers.read_provider(proposed)
+    address = str(proposed("email.from_address") or "").strip()
     if watchlists.effective_mode(proposed) == "off":
         detail = "Turn on Send Watchlist titles first, under Settings, Requests."
-    elif not str(proposed("email.server") or "").strip() or not str(proposed("email.from_address") or "").strip():
+    elif provider == providers.OUTLOOK or provider in providers.PRESETS:
+        signed_in = (
+            store.has_secret(account.MICROSOFT_KEY) if provider == providers.OUTLOOK else proposed("email.password")
+        )
+        if address and signed_in:
+            return
+        detail = "Connect your email account first, under Settings, Email."
+    elif not str(proposed("email.server") or "").strip() or not address:
         detail = "Enter the mail server and the address the email comes from first."
     else:
         return
@@ -115,7 +128,7 @@ def plan_settings_in_session(
     ):
         normalized["curator.api_key"] = ""
 
-    # The same rule for the mail password: moving the server, port or encryption without it clears it.
+    # The same rule for the mail password: moving the provider, server, port or encryption without it clears it.
     if (
         not normalized.get("email.password")
         and "email.password" not in reset_keys
@@ -124,7 +137,7 @@ def plan_settings_in_session(
     ):
         normalized["email.password"] = ""
     if proposed("email.enabled") and not store.get("email.enabled"):
-        _require_email_setup(proposed)
+        _require_email_setup(proposed, store)
 
     changed = settings_diff(store, normalized)
     for key in reset_keys:

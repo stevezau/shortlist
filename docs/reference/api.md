@@ -406,6 +406,7 @@ POST /api/suggestions/{id}/decline
 - `GET /api/system/image-provider` -> `{capable, provider, reason}`. Whether the AI provider can generate poster images.
 - `GET /api/system/logs?level=&q=&limit=&context=` returns parsed, redacted log lines. `level` (default `DEBUG`) means that level or louder, `limit` is 1-5000 (default 1000), and `q` is matched against the message and its source. `context` (0 to 20, default 0) also returns that many lines either side of each match, taken from INFO and louder. `limit` and `total_matched` count the matches, not those extra lines. `GET /api/system/logs/download` returns all log files as a zip with credentials, addresses and this server's machine id removed. The live view strips credentials only.
 - `GET /api/system/libraries` -> `[{key, title, type}]`.
+- `GET /api/library/status` -> `{enabled, titles, ready, problem}`. Owner only. `titles` are held, `ready` have been read for [From your library](../guides/title-sources.md#from-your-library), and `problem` says why reading has stopped, or is null. It calls neither Plex nor anything else.
 - `GET /api/system/libraries/{key}/collections` -> `[{title, on_shelf}]`. Other tools' managed collections in a library, to place a row next to (rows use `hub_anchor[library].row` for each other). One with `on_shelf: false` is promoted nowhere and can't be an anchor.
 - `GET /api/system/owned-collections` -> `{collections: [{library, title, label, rating_key, kind, slug, orphan}], total, orphans}`. Every Shortlist collection on Plex, found by its label or its title marker. `orphan` means Shortlist's records no longer have that person or shared row. A collection with no label has `label: ""`, and an unlabelled shared one has `slug: ""`.
 - `GET /api/system/backups` -> `[{name, size_bytes, created_at}]`. `POST /api/system/backups` -> `{name, size_bytes}`.
@@ -542,11 +543,20 @@ The settings themselves are `email.*` keys, saved with `PUT /api/settings`. Each
 GET  /api/email
 GET  /api/email/preview?user_id=1&count=3
 POST /api/email/test
+POST /api/email/lookup
+POST /api/email/connect
+POST /api/email/disconnect
+POST /api/email/microsoft/start
+POST /api/email/microsoft/check
 ```
 
-- `GET /api/email` -> `{watchlist_mode, safe_mode, addresses_read, people: [{user_id, name, chosen, restricted, address}]}`. `chosen` is that person's `email_picks`. `address` is masked, like `a***@example.com`, or null. It asks plex.tv each time.
+- `GET /api/email` -> `{provider, connected_as, providers: [{id, name, how, password_url}], watchlist_mode, safe_mode, addresses_read, people: [{user_id, name, chosen, restricted, address}]}`. `chosen` is that person's `email_picks`. `address` is masked, like `a***@example.com`, or null. It asks plex.tv each time. `provider` is `""` until an account is set up, `connected_as` is the sending address or null, and `how` is `app_password`, `sign_in` or `manual`.
 - `GET /api/email/preview` -> the words and titles one person would get now. Nothing is sent or recorded, and no AI is called.
 - `POST /api/email/test` -> `{ok, message}`. Sends one email to your own Plex account's address, using the saved settings.
+- `POST /api/email/lookup {address}` -> `{server, port, security, username}` or null. Only the address's domain leaves your server.
+- `POST /api/email/connect {provider, address, password?, server?, port?, security?, username?}` -> `{ok, message}`. Signs in without sending, and saves the account only if that works. `server`, `port`, `security` and `username` apply to `other`. A blank password keeps the saved one for the same account on the same server.
+- `POST /api/email/disconnect` -> `{ok, message}`. Removes the account and turns the email off.
+- `POST /api/email/microsoft/start` and `/check` answer 404: Outlook sign-in is not offered yet.
 
 ## Trailers
 

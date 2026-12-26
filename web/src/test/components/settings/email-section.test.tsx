@@ -27,6 +27,9 @@ const status = (watchlist_mode: string) => ({
   watchlist_mode,
   safe_mode: false,
   addresses_read: true,
+  provider: "other",
+  connected_as: "movies@example.com" as string | null,
+  providers: [{ id: "other", name: "Other", how: "manual", password_url: null }],
   people: [
     { user_id: 1, name: "Alex", chosen: true, restricted: false, address: "a***@example.com" },
     { user_id: 2, name: "Sam", chosen: null as boolean | null, restricted: false, address: null },
@@ -82,17 +85,26 @@ describe("Settings, Email", () => {
     show();
     const link = await screen.findByRole("link", { name: "Turn on Send Watchlist titles first" });
     expect(link).toHaveAttribute("href", "/settings/requests#requests");
-    expect(screen.getByRole("switch", { name: "Send the email" })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "Send people the email" })).toBeDisabled();
   });
 
   it("saves only what changed, and offers a test once saved", async () => {
     show();
-    const test = screen.getByRole("button", { name: "Send a test to me" });
-    await userEvent.type(screen.getByLabelText("Mail server"), "smtp.example.com");
+    const test = await screen.findByRole("button", { name: "Send a test to me" });
+    await userEvent.type(screen.getByLabelText("From"), "Films");
     expect(test).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    expect(putSettings).toHaveBeenCalledWith({ "email.server": "smtp.example.com" });
+    expect(putSettings).toHaveBeenCalledWith({ "email.from_name": "Films" });
     expect(test).toBeEnabled();
+  });
+
+  it("cannot be switched on until an account is connected, and says why", async () => {
+    getEmailStatus.mockResolvedValue({ ...status("wait"), provider: "", connected_as: null });
+    show();
+    expect(await screen.findByText("Connect an account first.")).toBeVisible();
+    expect(screen.getByRole("switch", { name: "Send people the email" })).toBeDisabled();
+    // The rest of the form is reachable before connecting.
+    expect(screen.getByRole("button", { name: "Choose people" })).toBeEnabled();
   });
 
   it("asks plex.tv nothing while another tab is showing", () => {

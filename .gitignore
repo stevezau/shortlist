@@ -9,6 +9,9 @@ CLAUDE.local.md
 *.db
 *.sqlite
 
+# The model `scripts/fetch_model.py` downloads
+.model/
+
 # Python
 __pycache__/
 *.py[cod]

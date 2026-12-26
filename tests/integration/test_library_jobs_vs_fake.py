@@ -1,0 +1,222 @@
+"""`library.index` and `library.update` through the job queue, against the fake PMS."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+from types import SimpleNamespace
+
+import pytest
+
+from shortlist.engine.clients.plex_pms import content_sections
+from shortlist.engine.library.embedder import EmbedderError
+from shortlist.engine.library.table import LibraryTable
+from shortlist.engine.models import EngineConfig
+from shortlist.server.db.models import Job
+from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
+from shortlist.server.services import jobs
+from shortlist.server.services.library import index, live
+from shortlist.server.settings_store import SettingsStore
+from tests.db_helpers import disposing_engine
+from tests.integration.engine.engine_vs_fake_support import _fake_servers as _fake_servers
+from tests.integration.engine.engine_vs_fake_support import clients
+from tests.integration.engine.engine_vs_fake_support import fakes as fakes
+
+
+class FakeEmbedder:
+    def __init__(self) -> None:
+        self.why: str | None = None
+        self.error: Exception | None = None
+        self.most: int | None = None  # texts per pass, as a time limit would
+
+    def why_not(self) -> str | None:
+        return self.why
+
+    def embed(self, texts, *, query=False, on_batch=None, stop_after_s=None) -> list[bytes]:
+        if self.error:
+            raise self.error
+        vectors = [hashlib.sha256(text.encode()).digest() * 16 for text in texts[: self.most]]
+        if on_batch:
+            on_batch(vectors)
+        return vectors
+
+
+@pytest.fixture
+def sessions(tmp_path):
+    run_migrations(tmp_path)
+    with disposing_engine(make_engine(tmp_path)) as engine:
+        yield make_session_factory(engine)
+
+
+@pytest.fixture
+def server(fakes, sessions, tmp_path):
+    state, pms_url, _ = fakes
+    plex = clients(state, pms_url)[0]
+    table = LibraryTable(tmp_path / "library.db")
+    embedder = FakeEmbedder()
+
+    def build_context(**_kwargs):
+        return SimpleNamespace(plex=plex, library_table=table, config=EngineConfig())
+
+    service = SimpleNamespace(build_context=build_context, embedder=embedder, library_table=table)
+    app_state = SimpleNamespace(sessions=sessions, run_service=service)
+    return SimpleNamespace(state=state, plex=plex, table=table, embedder=embedder, app=app_state)
+
+
+def run(server, kind: str, payload: dict | None = None) -> Job:
+    job_id = jobs.enqueue(server.app.sessions, kind, payload)
+    asyncio.run(jobs.run_pending(server.app))
+    with server.app.sessions() as session:
+        return session.get(Job, job_id)
+
+
+def waiting(server) -> int:
+    with server.app.sessions() as session:
+        return session.query(Job).filter_by(kind="library.index", status="queued").count()
+
+
+def held(server) -> int:
+    return len(server.state.movies) + len(server.state.shows)
+
+
+def set_similarity(server, on: bool) -> None:
+    with server.app.sessions() as session:
+        SettingsStore(session).set("library.similarity", on)
+
+
+def test_an_index_lists_every_library_and_reads_every_title(server):
+    job = run(server, "library.index")
+
+    assert job.status == "done", job.error
+    assert job.detail == f"{held(server)} titles in 2 libraries"
+    assert server.table.counts().ready == server.table.counts().titles == held(server)
+    assert waiting(server) == 0
+    assert index.status(server.app) == {
+        "enabled": True,
+        "titles": held(server),
+        "ready": held(server),
+        "problem": None,
+    }
+
+
+def test_a_read_that_runs_out_of_time_queues_itself_until_it_is_done(server):
+    server.embedder.most = held(server) - 10
+
+    job = run(server, "library.index")
+
+    assert job.detail == f"{held(server)} titles in 2 libraries; 10 still to read"
+    assert waiting(server) == 1
+
+    asyncio.run(jobs.run_pending(server.app))
+
+    assert server.table.counts().ready == held(server)
+    assert waiting(server) == 0
+
+
+def test_a_read_that_gets_nowhere_does_not_queue_itself(server):
+    server.embedder.most = 0
+
+    run(server, "library.index")
+
+    assert waiting(server) == 0
+
+
+@pytest.mark.parametrize(
+    ("why", "error", "problem"),
+    [
+        ("The model files are missing.", None, "The model files are missing."),
+        (None, EmbedderError("worker died"), index.VECTORS_FAILED),
+    ],
+)
+def test_the_libraries_are_still_listed_when_vectors_cannot_be_made(server, why, error, problem):
+    server.embedder.why, server.embedder.error = why, error
+
+    job = run(server, "library.index")
+
+    assert job.status == "done", job.error
+    assert job.detail.endswith(f". {problem}")
+    assert server.table.counts().titles == held(server)
+    assert index.status(server.app)["problem"] == problem
+
+
+def test_a_later_good_read_clears_the_problem(server):
+    server.embedder.error = EmbedderError("worker died")
+    run(server, "library.index")
+    server.embedder.error = None
+
+    run(server, "library.index")
+
+    assert index.status(server.app)["problem"] is None
+
+
+def test_a_failed_library_job_shows_in_the_status(server):
+    with server.app.sessions() as session:
+        session.add(Job(kind="library.update", payload={}, status="failed"))
+        session.commit()
+
+    assert index.status(server.app)["problem"] == index.READ_FAILED
+
+
+def test_switched_off_lists_the_libraries_and_makes_no_vectors(server):
+    set_similarity(server, False)
+    server.embedder.why = "The model files are missing."
+
+    job = run(server, "library.index")
+
+    assert job.detail == f"{held(server)} titles in 2 libraries"
+    assert index.status(server.app) == {"enabled": False, "titles": held(server), "ready": 0, "problem": None}
+
+
+def test_an_update_removes_a_title_plex_no_longer_has_and_reads_a_changed_one(server):
+    run(server, "library.index")
+    server.state.movies.pop(101)
+    server.state.movies[102].title = "A Different Name"
+    before = server.table.counts().titles
+
+    job = run(server, "library.update", {"sections": {"1": [101, 102], "99": [5]}})
+
+    assert job.status == "done", job.error
+    assert job.detail == "Updated 2 titles"
+    assert server.table.counts().titles == before - 1
+    assert server.table.counts().ready == before - 1
+    assert server.table.search("Different")[0].rating_key == 102
+    assert 101 not in {row.rating_key for row in server.table.search(limit=100)}
+
+
+def test_an_index_told_a_library_changed_lists_it_though_plex_reports_no_change(server):
+    run(server, "library.index")
+    server.state.movies[102].title = "A Different Name"
+    run(server, "library.index")
+    assert server.table.search("Different") == []
+
+    run(server, "library.index", {"relist": ["1"]})
+
+    assert server.table.search("Different")[0].rating_key == 102
+
+
+def test_an_update_of_libraries_the_table_does_not_hold_reads_nothing(server):
+    job = run(server, "library.update", {"sections": {"99": [5]}})
+
+    assert job.detail == "Nothing to update"
+
+
+def test_an_update_interrupted_by_a_restart_runs_again(server):
+    run(server, "library.index")
+    server.state.movies.pop(101)
+    live.queue_update(server.app.sessions, {"1": [101]})
+    with server.app.sessions() as session:
+        session.query(Job).filter_by(kind="library.update").one().status = "running"
+        session.commit()
+
+    jobs.recover_stale(server.app.sessions, boot=True)
+    asyncio.run(jobs.run_pending(server.app))
+
+    assert server.table.counts().titles == held(server)
+
+
+def test_the_fake_answers_id_like_plex_does(server):
+    films = next(section for section in content_sections(server.plex.sections()) if section.type == "movie")
+
+    found = server.plex.library_items(films, [102, 101, 301, 99999])
+
+    assert sorted(int(item._data.get("ratingKey")) for item in found) == [101, 102]

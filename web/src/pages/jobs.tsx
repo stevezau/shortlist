@@ -53,6 +53,7 @@ const PENDING_LABELS: Record<string, string> = {
   "watchlists.read": "Read Plex Watchlists",
   "email.send": "Email missing picks",
   "rows.visibility": "Show and hide rows for today",
+  "library.index": "Index your libraries",
 };
 
 function pendingEntry(kind: string): JobCatalogEntry {

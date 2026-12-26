@@ -50,6 +50,7 @@ area each:
 - `rows/`: building one row, personal or shared, including "Your requests" and "From your watchlist".
 - `picking/`: the candidate pool, scoring, and the pick with its plain-English reason.
 - `plex/`: collections, share filters, group labels and shelf order.
+- `library/`: a searchable copy of the libraries (`library.db`), and which titles are alike, worked out on this server.
 - `requests/`: asking Radarr, Sonarr or Seerr for titles no library holds.
 - `themes/`, `watching/`: seasonal rows and AI themes; each person's watched set.
 - `curator/`, `clients/`: AI providers behind one interface; wrappers for the PMS, plex.tv, TMDB and the rest.

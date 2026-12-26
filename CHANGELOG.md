@@ -10,6 +10,8 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
+- **From your library**, a title source that finds titles you own that are like what each person watched, worked out on your server. On by default. If you saved your own list of title sources, switch it on under Settings → Defaults. ([#168](https://github.com/stevezau/shortlist/issues/168))
+- Email setup is easier: pick Gmail, Yahoo, iCloud or AOL and paste an app password, or pick Other and Shortlist looks up the mail server. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - A **trailer row** shows people titles your libraries don't have, and adding one to their Plex Watchlist asks for it. Off until you set up two trailer libraries under Settings → Requests. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Movie night together**: one row of films none of the chosen people has seen, shown only to them and removed afterwards. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - Shortlist can **email people a few titles your server doesn't have**, with a button to add each to their Plex Watchlist. Off until you set it up under Settings → Email. ([#291](https://github.com/stevezau/shortlist/issues/291))

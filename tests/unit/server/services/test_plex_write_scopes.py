@@ -47,6 +47,8 @@ NOT_PLEX_WRITES = frozenset(
         "collection.ai_pause",
         "collection.up_next",
         # A message to a person; nothing on Plex or plex.tv changes.
+        "email.connect",
+        "email.disconnect",
         "email.send",
         "email.test",
         "job.attempt_failed",

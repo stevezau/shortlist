@@ -4613,6 +4613,89 @@
         "title": "EffectivenessReportOut",
         "type": "object"
       },
+      "EmailConnectIn": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "title": "Address",
+            "type": "string"
+          },
+          "password": {
+            "default": "",
+            "title": "Password",
+            "type": "string"
+          },
+          "port": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Port"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "security": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Security"
+          },
+          "server": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "provider",
+          "address"
+        ],
+        "title": "EmailConnectIn",
+        "type": "object"
+      },
+      "EmailLookupIn": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "maxLength": 254,
+            "title": "Address",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
+        ],
+        "title": "EmailLookupIn",
+        "type": "object"
+      },
       "EmailPersonOut": {
         "additionalProperties": true,
         "properties": {
@@ -4703,6 +4786,76 @@
         "title": "EmailPreviewOut",
         "type": "object"
       },
+      "EmailProviderOut": {
+        "additionalProperties": true,
+        "properties": {
+          "how": {
+            "enum": [
+              "app_password",
+              "sign_in",
+              "manual"
+            ],
+            "title": "How",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "password_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password Url"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "how",
+          "password_url"
+        ],
+        "title": "EmailProviderOut",
+        "type": "object"
+      },
+      "EmailServerOut": {
+        "additionalProperties": true,
+        "properties": {
+          "port": {
+            "title": "Port",
+            "type": "integer"
+          },
+          "security": {
+            "title": "Security",
+            "type": "string"
+          },
+          "server": {
+            "title": "Server",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "port",
+          "security",
+          "username"
+        ],
+        "title": "EmailServerOut",
+        "type": "object"
+      },
       "EmailStatusOut": {
         "additionalProperties": true,
         "properties": {
@@ -4710,11 +4863,33 @@
             "title": "Addresses Read",
             "type": "boolean"
           },
+          "connected_as": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connected As"
+          },
           "people": {
             "items": {
               "$ref": "#/components/schemas/EmailPersonOut"
             },
             "title": "People",
+            "type": "array"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/EmailProviderOut"
+            },
+            "title": "Providers",
             "type": "array"
           },
           "safe_mode": {
@@ -4727,6 +4902,9 @@
           }
         },
         "required": [
+          "provider",
+          "connected_as",
+          "providers",
           "watchlist_mode",
           "safe_mode",
           "addresses_read",
@@ -6087,6 +6265,46 @@
         "title": "LibrarySectionOut",
         "type": "object"
       },
+      "LibraryStatusOut": {
+        "additionalProperties": true,
+        "properties": {
+          "enabled": {
+            "description": "Shortlist works out which titles are alike.",
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why titles are not being read, in words for the owner.",
+            "title": "Problem"
+          },
+          "ready": {
+            "description": "Titles it has read what they are about.",
+            "title": "Ready",
+            "type": "integer"
+          },
+          "titles": {
+            "description": "Titles held.",
+            "title": "Titles",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "titles",
+          "ready",
+          "problem"
+        ],
+        "title": "LibraryStatusOut",
+        "type": "object"
+      },
       "LibraryTitleOut": {
         "additionalProperties": true,
         "properties": {
@@ -6304,6 +6522,54 @@
         ],
         "title": "MediaType",
         "type": "string"
+      },
+      "MicrosoftCheckOut": {
+        "additionalProperties": true,
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "waiting",
+              "connected",
+              "failed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "message"
+        ],
+        "title": "MicrosoftCheckOut",
+        "type": "object"
+      },
+      "MicrosoftStartOut": {
+        "additionalProperties": true,
+        "properties": {
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "user_code": {
+            "title": "User Code",
+            "type": "string"
+          },
+          "verification_uri": {
+            "title": "Verification Uri",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_code",
+          "verification_uri",
+          "expires_in"
+        ],
+        "title": "MicrosoftStartOut",
+        "type": "object"
       },
       "MovieNightEndsRequest": {
         "additionalProperties": false,
@@ -17887,6 +18153,161 @@
         ]
       }
     },
+    "/api/email/connect": {
+      "post": {
+        "description": "Sign in to the account, sending nothing, and save it only if that works.",
+        "operationId": "email_connect_api_email_connect_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailConnectIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailTestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Email Connect",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/api/email/disconnect": {
+      "post": {
+        "operationId": "email_disconnect_api_email_disconnect_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailTestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Email Disconnect",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/api/email/lookup": {
+      "post": {
+        "description": "The mail server for an address, or null. Only its domain is ever sent anywhere.\n\nA POST so the address stays out of the web server's access log.",
+        "operationId": "email_lookup_api_email_lookup_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailLookupIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/EmailServerOut"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Email Lookup Api Email Lookup Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Email Lookup",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/api/email/microsoft/check": {
+      "post": {
+        "operationId": "microsoft_check_api_email_microsoft_check_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MicrosoftCheckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Microsoft Check",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/api/email/microsoft/start": {
+      "post": {
+        "operationId": "microsoft_start_api_email_microsoft_start_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MicrosoftStartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Microsoft Start",
+        "tags": [
+          "email"
+        ]
+      }
+    },
     "/api/email/preview": {
       "get": {
         "operationId": "email_preview_api_email_preview_get",
@@ -18207,6 +18628,28 @@
         "summary": "Audit Log",
         "tags": [
           "events"
+        ]
+      }
+    },
+    "/api/library/status": {
+      "get": {
+        "description": "What Shortlist holds of the libraries. Reads its own files only.",
+        "operationId": "library_status_api_library_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Library Status",
+        "tags": [
+          "library"
         ]
       }
     },

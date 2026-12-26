@@ -6,13 +6,14 @@ a web page says, can name a title of its own.
 
 from __future__ import annotations
 
+import operator
 import re
 import unicodedata
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import zip_longest
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from loguru import logger
 
@@ -26,6 +27,9 @@ from shortlist.engine.picking.ai_similar import telling_words
 from shortlist.engine.picking.just_finished import Popular
 from shortlist.engine.picking.limits import outside_year, runs_over
 from shortlist.engine.picking.title_match import best_match, release_year
+
+if TYPE_CHECKING:
+    from shortlist.engine.library.similar import SimilarTitles
 
 LINES_MAX = 25
 TEXT_MAX = 6000
@@ -88,6 +92,45 @@ def _key(title: str) -> str:
     return "".join(ch for ch in title.casefold() if ch.isalnum())
 
 
+def _passes(
+    row: TitleRow,
+    *,
+    genres: Sequence[str],
+    without_genres: Sequence[str],
+    year_from: int | None,
+    year_to: int | None,
+    max_minutes: int | None,
+    min_rating: float | None,
+    added_since: int | None,
+) -> bool:
+    """`LibraryTable.search`'s filters, for titles found by meaning: a value the title lacks fails its filter."""
+    carried = {genre.casefold() for genre in row.genres.split("\n")}
+    if genres and not carried & {genre.casefold() for genre in genres}:
+        return False
+    if carried & {genre.casefold() for genre in without_genres}:
+        return False
+    return all(
+        bound is None or (value is not None and fits(value, bound))
+        for value, bound, fits in (
+            (row.year, year_from, operator.ge),
+            (row.year, year_to, operator.le),
+            (row.minutes, max_minutes, operator.le),
+            (row.rating, min_rating, operator.ge),
+            (row.added_at, added_since, operator.ge),
+        )
+    )
+
+
+def _turns(first: Sequence[TitleRow], second: Sequence[TitleRow]) -> list[TitleRow]:
+    """The two lists taken in turns, one of each title."""
+    rows: dict[tuple[MediaType, int], TitleRow] = {}
+    for turn in zip_longest(first, second):
+        for row in turn:
+            if row is not None:
+                rows.setdefault((row.media, row.tmdb_id), row)
+    return list(rows.values())
+
+
 def _schema(properties: dict, required: Sequence[str] = ()) -> dict:
     return {"type": "object", "properties": properties, "required": list(required)}
 
@@ -117,6 +160,7 @@ class Toolbox:
         watchlist: The person's Watchlist as (media, tmdb_id), newest first; None leaves ``their_watchlist`` out.
         max_searches: Most web searches.
         ask_missing: Whether ``build_row`` takes titles the library lacks. Needs ``tmdb``.
+        similar_titles: Finds titles by meaning; None leaves both searches to words and TMDB.
     """
 
     def __init__(
@@ -136,6 +180,7 @@ class Toolbox:
         watchlist: Sequence[tuple[MediaType, int]] | None = None,
         max_searches: int = SEARCHES_MAX,
         ask_missing: bool = False,
+        similar_titles: SimilarTitles | None = None,
     ):
         self._table = table
         self.media = tuple(media)
@@ -146,6 +191,7 @@ class Toolbox:
         self._trending_on = trending
         self._similar_on = similar
         self._popular = popular
+        self._meaning = similar_titles
         self._watchlist = watchlist
         self._max_searches = max_searches
         self.ask_missing = ask_missing and tmdb is not None
@@ -157,11 +203,14 @@ class Toolbox:
 
     def specs(self) -> list[ToolSpec]:
         """The tools this run offers, ``build_row`` last."""
+        described = (
+            ' Words may also describe the story, such as "a slow, sad film about grief".' if self._meaning else ""
+        )
         specs = [
             ToolSpec(
                 "search_library",
                 "Find titles the library holds by words in the title, plot, genres or cast, and by filters. "
-                "genres matches any of them.",
+                f"genres matches any of them.{described}",
                 _schema(
                     {
                         "words": _TEXT,
@@ -306,25 +355,34 @@ class Toolbox:
         since = None if days is None else int(datetime.now(UTC).timestamp()) - max(days, 0) * 86400
         sort = one_line(arguments.get("sort"), 20)
         kind = self._kind(arguments)
+        filters = {
+            "genres": genres,
+            "without_genres": without,
+            "year_from": numbers.get("year_from"),
+            "year_to": numbers.get("year_to"),
+            "max_minutes": numbers.get("max_minutes"),
+            "min_rating": rating if _number(rating) else None,
+            "added_since": since,
+        }
+        limit = LINES_MAX if kind or len(self.media) == 1 else LINES_MAX // 2
         rows: list[TitleRow] = []
         for media in [kind] if kind else self.media:
             if media not in self.media:
                 continue
-            rows += self._table.search(
-                words,
-                media=media,
-                genres=genres,
-                without_genres=without,
-                year_from=numbers.get("year_from"),
-                year_to=numbers.get("year_to"),
-                max_minutes=numbers.get("max_minutes"),
-                min_rating=rating if _number(rating) else None,
-                added_since=since,
-                sort=sort,
-                limit=LINES_MAX if kind or len(self.media) == 1 else LINES_MAX // 2,
-                section_keys=self._sections,
-                keep=self._allowed,
+            found = self._table.search(
+                words, media=media, sort=sort, limit=limit, section_keys=self._sections, keep=self._allowed, **filters
             )
+            if words and sort not in SORTS and self._meaning is not None:
+                matched = self._meaning.matching(
+                    words,
+                    media=media,
+                    section_keys=self._sections,
+                    limit=limit,
+                    keep=lambda row: self._allowed(row) and _passes(row, **filters),
+                )
+                if matched is not None:
+                    found = _turns(found, matched)[:limit]
+            rows += found
         asked = [words, *genres, *(f"no {g}" for g in without), *(str(v) for v in numbers.values()), sort]
         return Answer(
             self._rows(rows) or "Nothing in the library matches.",
@@ -434,23 +492,32 @@ class Toolbox:
                 suggested = self._held([(anchor.media, item["id"]) for item, _affinity in found])
             except Exception as e:
                 logger.warning("agent: TMDB's similar titles could not be read ({})", type(e).__name__)
-        words = telling_words(anchor)
-        matched: list[TitleRow] = []
-        if words:
-            matched = self._table.search(
-                words,
-                limit=LINES_MAX,
-                section_keys=self._sections,
-                keep=lambda row: row.media in self.media and self._allowed(row),
-            )
-        rows: dict[tuple[MediaType, int], TitleRow] = {}
-        for turn in zip_longest(suggested, matched):
-            for row in turn:
-                if row is not None:
-                    rows.setdefault((row.media, row.tmdb_id), row)
-        rows.pop((anchor.media, anchor.tmdb_id), None)
-        listed = list(rows.values())[:LINES_MAX]
+        matched = self._alike(anchor)
+        listed = [
+            row for row in _turns(suggested, matched) if (row.media, row.tmdb_id) != (anchor.media, anchor.tmdb_id)
+        ][:LINES_MAX]
         return Answer(self._rows(listed) or "Nothing like it fits this row.", asked, len(listed))
+
+    def _alike(self, anchor: TitleRow) -> list[TitleRow]:
+        """Library titles like ``anchor``: by meaning, else by the words they share."""
+
+        def keep(row: TitleRow) -> bool:
+            return row.media in self.media and self._allowed(row)
+
+        if self._meaning is not None:
+            near = self._meaning.nearest(
+                anchor,
+                media=self.media[0] if len(self.media) == 1 else None,
+                section_keys=self._sections,
+                limit=LINES_MAX,
+                keep=keep,
+            )
+            if near is not None:
+                return near
+        words = telling_words(anchor)
+        if not words:
+            return []
+        return self._table.search(words, limit=LINES_MAX, section_keys=self._sections, keep=keep)
 
     def missing(self, listed: object) -> list[dict]:
         """The titles in ``listed`` that are real, fit the row and are in no library, as TMDB names them.

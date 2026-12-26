@@ -1125,6 +1125,12 @@ export type SupportSuggestions = Schemas["SupportSuggestionsOut"];
 
 /** GET /api/email. Addresses are masked. */
 export type EmailStatus = Schemas["EmailStatusOut"];
+export type EmailProvider = Schemas["EmailProviderOut"];
+export type EmailConnect = Schemas["EmailConnectIn"];
+export type MailServerLookup = Schemas["EmailServerOut"];
+export type MicrosoftCode = Schemas["MicrosoftStartOut"];
+export type MicrosoftCheck = Schemas["MicrosoftCheckOut"];
+export type LibraryStatus = Schemas["LibraryStatusOut"];
 export type EmailPreview = Schemas["EmailPreviewOut"];
 export type EmailTestResult = Schemas["EmailTestOut"];
 

@@ -18,7 +18,7 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -1010,8 +1010,8 @@ class PlexClient:
 
     def section_signature(self, section: LibrarySection) -> str | None:
         """A cheap fingerprint of a section's contents for the cross-run index cache — its item count
-        plus last-updated stamp, both already loaded on the section, plus which items are Agregarr
-        trailers. Returns None when neither count nor stamp is available, which tells the caller to scan
+        plus last-updated and content-changed stamps, all already loaded on the section, plus which items
+        are Agregarr trailers. Returns None when neither count nor stamp is available, which tells the caller to scan
         rather than trust a cache.
 
         The trailers are part of it because they decide which copy the index keeps, and Agregarr labels
@@ -1024,10 +1024,35 @@ class PlexClient:
             return None
         stamp = int(updated.timestamp()) if hasattr(updated, "timestamp") else updated
         signature = f"{total}:{stamp}"
+        # Adding or removing a title moves `contentChangedAt` and not `updatedAt` (recorded on PMS 1.43.6), so
+        # without it one title out and another in goes unseen. plexapi does not read it, hence the raw XML.
+        data = getattr(section, "_data", None)
+        if isinstance(data, ET.Element) and (changed := data.get("contentChangedAt")):
+            signature += f":{changed}"
         key = getattr(section, "key", None)
         if key is not None and (trailers := self.placeholder_keys(key, section_kind(section))):
             signature += ":ph" + hashlib.sha256(",".join(map(str, sorted(trailers))).encode()).hexdigest()[:12]
         return signature
+
+    #: Ids per `library_items` read; they ride in the query string.
+    _ITEMS_BATCH = 100
+
+    def library_items(self, section: LibrarySection, rating_keys: Sequence[int]) -> list:
+        """These titles of one library, as its full listing would give them.
+
+        ``GET /library/sections/{key}/all?type=<1|2>&includeGuids=1&id=a,b,c``, `_ITEMS_BATCH` ids at a time.
+        Verified on PMS 1.43.6 and on a live server: ``id=`` returns the same XML per title as the full
+        listing, an id the library does not have is simply absent, and an empty answer is a valid answer
+        (`pms_library_items_by_id.xml.txt`).
+        """
+        plex_type = 2 if section_kind(section) is MediaType.SHOW else 1
+        items: list = []
+        for start in range(0, len(rating_keys), self._ITEMS_BATCH):
+            ids = ",".join(str(int(key)) for key in rating_keys[start : start + self._ITEMS_BATCH])
+            items.extend(
+                self._server.fetchItems(f"/library/sections/{section.key}/all?type={plex_type}&includeGuids=1&id={ids}")
+            )
+        return items
 
     def top_rated(self, section: LibrarySection, limit: int) -> list[tuple[int, object]]:
         """Highest audience-rated titles that carry a TMDB id — the cold-start 'popular' source.

@@ -52,6 +52,7 @@ export function runsListRefetchIntervalMs(
 const SOURCE_NAMES: Record<string, string> = {
   tmdb_similar: "TMDB",
   tmdb_discover: "TMDB",
+  library_similar: "your library",
   trakt: "Trakt",
   llm_web: "AI web search",
   ai_similar: "AI matches",

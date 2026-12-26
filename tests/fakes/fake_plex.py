@@ -1457,6 +1457,11 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         # `type=1`/`type=2` lists films or shows, never the episodes a show library also holds.
         if (kind := {"1": "movie", "2": "show"}.get(query.get("type") or "")) is not None:
             listing = [item for item in listing if item.media_type == kind]
+        # `id=a,b,c` narrows the listing to those ratingKeys, after `type`: an id that is unknown, or of the
+        # other type, is simply absent (PMS 1.43.6, `PlexClient.library_items`).
+        if (ids := query.get("id")) is not None:
+            asked = set(ids.split(","))
+            listing = [item for item in listing if str(item.rating_key) in asked]
         # The season editor's film search (#137). A real PMS reads `title=` as a case-insensitive
         # SUBSTRING match and counts every match in totalSize before the container headers cut the page
         # (tests/fixtures/pms_section_title_search.xml.txt: "free" -> totalSize 21, size 5).

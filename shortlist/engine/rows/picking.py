@@ -22,6 +22,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.picking import limits as limits_mod
 from shortlist.engine.picking import picker
+from shortlist.engine.picking.candidates import LIBRARY_SIMILAR
 from shortlist.engine.picking.over_time import apply_exclusions, excluded_titles
 from shortlist.engine.picking.title_match import release_year
 from shortlist.engine.rows.cadence import (
@@ -1109,7 +1110,7 @@ MIN_FILLER_AFFINITY = 0.35
 
 #: The sources that measure how close a title is to the watch it came from. A title another source also vouches
 #: for (discover, Trakt, web search, a season, a theme) stays, whatever that measure says.
-_MEASURED_SOURCES = frozenset({"tmdb_similar"})
+_MEASURED_SOURCES = frozenset({"tmdb_similar", LIBRARY_SIMILAR})
 
 
 def _too_loose(candidate: Candidate, named: frozenset[TitleKey]) -> bool:

@@ -29,6 +29,7 @@ from shortlist.server.api import (
     ai,
     collections,
     events,
+    library,
     movie_nights,
     notifications,
     picks,
@@ -458,11 +459,12 @@ async def _resume_interrupted_runs(app: FastAPI, unfinished: list[tuple]) -> Non
 
 
 async def _drain_playback(app: FastAPI) -> None:
-    """Run what a playback event queued. Both kinds read only, so neither can start a Plex write."""
+    """Run what a live event queued. Every kind here reads only, so none can start a Plex write."""
     from shortlist.server.services import jobs
 
     await jobs.drain_kind(app.state, "watch.reconcile")
     await jobs.drain_kind(app.state, "rows.watch_refresh")
+    await jobs.drain_kind(app.state, "library.update")
 
 
 def _start_watch_stream(app: FastAPI) -> tuple[WatchStream, asyncio.Task]:
@@ -672,6 +674,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         runs,
         collections,
         agent_rows,
+        library,
         movie_nights,
         trailers,
         suggestions,

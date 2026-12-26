@@ -124,6 +124,8 @@ _SHIPPED = {
     "email.security",
     "email.username",
     "email.password",
+    "email.provider",
+    "email.microsoft",
     "email.from_name",
     "email.from_address",
     "email.when",
@@ -165,6 +167,8 @@ _SHIPPED = {
     "trailers.show_plex_path",
     "trailers.max_titles",
     "trailers.prepare_cron",
+    "library.similarity",
+    "library.index_cron",
 }
 
 #: Dropped keys an Alembic migration converts and deletes.

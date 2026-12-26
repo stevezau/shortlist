@@ -3,27 +3,36 @@
 It is never the main database. Losing it costs one listing per library, so a file that cannot be read is thrown
 away and built again. Every call opens its own connection, so any thread may search while another rebuilds: a
 library is replaced in one WAL transaction, and a reader sees the old rows or the new ones, never a mix.
+
+Each title also points at a vector (`meaning.py`) by the hash of the text it was made from, so a rebuild keeps
+every vector whose title reads the same.
 """
 
 from __future__ import annotations
 
 import sqlite3
 import threading
+import time
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import closing, contextmanager
-from dataclasses import astuple, dataclass, fields
+from dataclasses import astuple, dataclass, fields, replace
 from pathlib import Path
 
 from loguru import logger
 
+from shortlist.engine.library import meaning
 from shortlist.engine.models import MediaType
 
 #: Raise it when the tables change: a file of another version is discarded and rebuilt.
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
 _BUSY_TIMEOUT_S = 30.0
 #: bm25 weights for the title, summary, genres and people columns.
 _WEIGHTS = "5.0, 1.0, 2.0, 2.0"
 _MAX_WORDS = 20
+#: How long a vector no title uses is kept, for a title taken out and put back.
+_UNUSED_VECTOR_S = 30 * 86_400
+#: Most values in one `IN (...)`.
+_IN_CHUNK = 500
 #: What `search` can order by besides best match.
 SORTS = {
     "newest added": "t.added_at DESC, t.title",
@@ -69,7 +78,11 @@ _CORRUPT_CODES = (11, 26)
 
 _SCHEMA = f"""
 BEGIN IMMEDIATE;
-CREATE TABLE IF NOT EXISTS sections (section_key TEXT PRIMARY KEY, signature TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sections (
+    section_key TEXT PRIMARY KEY, signature TEXT NOT NULL, listed_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS vectors (text_key TEXT PRIMARY KEY, vector BLOB NOT NULL, used_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS titles (
     id INTEGER PRIMARY KEY,
     section_key TEXT NOT NULL,
@@ -85,7 +98,11 @@ CREATE TABLE IF NOT EXISTS titles (
     rating REAL,
     added_at INTEGER,
     slug TEXT NOT NULL,
-    genre_keys TEXT NOT NULL
+    directors TEXT NOT NULL,
+    "cast" TEXT NOT NULL,
+    tagline TEXT NOT NULL,
+    genre_keys TEXT NOT NULL,
+    text_key TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS titles_section ON titles (section_key);
 CREATE INDEX IF NOT EXISTS titles_rating_key ON titles (rating_key);
@@ -99,8 +116,8 @@ COMMIT;
 class TitleRow:
     """One title as one library holds it.
 
-    ``genres`` and ``people`` are newline-separated. ``minutes`` is a film's length, or a show's usual episode
-    length.
+    ``genres``, ``people``, ``directors`` and ``cast`` are newline-separated; ``people`` is the directors and the
+    cast together. ``minutes`` is a film's length, or a show's usual episode length.
     """
 
     section_key: str
@@ -116,15 +133,42 @@ class TitleRow:
     rating: float | None = None
     added_at: int | None = None
     slug: str = ""
+    directors: str = ""
+    cast: str = ""
+    tagline: str = ""
+
+
+@dataclass(frozen=True)
+class TableCounts:
+    """``titles`` held (distinct ratingKeys) and how many of them are ``ready``: they have a vector."""
+
+    titles: int
+    ready: int
 
 
 _COLUMNS = tuple(f.name for f in fields(TitleRow))
-_SELECT = "SELECT " + ", ".join(f"t.{name}" for name in _COLUMNS)
+# Quoted: `cast` is an SQL keyword.
+_NAMES = ", ".join(f'"{name}"' for name in _COLUMNS)
+_SELECT = "SELECT " + ", ".join(f't."{name}"' for name in _COLUMNS)
+_INSERT = f"INSERT INTO titles ({_NAMES}, genre_keys, text_key) VALUES ({', '.join('?' * (len(_COLUMNS) + 2))})"
 
 
 def _clean(text: str) -> str:
     """Text SQLite can take: a lone surrogate would fail to encode."""
     return text.encode("utf-8", "replace").decode("utf-8")
+
+
+def _cleaned(row: TitleRow) -> TitleRow:
+    return replace(row, **{name: _clean(value) for name in _COLUMNS if isinstance(value := getattr(row, name), str)})
+
+
+def _chunks(values: list) -> Iterator[list]:
+    for start in range(0, len(values), _IN_CHUNK):
+        yield values[start : start + _IN_CHUNK]
+
+
+def _marks(values: Collection) -> str:
+    return ", ".join("?" * len(values))
 
 
 def _row(values: Sequence) -> TitleRow:
@@ -208,7 +252,135 @@ class LibraryTable:
             for key in gone:
                 self._delete(conn, key)
                 conn.execute("DELETE FROM sections WHERE section_key = ?", (key,))
+            self._bump(conn)
         logger.info("library table: removed {} libraries the server no longer has", len(gone))
+
+    def update_titles(self, section_key: str | int, rows: Iterable[TitleRow], gone: Collection[int]) -> int:
+        """Replace the rows with these ratingKeys in one library and delete the ``gone`` ones, in one transaction.
+
+        Args:
+            section_key: The library. Nothing happens when the table does not hold it: a few titles are not a
+                listing of it.
+            rows: The titles as they are now.
+            gone: ratingKeys the library no longer has.
+
+        Returns:
+            How many rows changed; a title that reads as before is not one.
+
+        Raises:
+            sqlite3.Error: The file could not be written. The old rows stay.
+            OSError: The file could not be opened or discarded.
+        """
+        key = str(section_key)
+        wanted = {row.rating_key: _cleaned(replace(row, section_key=key)) for row in rows}
+        gone = {int(k) for k in gone}
+        if key not in self.section_keys():
+            return 0
+        changed = 0
+        try:
+            with self._writing() as conn:
+                if not conn.execute("SELECT 1 FROM sections WHERE section_key = ?", (key,)).fetchone():
+                    return 0
+                for rating_key in gone | wanted.keys():
+                    row = None if rating_key in gone else wanted[rating_key]
+                    found = conn.execute(
+                        f"{_SELECT}, t.id FROM titles t WHERE t.rating_key = ? AND t.section_key = ?",
+                        (rating_key, key),
+                    ).fetchall()
+                    if row is not None and len(found) == 1 and _row(found[0][:-1]) == row:
+                        continue
+                    for *_, rowid in found:
+                        conn.execute("DELETE FROM titles_fts WHERE rowid = ?", (rowid,))
+                        conn.execute("DELETE FROM titles WHERE id = ?", (rowid,))
+                    if row is not None:
+                        self._insert(conn, row)
+                    changed += 1 if row is not None or found else 0
+                if changed:
+                    self._bump(conn)
+        except sqlite3.DatabaseError as e:
+            if not _is_corrupt(e):
+                raise
+            self._discard(str(e))
+            return 0
+        return changed
+
+    def listed_at(self, section_key: str | int) -> int | None:
+        """Unix time of the last full listing of a library, or None. Never raises."""
+        found = self._read("SELECT listed_at FROM sections WHERE section_key = ?", (str(section_key),))
+        return found[0][0] if found else None
+
+    def revision(self) -> int:
+        """A number that goes up with every write; 0 when there is no table. Never raises."""
+        found = self._read("SELECT value FROM meta WHERE key = 'revision'", ())
+        return found[0][0] if found else 0
+
+    def counts(self) -> TableCounts:
+        """How many titles are held and how many have a vector. Never raises."""
+        found = self._read(
+            "SELECT COUNT(DISTINCT t.rating_key), "
+            "COUNT(DISTINCT CASE WHEN v.text_key IS NOT NULL THEN t.rating_key END) "
+            "FROM titles t LEFT JOIN vectors v ON v.text_key = t.text_key",
+            (),
+        )
+        return TableCounts(*found[0]) if found else TableCounts(0, 0)
+
+    def missing_texts(self, limit: int) -> list[tuple[str, str]]:
+        """``(text_key, text)`` for titles with no vector, once per text, shortest first. Never raises.
+
+        ``limit`` under 0 is no limit.
+        """
+        found = self._read(
+            f"{_SELECT}, t.text_key FROM titles t WHERE t.text_key NOT IN (SELECT text_key FROM vectors) "
+            "GROUP BY t.text_key ORDER BY length(t.summary), t.text_key LIMIT ?",
+            (limit,),
+        )
+        return [(values[-1], meaning.title_text(_row(values[:-1]))) for values in found]
+
+    def save_vectors(self, vectors: Sequence[tuple[str, bytes]]) -> None:
+        """Keep these ``(text_key, vector)`` pairs.
+
+        Raises:
+            sqlite3.Error: The file could not be written.
+        """
+        if not vectors:
+            return
+        now = int(time.time())
+        with self._writing() as conn:
+            conn.executemany("INSERT OR REPLACE INTO vectors VALUES (?, ?, ?)", [(k, v, now) for k, v in vectors])
+            self._bump(conn)
+
+    def vectors_for(self, keys: Sequence[str]) -> dict[str, bytes]:
+        """The vectors held for these text keys. Never raises."""
+        found: dict[str, bytes] = {}
+        for chunk in _chunks(list(keys)):
+            query = f"SELECT text_key, vector FROM vectors WHERE text_key IN ({_marks(chunk)})"
+            found.update(self._read(query, chunk))
+        return found
+
+    def vector_rows(self) -> list[tuple[str, str, int, int, bytes | None]]:
+        """Every title row as ``(section_key, media, tmdb_id, rating_key, vector or None)``. Never raises."""
+        return self._read(
+            "SELECT t.section_key, t.media, t.tmdb_id, t.rating_key, v.vector "
+            "FROM titles t LEFT JOIN vectors v ON v.text_key = t.text_key ORDER BY t.id",
+            (),
+        )
+
+    def tidy_vectors(self, now: float) -> None:
+        """Note which vectors a title uses, and delete the ones none has used for 30 days.
+
+        Raises:
+            sqlite3.Error: The file could not be written.
+        """
+        if not self.path.exists():
+            return
+        with self._writing() as conn:
+            conn.execute("UPDATE vectors SET used_at = ? WHERE text_key IN (SELECT text_key FROM titles)", (int(now),))
+            deleted = conn.execute(
+                "DELETE FROM vectors WHERE used_at < ? AND text_key NOT IN (SELECT text_key FROM titles)",
+                (int(now) - _UNUSED_VECTOR_S,),
+            ).rowcount
+            if deleted:
+                self._bump(conn)
 
     def search(
         self,
@@ -395,21 +567,32 @@ class LibraryTable:
         return conn
 
     def _replace(self, section_key: str, signature: str, rows: list[TitleRow]) -> int:
-        insert = (
-            f"INSERT INTO titles ({', '.join(_COLUMNS)}, genre_keys) VALUES ({', '.join('?' * (len(_COLUMNS) + 1))})"
-        )
         with self._writing() as conn:
             self._delete(conn, section_key)
             for row in rows:
-                values = [_clean(value) if isinstance(value, str) else value for value in astuple(row)]
-                genre_keys = f"\n{_clean(row.genres).casefold()}\n"
-                rowid = conn.execute(insert, [*values, genre_keys]).lastrowid
-                conn.execute(
-                    "INSERT INTO titles_fts (rowid, title, summary, genres, people) VALUES (?, ?, ?, ?, ?)",
-                    (rowid, *(_clean(t) for t in (row.title, row.summary, row.genres, row.people))),
-                )
-            conn.execute("INSERT OR REPLACE INTO sections VALUES (?, ?)", (section_key, signature))
+                self._insert(conn, _cleaned(row))
+            conn.execute("INSERT OR REPLACE INTO sections VALUES (?, ?, ?)", (section_key, signature, int(time.time())))
+            self._bump(conn)
         return len(rows)
+
+    @staticmethod
+    def _insert(conn: sqlite3.Connection, row: TitleRow) -> None:
+        """Add one already cleaned row and its search entry."""
+        genre_keys = f"\n{row.genres.casefold()}\n"
+        text_key = meaning.text_key(meaning.title_text(row))
+        rowid = conn.execute(_INSERT, [*astuple(row), genre_keys, text_key]).lastrowid
+        conn.execute(
+            "INSERT INTO titles_fts (rowid, title, summary, genres, people) VALUES (?, ?, ?, ?, ?)",
+            (rowid, row.title, row.summary, row.genres, row.people),
+        )
+
+    @staticmethod
+    def _bump(conn: sqlite3.Connection) -> None:
+        # Starts at the clock, so a file built again never repeats a number a reader has already seen.
+        conn.execute(
+            "INSERT INTO meta VALUES ('revision', ?) ON CONFLICT (key) DO UPDATE SET value = value + 1",
+            (time.time_ns(),),
+        )
 
     @staticmethod
     def _delete(conn: sqlite3.Connection, section_key: str) -> None:

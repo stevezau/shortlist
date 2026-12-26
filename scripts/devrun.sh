@@ -56,6 +56,11 @@ fi
 
 mkdir -p "${CONFIG}"
 
+# Fetched by scripts/fetch_model.py. Without it the app runs, with no search by meaning.
+if [[ -d .model ]]; then
+  export SHORTLIST_MODEL_DIR=.model
+fi
+
 echo "== config:  ${CONFIG}"
 echo "== port:    ${PORT}"
 echo "== dry-run: ${DRY_RUN}  (1 = nothing reaches Plex/plex.tv)"

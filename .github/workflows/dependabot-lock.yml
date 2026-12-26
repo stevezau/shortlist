@@ -36,7 +36,7 @@ jobs:
       # The command in AGENTS.md, which the lock's header records. The existing lock keeps every other pin.
       - run: >-
           uv pip compile pyproject.toml
-          --extra anthropic --extra openai --extra google --extra posters
+          --extra anthropic --extra openai --extra google --extra posters --extra vectors
           --python-version 3.12 --python-platform linux
           --output-file requirements.lock
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

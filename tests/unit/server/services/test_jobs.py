@@ -754,6 +754,7 @@ class TestHandlers:
             scheduler.ROWS_SUGGEST_JOB_ID,
             scheduler.EMAIL_JOB_ID,
             scheduler.TRAILERS_JOB_ID,
+            scheduler.LIBRARY_INDEX_JOB_ID,
         }
         scheduled = {e.schedule_job_id for e in job_catalog.CATALOG if e.schedule_job_id}
         assert scheduled == ids
@@ -794,6 +795,7 @@ class TestHandlers:
             "maintenance.prune",
             # Reads the libraries, writes only Shortlist's own library.db.
             "library.index",
+            "library.update",
             # Reads Plex; writes Shortlist's database and, when chosen, asks the download apps.
             "watchlists.read",
             "watch.reconcile",
@@ -3372,7 +3374,8 @@ class TestLibraryIndexJob:
         plex.section_signature.return_value = signature
         plex.placeholder_keys.return_value = frozenset()
         ctx = SimpleNamespace(plex=plex, library_table=table, config=SimpleNamespace(dry_run=False))
-        return SimpleNamespace(sessions=app_sessions, run_service=SimpleNamespace(build_context=lambda **kwargs: ctx))
+        service = SimpleNamespace(build_context=lambda **kwargs: ctx, embedder=None)
+        return SimpleNamespace(sessions=app_sessions, run_service=service)
 
     def test_it_indexes_every_library_and_forgets_gone_ones(self, app_sessions, tmp_path):
         table = LibraryTable(tmp_path / "library.db")

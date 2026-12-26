@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import weakref
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
 from loguru import logger
@@ -498,13 +498,13 @@ def _make_agent_lists(state, due: list[_Due]) -> None:
     """
     # Imported here: the agent package reaches back into the runs service.
     from shortlist.server.services.agents import records
-    from shortlist.server.services.agents.lists import AgentDeps, backing_off, deps_from, make_list, note_answer
+    from shortlist.server.services.agents.lists import backing_off, deps_from, make_list, note_answer
 
     wanted = [d for d in due if d.agent_scope is not None and not d.listed]
     if not wanted:
         return
     base = deps_from(state)
-    deps = AgentDeps(base.sessions, base.secrets, call_once(base.tools), base.library, base.profile_for)
+    deps = replace(base, tools=call_once(base.tools))
     breaker = Breaker()
     for item in wanted:
         user_id = item.user_id if item.agent_scope == "person" else None

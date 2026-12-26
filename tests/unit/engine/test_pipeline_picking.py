@@ -1706,8 +1706,17 @@ class TestTheLooseTitleFloor:
             ({"tmdb_similar", "tmdb_discover"}, False, False),
             ({"tmdb_similar", "season"}, False, False),
             ({"tmdb_similar"}, True, False),
+            ({"library_similar"}, False, True),
+            ({"library_similar", "tmdb_discover"}, False, False),
         ],
-        ids=["measured_only", "also_discovered", "also_in_the_season", "named_by_a_theme"],
+        ids=[
+            "measured_only",
+            "also_discovered",
+            "also_in_the_season",
+            "named_by_a_theme",
+            "library_only",
+            "library_and_discovered",
+        ],
     )
     def test_only_a_title_nothing_else_vouches_for_is_refused(self, sources, named, refused):
         candidate = Candidate(tmdb_id=1, title="T", media_type=MediaType.MOVIE, affinity=0.2, sources=sources)
