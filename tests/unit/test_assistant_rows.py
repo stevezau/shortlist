@@ -360,3 +360,57 @@ def test_a_row_field_nobody_has_classified_is_taken_to_change_what_is_built():
     assert _affects_recurrence({"a_field_added_later"})
     assert not _affects_recurrence(set(_COSMETIC_FIELDS))
     assert set(CollectionIn.model_fields) >= _COSMETIC_FIELDS
+
+
+def _saved_theme_row(session, **values):
+    from shortlist.server.db.models import Theme
+
+    theme = Theme(slug="saved", name="Saved", picks=[{"tmdb_id": 12, "media": "movie", "title": "Title"}])
+    session.add(theme)
+    session.commit()
+    return {
+        "action": "create",
+        "template_id": "describe-a-row",
+        "values": {"name": "Saved list", "theme_id": theme.id, "theme_mode": "fixed", **values},
+    }
+
+
+def test_a_paused_fixed_list_row_on_a_saved_theme_asks_for_no_ai_permission(recurring_row):
+    session, _row, adapter, _store = recurring_row
+    intent = _saved_theme_row(session, ai_paused=True, candidate_sources=["tmdb_similar"])
+
+    plan = adapter.prepare(session, intent)
+
+    assert "ai.generate" not in plan.requirements.capabilities
+    assert not plan.requirements.requires_approval
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"ai_paused": False, "candidate_sources": ["tmdb_similar"]},
+        {"ai_paused": True, "candidate_sources": ["llm_web"]},
+        {"ai_paused": True, "candidate_sources": ["tmdb_similar"], "poster": {"mode": "ai"}},
+    ],
+    ids=["unpaused theme", "AI web search", "AI poster"],
+)
+def test_a_new_row_that_uses_ai_asks_for_the_ai_permission(recurring_row, values):
+    session, _row, adapter, _store = recurring_row
+
+    plan = adapter.prepare(session, _saved_theme_row(session, **values))
+
+    assert "ai.generate" in plan.requirements.capabilities
+    assert plan.requirements.requires_approval
+
+
+@pytest.mark.parametrize("change", [{"enabled": True, "ai_paused": False}, {"enabled": True}])
+def test_switching_on_or_unpausing_a_saved_list_row_asks_again(recurring_row, change):
+    session, row, adapter, _store = recurring_row
+    intent = _saved_theme_row(session)
+    row.theme_id, row.candidate_sources = intent["values"]["theme_id"], ["tmdb_similar"]
+    row.enabled, row.ai_paused = False, "ai_paused" in change
+    session.commit()
+
+    plan = adapter.prepare(session, {"action": "update", "row_id": row.id, "values": change})
+
+    assert "ai.generate" in plan.requirements.capabilities

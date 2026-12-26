@@ -75,6 +75,10 @@ def _has_ai_poster(values: dict) -> bool:
     return (values.get("poster") or {}).get("mode") == "ai"
 
 
+def _row_uses_ai(values: dict, sources: tuple[str, ...]) -> bool:
+    return _generates_picks(values, sources) or _has_ai_poster(values)
+
+
 @dataclass(frozen=True)
 class _RowDraft:
     """What one action would leave behind: the input to the access and spend footprint."""
@@ -263,19 +267,11 @@ class RowAdapter:
         accepted = create_body.model_dump(mode="json", include=set(values))
         capabilities = self._capabilities("create", accepted, build=create_body.build, steps=steps)
         sources = candidate_sources or tuple(SettingsStore(session, self.secrets).get("candidates.sources") or ())
-        # A template asks for AI to write the row's list. A row whose list arrives with this plan, and which
-        # will never call AI (fixed list, paused, no AI search, no AI poster), has nothing left to ask for.
-        never_calls_ai = (
-            trusted_theme is not None
-            and final_values.get("ai_paused") is True
-            and final_values.get("theme_mode") == "fixed"
-            and not _generates_picks(final_values, sources)
-            and not _has_ai_poster(final_values)
-        )
+        uses_ai = _row_uses_ai(final_values, sources)
         capabilities.update(
             capability.value
             for capability in template.required_capabilities
-            if not (never_calls_ai and capability is Capability.AI_GENERATE)
+            if uses_ai or capability is not Capability.AI_GENERATE
         )
         return _RowDraft(
             row_id=0,
