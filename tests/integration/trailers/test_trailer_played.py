@@ -325,6 +325,25 @@ def test_a_reset_that_never_reached_plex_is_tried_again(app, monkeypatch):
     assert app.server.leaf_view(account, clip) == (0, 0)
 
 
+def test_a_reset_whose_reply_was_lost_is_still_on_record(app, monkeypatch):
+    (_, account), *_ = _people(app)
+    clip = _clip(app, FILM).rating_key
+    app.server.play(account, clip)
+    write = PlexClient.unscrobble_as
+
+    def lands_then_times_out(self, *args, **kwargs):
+        write(self, *args, **kwargs)
+        raise TimeoutError("slow")
+
+    monkeypatch.setattr(PlexClient, "unscrobble_as", lands_then_times_out)
+    app.prepare()
+
+    assert app.server.leaf_view(account, clip) == (0, 0)
+    (audit,) = _audits(app)
+    assert audit["unconfirmed"] is True
+    assert audit["tmdb_id"] == FILM
+
+
 def test_the_owners_own_play_is_reset(app):
     """The server logs the owner under its local id 1, never their plex.tv one."""
     user_id, _account = _people(app)[0]

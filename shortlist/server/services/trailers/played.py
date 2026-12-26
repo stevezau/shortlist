@@ -258,22 +258,33 @@ def reset(
         logger.info("trailers: left the clip of tmdb {} for person {} as it is: {}", clip.tmdb_id, user_id, why)
         return False
     dry = ctx.config.dry_run
-    if not ctx.plex.unscrobble_as(clip.rating_key, token, dry_run=dry):
+
+    def record(level: str, **extra) -> None:
+        with state.sessions() as session:
+            add_audit(
+                session,
+                "trailers.unwatch",
+                level,
+                user_id=user_id,
+                account_id=profile.plex_account_id,
+                username=profile.username,
+                media=clip.media,
+                tmdb_id=clip.tmdb_id,
+                title=clip.title,
+                section=clip.section_key,
+                dry_run=dry,
+                **extra,
+            )
+            session.commit()
+
+    try:
+        reset_it = ctx.plex.unscrobble_as(clip.rating_key, token, dry_run=dry)
+    except Exception:
+        # Plex may have done it and lost the reply, so the write is on record either way.
+        record("warning", unconfirmed=True)
+        raise
+    if not reset_it:
         logger.info("trailers: person {} cannot see the clip of tmdb {}", user_id, clip.tmdb_id)
         return False
-    with state.sessions() as session:
-        add_audit(
-            session,
-            "trailers.unwatch",
-            "info",
-            user_id=user_id,
-            account_id=profile.plex_account_id,
-            username=profile.username,
-            media=clip.media,
-            tmdb_id=clip.tmdb_id,
-            title=clip.title,
-            section=clip.section_key,
-            dry_run=dry,
-        )
-        session.commit()
+    record("info")
     return True

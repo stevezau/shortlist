@@ -569,6 +569,11 @@ describe("describeChange — the variants inside a scope", () => {
     expect(describeChange(reset)).toEqual({ who: "sarah", what: "Heat", change });
   });
 
+  it("says so when Plex never confirmed a trailer's reset", () => {
+    const reset = event("trailers.unwatch", { username: "sarah", title: "Heat", dry_run: false, unconfirmed: true });
+    expect(describeChange(reset).change).toBe("Trailer marked unwatched, but Plex didn’t confirm it");
+  });
+
   it("describes a trim and an undone trim", () => {
     const fields = { filterMovies: { before: "label!=shortlist_sarah,shortlist_kid", after: "label!=shortlist_sarah" } };
     const trim = event("run.privacy_sync", { step: "trim", dry_run: false, username: "jess", fields });

@@ -568,7 +568,11 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
       return {
         who: str(m.username),
         what: str(m.title),
-        change: dry ? "Trailer would be marked unwatched" : "Trailer marked unwatched",
+        change: dry
+          ? "Trailer would be marked unwatched"
+          : m.unconfirmed
+            ? "Trailer marked unwatched, but Plex didn’t confirm it"
+            : "Trailer marked unwatched",
       };
     case "rows.visibility":
       return {
