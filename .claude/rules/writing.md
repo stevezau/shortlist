@@ -68,5 +68,6 @@ numbers, internal names or design rationale; those live in the commit and the PR
 
 ## Checking
 
-`python scripts/check_prose.py` flags dashes and padding words in the files above; CI runs it. It finds the
+`python scripts/check_prose.py` flags dashes and padding words in the files above; CI runs it. In `shortlist/` it
+reads string literals, not docstrings or log messages, and it lets the AI prompt files use dashes. It finds the
 mechanical tells only. Reread what you wrote as someone who has never seen Shortlist.

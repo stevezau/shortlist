@@ -5,15 +5,16 @@ Read before pushing to `master`, cutting a release, or touching branch protectio
 - **Branch model**: `dev` is the default branch; it moves only when the owner merges a pull request, and every
   green `dev` push publishes `ghcr.io/stevezau/shortlist:dev`. `master` advances only by a `dev` → `master` PR at release time;
   release tags `vX.Y.Z` go on `master` (CI builds `:latest` + `:X.Y.Z`).
-- **One full CI run per tree.** The suite runs on the branch run that comes before a `dev` push. A release's
-  merge commit has dev's tree, so the tag build is the same code that already passed. A push (dev or tag) whose
-  tree already has a green push or `workflow_dispatch` run (matched on `head_commit.tree_id`) skips the tests and only
-  publishes (`already-green` job in `ci.yml`, which runs `scripts/ci_already_green.sh`); a tree that never passed
-  runs everything, and so does any doubt (an API error, a rate limit, unexpected output). A `master` push runs
+- **When the suite runs.** A pull request's run is its one full run before the merge. A release's merge commit has
+  dev's tree, so the tag build is the same code that already passed. A push (dev or tag) whose tree already has a
+  green push or `workflow_dispatch` run (matched on `head_commit.tree_id`) skips the tests and only publishes
+  (`already-green` job in `ci.yml`, which runs `scripts/ci_already_green.sh`). Every other push runs everything and
+  then publishes, including the `dev` push after a merge (`pull_request` runs don't count), and so does any doubt
+  (an API error, a rate limit, unexpected output). A `master` push runs
   nothing, and a `dev` → `master` PR runs only `ai-review (master)` (any other branch into `master` gets the same
   reviewers as a PR into `dev`): `master`'s other required checks are read from
   the PR head commit, which is the `dev` tip and already carries them. The PR branch is normally the `dev` tip
-  itself, so its tree has a green run and the merge's `dev` push skips the tests. If a release PR ever shows those checks as "expected"
+  itself, so its tree has a green `dev` push run. If a release PR ever shows those checks as "expected"
   instead of passed, run `gh workflow run ci.yml --ref dev` and say so to the owner.
 - **Branch protection.** Force-pushes and deletions are blocked on both branches. `dev` requires
   `lint`/`test-python`/`test-web`/`e2e`, and `ai-review (dev)` once the owner adds it after its first green run;

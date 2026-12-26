@@ -33,6 +33,8 @@ uv pip compile pyproject.toml \
   --extra anthropic --extra openai --extra google --extra posters \
   --python-version 3.12 --python-platform linux \
   --output-file requirements.lock
+# A transitive pin never moves by itself. .github/workflows/dependency-audit.yml audits the lock weekly; for a
+# package it names, run the command above with `--upgrade-package <name>`.
 
 # Frontend
 pnpm -C web install
@@ -61,14 +63,14 @@ Python 3.12 is the only interpreter the image ships and CI tests.
 
 ## Testing
 
-- Write the test first, then run only that file or `-k <name>`; one file takes seconds.
-- The full suite runs on GitHub, never locally: push a branch, then `gh workflow run ci.yml --ref <branch>`.
-  A branch run publishes nothing. A green branch run is the bar before opening a pull request into `dev`; when the
-  branch contains the `dev` tip, the push after the owner merges it skips the tests and only publishes.
+- While writing code, run no tests, only quick lint and type checks. Write the test with the code and run it once
+  before pushing. A bug being debugged may run its one test as often as needed.
+- Before pushing: the changed and covering test files, once, plus `ruff check . && ruff format --check .`.
+- The full suite runs on GitHub, never locally, once per pull request: open it into `dev` as a draft straight
+  away. `gh workflow run ci.yml --ref <branch>` is for releases and branches with no pull request.
 - One pytest at a time. Every run fans out to xdist workers, and overlapping runs from several sessions have
-  swapped a host to a halt. `.claude/hooks/pytest-serialize.sh` denies a pytest while another is in flight;
+  swapped a host to a halt. `.claude/hooks/pytest_serialize.py` denies a pytest while another is in flight;
   wait and retry.
-- Locally, before pushing: the scoped test files plus `ruff check . && ruff format --check .`.
 - One push per review round. Once a pull request is open, wait for its CI run to finish (and `ai-review`, which
   runs once the pull request is out of draft), fix everything they report, then push once. A push while a run is
   going cancels it, and every push starts both again.
@@ -112,7 +114,7 @@ is done. In tools that don't read that folder, follow the same split by hand.
 - `scout`: facts from the code with `file:line`, no opinions. Use it when an answer needs more than about five
   files.
 - `planner`: turns an issue and the scout's facts into a plan. The owner approves it before any code.
-- `implementer`: writes tests first, then code, from an approved plan. One at a time.
+- `implementer`: writes code and its tests from an approved plan. One at a time.
 - `verifier`: runs tests, linters and builds; returns pass or fail and the failures only.
 - Reviewers, run in parallel once the code passes:
   - `code-review`: the simplest code that works, reuse of what the repo has, fit with the architecture contract
