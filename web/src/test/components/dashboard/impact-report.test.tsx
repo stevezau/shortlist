@@ -1087,12 +1087,13 @@ describe("ImpactReport — titles shown as titles", () => {
     }
   });
 
-  it("gives each recent watch its poster and title", async () => {
+  it("gives each recent watch its poster, title, person and row", async () => {
     renderReport();
 
     const feed = await screen.findByRole("list", { name: "Recently watched from Shortlist" });
     const line = within(feed).getByText("Dune: Part Two").closest("li")!;
     expect(line.querySelector("img")?.getAttribute("src")).toBe("/api/picks/7007/poster");
+    expect(line).toHaveTextContent("Sarah H, from ✨ Movies Picked for You");
     expect(within(line).queryByRole("link", { name: /on TMDB/ })).toBeNull();
   });
 

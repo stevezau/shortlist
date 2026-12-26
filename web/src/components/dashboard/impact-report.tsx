@@ -1103,7 +1103,7 @@ function RecentlyWatched({ recent }: { recent: EffectivenessReport["recent"] }) 
         <TitlePoster ratingKey={w.rating_key} />
         <div className="min-w-0 text-sm">
           <p className="break-words font-medium text-foreground">{w.title}</p>
-          <p className="mt-0.5 text-[13px] text-muted-foreground">
+          <p className="mt-0.5 break-words text-[13px] text-muted-foreground">
             {/* `user_id` is null once they have left the server: the watch stays, as plain text. */}
             {w.user_id !== null ? (
               <Link
@@ -1115,6 +1115,7 @@ function RecentlyWatched({ recent }: { recent: EffectivenessReport["recent"] }) 
             ) : (
               <span>{name}</span>
             )}
+            , from {w.row}
             {stillWatching(w) && <span className="ml-3 text-foreground">Still watching</span>}
           </p>
         </div>
