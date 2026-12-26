@@ -37,10 +37,10 @@ results and exposes a UI. This page is the ten-minute tour. For the user pitch s
 ```
 shortlist/engine/     pure library; takes config dataclasses and clients, returns report objects
 shortlist/server/     FastAPI, SQLAlchemy and Alembic, APScheduler, SSE: the adapter over the engine
-web/                  React, Vite, TypeScript, Tailwind, shadcn/ui
+web/                  the app's screens: React, Vite, TypeScript, Tailwind, shadcn/ui; built into the image
 tests/                unit, integration and e2e, with fakes for the outside world
 scripts/              dev server, CI helpers, repo checks
-docs/                 user docs and the GitHub Pages site
+docs/                 the public website and help pages, https://shortlistapp.dev; not in the image
 .claude/ .agents/     the AI agent team, rules and skills (see the section on agents)
 ```
 
@@ -70,7 +70,8 @@ Engine, `shortlist/engine/`. The top level runs things; each folder is one area:
   - `group_labels.py`: the group labels on private rows that keep share filters short.
   - `filter_flush.py`: makes the PMS apply the share-filter writes of a pass.
   - `indexes.py`: which title each library holds. `shelf_order.py`: placing promoted rows on the recommended shelf.
-- `requests/`: `missing.py` asks Radarr, Sonarr or Seerr for titles no library holds; the rest decide which and how many.
+- `requests/`: `missing.py` asks Radarr, Sonarr or Seerr for titles no library holds; the rest decide which and how
+  many.
 - `themes/`: seasonal rows and AI themes.
 - `watching/`: `history.py`, the watched set per person; `replica.py`, moving one account's watch state to another.
 - `curator/`: LLM providers behind one interface (`anthropic.py`, `openai.py`, `openai_compatible.py`,
@@ -97,10 +98,19 @@ Server, `shortlist/server/`:
 - `assistant/`, `assistant_auth/`: optional MCP assistant access, off unless `SHORTLIST_MCP_URL` is set. The core
   doesn't import `assistant/` (`shortlist/server/ruff.toml` bans it, with the hand-off points listed there).
 
+Web app, `web/src/`:
+
+- `pages/`: one file per screen, with the setup wizard in `pages/setup/`.
+- `components/`: what the screens are made of, in a folder per area. `ui/` holds the shadcn/ui basics and `fields/`
+  the inputs used on more than one screen.
+- `lib/`: everything that isn't drawn: the API client (`api.ts`), server data (`queries.ts`), live updates (`sse.ts`),
+  shared hooks (`hooks/`) and helpers per area. It never imports from `components/` or `pages/`.
+- [DESIGN.md](DESIGN.md) records the colours, type, spacing and component rules.
+
 Tests and scripts:
 
-- `tests/unit/`, `tests/integration/`, `tests/e2e/`: pytest suites; e2e drives the browser with Playwright. `tests/unit/`
-  has the same folders as `shortlist/`, plus `repo/` for the scripts, docs and workflows.
+- `tests/unit/`, `tests/integration/`, `tests/e2e/`: pytest suites; e2e drives the browser with Playwright.
+  `tests/unit/` has the same folders as `shortlist/`, plus `repo/` for the scripts, docs and workflows.
 - `tests/fakes/fake_plex.py`: a stub PMS and plex.tv. `fake_arr.py` stubs Radarr and Sonarr.
 - `tests/fixtures/`: recorded PMS and plex.tv responses.
 - `scripts/devrun.sh`: a throwaway dev server in safe mode. `scripts/ci_already_green.sh`: the CI shortcut below.
@@ -145,11 +155,14 @@ Plex has no "private collection" setting. Shortlist builds privacy from three pi
   exclusion into the share filters, and only then promotes. A person's first row is excluded as soon as it
   is written, because an unpromoted collection still shows in a library's Collections tab.
 
-Nothing re-checks privacy after the write, so the order is what protects people. Every restriction change is
-snapshotted first; uninstall removes only Shortlist's own entries from the current filter. Plex can't hide rows from the server owner,
-so the owner sees everyone's rows in each library's Collections tab, and on its Recommended shelf when that
-placement is on. Shortlist keeps other people's rows off the owner's Home. Only labelled `shortlist_*` collections are ever changed. The
-exact rules are in [.claude/rules/plex-safety.md](.claude/rules/plex-safety.md).
+The order is what protects people. After a run writes the filters it looks at the Home screen of one account of each
+type and reports on the Privacy page if Plex isn't hiding the rows, but that check blocks nothing. Every restriction
+change is snapshotted first, and uninstall removes only Shortlist's own entries from the current filter.
+
+Plex can't hide rows from the server owner, so the owner sees everyone's rows in each library's Collections tab, and on
+its Recommended shelf when that placement is on. Shortlist keeps other people's rows off the owner's Home. Only
+labelled `shortlist_*` collections are ever changed. The exact rules are in
+[.claude/rules/plex-safety.md](.claude/rules/plex-safety.md).
 
 ## Testing and CI
 
@@ -159,12 +172,12 @@ exact rules are in [.claude/rules/plex-safety.md](.claude/rules/plex-safety.md).
 - **End to end:** Playwright against the app running in process with a built SPA and `fake_plex.py`. It walks the
   full wizard, a first run and the dashboard with no real Plex server.
 - **Web:** vitest and testing-library, plus lint and a Vite build.
-- **CI** (`.github/workflows/ci.yml`): `lint` (ruff, migration freeze, lockfile), `docs` (the website build),
-  sharded Python tests with a `coverage` job, `test-web`, sharded e2e, and `docker-smoke`, which boots the real
-  image and checks that the SPA is served. The required check `test-python` also requires `coverage`; `e2e` also
-  requires `docker-smoke` and, on a pull request, the website build. `docker` publishes a multi-arch image to GHCR
-  and Docker Hub only after lint, the Python shards and coverage, web, e2e and docker-smoke pass. It does not wait
-  for the website build.
+- **CI** (`.github/workflows/ci.yml`): `lint` (ruff, engine types, migration freeze, lockfile, prose, workflow
+  checks), `docs` (the website build), sharded Python tests with a `coverage` job, `test-web`, sharded e2e, and
+  `docker-smoke`, which boots the real image and checks that the SPA is served. The required check `test-python` also
+  requires `coverage`; `e2e` also requires `docker-smoke` and, on a pull request, the website build. `docker`
+  publishes a multi-arch image to GHCR and Docker Hub only after lint, the Python shards and coverage, web, e2e and
+  docker-smoke pass. It does not wait for the website build.
 - **Already-green reuse:** each run starts with `scripts/ci_already_green.sh`. If the pushed commit already has a
   passing run, the test jobs skip and the image publishes. Any doubt counts as not green, so a wrong answer
   cannot publish an untested image.
@@ -174,12 +187,13 @@ exact rules are in [.claude/rules/plex-safety.md](.claude/rules/plex-safety.md).
 
 ## Where AI agents fit
 
-The repo is built with a small team of Claude Code agents: a scout, planner, implementer, verifier and four
-reviewers (code, safety, docs, architecture). A person approves each plan before code is written and reads and merges every pull request.
-Agents never merge, push `dev` or `master`, or touch a real Plex server. Rulesets reject their pushes to `dev`,
-`master` and tags, a pull request merges into `dev` only after CI's `ai-review (dev)` ran the reviewers it needs, CI
-publishes an image only from the owner's push, and hooks enforce the coding rules. The map is in
-[.claude/README.md](.claude/README.md); the rules agents follow are in [AGENTS.md](AGENTS.md).
+The repo is built with a small team of Claude Code agents: a scout, planner, implementer, verifier and four reviewers
+(code, safety, docs, architecture). A person approves each plan before code is written and reads and merges every pull
+request. Agents never merge, push `dev` or `master`, or touch a real Plex server. They push a release tag only when
+the owner asks. Rulesets reject pushes to `dev` and `master`, a pull request merges into `dev` only after CI's
+`ai-review (dev)` ran the reviewers it needs, CI publishes an image only from the owner's push, and hooks enforce the
+coding rules. The map is in [.claude/README.md](.claude/README.md); the rules agents follow are in
+[AGENTS.md](AGENTS.md).
 
 ## Where to read next
 

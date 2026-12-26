@@ -20,6 +20,7 @@ All from the repo root with `pnpm -C web`. The scripts are in `web/package.json`
   one page are in `web/src/components/fields/`. The API client, `ApiError` and `apiErrorMessage` are in
   `web/src/lib/api.ts`. Reuse them before writing a new error message. A failed connection test arrives from
   the server as a finished sentence: render it as sent.
+- Colours, spacing, buttons and selected states follow `DESIGN.md` in the repo root.
 - Copy follows `.claude/rules/writing.md`. Run `python scripts/check_prose.py` after changing UI strings.
 
 ## API types

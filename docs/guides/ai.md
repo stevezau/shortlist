@@ -46,7 +46,7 @@ provider works, including a local Ollama, llama.cpp or LM Studio server with no 
 To give the AI guidance such as "prefer award-winning dramas" or "no horror", set a server-wide
 default in **Settings → Defaults → Title sources**, or write it per row in the row editor under
 **What goes in**. Shortlist still checks every suggestion against your library and what each person
-may see. See [AI instructions](rows/what-goes-in.md#ai-instructions) for the modes.
+may see. See [AI instructions](rows/how-a-row-is-filled.md#ai-instructions) for the modes.
 
 Choose the search backend in **Settings → Connections → AI web search**, where that backend's
 credentials also live:

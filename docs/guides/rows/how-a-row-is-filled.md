@@ -3,6 +3,8 @@ title: "How a row is filled"
 description: How Because you watched and Watch it again rows choose their titles, what people with too little watch history get, and the orders a row's titles can appear in.
 heading: How a row is filled
 updated: 2026-12-26
+redirect_from:
+  - /guides/rows/what-goes-in/
 ---
 
 Because you watched rows follow one recent watch. Watch it again rows start from what someone has

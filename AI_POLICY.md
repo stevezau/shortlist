@@ -27,6 +27,8 @@ The repo carries the configuration its maintainer's agents use, so yours can use
   files, run commands or reach the network, and it sees only the issue and public repo files. Its reply is checked
   before posting (no outside links, mentions, commands or code blocks). The maintainer reads every issue.
 - An issue that waited three weeks for details the bot asked for is closed. Comment to reopen it.
+- Each pull request into `dev` gets an AI review. On one from a fork, the maintainer starts it by hand. It can't
+  edit code or merge.
 - Code-writing agents run only when the maintainer starts them. An issue alone never starts one.
 - An agent never merges, never pushes to `dev` or `master`, and never touches a real Plex server. A person
   reviews and merges every change.

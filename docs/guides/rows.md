@@ -9,7 +9,7 @@ A row is one Plex collection per person (or one shared by everyone, for Popular 
 rebuilt on its own schedule. This page covers starting a row and the choices every row makes. More
 detail:
 
-- [How a row is filled](rows/what-goes-in.md): Because you watched and Watch it again rows, people
+- [How a row is filled](rows/how-a-row-is-filled.md): Because you watched and Watch it again rows, people
   with too little history, and the order titles appear in.
 - [Seasonal rows](rows/seasonal.md): rows that follow holidays, film days and your own dates.
 - [Where a row shows](rows/placement.md): Home and the Recommended shelf, placement next to other
@@ -170,17 +170,17 @@ set the name. If no pick has one, the name uses the watch the row was built from
 In a row covering Movies and TV, each library is named after its own watch: the Movies row after a
 film, the TV row after a show. A library borrows the other's name only when the row has no watch of
 its type. With two libraries of one type, such as TV Shows and Anime, each is named after a watch it
-holds. See [A row in more than one library](rows/what-goes-in.md#a-row-in-more-than-one-library).
+holds. See [A row in more than one library](rows/how-a-row-is-filled.md#a-row-in-more-than-one-library).
 
 For what a `{top_seed}` row does for someone with too little watch history, see
-[People without enough watch history](rows/what-goes-in.md#people-without-enough-watch-history). You
+[People without enough watch history](rows/how-a-row-is-filled.md#people-without-enough-watch-history). You
 can rename any row at any time in the row editor. The collection on Plex is renamed in place, so it keeps its shelf position and privacy.
 
 By default every row is built from a person's 30 most recent watches blended together, so a row
 titled "Because you watched The Bear" means "because you watched these thirty things,
 one of which was The Bear". To tie the name to one watch, narrow it under **Row editor → Because you
 watched → Which watch it's based on → Based on**. See
-[Because you watched rows](rows/what-goes-in.md#because-you-watched-rows) for the options and what
+[Because you watched rows](rows/how-a-row-is-filled.md#because-you-watched-rows) for the options and what
 each means for the name.
 
 **Settings → Defaults → Refresh & variety → Recent watches to match** sets how many recent

@@ -97,7 +97,7 @@ Shortlist's are different for each person. See [Kometa in the tools comparison](
 It depends on the AI features you use:
 
 - AI web search: up to 20 titles the person watched recently (for a shared row, titles several people
-  watched), plus your [AI instructions](guides/rows/what-goes-in.md#ai-instructions). Exa, SearXNG or
+  watched), plus your [AI instructions](guides/rows/how-a-row-is-filled.md#ai-instructions). Exa, SearXNG or
   Keenable get one search for each watched title.
 - **History for AI web search** set wider than Recent only: also long-time favourites, older watches,
   how many times a film was watched, how many episodes of a show they have seen, and their Plex star
@@ -131,8 +131,9 @@ Both can get rows. Shortlist only merges label rules into share filters and neve
 
 ## What if a Plex update breaks label hiding?
 
-Shortlist re-applies the share filters every run, but it doesn't detect a Plex update that breaks label
-hiding. Stay on the minimum Plex Media Server version in [Requirements](getting-started.md#requirements)
+Shortlist re-applies the share filters every run, then looks at the Home screen of a few accounts to see
+whether Plex is hiding the rows. If it isn't, the **Privacy** page says **Plex is ignoring the share
+filter**. That is a spot check, and it doesn't take the rows down. Stay on the minimum Plex Media Server version in [Requirements](getting-started.md#requirements)
 or newer, and watch the README for advisories.
 
 {% include faq-jsonld.html %}

@@ -24,7 +24,7 @@ than built from site.url/site.baseurl.
 | [FAQ](faq.md)                                             | Privacy model, Plex requirements, Kometa coexistence, uninstalling |
 | [Plex how-to](plex-how-to.md)                             | What Plex does about recommendations, and the manual methods       |
 | [Per-user Plex collections](plex-per-user-collections.md) | The label and share-filter mechanism that keeps rows private       |
-| [How a row is filled](guides/rows/what-goes-in.md)        | Because you watched and Watch it again rows, cold start, title order |
+| [How a row is filled](guides/rows/how-a-row-is-filled.md)        | Because you watched and Watch it again rows, cold start, title order |
 | [AI and cost](guides/ai.md)                               | What AI adds, which search backend to pick, keeping the bill small |
 
 Run the container, log in with Plex and pick your users. Every night each person

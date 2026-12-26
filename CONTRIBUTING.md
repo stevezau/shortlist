@@ -9,6 +9,8 @@ Security problems go through [SECURITY.md](SECURITY.md), never a public issue.
 
 ## Dev setup
 
+You need Python 3.12 (what the image ships), Node 22 and pnpm.
+
 ```bash
 # Backend (the lock first, so you get the versions the image ships)
 pip install -r requirements.lock && pip install -e ".[dev]"
@@ -26,9 +28,8 @@ pnpm -C web test && pnpm -C web build
 bash scripts/devrun.sh
 ```
 
-Run the test files that cover your change (no test touches the network); the pull request's CI runs the full suite.
-If you change
-`pyproject.toml` dependencies, regenerate `requirements.lock` (the command is in `AGENTS.md`).
+Run the test files that cover your change; the pull request's CI runs the full suite. If you change dependencies in
+`pyproject.toml`, regenerate `requirements.lock` (the command is in `AGENTS.md`).
 
 ## Rules
 
@@ -49,7 +50,9 @@ Open PRs against `dev`. A PR runs the full CI suite (lint, tests on Python 3.12,
 Playwright e2e suite) and an AI review of its diff. Once the PR is merged, CI publishes `ghcr.io/stevezau/shortlist:dev`.
 `master` is the stable branch and moves only by a `dev` to `master` PR at release time.
 
-A pull request from a fork that needs a reviewer fails `ai-review (dev)`, because fork runs get no secrets. The owner comments `@claude review` for a read-only review, reads it, then adds the `ai-review-override` label and re-runs the job.
+If your pull request comes from a fork, expect the `ai-review (dev)` check to fail: fork runs get no secrets. You don't
+need to do anything. The owner runs the review by hand (a `@claude review` comment), then passes the check with the
+`ai-review-override` label.
 
 ## Reporting bugs
 

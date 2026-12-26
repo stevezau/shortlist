@@ -188,8 +188,9 @@ Before Shortlist first edits an account's filters it saves them. **Uninstall** t
 back out of each filter and leaves everything else as it is. Plex Media Server **1.43.2.10687 or newer** is required, because older builds ignore
 the label exclusion.
 
-Apart from the group label check below, Shortlist does not verify the hiding after writing it. The
-Privacy page shows what Plex reports for each account.
+After writing the filters, a run looks at the Home screen of one account of each type (shared friend, managed
+user) to see whether Plex is hiding the rows. It is a spot check: it reports a problem on the Privacy page and
+doesn't take rows down. The page also shows the filter plex.tv holds for each account.
 
 ### Group labels
 

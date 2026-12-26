@@ -93,8 +93,8 @@ Read the rules file for the files you touch before editing them. Claude Code loa
 the rule covers, not when it creates one, so open the rule yourself before writing a new file.
 
 - Anything that writes to Plex or plex.tv, or touches privacy, share filters, collections or restrictions:
-  `.claude/rules/plex-safety.md`. Its write ordering is what keeps rows private, and nothing checks it after the
-  fact.
+  `.claude/rules/plex-safety.md`. Its write ordering is what keeps rows private: a run only spot-checks a few
+  accounts afterwards, and blocks nothing.
 - Python (`**/*.py`): `.claude/rules/python.md`; tests (`tests/**`, including scratch dirs and DB cleanup):
   `.claude/rules/testing.md`.
 - Web app (`web/**`): `.claude/rules/frontend.md`.
@@ -125,8 +125,9 @@ is done. In tools that don't read that folder, follow the same split by hand.
 
   Which reviewers a diff needs, and when CI runs `safety-review` on Opus, comes from
   `.claude/hooks/review_paths.py`; run `python3 .claude/hooks/review_paths.py` to list them for your branch.
-  CI's `ai-review (dev)` runs them on the pull request's final diff, so a pull request merges into `dev` only
-  with no HIGH finding open (a HIGH a verify pass can't confirm doesn't block; the owner's `ai-review-override` label passes one `dev` or `master` push; an agent using the owner's login can add it too, release pull requests included).
+  CI's `ai-review (dev)` runs them on the pull request's final diff, so a pull request merges into `dev` only with no
+  HIGH finding open. A HIGH that a verify pass can't confirm doesn't block. The owner's `ai-review-override` label
+  passes one push to a pull request into `dev` or `master`. The label is the owner's to add: a hook stops agents.
 
 Each agent file pins the cheapest model that does its job well. The planner is Opus, and `safety-review` is
 dispatched with `model: opus` on the triggers below. Never paste raw command output or whole files into the

@@ -138,9 +138,7 @@ Scope: the authenticated admin app in `web/src`. The public website in `docs/` i
 
 ## Overview
 
-**Creative North Star: "The Night Shift Logbook"**
-
-Shortlist is an operator's console read a few minutes at a time, usually the morning after a nightly run. The world is a near-black, faintly cool canvas with warm off-white text, and one amber voice. Every screen opens on the run and its privacy state, stated as a strip of plain facts, and everything below it is quieter. Density is moderate: 14px body text, tabular numerals everywhere, hairlines rather than boxes inside a panel.
+Shortlist is a control panel people read for a few minutes at a time, usually the morning after a nightly run. It has a near-black background, warm off-white text and one accent colour, amber. Every screen opens on the run and its privacy state, stated as a strip of plain facts, and everything below it is quieter. Density is moderate: 14px body text, tabular numerals everywhere, hairlines rather than boxes inside a panel.
 
 Amber means "do this". It never marks decoration, selection or hover. Choice is shown by lifting a neutral surface one step and drawing a 2px amber edge on it. Depth is a single card layer on the canvas; the content inside a card is divided by 1px hairlines, never by another card. Colour beyond amber is status (green OK, amber-orange warning, red error), one sky blue for the dashboard's data series, and one pink reserved for the coffee link. Neither blue nor pink carries a status meaning.
 

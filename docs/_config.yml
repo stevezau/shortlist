@@ -64,7 +64,7 @@ nav:
       # `group` indents a page under the one it names, in the sidebar and the breadcrumb. The rows
       # guide was one 700-line page until October 2026; site.js sends its old anchors here.
       - title: How a row is filled
-        url: /guides/rows/what-goes-in/
+        url: /guides/rows/how-a-row-is-filled/
         group: /guides/rows/
       - title: Seasonal rows
         url: /guides/rows/seasonal/
@@ -72,8 +72,8 @@ nav:
       - title: Where a row shows
         url: /guides/rows/placement/
         group: /guides/rows/
-      - title: What goes in a row
-        url: /guides/picks/
+      - title: Title sources, refresh and blocking
+        url: /guides/title-sources/
       - title: Schedules and runs
         url: /guides/schedules/
       - title: AI and cost

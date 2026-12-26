@@ -124,7 +124,7 @@ To block a title a row searched from, select **Edit titles**, then **Block title
 
 A person with too little history to search from gets the same page, showing the highest-rated titles
 from the server as their fallback. If their rows are set to skip instead (see
-[Rows → People without enough watch history](rows/what-goes-in.md#people-without-enough-watch-history)),
+[Rows → People without enough watch history](rows/how-a-row-is-filled.md#people-without-enough-watch-history)),
 it shows why no row was built and how many titles they have watched so far.
 
 ## Requests

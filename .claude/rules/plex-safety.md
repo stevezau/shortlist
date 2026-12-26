@@ -7,9 +7,9 @@ paths:
 # Plex safety rules
 
 Shortlist changes other people's Plex views and share permissions. These rules govern every code path that
-writes to a Plex server or plex.tv, and the `safety-review` agent blocks changes that break them. Nothing
-verifies privacy after a write (the old Privacy Check was removed), so the write ordering in rule 1 is the only
-thing standing between a row and the wrong viewer. The measurements, fixtures and history behind each rule are
+writes to a Plex server or plex.tv, and the `safety-review` agent blocks changes that break them. No check
+blocks a write or takes a leaked row down: the old Privacy Check was removed, and a run only spot-checks a few
+accounts and reports. The write ordering in rule 1 is the only thing standing between a row and the wrong viewer. The measurements, fixtures and history behind each rule are
 in `.claude/docs/plex-safety-evidence.md`; read a rule's section there before changing the code it governs.
 Before touching any handler that changes who can see what, follow the `privacy-change` skill: it walks
 the "Mutation audit" in `.claude/docs/jobs-and-runs-design.md`: whether each state change reaches Plex. That

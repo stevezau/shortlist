@@ -28,11 +28,11 @@
      is not on this page any more, so a heading that stayed put is never redirected away from. */
   var MOVED = {
     "/guides/rows/": {
-      "because-you-watched-rows": "/guides/rows/what-goes-in/#because-you-watched-rows",
-      "watch-it-again-rows": "/guides/rows/what-goes-in/#watch-it-again-rows",
-      "when-their-finished-titles-run-out": "/guides/rows/what-goes-in/#when-their-finished-titles-run-out",
-      "people-without-enough-watch-history": "/guides/rows/what-goes-in/#people-without-enough-watch-history",
-      "the-order-titles-appear-in": "/guides/rows/what-goes-in/#the-order-titles-appear-in",
+      "because-you-watched-rows": "/guides/rows/how-a-row-is-filled/#because-you-watched-rows",
+      "watch-it-again-rows": "/guides/rows/how-a-row-is-filled/#watch-it-again-rows",
+      "when-their-finished-titles-run-out": "/guides/rows/how-a-row-is-filled/#when-their-finished-titles-run-out",
+      "people-without-enough-watch-history": "/guides/rows/how-a-row-is-filled/#people-without-enough-watch-history",
+      "the-order-titles-appear-in": "/guides/rows/how-a-row-is-filled/#the-order-titles-appear-in",
       "where-a-row-shows": "/guides/rows/placement/#where-a-row-shows",
       "row-placement-recommended-shelf": "/guides/rows/placement/#row-placement-recommended-shelf",
       "why-every-move-goes-to-the-bottom": "/guides/rows/placement/#other-tools-rows-on-the-shelf",

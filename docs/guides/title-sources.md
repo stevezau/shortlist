@@ -1,7 +1,9 @@
 ---
-title: "What goes in a row"
+title: "Title sources, refresh and blocking"
 description: Where candidate titles come from, how often a row changes, how to override any of it per row or per person, and how to stop one watch skewing someone's picks.
-heading: What goes in a row
+heading: Title sources, refresh and blocking
+redirect_from:
+  - /guides/picks/
 ---
 
 ## Recommendation sources
@@ -24,7 +26,7 @@ If none of a row's sources is set up, the row is left as it is and the run says 
 Each row also chooses **which libraries** it builds in, using the row editor's Libraries picker. A
 row builds one Plex collection per library you tick. All are ticked by default, or point a row at one
 library such as "4K Movies". See
-[A row in more than one library](rows/what-goes-in.md#a-row-in-more-than-one-library).
+[A row in more than one library](rows/how-a-row-is-filled.md#a-row-in-more-than-one-library).
 
 ### How often rows rebuild, already-watched, and cost
 
@@ -62,8 +64,7 @@ library such as "4K Movies". See
   0%, the default, finished titles and shows they have started are both left out. Above 0%, finished titles are
   listed after the unwatched ones, unless the row has another order.
 - **Recent watches for AI web search**: how many of each person's recent titles the AI web-search
-  source looks up, one cached search each, taken off the front of the list above. It applies to Exa,
-  SearXNG and Keenable, where it is the main cost lever. It has no effect with your AI provider's own search.
+  source looks up, newest first, one cached search each. It applies to Exa, SearXNG and Keenable, where it is the main cost lever. It has no effect with your AI provider's own search.
 - **History for AI web search**: recent watches are always included. The presets
   add long-time favourites (films watched twice or more, shows finished or with 20+ episodes watched,
   anything rated 4 stars or more) and older watches from across the years. Recent only is the
