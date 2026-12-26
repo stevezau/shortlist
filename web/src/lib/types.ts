@@ -481,10 +481,6 @@ export type ApiTokenCreated = Schemas["ApiTokenCreatedOut"];
 
 // --- Assistant access ---
 
-export type AssistantGrantPreset = Schemas["GrantPreset"];
-
-export type AssistantGrantConstraints = Schemas["GrantConstraintsOut"];
-
 /** GET /assistant/grants: each connection with its activity and call accounting. */
 export type AssistantGrant = Schemas["GrantSummaryOut"];
 
@@ -494,16 +490,10 @@ export type AssistantGrantSaved = Schemas["GrantOut"];
 export type AssistantStatus = Schemas["AssistantStatusOut"];
 
 /** POST /assistant/grants, without the fields the app never sends. */
-export type AssistantGrantCreate = Omit<
-  Schemas["GrantCreateIn"],
-  "owner_managed" | "constraints" | "selected_destinations" | "expires_in_days"
->;
+export type AssistantGrantCreate = Omit<Schemas["GrantCreateIn"], "expires_in_days">;
 
-/** PATCH /assistant/grants/{grant_id}: the app changes a connection's role and nothing else. */
-export type AssistantGrantUpdate = {
-  expected_revision: Schemas["GrantConstraintsPatchIn"]["expected_revision"];
-  access_role: NonNullable<Schemas["GrantConstraintsPatchIn"]["access_role"]>;
-};
+/** PATCH /assistant/grants/{grant_id}: a connection's role is all that changes. */
+export type AssistantGrantUpdate = Schemas["GrantAccessPatchIn"];
 
 export type AssistantCredentialCreated = Schemas["CredentialOut"];
 

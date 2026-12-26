@@ -58,16 +58,15 @@ function GrantRow({ grant, issuing, onCredential, onEdit, onRevoke, onRemove }: 
 }) {
   const revoked = Boolean(grant.revoked_at);
   const expired = isExpiredGrant(grant);
-  const blocked = grant.requires_access_approval === true;
-  const status = revoked ? "Disconnected" : expired ? "Expired" : blocked ? "Approval required" : "Active";
-  const access = grant.access_role === "view" ? "View only" : grant.access_role === "manage"
-    ? (grant.full_management ? "Manage Shortlist" : "Manage Shortlist, limited to what the app asked for") : "Existing access";
+  const status = revoked ? "Disconnected" : expired ? "Expired" : "Active";
+  const access = grant.access_role === "view" ? "View only"
+    : grant.full_management ? "Manage Shortlist" : "Manage Shortlist, limited to what the app asked for";
   return <article className="rounded-lg border bg-card px-4 py-4 sm:px-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-semibold">{grant.name}</h2>
-          <Badge variant={revoked || expired ? "secondary" : blocked ? "warning" : "success"}>{status}</Badge>
+          <Badge variant={revoked || expired ? "secondary" : "success"}>{status}</Badge>
         </div>
         <p className="text-sm text-muted-foreground">
           {access}.{" "}
@@ -77,12 +76,11 @@ function GrantRow({ grant, issuing, onCredential, onEdit, onRevoke, onRemove }: 
         <p className="text-xs text-muted-foreground">{plural(grant.local_credential_count, "local credential")}</p>
       </div>
       {revoked ? <Button variant="ghost" size="sm" className="text-destructive-text" onClick={() => onRemove(grant)}><XCircle aria-hidden="true" /> Remove</Button> : <div className="flex flex-wrap gap-2">
-        {!blocked && !expired && <Button variant="outline" size="sm" loading={issuing} onClick={() => onCredential(grant)}><KeyRound aria-hidden="true" /> New local credential</Button>}
+        {!expired && <Button variant="outline" size="sm" loading={issuing} onClick={() => onCredential(grant)}><KeyRound aria-hidden="true" /> New local credential</Button>}
         {!expired && <Button variant="outline" size="sm" onClick={() => onEdit(grant)}>Change access</Button>}
         <Button variant="ghost" size="sm" className="text-destructive-text" onClick={() => onRevoke(grant)}><XCircle aria-hidden="true" /> Disconnect</Button>
       </div>}
     </div>
-    {!grant.access_role && !revoked && !expired && <p className="mt-3 text-xs text-muted-foreground">Its existing permissions remain in force until you choose and save a new access level.</p>}
   </article>;
 }
 
@@ -122,7 +120,6 @@ export function AssistantAccessPage() {
     mutationFn: () => api.createAssistantGrant({
       client_id: localClientId(),
       name: name.trim(),
-      preset: "owner_automation",
       access_role: role ?? "manage",
     }),
     onSuccess: () => {
@@ -174,7 +171,7 @@ export function AssistantAccessPage() {
   }
   function beginEdit(grant: AssistantGrant) {
     setEditing(grant);
-    setRole(grant.access_role ?? null);
+    setRole(grant.access_role);
     setNotice(null);
     update.reset();
   }
