@@ -11,8 +11,7 @@ import pytest
 from alembic import command
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from sqlalchemy import delete, insert, select, text
-from sqlalchemy import inspect as sqlalchemy_inspect
+from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
 from shortlist.server.assistant_auth.models import AssistantGrant
@@ -60,10 +59,7 @@ def _legacy(tmp_path):
 
 def _insert_row(engine, name):
     with Session(engine) as session:
-        # The schema before 0133 has `pin_top`, with no default.
-        columns = {c["name"] for c in sqlalchemy_inspect(session.connection()).get_columns("collections")}
-        legacy = {"pin_top": False} if "pin_top" in columns else {}
-        insert_legacy(session, Collection, [{"slug": name, "name": name, "enabled": False, **legacy}])
+        insert_legacy(session, Collection, [{"slug": name, "name": name, "enabled": False}])
         row_id = session.execute(select(Collection.id).where(Collection.slug == name)).scalar_one()
         session.commit()
         return row_id
@@ -166,8 +162,7 @@ def test_0109_preserves_existing_rows_indexes_and_foreign_keys_and_prevents_reus
         if not empty:
             with Session(engine) as session:
                 preserved = {"id": 42, "slug": "preserved", "name": "Preserved", "enabled": False}
-                # The schema of the time still had `pin_top`, with no default.
-                insert_legacy(session, Collection, [{**preserved, "poster": {"mode": "text"}, "pin_top": False}])
+                insert_legacy(session, Collection, [{**preserved, "poster": {"mode": "text"}}])
                 insert_legacy(
                     session, User, [{"id": 12, "plex_account_id": 112, "username": "Person", "slug": "person"}]
                 )
@@ -257,7 +252,7 @@ def test_0109_preserves_a_preexisting_sequence_after_compatibility_downgrade(tmp
     with disposing_engine(_legacy(tmp_path)) as engine:
         command.upgrade(alembic_config(tmp_path), "head")
         with Session(engine) as session:
-            session.execute(insert(Collection).values(id=2000, slug="retired-high-id", name="Retired"))
+            insert_legacy(session, Collection, [{"id": 2000, "slug": "retired-high-id", "name": "Retired"}])
             session.commit()
             session.execute(delete(Collection).where(Collection.id == 2000))
             session.commit()

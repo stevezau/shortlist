@@ -215,7 +215,7 @@ class DiscoveryService:
         )
 
     def guide(self, principal: GrantContext, topic: str) -> ToolResult:
-        require_authorized(principal, [Capability.INSTANCE_READ], allow_legacy_metadata=True)
+        require_authorized(principal, [Capability.INSTANCE_READ])
         if topic not in GUIDES:
             raise ValueError(f"Choose one of these guides: {', '.join(sorted(GUIDES))}")
         return ToolResult(summary=GUIDES[topic]["title"], data={"topic": topic, **GUIDES[topic]})

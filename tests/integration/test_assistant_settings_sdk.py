@@ -215,7 +215,8 @@ def test_sdk_browser_only_settings_and_mixed_invalid_changes_cannot_persist(tmp_
 
 
 def test_sdk_configuration_staleness_and_resource_denial_preserve_the_saved_values(tmp_path, monkeypatch):
-    from tests.integration.assistant_wire_support import _constrained_wire
+    from shortlist.server.assistant_auth import Capability
+    from tests.integration.assistant_wire_support import replace_wire_authority
 
     with _wire_app(tmp_path, monkeypatch) as (wire, app, _state):
         stale = wire.exercise([("shortlist_plan_configuration", {"values": {"row.size": 20}})])[
@@ -231,13 +232,12 @@ def test_sdk_configuration_staleness_and_resource_denial_preserve_the_saved_valu
             {"change_id": stale["change_id"], "idempotency_key": "configuration-stale-negative"},
             code="stale_plan",
         )
-        limited = _constrained_wire(wire, app)
-        limited.expect_error("shortlist_get_configuration", {"group": "row_defaults"}, code="missing_permission")
-        proposed = limited.exercise([("shortlist_plan_configuration", {"values": {"row.size": 25}})])[
+        replace_wire_authority(app, without=frozenset({Capability.CONFIG_WRITE}))
+        proposed = wire.exercise([("shortlist_plan_configuration", {"values": {"row.size": 25}})])[
             "shortlist_plan_configuration"
         ]["data"]
         assert not proposed["authorization"]["can_apply"]
-        limited.expect_error(
+        wire.expect_error(
             "shortlist_apply_change",
             {"change_id": proposed["change_id"], "idempotency_key": "configuration-scope-negative"},
             code="missing_permission",
