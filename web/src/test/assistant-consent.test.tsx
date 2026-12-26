@@ -31,9 +31,8 @@ function flow(requested_scopes: AssistantConsentFlow["requested_scopes"]): Assis
   return { flow_id: "flow", csrf_token: "csrf", client: { id: "client", name: "Claude" }, requested_scopes, read_only_scopes: READ_ONLY, manage_scopes: MANAGE, redirect: { host: "localhost", loopback: true }, resource: "https://shortlist.example/mcp", expires_at: "2026-10-10T00:00:00Z" };
 }
 const savedGrant = {
-  id: "existing", client_id: "client", name: "Restricted Claude", access_role: null, capabilities: ["instance.read"],
-  full_management: false, requires_access_approval: false, revoked_at: null, expires_at: null,
-  constraints: { owner_managed: false, max_provider_calls: 5 },
+  id: "existing", client_id: "client", name: "Restricted Claude", access_role: "view", capabilities: ["instance.read"],
+  full_management: false, revoked_at: null, expires_at: null,
 } as AssistantGrant;
 function renderConsent() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -108,7 +107,7 @@ describe("two-role OAuth owner consent", () => {
     }));
   });
 
-  it("reuses a limited existing grant without upgrading or changing historical quota", async () => {
+  it("reuses a limited existing grant without upgrading it", async () => {
     const user = userEvent.setup();
     beginAssistantConsent.mockResolvedValue(flow(["instance.read"]));
     getAssistantGrants.mockResolvedValue([savedGrant]);

@@ -1,4 +1,4 @@
-"""Optional per-request controls supplied by a caller that owns paid-work authority."""
+"""The guard a caller that owns paid-work authority puts around each provider request."""
 
 from __future__ import annotations
 
@@ -25,37 +25,22 @@ class ProviderCall:
 PROVIDER_MAX_RETRIES = 1
 
 
+#: Every request a curator, search client or poster artist makes goes through its caller's guard, when it has one.
 ProviderCallGuard = Callable[[ProviderCall], AbstractContextManager[None]]
 
 
 class ProviderCallRefused(RuntimeError):
-    """The requested provider operation cannot satisfy the caller's bounds."""
+    """The caller's guard did not admit the requested provider operation."""
 
 
-@dataclass(frozen=True)
-class ProviderCallControls:
-    """Bound individual requests; the supplied guard owns durable admission/counting."""
-
-    guard: ProviderCallGuard
-    max_output_tokens: int | None = None
-    max_native_tool_uses: int | None = None
-    allow_provider_managed_search: bool = False
-
-    def output_limit(self, requested: int | None = None) -> int | None:
-        """Return the lower of the requested output and this invocation's ceiling."""
-        if self.max_output_tokens is None:
-            return requested
-        return self.max_output_tokens if requested is None else min(requested, self.max_output_tokens)
-
-
-def provider_call(controls: ProviderCallControls | None, call: ProviderCall) -> AbstractContextManager[None]:
+def provider_call(guard: ProviderCallGuard | None, call: ProviderCall) -> AbstractContextManager[None]:
     """Enter the caller's request guard, leaving ordinary engine callers unchanged.
 
     Raises:
         ProviderCallRefused: The guard did not admit the call, whatever it raised. A provider adapter that
             catches every error of its SDK must let this one through.
     """
-    return nullcontext() if controls is None else _guarded(controls.guard, call)
+    return nullcontext() if guard is None else _guarded(guard, call)
 
 
 @contextmanager

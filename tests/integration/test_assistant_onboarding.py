@@ -13,7 +13,6 @@ from sqlalchemy import select
 
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
 from shortlist.server.auth import CSRF_HEADER
-from shortlist.server.catalogs.settings import get_settings_catalog
 from shortlist.server.db.assistant_models import AssistantChange
 from shortlist.server.db.models import Job, User
 from tests.integration.assistant_wire_support import McpWire, _wait_for_operation, loopback_app
@@ -78,14 +77,8 @@ def fresh_installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             json={
                 "client_id": "fresh-sdk",
                 "name": "Fresh owner-approved SDK",
-                "preset": "owner_automation",
+                "access_role": "manage",
                 "capabilities": sorted(cap.value for cap in ASSISTANT_CAPABILITIES),
-                "constraints": {
-                    "include_future_rows": True,
-                    "include_future_libraries": True,
-                    "setting_groups": sorted({item.group.value for item in get_settings_catalog()}),
-                    "destination_ids": ["https://api.themoviedb.org/3"],
-                },
             },
         )
         assert granted.status_code == 201, granted.text

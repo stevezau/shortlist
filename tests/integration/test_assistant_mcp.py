@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.assistant.guides import GUIDES
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
+from shortlist.server.assistant_auth import Capability
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Server
 from shortlist.server.main import create_app
@@ -21,7 +21,7 @@ from tests.uvicorn_thread import UvicornThread
 
 
 @contextmanager
-def _client(tmp_path, monkeypatch, *, prefix="", enabled=True, capabilities=None, constraints=None):
+def _client(tmp_path, monkeypatch, *, prefix="", enabled=True, capabilities=None):
     monkeypatch.setenv("APP_BASE_PATH", prefix)
     if enabled:
         monkeypatch.setenv("SHORTLIST_MCP_URL", f"http://localhost{prefix}/mcp")
@@ -44,8 +44,7 @@ def _client(tmp_path, monkeypatch, *, prefix="", enabled=True, capabilities=None
                 owner_account_id=42,
                 client_id="mcp-test-client",
                 name="MCP test",
-                preset=GrantPreset.INSPECT,
-                constraints=constraints or GrantConstraints(),
+                access_role="manage",
                 capabilities=capabilities,
             )
             credential = repository.issue_local_credential(grant.grant_id).take()
@@ -152,8 +151,7 @@ def test_browser_owner_can_remove_only_already_revoked_grants_idempotently(tmp_p
             owner_account_id=42,
             client_id="remove-target",
             name="Old revoked connection",
-            preset=GrantPreset.INSPECT,
-            constraints=GrantConstraints(),
+            access_role="manage",
         )
         repository.issue_local_credential(target.grant_id)
         repository.revoke_grant(target.grant_id)
@@ -161,23 +159,20 @@ def test_browser_owner_can_remove_only_already_revoked_grants_idempotently(tmp_p
             owner_account_id=42,
             client_id="remove-active",
             name="Still active",
-            preset=GrantPreset.INSPECT,
-            constraints=GrantConstraints(),
+            access_role="manage",
         )
         expired = repository.create_grant(
             owner_account_id=42,
             client_id="remove-expired",
             name="Expired but not revoked",
-            preset=GrantPreset.INSPECT,
-            constraints=GrantConstraints(),
+            access_role="manage",
             expires_at=datetime.now(UTC) - timedelta(seconds=1),
         )
         foreign = repository.create_grant(
             owner_account_id=7,
             client_id="remove-foreign",
             name="Foreign revoked connection",
-            preset=GrantPreset.INSPECT,
-            constraints=GrantConstraints(),
+            access_role="manage",
         )
         repository.revoke_grant(foreign.grant_id)
         _sign_in_as_owner(client, app)
@@ -205,7 +200,7 @@ def test_browser_owner_can_remove_only_already_revoked_grants_idempotently(tmp_p
 
 
 @pytest.mark.parametrize("utc_offset_hours", [10, -7])
-def test_browser_owner_can_patch_only_explicit_grant_constraints_without_reconnecting_bearers(
+def test_browser_owner_can_change_a_connections_role_without_reconnecting_bearers(
     tmp_path, monkeypatch, utc_offset_hours
 ):
     from shortlist.server.assistant_auth.models import AssistantGrant
@@ -219,9 +214,9 @@ def test_browser_owner_can_patch_only_explicit_grant_constraints_without_reconne
         expected_expiry = original_expiry.astimezone(UTC)
         grant = repository.create_grant(
             owner_account_id=42,
-            client_id="constraint-patch-client",
+            client_id="role-change-client",
             name="Original grant name",
-            preset=GrantPreset.OWNER_AUTOMATION,
+            access_role="manage",
             capabilities={
                 Capability.INSTANCE_READ,
                 Capability.CATALOG_READ,
@@ -231,15 +226,6 @@ def test_browser_owner_can_patch_only_explicit_grant_constraints_without_reconne
                 Capability.AUDIENCES_WRITE,
                 Capability.SCHEDULES_WRITE,
             },
-            constraints=GrantConstraints(
-                row_ids=frozenset({1}),
-                person_ids=frozenset({10}),
-                library_keys=frozenset({"1"}),
-                destination_ids=frozenset({"https://provider.example/v1"}),
-                max_batch_size=4,
-                max_work_per_operation=9,
-                max_provider_calls=3,
-            ),
             expires_at=original_expiry,
         )
         assert grant.expires_at == expected_expiry
@@ -247,7 +233,7 @@ def test_browser_owner_can_patch_only_explicit_grant_constraints_without_reconne
         oauth = app.state.assistant_auth.oauth
         repository.register_oauth_client(
             client_id=grant.client_id,
-            client_name="Constraint patch test",
+            client_name="Role change test",
             redirect_uris=["http://127.0.0.1:49152/callback"],
         )
         oauth_credential = issue_pair(
@@ -266,11 +252,11 @@ def test_browser_owner_can_patch_only_explicit_grant_constraints_without_reconne
         denied_bearer = client.patch(
             path,
             headers=browser_headers,
-            json={"expected_revision": grant.revision, "constraints": {"row_ids": []}},
+            json={"expected_revision": grant.revision, "access_role": "view"},
         )
         assert denied_bearer.status_code == 403
         client.headers.pop("Authorization")
-        assert client.patch(path, json={"expected_revision": grant.revision, "constraints": {}}).status_code == 403
+        assert client.patch(path, json={"expected_revision": grant.revision, "access_role": "view"}).status_code == 403
         listing = client.get("/assistant/grants")
         assert listing.status_code == 200, listing.json()
         listed = next(item for item in listing.json() if item["id"] == grant.grant_id)
@@ -280,53 +266,27 @@ def test_browser_owner_can_patch_only_explicit_grant_constraints_without_reconne
         assert listed_expiry.utcoffset() == timedelta(0)
 
         response = client.patch(
-            path,
-            headers=browser_headers,
-            json={
-                "expected_revision": grant.revision,
-                "constraints": {"row_ids": [], "max_batch_size": None, "max_provider_calls": 0},
-            },
+            path, headers=browser_headers, json={"expected_revision": grant.revision, "access_role": "manage"}
         )
 
         assert response.status_code == 200, response.json()
         updated = response.json()
         assert updated["revision"] == grant.revision + 1
-        assert updated["constraints"] == {
-            "row_ids": [],
-            "library_keys": ["1"],
-            "setting_groups": [],
-            "destination_ids": ["https://provider.example/v1"],
-            "include_future_rows": False,
-            "include_future_libraries": False,
-            "max_batch_size": None,
-            "max_work_per_operation": 9,
-            "max_provider_calls": 0,
-            "owner_managed": False,
-        }
-        assert updated["requires_access_approval"] is False
-        authority_fields = (
-            "owner_account_id",
-            "client_id",
-            "name",
-            "preset",
-            "capabilities",
-        )
+        assert updated["access_role"] == "manage" and updated["full_management"] is True
+        authority_fields = ("owner_account_id", "client_id", "name")
         assert {field: updated[field] for field in authority_fields} == {
             "owner_account_id": grant.owner_account_id,
             "client_id": grant.client_id,
             "name": grant.name,
-            "preset": grant.preset.value,
-            "capabilities": sorted(capability.value for capability in grant.capabilities),
         }
         updated_expiry = datetime.fromisoformat(updated["expires_at"])
         assert updated_expiry == original_expiry
         assert updated_expiry.utcoffset() == timedelta(0)
         with app.state.sessions() as session:
-            audit = session.query(Event).filter_by(scope="assistant.grant.update").one()
+            audit = session.query(Event).filter_by(scope="assistant.grant.basic_access").one()
+            assert audit.message["access_role"] == "manage"
             assert audit.message["actor"] == {"via": "browser", "account_id": 42}
-            assert audit.message["changed_fields"] == ["max_batch_size", "max_provider_calls", "row_ids"]
             assert audit.message["revision"] == updated["revision"]
-            assert "https://provider.example/v1" not in str(audit.message)
 
         with app.state.sessions() as session:
             session.add(User(id=10, username="recipient", slug="recipient", plex_account_id=10))
@@ -364,7 +324,7 @@ def test_browser_owner_can_patch_only_explicit_grant_constraints_without_reconne
             headers=browser_headers,
             json={
                 "expected_revision": updated["revision"],
-                "constraints": {"library_keys": []},
+                "access_role": "view",
             },
         )
         assert latest.status_code == 200, latest.json()
@@ -378,12 +338,15 @@ def test_browser_owner_can_patch_only_explicit_grant_constraints_without_reconne
         assert stale["isError"] is True
         _prefix, separator, error_json = stale["content"][0]["text"].partition(": ")
         assert separator == ": "
-        assert json.loads(error_json)["code"] == "stale_plan"
+        assert json.loads(error_json)["code"] == "missing_permission"
         assert _rpc(client, "/mcp", "tools/list").status_code == 200
+        # A token issued for Manage asks for more than View allows, so it stops working.
         client.headers["Authorization"] = f"Bearer {oauth_credential}"
+        assert _rpc(client, "/mcp", "tools/list").status_code == 401
+        client.headers["Authorization"] = f"Bearer {local_credential}"
         instance = _tool_call(client, "shortlist_get_instance")["data"]
         assert instance["grant_revision"] == latest.json()["revision"]
-        assert instance["constraints"]["library_keys"] == []
+        assert instance["access_role"] == "view"
         people_after_patch = _tool_call(client, "shortlist_list_people", {"limit": 100})["data"]
         assert {person["id"] for person in people_after_patch["items"]} == {10, 11}
         with app.state.sessions() as session:
@@ -405,29 +368,27 @@ def test_browser_grant_patch_refuses_bad_bodies_and_grants_it_may_not_change(tmp
                 owner_account_id=owner_account_id,
                 client_id=client_id,
                 name=client_id,
-                preset=GrantPreset.INSPECT,
-                constraints=GrantConstraints(),
+                access_role="manage",
                 expires_at=expires_at,
             )
 
         own = grant("own-client")
         for body in (
-            {"expected_revision": own.revision, "constraints": {"unknown": 1}},
-            {"expected_revision": own.revision, "constraints": {}, "unknown": 1},
-            {"expected_revision": 0, "constraints": {}},
-            {"expected_revision": own.revision, "constraints": {"person_ids": []}},
+            {"expected_revision": own.revision},
+            {"expected_revision": own.revision, "access_role": "admin"},
+            {"expected_revision": own.revision, "access_role": "view", "constraints": {}},
+            {"expected_revision": 0, "access_role": "view"},
         ):
             assert patch(own.grant_id, body) == 422, body
 
-        clear_rows = {"row_ids": []}
         foreign = grant("foreign-client", owner_account_id=7)
-        assert patch(foreign.grant_id, {"expected_revision": 1, "constraints": clear_rows}) == 404
-        assert patch("grt_missing", {"expected_revision": 1, "constraints": clear_rows}) == 404
+        assert patch(foreign.grant_id, {"expected_revision": 1, "access_role": "view"}) == 404
+        assert patch("grt_missing", {"expected_revision": 1, "access_role": "view"}) == 404
         revoked = grant("revoked-client")
         repository.revoke_grant(revoked.grant_id)
-        assert patch(revoked.grant_id, {"expected_revision": 2, "constraints": clear_rows}) == 409
+        assert patch(revoked.grant_id, {"expected_revision": 2, "access_role": "view"}) == 409
         expired = grant("expired-client", expires_at=datetime.now(UTC) - timedelta(seconds=1))
-        assert patch(expired.grant_id, {"expected_revision": expired.revision, "constraints": clear_rows}) == 409
+        assert patch(expired.grant_id, {"expected_revision": expired.revision, "access_role": "view"}) == 409
 
 
 def test_disabled_endpoint_returns_json_instead_of_spa(tmp_path, monkeypatch):
@@ -438,45 +399,22 @@ def test_disabled_endpoint_returns_json_instead_of_spa(tmp_path, monkeypatch):
             assert response.json() == {"error": "assistant_access_disabled"}
 
 
-@pytest.mark.parametrize(
-    ("constraints", "expected_rows", "expected_future_rows", "expected_libraries", "expected_future_libraries"),
-    [
-        ({}, [], True, [], True),
-        ({"row_ids": [7]}, [7], False, [], True),
-        ({"library_keys": ["7"]}, [], True, ["7"], False),
-        ({"row_ids": [7], "include_future_rows": True}, [7], True, [], True),
-        ({"library_keys": ["7"], "include_future_libraries": True}, [], True, ["7"], True),
-    ],
-)
-def test_owner_create_grant_defaults_only_unselected_resource_types_to_future_access(
-    tmp_path,
-    monkeypatch,
-    constraints,
-    expected_rows,
-    expected_future_rows,
-    expected_libraries,
-    expected_future_libraries,
-):
+def test_owner_creates_a_connection_by_naming_its_role(tmp_path, monkeypatch):
     with _client(tmp_path, monkeypatch) as (client, app):
         client.headers.pop("Authorization")
         _sign_in_as_owner(client, app)
-        response = client.post(
-            "/assistant/grants",
-            headers={CSRF_HEADER: "1"},
-            json={
-                "client_id": "owner-create",
-                "name": "Owner create",
-                "preset": "inspect",
-                "constraints": constraints,
-            },
-        )
+
+        def create(**extra):
+            body = {"client_id": "owner-create", "name": "Owner create", **extra}
+            return client.post("/assistant/grants", headers={CSRF_HEADER: "1"}, json=body)
+
+        assert create().status_code == 422
+        assert create(access_role="view", constraints={}).status_code == 422
+        response = create(access_role="view")
 
     assert response.status_code == 201, response.json()
-    saved = response.json()["constraints"]
-    assert saved["row_ids"] == expected_rows
-    assert saved["include_future_rows"] is expected_future_rows
-    assert saved["library_keys"] == expected_libraries
-    assert saved["include_future_libraries"] is expected_future_libraries
+    assert response.json()["access_role"] == "view"
+    assert response.json()["full_management"] is False
 
 
 @pytest.mark.parametrize(("mode", "bridge"), [("auto", False), ("legacy", False), ("auto", True), ("legacy", True)])
@@ -509,8 +447,7 @@ def test_official_sdk_client_round_trip_over_loopback(tmp_path, monkeypatch, mod
             owner_account_id=42,
             client_id="sdk-test",
             name="SDK test",
-            preset=GrantPreset.INSPECT,
-            constraints=GrantConstraints(),
+            access_role="manage",
         )
         credential = repository.issue_local_credential(grant.grant_id).take()
 
@@ -638,9 +575,8 @@ def test_dynamic_registration_requires_explicit_consent_before_narrow_oauth_mcp_
             json={
                 "client_id": registered["client_id"],
                 "name": "Synthetic Codex read grant",
-                "preset": "inspect",
+                "access_role": "view",
                 "capabilities": sorted(requested_scopes),
-                "constraints": {},
             },
         )
         assert grant.status_code == 201, grant.json()
@@ -694,19 +630,12 @@ def test_dynamic_registration_requires_explicit_consent_before_narrow_oauth_mcp_
         assert "missing_permission" in str(denied)
 
 
-def test_rich_discovery_tools_serialize_and_enforce_the_settings_group(tmp_path, monkeypatch):
+def test_rich_discovery_tools_serialize_and_refuse_an_unknown_settings_group(tmp_path, monkeypatch):
     from shortlist.server.db.models import Collection, CollectionAudience, Setting, Theme, User
 
-    constraints = GrantConstraints(
-        setting_groups=frozenset({"metadata"}),
-        include_future_rows=True,
-        include_future_people=True,
-        include_future_libraries=True,
-    )
     with _client(
         tmp_path,
         monkeypatch,
-        constraints=constraints,
         capabilities={
             Capability.INSTANCE_READ,
             Capability.CONFIG_READ,
@@ -757,7 +686,7 @@ def test_rich_discovery_tools_serialize_and_enforce_the_settings_group(tmp_path,
         rows = {item["id"] for item in results["shortlist_list_rows"]["data"]["items"]}
         assert people == {10, 11}
         assert {10, 11} <= rows
-        _tool_call(client, "shortlist_get_configuration", {"group": "requests"}, expected_error=True)
+        _tool_call(client, "shortlist_get_configuration", {"group": "made-up"}, expected_error=True)
         _tool_call(client, "shortlist_list_people", {"limit": 1, "unexpected": True}, expected_error=True)
         _tool_call(client, "shortlist_unknown_tool", expected_error=True)
         resource = _rpc(client, "/mcp", "resources/read", {"uri": "shortlist://guides/setup"})
@@ -766,14 +695,16 @@ def test_rich_discovery_tools_serialize_and_enforce_the_settings_group(tmp_path,
 
 
 @pytest.mark.parametrize("credential_kind", ["local", "oauth"])
-def test_created_row_is_available_with_same_bearer_and_without_scope_widening(tmp_path, monkeypatch, credential_kind):
-    from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
+def test_created_row_is_available_with_same_bearer_and_details_close_when_authority_narrows(
+    tmp_path, monkeypatch, credential_kind
+):
+    from shortlist.server.assistant_auth.policy import basic_role_capabilities
     from shortlist.server.db.assistant_models import AssistantOperation
     from shortlist.server.db.models import User
 
-    constraints = GrantConstraints(person_ids=frozenset({10}), library_keys=frozenset({"1"}))
-    capabilities = set(ASSISTANT_CAPABILITIES)
-    with _client(tmp_path, monkeypatch, capabilities=capabilities, constraints=constraints) as (client, app):
+    capabilities = basic_role_capabilities("manage")
+    with _client(tmp_path, monkeypatch) as (client, app):
+        local_authorization = client.headers["Authorization"]
         with app.state.sessions() as session:
             session.add(User(id=10, username="recipient", slug="recipient", plex_account_id=10))
             session.commit()
@@ -789,7 +720,6 @@ def test_created_row_is_available_with_same_bearer_and_without_scope_widening(tm
                 redirect_uris=[redirect],
                 token_endpoint_auth_method="none",
             )
-            effective.remove(Capability.AI_GENERATE.value)
             issued = issue_pair(
                 oauth,
                 owner_account_id=42,
@@ -823,7 +753,8 @@ def test_created_row_is_available_with_same_bearer_and_without_scope_widening(tm
                 "idempotency_key": "create-owned-row-once",
             },
         )["data"]
-        assert receipt["result"]["grant_revision"] == 2
+        # A role connection already covers future rows, so creating one does not revise it.
+        assert receipt["result"]["grant_revision"] == 1
         row_id = receipt["result"]["row_id"]
         operation = _tool_call(client, "shortlist_get_operation", {"operation_id": receipt["operation_id"]})
         assert operation["data"]["operation_id"] == receipt["operation_id"]
@@ -856,9 +787,13 @@ def test_created_row_is_available_with_same_bearer_and_without_scope_widening(tm
 
         with app.state.sessions() as session:
             current = session.query(AssistantGrant).one()
-            current.constraints = {**current.constraints, "library_keys": []}
+            current.capabilities = [cap for cap in current.capabilities if cap != Capability.ROWS_CREATE.value]
             current.revision += 1
             session.commit()
+        if credential_kind == "oauth":
+            # The token was issued with rows.create, which the connection no longer has.
+            assert _rpc(client, "/mcp", "tools/list").status_code == 401
+            client.headers["Authorization"] = local_authorization
         progress = _tool_call(client, "shortlist_get_operation", {"operation_id": receipt["operation_id"]})["data"]
         assert progress["details_available"] is False
         assert "result" not in progress and "job_ids" not in progress
@@ -887,7 +822,8 @@ def test_proposed_changes_do_not_disclose_ungranted_current_values(tmp_path, mon
     from shortlist.server.assistant_auth.models import AssistantGrant
     from shortlist.server.db.models import Collection, Setting, User
 
-    with _client(tmp_path, monkeypatch) as (client, app):
+    proposing_only = {Capability.INSTANCE_READ, Capability.CHANGES_PREPARE}
+    with _client(tmp_path, monkeypatch, capabilities=proposing_only) as (client, app):
         with app.state.sessions() as session:
             session.add(
                 User(

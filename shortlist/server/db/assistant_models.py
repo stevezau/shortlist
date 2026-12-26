@@ -1,4 +1,4 @@
-"""The assistant's tables: proposals, receipts, acquisition claims and provider budgets.
+"""The assistant's tables: proposals, receipts, acquisition claims and run calls.
 
 They live with the schema rather than in `assistant/` because the core reads the claims whether or not the
 assistant is on.
@@ -104,7 +104,7 @@ class AssistantRequestDispatch(Base):
 
 
 class AssistantRunCall(Base):
-    """One admitted outbound provider call; uncertain calls still consume the reservation."""
+    """One admitted outbound provider call, recorded before it is made."""
 
     __tablename__ = "assistant_run_calls"
     __table_args__ = (Index("ix_assistant_run_calls_run_status", "run_id", "status"),)
@@ -121,12 +121,3 @@ class AssistantRunCall(Base):
     status: Mapped[str] = mapped_column(String(32), default="external_started")
     started_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
-
-
-class AssistantBudget(Base):
-    """Lifetime reservations; an uncertain external result consumes its reservation."""
-
-    __tablename__ = "assistant_budgets"
-
-    grant_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    provider_calls_reserved: Mapped[int] = mapped_column(Integer, default=0, server_default="0")

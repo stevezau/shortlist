@@ -1,11 +1,11 @@
-"""Run plans reject unbudgeted effects and pin explicit execution selectors."""
+"""Run plans pin explicit execution selectors and recheck authority before anything runs."""
 
 from unittest.mock import MagicMock
 
 import pytest
 
 from shortlist.server.assistant.changes import ChangeError
-from shortlist.server.assistant.run_adapter import RunAdapter, RunIntent
+from shortlist.server.assistant.run_adapter import ConfiguredRunAdapter, ConfiguredRunIntent
 from shortlist.server.assistant_auth.policy import AuthorizationDenied
 from shortlist.server.db.models import Collection, Theme
 
@@ -14,27 +14,19 @@ def test_run_requires_explicit_nonempty_selectors():
     from pydantic import ValidationError
 
     with pytest.raises(ValidationError):
-        RunIntent.model_validate({"row_ids": [], "person_ids": [1], "dry_run": True})
+        ConfiguredRunIntent.model_validate({"row_ids": [], "person_ids": [1], "dry_run": True})
     with pytest.raises(ValidationError):
-        RunIntent.model_validate({"row_ids": [1], "person_ids": [1]})
+        ConfiguredRunIntent.model_validate({"row_ids": [1], "person_ids": [1]})
 
 
 def test_run_projection_is_pure_and_external_effect_is_once(run_env):
     with run_env.sessions() as session:
-        plan = RunAdapter(run_env).prepare(session, {"row_ids": [1], "person_ids": [1], "dry_run": True})
+        plan = ConfiguredRunAdapter(run_env).prepare(session, {"row_ids": [1], "person_ids": [1], "dry_run": True})
         assert not session.new and not session.dirty
         assert plan.effects[0].max_attempts == 1
         assert plan.effects[0].payload == {"run_id": {"$ref": "run_id"}}
         assert "history.use" in plan.requirements.capabilities
         assert plan.requirements.person_ids == (1,)
-
-
-def test_ai_source_requires_budgeted_dispatch(run_env):
-    with run_env.sessions() as session:
-        session.get(Collection, 1).candidate_sources = ["llm_web"]
-        session.commit()
-        with pytest.raises(ChangeError, match="budget"):
-            RunAdapter(run_env).prepare(session, {"row_ids": [1], "person_ids": [1], "dry_run": True})
 
 
 @pytest.mark.parametrize(
@@ -44,7 +36,7 @@ def test_ai_source_requires_budgeted_dispatch(run_env):
         (["llm_web"], ["tmdb_similar"]),
     ],
 )
-def test_seasonal_rows_exclude_web_search_from_zero_budget_previews(run_env, row_sources, default_sources):
+def test_seasonal_rows_exclude_web_search_from_previews(run_env, row_sources, default_sources):
     from shortlist.server.settings_store import SettingsStore
 
     with run_env.sessions() as session:
@@ -54,9 +46,8 @@ def test_seasonal_rows_exclude_web_search_from_zero_budget_previews(run_env, row
         SettingsStore(session, run_env.secrets).set_in_transaction("candidates.sources", default_sources)
         session.commit()
 
-        plan = RunAdapter(run_env).prepare(session, {"row_ids": [1], "person_ids": [1], "dry_run": True})
+        plan = ConfiguredRunAdapter(run_env).prepare(session, {"row_ids": [1], "person_ids": [1], "dry_run": True})
 
-    assert plan.requirements.provider_calls == 0
     assert plan.summary["external_generation"] is False
     assert plan.summary["provider_calls"] == []
 
@@ -68,7 +59,7 @@ def test_seasonal_rows_exclude_web_search_from_zero_budget_previews(run_env, row
         (["llm_web"], ["tmdb_similar"]),
     ],
 )
-def test_themed_rows_exclude_web_search_from_zero_budget_previews(run_env, row_sources, default_sources):
+def test_themed_rows_exclude_web_search_from_previews(run_env, row_sources, default_sources):
     from shortlist.server.settings_store import SettingsStore
 
     with run_env.sessions() as session:
@@ -81,9 +72,8 @@ def test_themed_rows_exclude_web_search_from_zero_budget_previews(run_env, row_s
         SettingsStore(session, run_env.secrets).set_in_transaction("candidates.sources", default_sources)
         session.commit()
 
-        plan = RunAdapter(run_env).prepare(session, {"row_ids": [1], "person_ids": [1], "dry_run": True})
+        plan = ConfiguredRunAdapter(run_env).prepare(session, {"row_ids": [1], "person_ids": [1], "dry_run": True})
 
-    assert plan.requirements.provider_calls == 0
     assert plan.summary["external_generation"] is False
     assert plan.summary["provider_calls"] == []
 
@@ -93,7 +83,7 @@ def test_shared_run_rejects_partial_roster(run_env):
         session.get(Collection, 1).build = "shared"
         session.commit()
         with pytest.raises(ChangeError, match="roster"):
-            RunAdapter(run_env).prepare(
+            ConfiguredRunAdapter(run_env).prepare(
                 session,
                 {
                     "row_ids": [1],
@@ -110,16 +100,16 @@ def test_run_insert_rolls_back_with_caller(run_env):
     from shortlist.server.db.models import Run
 
     with run_env.sessions() as session:
-        result = RunAdapter(run_env).apply(session, {"row_ids": [1], "person_ids": [1], "dry_run": True})
+        result = ConfiguredRunAdapter(run_env).apply(session, {"row_ids": [1], "person_ids": [1], "dry_run": True})
         assert result.created_run_ids == (result.result["run_id"],)
         session.rollback()
     with run_env.sessions() as session:
         assert list(session.scalars(select(Run))) == []
 
 
-def _authorized_run(run_env, *, approved=False, owner_managed=False):
+def _authorized_run(run_env, *, approved=False):
     from shortlist.server.assistant.changes import ChangeService
-    from shortlist.server.assistant_auth import GrantConstraints, GrantPreset, StoredGrantIdentity
+    from shortlist.server.assistant_auth import StoredGrantIdentity
     from shortlist.server.assistant_auth.models import AssistantGrant
     from shortlist.server.assistant_auth.repository import require_current_grant_in_session
     from shortlist.server.db.models import Server
@@ -142,26 +132,16 @@ def _authorized_run(run_env, *, approved=False, owner_managed=False):
                 owner_account_id=42,
                 client_id="test",
                 name="Test run",
-                preset=GrantPreset.OWNER_AUTOMATION.value,
+                access_role="manage",
                 capabilities=capabilities,
-                constraints=(
-                    GrantConstraints(owner_managed=True)
-                    if owner_managed
-                    else GrantConstraints(
-                        row_ids=frozenset({1}),
-                        person_ids=frozenset({1}),
-                        library_keys=frozenset({"1"}),
-                        include_future_libraries=True,
-                    )
-                ).as_dict(),
             )
         )
         session.commit()
         principal = require_current_grant_in_session(
             session, StoredGrantIdentity(grant_id="grant-run", client_id="test", owner_account_id=42, revision=1)
         )
-    service = ChangeService(run_env.sessions, {"run": RunAdapter(run_env)})
-    change = service.prepare(principal, "run", {"row_ids": [1], "person_ids": [1], "dry_run": True})
+    service = ChangeService(run_env.sessions, {"configured_run": ConfiguredRunAdapter(run_env)})
+    change = service.prepare(principal, "configured_run", {"row_ids": [1], "person_ids": [1], "dry_run": True})
     if approved:
         service.approve(change["change_id"], owner_account_id=42)
     receipt = service.apply(principal, change["change_id"], "run-key")
@@ -251,7 +231,7 @@ def test_queued_standing_run_rechecks_exact_authority_after_revision_change(run_
         if reduced:
             grant.capabilities = [cap for cap in grant.capabilities if cap != "history.providers"]
         else:
-            grant.constraints = {**grant.constraints, "row_ids": [1, 99]}
+            grant.name = "Renamed"
         session.commit()
         run = session.get(Run, receipt["result"]["run_id"])
         if reduced:
@@ -263,34 +243,15 @@ def test_queued_standing_run_rechecks_exact_authority_after_revision_change(run_
             assert [profile.slug for profile in profiles] == ["alice"]
 
 
-def test_queued_owner_profile_run_reloads_dynamic_resources_before_execution(run_env):
+def test_an_owner_approval_never_lets_a_run_use_a_permission_the_connection_lacks(run_env):
     from shortlist.server.assistant.run_adapter import validate_execution_in_session
-    from shortlist.server.db.models import Run
-
-    principal, _service, receipt = _authorized_run(run_env, owner_managed=True)
-    assert principal.constraints.owner_managed
-    assert principal.constraints.include_future_rows and principal.constraints.include_future_libraries
-    assert principal.constraints.row_ids == frozenset()
-    with run_env.sessions() as session:
-        run = session.get(Run, receipt["result"]["run_id"])
-        contract, profiles = validate_execution_in_session(session, run_env, run)
-        assert contract["intent"]["row_ids"] == [1]
-        assert [profile.slug for profile in profiles] == ["alice"]
-
-
-def test_exact_run_approval_cannot_survive_a_later_grant_revision(run_env):
-    from shortlist.server.assistant.run_adapter import validate_execution_in_session
-    from shortlist.server.assistant_auth.models import AssistantGrant
     from shortlist.server.db.models import Run
 
     _principal, _service, receipt = _authorized_run(run_env, approved=True)
     assert receipt["authorization_basis"] == "operation_approval"
     with run_env.sessions() as session:
         run = session.get(Run, receipt["result"]["run_id"])
-        validate_execution_in_session(session, run_env, run)
-        session.get(AssistantGrant, "grant-run").revision += 1
-        session.commit()
-        with pytest.raises(PermissionError):
+        with pytest.raises(PermissionError, match=r"missing permission: history\.providers"):
             validate_execution_in_session(session, run_env, run)
 
 

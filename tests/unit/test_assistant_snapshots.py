@@ -5,7 +5,7 @@ import json
 import pytest
 
 from shortlist.server.assistant.row_adapter import RowAdapter
-from shortlist.server.assistant.run_adapter import RunAdapter
+from shortlist.server.assistant.run_adapter import ConfiguredRunAdapter
 from shortlist.server.assistant.snapshots import CONFIGURATION_KEYS, settings_revision
 from shortlist.server.db.models import Theme
 from shortlist.server.settings_store import PRIVATE_KEYS, SettingsStore
@@ -30,7 +30,7 @@ def test_a_row_plan_is_prepared_however_many_themes_are_saved(run_env):
 def test_a_run_plan_is_prepared_however_many_themes_are_saved(run_env):
     with run_env.sessions() as session:
         _save_many_themes(session)
-        plan = RunAdapter(run_env).prepare(session, {"row_ids": [1], "person_ids": [1], "dry_run": True})
+        plan = ConfiguredRunAdapter(run_env).prepare(session, {"row_ids": [1], "person_ids": [1], "dry_run": True})
     assert len(plan.dependencies["themes"]) == 64
 
 
@@ -51,10 +51,10 @@ def test_a_run_plan_is_prepared_however_many_themes_are_saved(run_env):
 def test_the_servers_own_bookkeeping_does_not_make_a_plan_stale(run_env, key):
     intent = {"row_ids": [1], "person_ids": [1], "dry_run": True}
     with run_env.sessions() as session:
-        before = RunAdapter(run_env).prepare(session, intent).dependencies
+        before = ConfiguredRunAdapter(run_env).prepare(session, intent).dependencies
         SettingsStore(session, run_env.secrets).set_in_transaction(key, "2026-01-01T00:00:00+00:00")
         session.commit()
-        assert RunAdapter(run_env).prepare(session, intent).dependencies == before
+        assert ConfiguredRunAdapter(run_env).prepare(session, intent).dependencies == before
 
 
 def test_changing_a_setting_an_owner_can_change_moves_the_revision(run_env):

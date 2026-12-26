@@ -310,22 +310,6 @@
                     "endColumn": 13,
                     "lineCount": 5
                 }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 31,
-                    "endColumn": 44,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 31,
-                    "endColumn": 44,
-                    "lineCount": 1
-                }
             }
         ],
         "./shortlist/engine/curator/google.py": [

@@ -84,7 +84,7 @@ Every page below, concatenated into one file, is at [llms-full.txt]({{ '/llms-fu
 - [Settings reference]({{ '/reference/settings' | absolute_url }}): every settings key and its default, grouped by area, and per-row request overrides
 - [Environment and files]({{ '/reference/environment' | absolute_url }}): container environment variables, serving from a subpath, the files under /config
 - [API reference]({{ '/reference/api' | absolute_url }}): the main REST endpoints and their request and response shapes
-- [MCP assistant reference]({{ '/reference/assistant' | absolute_url }}): assistant tools, scoped permissions, reviewed changes, operation receipts and external-call limits
+- [MCP assistant reference]({{ '/reference/assistant' | absolute_url }}): assistant tools, scoped permissions, reviewed changes, operation receipts and provider costs
 - [How Shortlist decides things]({{ '/reference/concepts' | absolute_url }}): what "already watched" means, watched vs finished, why the owner sees every row, how a pick is chosen, how rows stay private
 - [FAQ]({{ '/faq' | absolute_url }}): privacy model, what the owner can see, Kometa coexistence, uninstalling
 - [Plex how-to]({{ '/plex-how-to' | absolute_url }}): what Plex does about recommendations and per-user rows, watch history, Netflix-style rows

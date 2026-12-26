@@ -103,7 +103,7 @@ it("describes cold-start picks without claiming they were delivered", () => {
 });
 
 it("says why someone new got no row instead of counting picks", () => {
-  const reason = "A row was not built in Movies because its name needs something they have watched.";
+  const reason = "“Because you watched {top_seed}” was not built in Movies because its name needs something they have watched.";
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "cold_start", picks: [], reason }] };
   mount(42);
   expect(screen.getByText(reason)).toBeInTheDocument();

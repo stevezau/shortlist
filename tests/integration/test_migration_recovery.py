@@ -232,12 +232,13 @@ def test_a_crash_before_any_statement_of_the_newest_revision_recovers(tmp_path: 
     assert crash_at, "no write statement was intercepted"
 
 
+@pytest.mark.real_migrations
 def test_a_crash_before_the_default_seed_still_seeds_it(tmp_path: Path):
     """A crash mid-initial that created the tables but lost the default-row seed: the re-run must seed
     it (the initial migration's seed is guarded by 'collections is empty', not by the version stamp)."""
-    db_session.run_migrations(tmp_path)
+    head = REVISIONS[-1][0]
+    command.upgrade(alembic_config(tmp_path), "0001")  # what a crash there leaves: that revision's own tables
     with disposing_engine(db_session.make_engine(tmp_path)) as engine:
-        head = _version(engine)
         with engine.begin() as conn:
             conn.execute(sa.text("DELETE FROM collections"))  # seed lost
             conn.execute(sa.text("DELETE FROM alembic_version"))  # stamp never written (crash before it)

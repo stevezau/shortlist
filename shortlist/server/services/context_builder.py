@@ -60,7 +60,7 @@ from shortlist.engine.models import (
     row_monitor_or_inherit,
     row_season_count_or_inherit,
 )
-from shortlist.engine.provider_calls import ProviderCallControls
+from shortlist.engine.provider_calls import ProviderCallGuard
 from shortlist.engine.requests import AcquisitionGuard
 from shortlist.engine.row_settings import row_shown_today
 from shortlist.engine.row_titles import render_row_name
@@ -120,7 +120,7 @@ ON_SERVER = (User.departed_at.is_(None), User.removed_at.is_(None))
 BUILT_FOR = (User.enabled.is_(True), *ON_SERVER)
 
 
-def curator_kwargs(get: Callable[[str], object], *, provider_controls: ProviderCallControls | None = None) -> dict:
+def curator_kwargs(get: Callable[[str], object], *, call_guard: ProviderCallGuard | None = None) -> dict:
     """Assemble ``make_curator`` kwargs from settings. A local/OpenAI-compatible server takes a
     base_url and an OPTIONAL key; every other provider takes an api_key; an optional model applies
     to all.
@@ -139,9 +139,9 @@ def curator_kwargs(get: Callable[[str], object], *, provider_controls: ProviderC
         kwargs["api_key"] = get("curator.api_key")
     if get("curator.model"):
         kwargs["model"] = get("curator.model")
-    if provider_controls is not None:
-        # With controls each curator pins its own API address, one attempt and no redirects.
-        kwargs["provider_controls"] = provider_controls
+    if call_guard is not None:
+        # With a guard each curator pins its own API address, one attempt and no redirects.
+        kwargs["call_guard"] = call_guard
         if provider == "openai_compatible":
             # Bounded runs use the reviewed model, never a later model-list discovery.
             kwargs["model"] = str(get("curator.model") or "")
@@ -149,7 +149,7 @@ def curator_kwargs(get: Callable[[str], object], *, provider_controls: ProviderC
 
 
 def make_search_client(
-    get: Callable[[str], object], *, provider_controls: ProviderCallControls | None = None
+    get: Callable[[str], object], *, call_guard: ProviderCallGuard | None = None
 ) -> WebSearchProvider | None:
     """The external web-search backend for the ``llm_web`` source, or None when there isn't one.
 
@@ -169,7 +169,7 @@ def make_search_client(
         A configured provider, or None when the backend is ``native`` or its own setup is missing.
     """
     mode = get("llm_web.search_provider") or DEFAULTS["llm_web.search_provider"]
-    kwargs = {"provider_controls": provider_controls} if provider_controls is not None else {}
+    kwargs = {"call_guard": call_guard} if call_guard is not None else {}
     if mode == "exa":
         key = get("exa.apikey")
         return (
@@ -496,7 +496,7 @@ class ContextBuilder:
         log_sink: Callable[[dict], None] | None = None,
         collection_ids: list[int] | None = None,
         session: Session | None = None,
-        provider_controls: ProviderCallControls | None = None,
+        call_guard: ProviderCallGuard | None = None,
         acquisition_guard: AcquisitionGuard | None = None,
     ) -> EngineContext:
         connection = self._connect(session=session)
@@ -511,7 +511,7 @@ class ContextBuilder:
             )
             # External web-search backend for the llm_web source; None when none is configured (the
             # native provider tools still work without it — only Ollama depends on it).
-            provider_kwargs = {"provider_controls": provider_controls} if provider_controls is not None else {}
+            provider_kwargs = {"call_guard": call_guard} if call_guard is not None else {}
             search = make_search_client(store.get, **provider_kwargs)
             history = ShareTokenWatchSource(plex, plextv, owner_token=connection.token)
 
@@ -1481,7 +1481,7 @@ class ContextBuilder:
 
         A library with no entry here means "top of the shelf", which is the shipped default — not
         "leave it alone", and no longer a global default read from Settings (`rows.hub_anchor` is
-        not a setting). The legacy `pin_top` column places nothing: the API still accepts and returns it.
+        not a setting).
         """
         return cls.parse_hub_anchors(collection.hub_anchor or {})
 

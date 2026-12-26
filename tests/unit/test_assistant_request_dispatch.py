@@ -40,17 +40,15 @@ def test_local_request_decisions_resolve_the_candidate_row_and_people(request_en
         assert plan.requirements.person_ids == (1,)
         assert plan.requirements.library_keys == ("1",)
         assert not session.new and not session.dirty
-    from dataclasses import replace
-
-    outside = replace(env.principal, constraints=replace(env.principal.constraints, library_keys=frozenset()))
-    # Exercise current DB authority, not a manually widened context.
+    # Exercise current DB authority, not the context the token was resolved with.
+    from shortlist.server.assistant.changes import ChangeError
     from shortlist.server.assistant_auth.models import AssistantGrant
 
     with env.state.sessions() as session:
-        session.get(AssistantGrant, env.principal.grant_id).constraints = outside.constraints.as_dict()
+        session.get(AssistantGrant, env.principal.grant_id).access_role = "view"
         session.commit()
-    saved = env.service.prepare(outside, "requests", {"action": action, "candidate_ids": [1]})
-    assert saved["authorization"]["can_apply"] is False
+    with pytest.raises(ChangeError, match="Manage Shortlist"):
+        env.service.prepare(env.principal, "requests", {"action": action, "candidate_ids": [1]})
 
 
 def test_apply_globally_claims_candidate_with_operation_and_job(request_env):

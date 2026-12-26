@@ -758,27 +758,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/report/engagement": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Engagement
-         * @description What people did with their picks: per person, per title, and where abandons cluster. The detail behind
-         *     the dashboard's Dropped tile.
-         */
-        get: operations["engagement_api_report_engagement_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/report/sync": {
         parameters: {
             query?: never;
@@ -3193,23 +3172,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/assistant/destinations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Configured Destinations */
-        get: operations["list_configured_destinations_assistant_destinations_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/assistant/grants": {
         parameters: {
             query?: never;
@@ -3246,10 +3208,10 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Patch Grant Constraints
-         * @description Apply explicit constraint changes without expanding grant administration.
+         * Patch Grant Access
+         * @description Change a connection's access role.
          */
-        patch: operations["patch_grant_constraints_assistant_grants__grant_id__patch"];
+        patch: operations["patch_grant_access_assistant_grants__grant_id__patch"];
         trace?: never;
     };
     "/assistant/grants/{grant_id}/credentials": {
@@ -3630,14 +3592,8 @@ export interface components {
             enabled: boolean;
             /** Issuer */
             issuer: string | null;
-            /** Presets */
-            presets: {
-                [key: string]: components["schemas"]["Capability"][];
-            };
             /** Resource */
             resource: string | null;
-            /** Setting Groups */
-            setting_groups: string[];
         } & {
             [key: string]: unknown;
         };
@@ -4050,12 +4006,6 @@ export interface components {
              */
             pick_order: "best" | "new_first" | "newest" | "rating" | "rotate" | "shuffle";
             /**
-             * Pin Top
-             * @description Legacy: the engine ignores it. Use hub_anchor to place the row.
-             * @default false
-             */
-            pin_top: boolean;
-            /**
              * Placement
              * @description Where the owner's own collection appears.
              * @default both
@@ -4434,8 +4384,6 @@ export interface components {
              * @enum {string}
              */
             pick_order: "best" | "new_first" | "newest" | "rating" | "rotate" | "shuffle";
-            /** Pin Top */
-            pin_top: boolean;
             /**
              * Placement
              * @description Where the owner's own collection appears.
@@ -4654,24 +4602,6 @@ export interface components {
             [key: string]: unknown;
         };
         /**
-         * ConfiguredDestination
-         * @description A credential-free, currently configured service endpoint.
-         */
-        ConfiguredDestination: {
-            /** Destination Id */
-            destination_id: string;
-            /** Host */
-            host: string;
-            /** Label */
-            label: string;
-            /** Purposes */
-            purposes: string[];
-            /** Service Id */
-            service_id: string;
-        } & {
-            [key: string]: unknown;
-        };
-        /**
          * ConnectionTestOut
          * @description `message` is plain English either way: the success line, or a redacted failure the screens show as sent.
          */
@@ -4746,75 +4676,6 @@ export interface components {
             loopback: boolean;
         } & {
             [key: string]: unknown;
-        };
-        /**
-         * ConstraintsIn
-         * @description Strict owner-selected resource bounds for a grant.
-         */
-        ConstraintsIn: {
-            /** Destination Ids */
-            destination_ids?: string[];
-            /**
-             * Include Future Libraries
-             * @default true
-             */
-            include_future_libraries: boolean;
-            /**
-             * Include Future Rows
-             * @default true
-             */
-            include_future_rows: boolean;
-            /** Library Keys */
-            library_keys?: string[];
-            /**
-             * Max Batch Size
-             * @default 25
-             */
-            max_batch_size: number | null;
-            /**
-             * Max Provider Calls
-             * @default 0
-             */
-            max_provider_calls: number;
-            /** Max Work Per Operation */
-            max_work_per_operation?: number | null;
-            /** Row Ids */
-            row_ids?: number[];
-            /** Setting Groups */
-            setting_groups?: string[];
-        };
-        /**
-         * ConstraintsPatchIn
-         * @description Sparse owner-selected changes to a grant's resource bounds.
-         */
-        ConstraintsPatchIn: {
-            /** Destination Ids */
-            destination_ids?: string[];
-            /**
-             * Include Future Libraries
-             * @default false
-             */
-            include_future_libraries: boolean;
-            /**
-             * Include Future Rows
-             * @default false
-             */
-            include_future_rows: boolean;
-            /** Library Keys */
-            library_keys?: string[];
-            /** Max Batch Size */
-            max_batch_size?: number | null;
-            /**
-             * Max Provider Calls
-             * @default 0
-             */
-            max_provider_calls: number;
-            /** Max Work Per Operation */
-            max_work_per_operation?: number | null;
-            /** Row Ids */
-            row_ids?: number[];
-            /** Setting Groups */
-            setting_groups?: string[];
         };
         /**
          * CoverageOut
@@ -4947,16 +4808,6 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /**
-         * DestinationSelection
-         * @description The exact catalog choice the owner saw before saving.
-         */
-        DestinationSelection: {
-            /** Destination Id */
-            destination_id: string;
-            /** Service Id */
-            service_id: string;
-        };
         /** Dismiss */
         Dismiss: {
             /** Id */
@@ -5079,55 +4930,6 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** EngagementOut */
-        EngagementOut: {
-            /** People */
-            people: components["schemas"]["EngagementPersonOut"][];
-            /** Window */
-            window: string;
-        } & {
-            [key: string]: unknown;
-        };
-        /** EngagementPersonOut */
-        EngagementPersonOut: {
-            /** Display Name */
-            display_name: string | null;
-            /** Picks */
-            picks: components["schemas"]["EngagementPickOut"][];
-            /** Total */
-            total: number;
-            /** Username */
-            username: string;
-        } & {
-            [key: string]: unknown;
-        };
-        /**
-         * EngagementPickOut
-         * @description One pick and what became of it.
-         *
-         *     `percent` is null when no live session observed the play. That is different from 0%, because Plex's
-         *     watched flag cannot see a partial play.
-         */
-        EngagementPickOut: {
-            /** Finished At */
-            finished_at: string | null;
-            /** Media Type */
-            media_type: string;
-            /** Observed At */
-            observed_at: string | null;
-            /** Outcome */
-            outcome: string;
-            /** Percent */
-            percent: number | null;
-            /** Row */
-            row: string;
-            /** Title */
-            title: string;
-            /** Watched At */
-            watched_at: string | null;
-        } & {
-            [key: string]: unknown;
-        };
         /**
          * EventOut
          * @description One audit row. `message` is the writer's structured diff, and its keys depend on `scope`.
@@ -5164,74 +4966,32 @@ export interface components {
             [key: string]: unknown;
         };
         /**
-         * GrantConstraintsOut
-         * @description Publicly effective resource and work bounds.
+         * GrantAccessPatchIn
+         * @description Revision-guarded owner change to one grant's access role.
          */
-        GrantConstraintsOut: {
-            /** Destination Ids */
-            destination_ids: string[];
-            /** Include Future Libraries */
-            include_future_libraries: boolean;
-            /** Include Future Rows */
-            include_future_rows: boolean;
-            /** Library Keys */
-            library_keys: string[];
-            /** Max Batch Size */
-            max_batch_size: number | null;
-            /** Max Provider Calls */
-            max_provider_calls: number;
-            /** Max Work Per Operation */
-            max_work_per_operation: number | null;
-            /** Owner Managed */
-            owner_managed: boolean;
-            /** Row Ids */
-            row_ids: number[];
-            /** Setting Groups */
-            setting_groups: string[];
-        } & {
-            [key: string]: unknown;
-        };
-        /**
-         * GrantConstraintsPatchIn
-         * @description Revision-guarded owner change to one grant's authority.
-         */
-        GrantConstraintsPatchIn: {
-            /** Access Role */
-            access_role?: ("view" | "manage") | null;
+        GrantAccessPatchIn: {
             /**
-             * Approve Updated Access
-             * @default false
+             * Access Role
+             * @enum {string}
              */
-            approve_updated_access: boolean;
-            /** Capabilities */
-            capabilities?: components["schemas"]["Capability"][] | null;
-            constraints?: components["schemas"]["ConstraintsPatchIn"] | null;
+            access_role: "view" | "manage";
             /** Expected Revision */
             expected_revision: number;
-            /** Max Provider Calls */
-            max_provider_calls?: number | null;
-            /** Paid Enabled */
-            paid_enabled?: boolean | null;
-            /** Selected Destinations */
-            selected_destinations?: components["schemas"]["DestinationSelection"][];
-            /**
-             * Upgrade Owner Managed
-             * @default false
-             */
-            upgrade_owner_managed: boolean;
         };
         /**
          * GrantCreateIn
          * @description Owner-approved named assistant grant.
          */
         GrantCreateIn: {
-            /** Access Role */
-            access_role?: ("view" | "manage") | null;
+            /**
+             * Access Role
+             * @enum {string}
+             */
+            access_role: "view" | "manage";
             /** Capabilities */
             capabilities?: components["schemas"]["Capability"][] | null;
             /** Client Id */
             client_id: string;
-            constraints?: components["schemas"]["ConstraintsIn"];
             /**
              * Expires In Days
              * @default 90
@@ -5239,27 +4999,21 @@ export interface components {
             expires_in_days: number | null;
             /** Name */
             name: string;
-            /**
-             * Owner Managed
-             * @default false
-             */
-            owner_managed: boolean;
-            preset: components["schemas"]["GrantPreset"];
-            /** Selected Destinations */
-            selected_destinations?: components["schemas"]["DestinationSelection"][];
         };
         /**
          * GrantOut
          * @description Safe browser-facing named grant authority.
          */
         GrantOut: {
-            /** Access Role */
-            access_role: ("view" | "manage") | null;
+            /**
+             * Access Role
+             * @enum {string}
+             */
+            access_role: "view" | "manage";
             /** Capabilities */
             capabilities: components["schemas"]["Capability"][];
             /** Client Id */
             client_id: string;
-            constraints: components["schemas"]["GrantConstraintsOut"];
             /** Expires At */
             expires_at: string | null;
             /** Full Management */
@@ -5270,20 +5024,11 @@ export interface components {
             name: string;
             /** Owner Account Id */
             owner_account_id: number;
-            preset: components["schemas"]["GrantPreset"];
-            /** Requires Access Approval */
-            requires_access_approval: boolean;
             /** Revision */
             revision: number;
         } & {
             [key: string]: unknown;
         };
-        /**
-         * GrantPreset
-         * @description Owner-facing starting points for a named assistant connection.
-         * @enum {string}
-         */
-        GrantPreset: "inspect" | "manage_selected_rows" | "owner_automation";
         /** GrantRevokedOut */
         GrantRevokedOut: {
             /** Revoked */
@@ -5293,16 +5038,18 @@ export interface components {
         };
         /**
          * GrantSummaryOut
-         * @description Grant authority plus owner-visible activity and call accounting.
+         * @description Grant authority plus owner-visible activity.
          */
         GrantSummaryOut: {
-            /** Access Role */
-            access_role: ("view" | "manage") | null;
+            /**
+             * Access Role
+             * @enum {string}
+             */
+            access_role: "view" | "manage";
             /** Capabilities */
             capabilities: components["schemas"]["Capability"][];
             /** Client Id */
             client_id: string;
-            constraints: components["schemas"]["GrantConstraintsOut"];
             /**
              * Created At
              * Format: date-time
@@ -5322,10 +5069,6 @@ export interface components {
             name: string;
             /** Owner Account Id */
             owner_account_id: number;
-            preset: components["schemas"]["GrantPreset"];
-            provider_call_quota: components["schemas"]["ProviderCallQuotaOut"];
-            /** Requires Access Approval */
-            requires_access_approval: boolean;
             /** Revision */
             revision: number;
             /** Revoked At */
@@ -6459,20 +6202,6 @@ export interface components {
             guidance: string;
             /** Mechanics */
             mechanics: string;
-        } & {
-            [key: string]: unknown;
-        };
-        /**
-         * ProviderCallQuotaOut
-         * @description Current conservative lifetime call accounting.
-         */
-        ProviderCallQuotaOut: {
-            /** Lifetime Limit */
-            lifetime_limit: number;
-            /** Remaining */
-            remaining: number;
-            /** Reserved */
-            reserved: number;
         } & {
             [key: string]: unknown;
         };
@@ -10601,38 +10330,6 @@ export interface operations {
             };
         };
     };
-    engagement_api_report_engagement_get: {
-        parameters: {
-            query?: {
-                /** @description Report window in days: 7, 30, 90, or 'all'. */
-                window?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EngagementOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     trigger_sync_api_report_sync_post: {
         parameters: {
             query?: never;
@@ -14012,26 +13709,6 @@ export interface operations {
             };
         };
     };
-    list_configured_destinations_assistant_destinations_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConfiguredDestination"][];
-                };
-            };
-        };
-    };
     list_grants_assistant_grants_get: {
         parameters: {
             query?: never;
@@ -14114,7 +13791,7 @@ export interface operations {
             };
         };
     };
-    patch_grant_constraints_assistant_grants__grant_id__patch: {
+    patch_grant_access_assistant_grants__grant_id__patch: {
         parameters: {
             query?: never;
             header?: never;
@@ -14125,7 +13802,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["GrantConstraintsPatchIn"];
+                "application/json": components["schemas"]["GrantAccessPatchIn"];
             };
         };
         responses: {

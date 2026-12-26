@@ -106,7 +106,6 @@ COLLECTION_KEYS = {
     "season_lead_days",
     "season_after_days",
     "season_status",
-    "pin_top",
     "hub_anchor",
     "library_keys",
     "poster",

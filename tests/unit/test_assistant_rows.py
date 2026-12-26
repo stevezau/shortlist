@@ -11,7 +11,7 @@ from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.assistant.changes import ChangeService
 from shortlist.server.assistant.row_adapter import _COSMETIC_FIELDS, RowAdapter, RowIntent, _affects_recurrence
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
+from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
 from shortlist.server.db.models import Collection, CollectionAudience, Event, Server, User
@@ -37,7 +37,7 @@ def test_catalog_create_defaults_disabled_and_is_rollback_safe(app_sessions):
         assert "rows.create" in plan.requirements.capabilities
         assert session.query(Collection).count() == 0
         result = adapter.apply(session, plan.normalized_intent)
-        assert session.get(Collection, result.created_row_ids[0]).enabled is False
+        assert session.get(Collection, result.result["row_id"]).enabled is False
         session.rollback()
     with app_sessions() as session:
         assert session.query(Collection).count() == 0
@@ -78,8 +78,7 @@ def row_change_service(tmp_path):
             owner_account_id=42,
             client_id="row-change-test",
             name="Row change test",
-            preset=GrantPreset.OWNER_AUTOMATION,
-            constraints=GrantConstraints(row_ids=frozenset({1}), library_keys=frozenset({"1"})),
+            access_role="manage",
         )
         service = ChangeService(sessions, {"row": RowAdapter(SimpleNamespace(secrets=SecretBox(tmp_path)))})
         yield SimpleNamespace(sessions=sessions, principal=principal, service=service)
@@ -172,7 +171,6 @@ def test_a_plan_lists_the_people_the_saved_row_will_keep(recurring_row):
         return adapter.prepare(session, {"action": "update", "row_id": row.id, "values": values}).requirements
 
     assert set(plan({"audience": "subset"}).person_ids) == kept
-    assert plan({"audience": "subset"}).work_units == 2
     assert set(plan({"size": 12}).person_ids) == kept
     assert set(plan({"audience_user_ids": [added]}).person_ids) == {added}
     assert set(plan({"audience": "everyone"}).person_ids) == kept | {added}
@@ -333,9 +331,8 @@ def test_current_libraries_are_read_before_the_write_lock_is_taken(tmp_path, mon
             owner_account_id=42,
             client_id="rows-lock",
             name="Rows lock",
-            preset=GrantPreset.OWNER_AUTOMATION,
+            access_role="manage",
             capabilities={Capability.CHANGES_PREPARE, Capability.ROWS_UPDATE, Capability.RUNS_EXECUTE},
-            constraints=GrantConstraints(owner_managed=True),
         )
         service = ChangeService(sessions, {"row": RowAdapter(SimpleNamespace(secrets=secrets))})
         intent = {"action": "update", "row_id": row_id, "values": {"library_keys": ["1", "2"]}}
@@ -360,3 +357,57 @@ def test_a_row_field_nobody_has_classified_is_taken_to_change_what_is_built():
     assert _affects_recurrence({"a_field_added_later"})
     assert not _affects_recurrence(set(_COSMETIC_FIELDS))
     assert set(CollectionIn.model_fields) >= _COSMETIC_FIELDS
+
+
+def _saved_theme_row(session, **values):
+    from shortlist.server.db.models import Theme
+
+    theme = Theme(slug="saved", name="Saved", picks=[{"tmdb_id": 12, "media": "movie", "title": "Title"}])
+    session.add(theme)
+    session.commit()
+    return {
+        "action": "create",
+        "template_id": "describe-a-row",
+        "values": {"name": "Saved list", "theme_id": theme.id, "theme_mode": "fixed", **values},
+    }
+
+
+def test_a_paused_fixed_list_row_on_a_saved_theme_asks_for_no_ai_permission(recurring_row):
+    session, _row, adapter, _store = recurring_row
+    intent = _saved_theme_row(session, ai_paused=True, candidate_sources=["tmdb_similar"])
+
+    plan = adapter.prepare(session, intent)
+
+    assert "ai.generate" not in plan.requirements.capabilities
+    assert not plan.requirements.requires_approval
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"ai_paused": False, "candidate_sources": ["tmdb_similar"]},
+        {"ai_paused": True, "candidate_sources": ["llm_web"]},
+        {"ai_paused": True, "candidate_sources": ["tmdb_similar"], "poster": {"mode": "ai"}},
+    ],
+    ids=["unpaused theme", "AI web search", "AI poster"],
+)
+def test_a_new_row_that_uses_ai_asks_for_the_ai_permission(recurring_row, values):
+    session, _row, adapter, _store = recurring_row
+
+    plan = adapter.prepare(session, _saved_theme_row(session, **values))
+
+    assert "ai.generate" in plan.requirements.capabilities
+    assert plan.requirements.requires_approval
+
+
+@pytest.mark.parametrize("change", [{"enabled": True, "ai_paused": False}, {"enabled": True}])
+def test_switching_on_or_unpausing_a_saved_list_row_asks_again(recurring_row, change):
+    session, row, adapter, _store = recurring_row
+    intent = _saved_theme_row(session)
+    row.theme_id, row.candidate_sources = intent["values"]["theme_id"], ["tmdb_similar"]
+    row.enabled, row.ai_paused = False, "ai_paused" in change
+    session.commit()
+
+    plan = adapter.prepare(session, {"action": "update", "row_id": row.id, "values": change})
+
+    assert "ai.generate" in plan.requirements.capabilities

@@ -101,24 +101,20 @@ def test_check_enforces_destination_and_never_returns_provider_error(connections
             return "private-key"
 
     monkeypatch.setattr("shortlist.server.assistant.connections.SettingsStore", Store)
+    with connections.state.sessions() as session:
+        session.get(AssistantGrant, principal.grant_id).access_role = "view"
+        session.commit()
     with pytest.raises(AuthorizationDenied):
         connections.check(principal, "tmdb")
-    permitted = replace(
-        principal,
-        revision=2,
-        constraints=replace(principal.constraints, destination_ids=frozenset({"https://api.themoviedb.org/3"})),
-    )
     with connections.state.sessions() as session:
-        grant = session.get(AssistantGrant, principal.grant_id)
-        grant.constraints = permitted.constraints.as_dict()
-        grant.revision = 2
+        session.get(AssistantGrant, principal.grant_id).access_role = "manage"
         session.commit()
 
     def failure(*args):
         raise RuntimeError("api_key=private-key")
 
     monkeypatch.setattr("shortlist.server.assistant.connections.probe_read_only_connection", failure)
-    result = connections.check(permitted, "tmdb")
+    result = connections.check(principal, "tmdb")
     assert result.data["ok"] is False
     assert "private-key" not in result.model_dump_json()
 
@@ -136,8 +132,6 @@ def test_probe_starts_real_snapshot_before_decryption_and_rechecks_revocation(co
 
     event.listen(engine, "before_cursor_execute", listener)
     with connections.state.sessions() as session:
-        grant = session.get(AssistantGrant, principal.grant_id)
-        grant.constraints = {**grant.constraints, "destination_ids": ["https://api.themoviedb.org/3"]}
         session.add(Setting(key="tmdb.apikey", value={"v": "private-key"}))
         session.commit()
     connections.state.secrets = None

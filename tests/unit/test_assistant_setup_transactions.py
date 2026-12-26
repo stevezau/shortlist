@@ -28,7 +28,6 @@ def test_setup_prepare_then_apply_and_replay_owns_exactly_one_theme_and_row(setu
         job = session.scalars(select(Job)).one()
         assert job.operation_id == receipt["operation_id"]
         assert [step["kind"] for step in job.payload["steps"]] == ["schedule.rebuild"]
-        assert row.id in current.constraints.row_ids
         assert len(list(session.scalars(select(AssistantOperation)))) == 1
 
 

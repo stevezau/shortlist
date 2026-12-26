@@ -18,7 +18,7 @@ from shortlist.server.assistant.row_adapter import RowAdapter
 from shortlist.server.assistant.settings_adapter import SettingsAdapter, SettingsIntent, validate_assistant_values
 from shortlist.server.assistant.setup_adapter import SetupAdapter, ThemeRowIntent
 from shortlist.server.assistant.theme_adapter import ThemeAdapter, ThemeIntent
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantContext, GrantPreset
+from shortlist.server.assistant_auth import Capability, GrantContext
 from shortlist.server.db.assistant_models import AssistantChange
 from shortlist.server.db.models import (
     CacheRow,
@@ -81,7 +81,7 @@ def test_provider_configuration_requires_explicit_recurring_review(app_sessions)
         plan = SettingsAdapter(None).prepare(session, {"values": {"curator.model": "reviewed-model"}})
         assert plan.requirements.requires_approval
         assert plan.summary["recurring_external_effects"]
-        assert "does not cap" in plan.summary["quota_policy"]
+        assert "has no cap" in plan.summary["quota_policy"]
 
 
 @pytest.mark.parametrize(("backend", "destinations"), [("keenable", ("https://api.keenable.ai",)), ("native", ())])
@@ -212,7 +212,6 @@ def test_setup_prepare_is_pure_and_apply_rolls_back_both_objects(app_sessions):
         row = session.get(Collection, result.result["row_id"])
         assert row.theme_id == result.result["theme_id"]
         assert row.enabled is False and row.schedule == ""
-        assert result.created_row_ids == (row.id,)
         session.rollback()
     with app_sessions() as session:
         assert session.scalars(select(Theme)).all() == []
@@ -409,14 +408,13 @@ def test_send_plan_freezes_destination_body_and_resource_scope(monkeypatch, app_
         assert "secret" not in repr(entry)
 
 
-def test_report_filters_people_rows_and_free_text(app_sessions):
+def test_report_filters_deleted_rows_and_free_text(app_sessions):
     with app_sessions() as session:
         session.add_all(
             [
                 User(id=1, plex_account_id=1, username="Allowed", slug="one"),
                 User(id=2, plex_account_id=2, username="Other", slug="two"),
                 Collection(id=1, slug="one", name="One"),
-                Collection(id=2, slug="two", name="Two"),
                 Run(id=1, trigger="manual", status="ok"),
             ]
         )
@@ -439,15 +437,13 @@ def test_report_filters_people_rows_and_free_text(app_sessions):
         1,
         "client",
         "Assistant",
-        GrantPreset.INSPECT,
+        "view",
         frozenset({Capability.ACTIVITY_READ}),
-        GrantConstraints(row_ids=frozenset({1}), person_ids=frozenset({1})),
         1,
     )
     result = MonitoringService(SimpleNamespace(sessions=app_sessions)).run(principal, 1)
-    assert result.data["people"] == [
-        {"person_id": 1, "status": "pending", "rows_considered": {"one": "due"}, "has_error": True}
-    ]
+    # Row ``two`` no longer exists, so nothing is said about it, or about a person who only had that row.
+    assert [(p["person_id"], p["rows_considered"]) for p in result.data["people"]] == [(1, {"one": "due"})]
     assert "Private failure" not in result.model_dump_json()
     assert "Secret seed" not in result.model_dump_json()
     assert "Other history" not in result.model_dump_json()
@@ -483,7 +479,7 @@ def test_a_failed_setup_check_is_logged_by_type_only(setup_env, monkeypatch, ste
 
 @pytest.fixture
 def monitored(tmp_path):
-    """A connection holding row ``one`` of two, and nothing recorded yet."""
+    """A view connection on an install whose only row is ``one`` (row ``two`` was deleted), with nothing recorded."""
     with disposing_engine(create_engine(f"sqlite:///{tmp_path / 'monitoring.db'}")) as engine:
         create_schema(engine)
         sessions = sessionmaker(engine, expire_on_commit=False)
@@ -493,7 +489,6 @@ def monitored(tmp_path):
                     User(id=1, slug="one", username="one", plex_account_id=10),
                     User(id=2, slug="two", username="two", plex_account_id=20),
                     Collection(id=1, slug="one", name="One"),
-                    Collection(id=2, slug="two", name="Two"),
                 ]
             )
             session.commit()
@@ -502,9 +497,8 @@ def monitored(tmp_path):
             1,
             "client",
             "Assistant",
-            GrantPreset.INSPECT,
+            "view",
             frozenset({Capability.ACTIVITY_READ, Capability.REQUESTS_READ}),
-            GrantConstraints(row_ids=frozenset({1})),
             1,
         )
         service = MonitoringService(SimpleNamespace(sessions=sessions))

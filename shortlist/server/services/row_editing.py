@@ -739,7 +739,6 @@ PATCHABLE_COLUMNS = (
     "seasons",
     "season_lead_days",
     "season_after_days",
-    "pin_top",
     "library_keys",
     "theme_id",
     *EXPLORE_COLUMNS,

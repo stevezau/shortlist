@@ -10,7 +10,6 @@ than how good the picks are.
 from __future__ import annotations
 
 import re
-from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 
 from sqlalchemy import String, case, cast, func, literal, or_, select
@@ -804,8 +803,7 @@ def resolve_outcomes(
             entry["watched_at"] = watched
             row_from.pop(key, None)  # outright earlier, so later ties are between shared rows
             # The library is cleared with the row, not kept. A shared row is not in the personal row's
-            # library, and `engagement` renders `namer.label(row, library)` — so keeping the old value
-            # printed a shared TV row under a Movies label.
+            # library, so keeping the old value would show a shared TV row as one in Movies.
             entry["row"], entry["library"] = slug, ""
         elif watched and watched == entry["watched_at"] and key not in row_from and slug < entry["row"]:
             # A personal row keeps a tie with a shared one, as in the recent-watches feed: it carries the
@@ -852,7 +850,6 @@ def resolve_outcomes(
             entry["outcome"] = "watching"
         else:
             entry["outcome"] = "bounced" if entry["percent"] < BOUNCE_PERCENT else "dropped"
-        entry["observed_at"] = observed
         resolved[key] = entry
     return resolved
 
@@ -1598,64 +1595,4 @@ def row_effectiveness(session: Session, slug: str, now: datetime | None = None) 
             else None
         ),
         "per_library": per_library,
-    }
-
-
-def engagement(session: Session, window: str) -> dict:
-    """What people did with their picks — the detail behind the Dropped tile.
-
-    An API-only report: no screen in the web app reads it. The response is `people` only, and each person's
-    picks are cut to 40.
-
-    Every outcome comes from :func:`resolve_outcomes`, the same function the headline split reads, so
-    the two can never disagree. `people` is "what did THIS
-    person do with their row", which an owner opens when someone says the picks are no good.
-    """
-    if window not in WINDOWS:
-        window = DEFAULT_WINDOW
-    days = WINDOWS[window]
-    since = datetime.now(UTC) - timedelta(days=days) if days else None
-    users = {u.id: u for u in session.query(User).all()}
-    namer = RowNamer(session, SettingsStore(session).get("row.name_template") or DEFAULT_ROW_TEMPLATE)
-
-    people: dict[int, list[dict]] = defaultdict(list)
-    for (user_id, _tmdb_id, media_type), entry in resolve_outcomes(session, since).items():
-        if user_id not in users:
-            continue
-        people[user_id].append(
-            {
-                "title": entry["title"],
-                "row": namer.label(entry["row"], entry["library"]),
-                "media_type": media_type,
-                "outcome": entry["outcome"],
-                "percent": entry["percent"],
-                "watched_at": iso_utc(entry["watched_at"]) if entry["watched_at"] else None,
-                "finished_at": iso_utc(entry["finished_at"]) if entry["finished_at"] else None,
-                "observed_at": iso_utc(entry["observed_at"]) if entry["observed_at"] else None,
-            }
-        )
-
-    # Sorted so the OBSERVED outcomes lead, then truncated. Sorting finished-first and cutting at 40
-    # removed exactly the rows this page exists to show: a person with 45 finished picks and 5 fresh
-    # drops saw forty "finished" and no drops at all, under a header reading "40 picks".
-    #
-    # `dropped` leads `bounced`: a bounce is under 5%, too little to tell a wrong pick from a mis-click,
-    # so with bounces first, 40 of them would truncate away every real abandonment.
-    order = {"dropped": 0, "bounced": 1, "finished": 2, "watching": 3}
-    out_people = []
-    for uid, entries in sorted(people.items(), key=lambda kv: -len(kv[1])):
-        # Newest first within each outcome, so the cut below drops the oldest. Two passes of a stable sort.
-        entries.sort(key=lambda e: e["observed_at"] or "", reverse=True)
-        entries.sort(key=lambda e: order.get(e["outcome"], 9))
-        out_people.append(
-            {
-                "username": users[uid].username,
-                "display_name": users[uid].display_name,
-                "picks": entries[:40],
-                "total": len(entries),
-            }
-        )
-    return {
-        "window": window,
-        "people": out_people,
     }

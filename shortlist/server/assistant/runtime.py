@@ -45,7 +45,7 @@ def build_change_service(state) -> ChangeService:
     from shortlist.server.assistant.people_seasons import PeopleAdapter, SeasonsAdapter
     from shortlist.server.assistant.request_adapter import RequestAdapter
     from shortlist.server.assistant.row_adapter import RowAdapter
-    from shortlist.server.assistant.run_adapter import ConfiguredRunAdapter, RunAdapter
+    from shortlist.server.assistant.run_adapter import ConfiguredRunAdapter
     from shortlist.server.assistant.setup_adapter import SetupAdapter
 
     adapters = [
@@ -56,7 +56,6 @@ def build_change_service(state) -> ChangeService:
         RowAdapter(state),
         RequestAdapter(state),
         MaintenanceAdapter(state),
-        RunAdapter(state),
         ConfiguredRunAdapter(state),
         SetupAdapter(state),
     ]

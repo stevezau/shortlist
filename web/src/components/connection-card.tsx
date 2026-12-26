@@ -22,6 +22,7 @@ import {
 import { REDACTED } from "@/lib/constants";
 import { api } from "@/lib/api";
 import { SAVE_FAILED_MESSAGE, settingString } from "@/lib/format";
+import { KEY_LEFT_BEHIND, savedKeyLeftBehind } from "@/lib/providers";
 import { useCuratorModels, useResetSettings, useSaveSettings } from "@/lib/queries";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import type { Settings, TestableService } from "@/lib/types";
@@ -181,13 +182,11 @@ export function ConnectionCard({
         : [],
     ),
   );
-  // The server also drops the saved AI key when a self-hosted server's address changes.
-  const address = (url: string) => url.trim().replace(/\/+$/, "");
-  const addressMoved =
-    values["curator.provider"] === "openai_compatible" &&
-    settingString(settings, "curator.provider") === "openai_compatible" &&
-    settingString(settings, "curator.api_key") === REDACTED &&
-    address(values["curator.openai_base_url"] ?? "") !== address(settingString(settings, "curator.openai_base_url"));
+  const addressMoved = savedKeyLeftBehind(
+    settings,
+    values["curator.provider"] ?? "",
+    values["curator.openai_base_url"] ?? "",
+  );
   if (addressMoved) orphaned.add("curator.api_key");
 
   // A "model" field shows the AI provider's available models in a real dropdown (plus a "Custom…"
@@ -480,10 +479,7 @@ export function ConnectionCard({
                         }
                       />
                       {field.key === "curator.api_key" && addressMoved && isSecretUnchanged(values[field.key] ?? "") && (
-                        <p className="text-sm text-warning">
-                          The server address changed, so enter the API key again. Saving without it removes the saved
-                          key.
-                        </p>
+                        <p className="text-sm text-warning">{KEY_LEFT_BEHIND}</p>
                       )}
                     </>
                   ) : field.kind === "model" ? (

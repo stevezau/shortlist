@@ -77,7 +77,6 @@ _ROW_FIELDS = (
     "seasons",
     "season_lead_days",
     "season_after_days",
-    "pin_top",
     "hub_anchor",
     "poster",
     "ai_instructions",

@@ -585,6 +585,7 @@ class TestRun:
         assert sarah.status == "cold_start"
         assert sarah.picks == []
         assert sarah.breakdown == []
+        assert sarah.reason.startswith("“Because you watched {top_seed}” was not built in ")
         assert "Fill in Name for new people on the row" in sarah.reason
         ctx.plex.create_collection.assert_not_called()
 

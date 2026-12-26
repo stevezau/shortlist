@@ -1,7 +1,7 @@
 """Pinned assistant runs, durable handoff and pre-network authorization checks.
 
-Paid work reserves finite request limits and rechecks authority at each outbound call.
-A dry run can perform expensive reads; it is not a free configuration preview.
+Authority is rechecked at each outbound call. A dry run can perform expensive reads; it is not a free
+configuration preview.
 """
 
 from __future__ import annotations
@@ -31,56 +31,6 @@ from shortlist.server.db.models import Collection, Run, Server, Theme, User
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.linked_server import linked_server
 from shortlist.server.settings_store import SettingsStore
-
-
-class RunLimits(StrictModel):
-    """Finite outbound controls shared by run and preview tools."""
-
-    max_provider_calls: int = Field(
-        default=0,
-        ge=0,
-        le=500,
-        description=(
-            "Maximum outbound AI/search/image requests; reserved against the connection lifetime quota. "
-            "Not a currency cap."
-        ),
-    )
-    max_output_tokens: int = Field(
-        default=2048,
-        ge=128,
-        le=16384,
-        description="Maximum output tokens per model request, including provider reasoning where applicable.",
-    )
-    max_native_tool_uses: int = Field(
-        default=1,
-        ge=1,
-        le=5,
-        description="Maximum built-in search uses per request where the provider exposes a hard control.",
-    )
-    max_acquisitions: int = Field(
-        default=0, ge=0, le=100, description="Maximum titles this run may send to configured acquisition services."
-    )
-    max_images: int = Field(
-        default=0,
-        ge=0,
-        le=100,
-        description="Maximum image requests, each producing one image, within the aggregate provider-call budget.",
-    )
-    allow_provider_managed_search: bool = Field(
-        default=False,
-        description=(
-            "Permit Google native search only after exact owner approval; its internal search count "
-            "and monetary cost cannot be capped by Shortlist."
-        ),
-    )
-
-
-class RunIntent(RunLimits):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    row_ids: list[int] = Field(min_length=1, max_length=100)
-    person_ids: list[int] = Field(min_length=1, max_length=100)
-    dry_run: bool
-    include_shared: bool = False
 
 
 class ConfiguredRunIntent(StrictModel):
@@ -127,17 +77,16 @@ def _run_dependencies(session) -> dict:
     }
 
 
-class RunAdapter:
-    kind = "run"
+class ConfiguredRunAdapter:
+    """Queue a normal saved-configuration run under explicit Manage consent."""
+
+    kind = "configured_run"
 
     def __init__(self, state) -> None:
         self.state = state
 
     def project(self, session, intent: dict):
-        body = RunIntent.model_validate(intent)
-        return self._project(session, body, configured=False)
-
-    def _project(self, session, body: RunIntent | ConfiguredRunIntent, *, configured: bool):
+        body = ConfiguredRunIntent.model_validate(intent)
         body.row_ids = sorted(set(body.row_ids))
         body.person_ids = sorted(set(body.person_ids))
         rows = list(session.scalars(select(Collection).where(Collection.id.in_(body.row_ids)).order_by(Collection.id)))
@@ -161,16 +110,8 @@ class RunAdapter:
         )
         from shortlist.server.assistant.run_effects import paid_effect_contract
 
-        spend = paid_effect_contract(
-            config,
-            SettingsStore(session, self.state.secrets),
-            body,
-            config_hash=config_fingerprint,
-            configured=configured,
-        )
+        spend = paid_effect_contract(config, SettingsStore(session, self.state.secrets), config_hash=config_fingerprint)
         capabilities = ["runs.preview" if effective_dry else "runs.execute", "history.use", "history.providers"]
-        if not configured and body.max_provider_calls:
-            capabilities.append(Capability.AI_GENERATE.value)
         if spend["acquisitions"]:
             capabilities.append("requests.send")
         if spend["queue_requests"]:
@@ -180,9 +121,7 @@ class RunAdapter:
         # The current engine's auxiliary privacy, retirement and shelf passes cover all rows.
         # Declare that footprint instead of treating build_only as a security boundary.
         touched_rows = list(session.scalars(select(Collection).order_by(Collection.id))) if not effective_dry else rows
-        acquisitions_limit = (
-            (config.requests.max_per_run if config.requests is not None else 0) if configured else body.max_acquisitions
-        )
+        acquisitions_limit = config.requests.max_per_run if config.requests is not None else 0
         requirements = AccessRequirements(
             capabilities=tuple(capabilities),
             row_ids=tuple(row.id for row in touched_rows),
@@ -190,14 +129,10 @@ class RunAdapter:
             library_keys=tuple(sorted({str(key) for row in touched_rows for key in row.library_keys})),
             dynamic_libraries=True,
             destination_ids=tuple(sorted(destinations)),
-            batch_size=max(len(rows), acquisitions_limit),
-            work_units=max(len(rows) * len(people), acquisitions_limit),
-            provider_calls=None if configured else body.max_provider_calls,
-            requires_approval=spend["provider_managed_search"] and not configured,
         )
         contract = {
-            **({"policy": CONFIGURED_RUN_POLICY} if configured else {}),
-            **({"acquisition_limit": acquisitions_limit} if configured else {}),
+            "policy": CONFIGURED_RUN_POLICY,
+            "acquisition_limit": acquisitions_limit,
             "intent": body.model_dump(mode="json"),
             "dependencies": dependencies,
             "config_hash": config_fingerprint(config),
@@ -207,68 +142,6 @@ class RunAdapter:
             "spend": spend,
         }
         return body, requirements, contract, profiles
-
-    def prepare(self, session, intent: dict) -> DomainPlan:
-        body, requirements, contract, _ = self.project(session, intent)
-        return DomainPlan(
-            normalized_intent=body.model_dump(mode="json"),
-            dependencies=contract["dependencies"],
-            requirements=requirements,
-            effects=(EffectIntent("assistant.run", {"run_id": {"$ref": "run_id"}}, "run", max_attempts=1),),
-            summary={
-                "description": "Queue one run with limits. What it covers is checked again before it starts.",
-                "row_ids": body.row_ids,
-                "person_ids": body.person_ids,
-                "dry_run": contract["effective_dry_run"],
-                "include_shared": body.include_shared,
-                "external_generation": bool(contract["spend"]["providers"]),
-                "acquisition_requests": bool(contract["spend"]["acquisitions"]),
-                "limits": {key: value for key, value in body.model_dump(mode="json").items() if key.startswith("max_")},
-                "provider_calls": contract["spend"]["providers"],
-                "acquisition_destinations": sorted({item["destination"] for item in contract["spend"]["acquisitions"]}),
-                "billing": (
-                    "Limits count Shortlist requests and output tokens, not currency. "
-                    "Unused reservations are retained; "
-                    "scheduled theme top-ups and future scheduled runs have separate authority."
-                ),
-                "provider_managed_search": contract["spend"]["provider_managed_search"],
-                "provider_managed_search_notice": (
-                    "Google may perform multiple billable internal searches per request; "
-                    "Shortlist cannot cap that count or monetary cost."
-                )
-                if contract["spend"]["provider_managed_search"]
-                else None,
-                "work_units": requirements.work_units,
-                "library_scope": "The engine reads all available library indexes.",
-            },
-        )
-
-    def apply(self, session, intent: dict) -> DomainResult:
-        body, _, contract, _profiles = self.project(session, intent)
-        run = self.state.run_service.queue_run_in_session(
-            session,
-            trigger="assistant",
-            dry_run=contract["effective_dry_run"],
-            user_ids=body.person_ids,
-            collection_ids=body.row_ids,
-            assistant_contract=contract,
-        )
-        return DomainResult(
-            result={"run_id": run.id, "row_ids": body.row_ids, "person_ids": body.person_ids},
-            audit_diff={"run_id": run.id, "dry_run": run.dry_run},
-            references={"run_id": run.id},
-            created_run_ids=(run.id,),
-        )
-
-
-class ConfiguredRunAdapter(RunAdapter):
-    """Queue a normal saved-configuration run under explicit Manage consent."""
-
-    kind = "configured_run"
-
-    def project(self, session, intent: dict):
-        body = ConfiguredRunIntent.model_validate(intent)
-        return self._project(session, body, configured=True)
 
     def prepare(self, session, intent: dict) -> DomainPlan:
         body, requirements, contract, _ = self.project(session, intent)
@@ -289,9 +162,25 @@ class ConfiguredRunAdapter(RunAdapter):
                 "acquisition_destinations": sorted({item["destination"] for item in contract["spend"]["acquisitions"]}),
                 "billing": "Normal runs use Shortlist's configured services and may incur provider charges.",
                 "provider_managed_search": contract["spend"]["provider_managed_search"],
-                "work_units": requirements.work_units,
                 "library_scope": "The engine reads all available library indexes.",
             },
+        )
+
+    def apply(self, session, intent: dict) -> DomainResult:
+        body, _, contract, _profiles = self.project(session, intent)
+        run = self.state.run_service.queue_run_in_session(
+            session,
+            trigger="assistant",
+            dry_run=contract["effective_dry_run"],
+            user_ids=body.person_ids,
+            collection_ids=body.row_ids,
+            assistant_contract=contract,
+        )
+        return DomainResult(
+            result={"run_id": run.id, "row_ids": body.row_ids, "person_ids": body.person_ids},
+            audit_diff={"run_id": run.id, "dry_run": run.dry_run},
+            references={"run_id": run.id},
+            created_run_ids=(run.id,),
         )
 
 
@@ -330,17 +219,17 @@ def validate_execution_in_session(session, state, run: Run):
         grant,
         capabilities=grant.capabilities & frozenset(Capability(value) for value in actor["effective_capabilities"]),
     )
-    configured = contract.get("policy") == CONFIGURED_RUN_POLICY
-    if "policy" in contract and not configured:
-        raise ChangeError("missing_permission", "The run has an unknown authorization policy.")
-    if configured and grant.constraints.basic_access_v1 != "manage":
+    if contract.get("policy") != CONFIGURED_RUN_POLICY:
+        raise ChangeError(
+            "missing_permission", "This run was planned by an earlier version of Shortlist. Plan a new run."
+        )
+    if grant.access_role != "manage":
         raise ChangeError("missing_permission", "Configured runs require current Manage Shortlist access.")
-    requirements = AccessRequirements(**actor["requirements"])
+    requirements = AccessRequirements.from_stored(actor["requirements"])
     if fingerprint(dataclasses.asdict(requirements)) != actor["requirements_hash"]:
         raise ChangeError("stale_plan", "The run's effect contract changed.")
-    if configured or actor["authorization_basis"] != "operation_approval":
-        require_authorized(grant, (Capability(value) for value in requirements.capabilities), requirements.selection())
-    adapter = ConfiguredRunAdapter(state) if configured else RunAdapter(state)
+    require_authorized(grant, (Capability(value) for value in requirements.capabilities), requirements.selection())
+    adapter = ConfiguredRunAdapter(state)
     _, current_requirements, projected, profiles = adapter.project(session, contract["intent"])
     if projected != contract or fingerprint(dataclasses.asdict(current_requirements)) != fingerprint(
         dataclasses.asdict(requirements)
@@ -369,7 +258,7 @@ def authorize_assistant_cancellation(state, principal, run_id: int) -> tuple[str
         actor = (run.stats or {}).get("assistant_actor") if run else None
         if not actor or not owns(grant, actor):
             raise ChangeError("invalid_selection", "The run is not available to this connection.")
-        original = AccessRequirements(**actor["requirements"])
+        original = AccessRequirements.from_stored(actor["requirements"])
         policy.authorize(grant, dataclasses.replace(original, capabilities=("jobs.cancel",), requires_approval=False))
         finished = None
         if run.status not in {"queued", "running"}:
@@ -414,7 +303,7 @@ def get_assistant_run_report(state, principal, run_id: int) -> dict:
         actor = (run.stats or {}).get("assistant_actor") if run else None
         if not actor or not owns(grant, actor):
             raise ChangeError("invalid_selection", "The run is not available to this connection.")
-        requirements = AccessRequirements(**actor["requirements"])
+        requirements = AccessRequirements.from_stored(actor["requirements"])
         policy.authorize(
             grant, dataclasses.replace(requirements, capabilities=("activity.read",), requires_approval=False)
         )

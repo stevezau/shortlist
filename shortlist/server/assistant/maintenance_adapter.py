@@ -104,7 +104,6 @@ class MaintenanceAdapter:
                     dynamic_rows=True,
                     dynamic_audience=True,
                     dynamic_libraries=True,
-                    batch_size=1,
                     requires_approval=True,
                 ),
                 effects=(EffectIntent("sync.users", {}, "maintenance-people.sync"),),
@@ -130,9 +129,7 @@ class MaintenanceAdapter:
             return DomainPlan(
                 normalized_intent=body.model_dump(mode="json"),
                 dependencies=dependencies,
-                requirements=AccessRequirements(
-                    capabilities=tuple(sorted(capabilities)), batch_size=1, requires_approval=True
-                ),
+                requirements=AccessRequirements(capabilities=tuple(sorted(capabilities)), requires_approval=True),
                 summary={
                     "description": "Mark the validated Shortlist setup workflow complete.",
                     "setup_readiness": readiness.fingerprint_data(),
@@ -180,7 +177,6 @@ class MaintenanceAdapter:
                 person_ids=person_ids,
                 dynamic_audience=body.task == "row.cleanup",
                 dynamic_libraries=body.task == "row.cleanup",
-                batch_size=1,
                 requires_approval=True,
             ),
             effects=(convergence_effect(steps, domain="rows", effect_key=f"maintenance-{body.task}"),),

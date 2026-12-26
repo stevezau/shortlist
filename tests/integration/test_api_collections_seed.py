@@ -525,9 +525,9 @@ class TestCollectionsSeed:
         assert by_slug[created.json()["slug"]].cold_start is None  # the PATCH above handed it back
 
     def test_per_row_placement_round_trips_and_reaches_the_spec(self, client: TestClient):
-        created = client.post("/api/collections", json={"name": "Top Row", "placement": "library", "pin_top": True})
+        created = client.post("/api/collections", json={"name": "Top Row", "placement": "library"})
         assert created.status_code == 201
-        assert created.json()["placement"] == "library" and created.json()["pin_top"] is True
+        assert created.json()["placement"] == "library"
         # An unknown placement is rejected.
         assert client.post("/api/collections", json={"name": "X", "placement": "bogus"}).status_code == 422
 

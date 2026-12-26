@@ -27,7 +27,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.services import report_service, watch_events
 from shortlist.server.services.pick_outcomes import FINISHED_PERCENT, reconcile_watched
-from shortlist.server.services.report_service import BOUNCE_PERCENT, engagement, resolve_outcomes
+from shortlist.server.services.report_service import BOUNCE_PERCENT, resolve_outcomes
 from shortlist.server.services.watch_events import (
     RowMembership,
     _session_starts,
@@ -209,7 +209,7 @@ class TestBoundaries:
         pick(world, 1, 510, rating_key=10, watched_at=NOW - timedelta(hours=2), max_percent=percent)
 
         with world() as s:
-            outcomes = {p["outcome"] for p in engagement(s, "30")["people"][0]["picks"]}
+            outcomes = {entry["outcome"] for entry in resolve_outcomes(s, None).values()}
 
         assert outcomes == {expected}
 
@@ -275,7 +275,7 @@ class TestEmptyAndNullStates:
             assert event_credits(s, RowMembership(s)) == {}
             assert session_progress(s) == {}
             assert tmdb_by_rating_key(s) == {}
-            assert engagement(s, "30")["people"] == []
+            assert resolve_outcomes(s, None) == {}
         reconcile_watched(world, [profile()])  # must not raise
 
     def test_an_event_for_an_account_we_do_not_know_is_ignored(self, world):
@@ -537,9 +537,9 @@ class TestOutcomesAreDecidedPerTitleNotPerRow:
         self._finished_then_redelivered(world)
 
         with world() as s:
-            picks = engagement(s, "30")["people"][0]["picks"]
+            outcomes = resolve_outcomes(s, None, user_id=1)
 
-        assert [p["outcome"] for p in picks] == ["finished"]
+        assert [entry["outcome"] for entry in outcomes.values()] == ["finished"]
 
     def test_an_abandoned_title_counts_once_however_many_nights_it_was_delivered(self, world):
         """One abandonment redelivered on several nights is one pick, not one per delivery."""
@@ -555,9 +555,7 @@ class TestOutcomesAreDecidedPerTitleNotPerRow:
             )
 
         with world() as s:
-            data = engagement(s, "30")
-
-        assert len(data["people"][0]["picks"]) == 1
+            assert len(resolve_outcomes(s, None)) == 1
 
 
 class TestFinishedAtIsWhenTheyFinished:
@@ -956,7 +954,7 @@ class TestAFilmPlayedToTheEndIsFinished:
     `reconcile_from_events` — the pass whose whole point is to put the outcome up the moment playback
     stops — passed no `finished_keys`, so only the nightly Plex read could ever stamp `finished_at`.
     Decided in `_decide_outcomes` rather than inferred at read time, so `overall.finished` (which
-    counts the stamp) and the engagement detail (which reads the outcome) cannot disagree."""
+    counts the stamp) and a person's titles (which read the outcome) cannot disagree."""
 
     def test_a_full_watch_is_finished_not_abandoned(self, world):
         from shortlist.server.services.pick_outcomes import reconcile_from_events
@@ -988,8 +986,8 @@ class TestAFilmPlayedToTheEndIsFinished:
             assert resolve_outcomes(s, None)[(1, 511, "movie")]["outcome"] == "dropped"
 
     def test_the_headline_and_the_detail_agree(self, world):
-        """Decided once and stored, so the Finished tile (which counts the stamp) and the engagement
-        list (which reads the outcome) cannot say different things about the same watch."""
+        """Decided once and stored, so the Finished tile (which counts the stamp) and a person's titles
+        (which read the outcome) cannot say different things about the same watch."""
         from shortlist.server.services.pick_outcomes import reconcile_from_events
         from shortlist.server.services.report_service import effectiveness
 
@@ -1000,7 +998,7 @@ class TestAFilmPlayedToTheEndIsFinished:
 
         with world() as s:
             overall = effectiveness(s, "all")["overall"]
-            listed = [p["outcome"] for person in engagement(s, "all")["people"] for p in person["picks"]]
+            listed = [entry["outcome"] for entry in resolve_outcomes(s, None).values()]
         assert listed == ["finished"]
         assert (overall["finished"], overall["dropped"], overall["bounced"]) == (1, 0, 0)
 

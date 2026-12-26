@@ -1,4 +1,4 @@
-"""The assistant's declared effects, provider budgets and runtime configuration."""
+"""The assistant's declared effects and runtime configuration."""
 
 from __future__ import annotations
 
@@ -9,13 +9,11 @@ import pytest
 from pydantic import ValidationError
 
 from shortlist.server.assistant import run_effects
-from shortlist.server.assistant.budgets import reserve_provider_calls
 from shortlist.server.assistant.changes import convergence_effect
 from shortlist.server.assistant.policy import ChangeError
 from shortlist.server.assistant.run_effects import paid_effect_contract
 from shortlist.server.assistant.runtime import settings_from_environment
 from shortlist.server.assistant_auth.destinations import provider_destination
-from shortlist.server.db.assistant_models import AssistantBudget
 from shortlist.server.db.models import Collection, Job
 from shortlist.server.services import collection_reconcile, jobs, user_sync
 from shortlist.server.services.convergence import (
@@ -29,14 +27,13 @@ from shortlist.server.services.convergence import (
 )
 
 
-def _contract(settings: dict, *, max_provider_calls: int = 5):
+def _contract(settings: dict):
     row = SimpleNamespace(candidate_sources=["llm_web"], seasons=False, theme=None)
     config = SimpleNamespace(
         rows=[row], should_build=lambda _row: True, candidate_sources=["llm_web"], dry_run=True, requests=None
     )
     store = SimpleNamespace(get=settings.get)
-    intent = SimpleNamespace(max_provider_calls=max_provider_calls)
-    return paid_effect_contract(config, store, intent, config_hash=lambda _cfg: "hash")
+    return paid_effect_contract(config, store, config_hash=lambda _cfg: "hash")
 
 
 _OPENAI = {"curator.provider": "openai", "curator.api_key": "ciphertext", "curator.model": "gpt-test"}
@@ -64,10 +61,6 @@ class TestKeenableEffects:
     def test_keenable_without_a_model_is_refused_like_searxng(self):
         with pytest.raises(ChangeError, match="Keenable recommendations also require a configured model"):
             _contract({"llm_web.search_provider": "keenable"})
-
-    def test_a_run_needs_an_explicit_provider_call_budget(self):
-        with pytest.raises(ChangeError):
-            _contract({**_OPENAI, "llm_web.search_provider": "keenable"}, max_provider_calls=0)
 
 
 def test_a_search_backend_the_preview_does_not_know_is_refused_not_called_searxng():
@@ -150,25 +143,6 @@ def test_local_provider_destination_is_explicit_and_credential_free():
     )
     with pytest.raises(ValueError):
         provider_destination(bad)
-
-
-def test_lifetime_quota_is_reserved_and_rollback_is_atomic(app_sessions):
-    with app_sessions() as session:
-        reserve_provider_calls(session, "grant", requested=1, limit=2)
-        session.commit()
-        reserve_provider_calls(session, "grant", requested=1, limit=2)
-        session.rollback()
-        assert session.get(AssistantBudget, "grant").provider_calls_reserved == 1
-        reserve_provider_calls(session, "grant", requested=1, limit=2)
-        session.commit()
-        with pytest.raises(ChangeError, match="quota"):
-            reserve_provider_calls(session, "grant", requested=1, limit=2)
-        assert session.get(AssistantBudget, "grant").provider_calls_reserved == 2
-
-
-def test_zero_budget_denies_paid_dispatch(app_sessions):
-    with app_sessions() as session, pytest.raises(ChangeError):
-        reserve_provider_calls(session, "grant", requested=1, limit=0)
 
 
 def test_disabled_by_default():

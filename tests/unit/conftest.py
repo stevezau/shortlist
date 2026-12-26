@@ -17,7 +17,7 @@ from shortlist.engine.models import EngineConfig
 from shortlist.server.assistant.changes import ChangeService
 from shortlist.server.assistant.request_adapter import RequestAdapter
 from shortlist.server.assistant.setup_adapter import SetupAdapter
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
+from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
 from shortlist.server.db.models import Collection, Server, User
@@ -183,20 +183,13 @@ def request_env(tmp_path):
             owner_account_id=42,
             client_id="requests-test",
             name="Requests test",
-            preset=GrantPreset.OWNER_AUTOMATION,
+            access_role="manage",
             capabilities={
                 Capability.CHANGES_PREPARE,
                 Capability.REQUESTS_READ,
                 Capability.REQUESTS_MANAGE,
                 Capability.REQUESTS_SEND,
             },
-            constraints=GrantConstraints(
-                row_ids=frozenset({1}),
-                person_ids=frozenset({1}),
-                library_keys=frozenset({"1"}),
-                destination_ids=frozenset({"radarr", "http://radarr.test"}),
-                max_batch_size=25,
-            ),
         )
         state.assistant_auth = SimpleNamespace(repository=repository)
         adapter = RequestAdapter(state)
@@ -234,8 +227,7 @@ def setup_env(tmp_path):
             owner_account_id=42,
             client_id="setup-test",
             name="Setup test",
-            preset=GrantPreset.OWNER_AUTOMATION,
-            constraints=GrantConstraints(person_ids=frozenset({1}), library_keys=frozenset({"1"})),
+            access_role="manage",
         )
         state = SimpleNamespace(sessions=sessions, secrets=SecretBox(tmp_path))
         adapter = SetupAdapter(state)

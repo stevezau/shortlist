@@ -1,4 +1,4 @@
-"""Typed, bounded assistant plans with atomic configuration and durable consequences."""
+"""Typed assistant plans with atomic configuration and durable consequences."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from shortlist.server.assistant.policy import (
 )
 from shortlist.server.assistant_auth import Capability, StoredGrantIdentity
 from shortlist.server.db.assistant_models import AssistantChange, AssistantOperation, AssistantOperationKey
-from shortlist.server.db.models import Collection, Job, Run, iso_utc
+from shortlist.server.db.models import Job, Run, iso_utc
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.convergence import CONVERGE_JOB, convergence_payload
 from shortlist.server.services.local_effects import LOCAL_STEP_KINDS, without_local_steps
@@ -67,7 +67,7 @@ _REVIEW_CATEGORIES = {
 _REVIEW_EFFECT_CATEGORIES = {
     "assistant.converge": "configuration_convergence",
     "assistant.request_send": "acquisition_dispatch",
-    "assistant.run": "bounded_run",
+    "assistant.run": "run_dispatch",
     "sync.users": "people_sync",
 }
 _REVIEW_ACTIONS = {
@@ -82,15 +82,6 @@ _REVIEW_ACTIONS = {
     "setup": frozenset(),
     "theme": frozenset({"create", "update"}),
 }
-_REVIEW_COST_LIMIT_KEYS = frozenset(
-    {
-        "max_acquisitions",
-        "max_images",
-        "max_native_tool_uses",
-        "max_output_tokens",
-        "max_provider_calls",
-    }
-)
 
 
 @dataclass(frozen=True)
@@ -132,7 +123,6 @@ class DomainResult:
     result: dict
     audit_diff: dict
     references: dict[str, str | int] = field(default_factory=dict)
-    created_row_ids: tuple[int, ...] = ()
     created_run_ids: tuple[int, ...] = ()
 
 
@@ -304,9 +294,6 @@ class ChangeService:
             raise ChangeError("invalid_selection", "The domain returned an invalid plan.")
         if len(plan.effects) > MAX_EFFECTS or len(plan.dependencies) > MAX_DEPENDENCIES:
             raise ChangeError("invalid_selection", "The proposed change has too many effects or dependencies.")
-        for value in (plan.requirements.batch_size, plan.requirements.work_units, plan.requirements.provider_calls):
-            if value is not None and (type(value) is not int or not 0 <= value <= 1_000_000):
-                raise ChangeError("invalid_selection", "Declared work and provider-call limits must be bounded counts.")
         keys = [effect.effect_key for effect in plan.effects]
         if len(set(keys)) != len(keys) or any(not key or len(key) > 128 for key in keys):
             raise ChangeError("invalid_selection", "Effect identifiers must be unique and bounded.")
@@ -329,16 +316,13 @@ class ChangeService:
 
     @staticmethod
     def _require_role_for_change(grant, kind: str) -> None:
-        constraints = getattr(grant, "constraints", None)
-        role = constraints.basic_access_v1 if constraints is not None else None
-        if role == "view":
+        if grant.access_role != "manage":
             raise ChangeError("missing_permission", "Choose Manage Shortlist in AI assistants to change Shortlist.")
-        if role is not None and kind == "run":
+        # A plan of kind "run" was made by an earlier version, under limits that no longer exist.
+        if kind == "run":
             raise ChangeError(
-                "missing_permission", "Manage Shortlist runs use saved Shortlist settings. Plan a new run."
+                "missing_permission", "This run was planned by an earlier version of Shortlist. Plan a new run."
             )
-        if kind == "configured_run" and role != "manage":
-            raise ChangeError("missing_permission", "Choose Manage Shortlist before starting a configured run.")
 
     def _preparing_grant(self, session: Session, principal: Principal, kind: str, now: datetime):
         grant = self.policy.current_grant(session, principal, now)
@@ -478,21 +462,6 @@ class ChangeService:
             )
             if not self._can_apply(grant, plan.requirements) and not approved:
                 raise ChangeError("missing_permission", "This exact change needs owner approval.")
-            if plan.requirements.provider_calls:
-                from shortlist.server.assistant.budgets import reserve_provider_calls
-
-                reserve_provider_calls(
-                    session,
-                    grant.grant_id,
-                    requested=plan.requirements.provider_calls,
-                    limit=grant.constraints.max_provider_calls,
-                )
-            # A creation may extend only its own grant, and only with rows this transaction created.
-            existing_rows = (
-                set(session.scalars(select(Collection.id)))
-                if "rows.create" in plan.requirements.capabilities
-                else set()
-            )
             existing_run_max = session.scalar(select(func.max(Run.id))) or 0
             with _no_commit(session):
                 result = self._adapter(change.kind).apply(session, json.loads(_canonical(change.intent)))
@@ -501,20 +470,6 @@ class ChangeService:
             _canonical(result.result)
             _canonical(result.audit_diff)
             session.flush()
-            if result.created_row_ids:
-                if "rows.create" not in plan.requirements.capabilities or any(
-                    isinstance(row_id, bool)
-                    or not isinstance(row_id, int)
-                    or row_id in existing_rows
-                    or session.get(Collection, row_id) is None
-                    for row_id in result.created_row_ids
-                ):
-                    raise ChangeError("operation_conflict", "A creation attempted to claim an existing or invalid row.")
-                from shortlist.server.assistant_auth.repository import grant_created_rows_in_session
-
-                grant = grant_created_rows_in_session(
-                    session, grant, result.created_row_ids, now=now, approved_creation=approved
-                )
             queued: list[tuple[EffectIntent, dict]] = []
             local_steps: list[dict] = []
             for effect in plan.effects:
@@ -633,7 +588,7 @@ class ChangeService:
                 self._require_role_for_change(grant, change.kind)
             except ChangeError:
                 return self._change_view(change, can_apply=False, disclose=False)
-            requirements = AccessRequirements(**change.requirements)
+            requirements = AccessRequirements.from_stored(change.requirements)
             return self._change_view(
                 change,
                 disclose=self._can_apply(grant, requirements),
@@ -720,7 +675,7 @@ class ChangeService:
         change = session.get(AssistantChange, operation.change_id)
         if change is None:
             return False
-        requirements = replace(AccessRequirements(**change.requirements), requires_approval=False)
+        requirements = replace(AccessRequirements.from_stored(change.requirements), requires_approval=False)
         try:
             self.policy.authorize(grant, requirements)
         except (ChangeError, PermissionError):
@@ -751,17 +706,11 @@ class ChangeService:
                 if isinstance(effect, dict) and effect.get("kind") in _REVIEW_EFFECT_CATEGORIES
             }
         )
-        cost_limits = {
-            key: value
-            for key, value in intent.items()
-            if key in _REVIEW_COST_LIMIT_KEYS and type(value) is int and value >= 0
-        }
         return {
             "kind": kind,
             "action": action,
             "requested_categories": list(_REVIEW_CATEGORIES.get(kind, ("change",))),
             "effect_categories": effect_categories,
-            "cost_limits": cost_limits,
             "requires_owner_review": True,
         }
 
