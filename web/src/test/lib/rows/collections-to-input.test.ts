@@ -77,6 +77,8 @@ const STORED: Required<Omit<CollectionInput, Reshaped>> = {
   sorted_by: "plex",
   hide_watched: true,
   popular_days: 90,
+  triggers: [{ event: "finished_film", genres: ["Horror"], libraries: ["1"] }],
+  trigger_gap_minutes: 30,
   placement: "library",
   placement_friends: "home",
   show_days: [1, 3],

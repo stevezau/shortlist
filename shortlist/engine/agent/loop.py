@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -41,6 +42,7 @@ class AgentPick:
     title: str
     year: int | None
     reason: str
+    rating_key: int
 
 
 @dataclass
@@ -59,8 +61,14 @@ class AgentResult:
 
 
 def _plain(text: object, limit: int) -> str:
-    """Model text fit to show: no links, no control characters, one line."""
-    return one_line(_LINKS.sub(lambda m: m[1] or "", str(text or "")), limit)
+    """Model text fit to show: no links, no control characters, one line, cut between words where it can be."""
+    line = one_line(_LINKS.sub(lambda m: m[1] or "", str(text or "")), limit + 1)
+    if len(line) <= limit:
+        return line
+    cut = line[: limit - 1]
+    space = cut.rfind(" ")
+    # A word longer than this is not one to give up the rest of the text for.
+    return f"{(cut[:space] if space > limit - 30 else cut).rstrip(' ,;:.')}…"
 
 
 def run_agent(
@@ -71,6 +79,7 @@ def run_agent(
     message: str,
     max_steps: int,
     max_tokens: int,
+    on_step: Callable[[AgentResult], None] = lambda _result: None,
 ) -> AgentResult:
     """Ask the model for a row, running the tools it calls. A step is one reply from the model. Never raises.
 
@@ -81,6 +90,7 @@ def run_agent(
         message: The first message, what the owner asked.
         max_steps: Most replies asked for.
         max_tokens: No call is made once this many tokens have been used.
+        on_step: Told what has been looked up so far, after each reply that looked something up.
     """
     result = AgentResult()
     conversation: Conversation = [UserText(message)]
@@ -138,7 +148,9 @@ def run_agent(
                 answers.append(_look_up(result, tools, call, asked))
             except ProviderCallRefused:
                 return fail("This web search was not approved.")
-        if step == max_steps - 1:
+        on_step(result)
+        # Each call carries the whole conversation, so the next one costs at least what this one did.
+        if step == max_steps - 1 or result.tokens + 2 * curator.last_tokens >= max_tokens:
             last = answers[-1]
             note = f"{last.text}\nThis is your last step: call build_row now."
             answers[-1] = ToolResult(last.call_id, last.name, note, last.is_error)
@@ -177,7 +189,9 @@ def _build(result: AgentResult, tools: Toolbox, arguments: dict) -> str | None:
             unusable.append(one_line(identifier or entry, 20))
             continue
         key = TitleKey(row.tmdb_id, MediaType(row.media))
-        picks.setdefault(key, AgentPick(key, row.title, row.year, _plain(entry.get("reason"), REASON_MAX)))
+        picks.setdefault(
+            key, AgentPick(key, row.title, row.year, _plain(entry.get("reason"), REASON_MAX), row.rating_key)
+        )
     if unusable:
         logger.info("agent: left out {} id(s) no tool gave: {}", len(unusable), ", ".join(unusable[:10]))
     name = _plain(str(arguments.get("name") or "").replace("{", "").replace("}", ""), NAME_MAX)
@@ -195,7 +209,14 @@ def _build(result: AgentResult, tools: Toolbox, arguments: dict) -> str | None:
             "asked": name,
             "found": len(result.picks),
             "titles": [
-                {"tmdb_id": p.key[0], "media": p.key[1].value, "title": p.title, "year": p.year, "reason": p.reason}
+                {
+                    "tmdb_id": p.key.tmdb_id,
+                    "media": p.key.media_type.value,
+                    "title": p.title,
+                    "year": p.year,
+                    "reason": p.reason,
+                    "rating_key": p.rating_key,
+                }
                 for p in result.picks
             ],
         }

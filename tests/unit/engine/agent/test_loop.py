@@ -157,6 +157,17 @@ def test_a_title_outside_the_rows_limits_is_never_handed_out(tmp_path, limits, k
     assert "outside this row's limits" in results(curator)[-1]
 
 
+def test_it_is_told_to_finish_while_the_token_limit_still_leaves_one_reply(tmp_path):
+    curator = ScriptedCurator(search("a"), search("b"), build(SIX))
+
+    result = run(tmp_path, curator, max_tokens=390)
+
+    first, second = results(curator)
+    assert result.status == "ok", result.error
+    assert "last step" not in first
+    assert second.endswith("This is your last step: call build_row now.")
+
+
 def test_the_same_call_twice_is_not_run_again(tmp_path):
     curator = ScriptedCurator(search("Film"), search("Film"), build(SIX))
 
@@ -234,3 +245,13 @@ def test_a_reply_with_thinking_blocks_goes_back_unchanged(tmp_path):
     assert result.status == "ok", result.error
     second = json.loads(route.calls[1].request.content)
     assert second["messages"][1]["content"][0] == thinking
+
+
+def test_a_long_reason_is_cut_between_words(tmp_path):
+    long = "Slow and clever, " + "word " * 60
+
+    result = run(tmp_path, ScriptedCurator(search(), build(SIX, reason=long)))
+
+    reason = result.picks[0].reason
+    assert len(reason) <= 140
+    assert reason.endswith("word…")

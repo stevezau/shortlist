@@ -1,4 +1,7 @@
 import type {
+  AgentRun,
+  AgentStatus,
+  AgentTryInput,
   AssistantConsentDecided,
   AssistantGrantRevoked,
   BackupCreated,
@@ -830,6 +833,28 @@ export const api = {
   /** Pause or resume an AI row's AI: it keeps its theme but spends no tokens. */
   setAiPause: (collectionId: number, paused: boolean): Promise<Collection> =>
     request(`/api/collections/${collectionId}/ai-pause`, { method: "POST", body: JSON.stringify({ paused }) }),
+
+  getAgentStatus: (): Promise<AgentStatus> => request("/api/agent-rows/status"),
+
+  /** Start a list that is saved nowhere. Poll `getAgentRun` with the id. */
+  tryAgentRow: (body: AgentTryInput): Promise<{ run_id: number }> =>
+    request("/api/agent-rows/try", { method: "POST", body: JSON.stringify(body) }),
+
+  getAgentRun: (runId: number): Promise<AgentRun> => request(`/api/agent-rows/runs/${runId}`),
+
+  getAgentRuns: (collectionId: number, userId?: number): Promise<{ runs: AgentRun[] }> =>
+    request(`/api/collections/${collectionId}/agent-runs${userId === undefined ? "" : `?user_id=${userId}`}`),
+
+  makeAgentList: (collectionId: number): Promise<{ run_ids: number[] }> =>
+    request(`/api/collections/${collectionId}/agent-runs`, { method: "POST" }),
+
+  addAgentChange: (collectionId: number, text: string): Promise<{ changes: Collection["agent_changes"] }> =>
+    request(`/api/collections/${collectionId}/agent-changes`, { method: "POST", body: JSON.stringify({ text }) }),
+
+  removeAgentChange: (collectionId: number, addedAt: string): Promise<{ changes: Collection["agent_changes"] }> =>
+    request(`/api/collections/${collectionId}/agent-changes?added_at=${encodeURIComponent(addedAt)}`, {
+      method: "DELETE",
+    }),
 
   /** Where each person's Explore rotation stands. */
   getThemeRotation: (collectionId: number): Promise<ThemeRotation> =>

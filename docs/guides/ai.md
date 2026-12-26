@@ -176,33 +176,43 @@ theme. If the AI is unreachable or TMDB has no key, they keep it too and the pro
 
 An **AI agent** row is for a request that changes with time, such as "what people are talking about this
 week". Each time it is due, the AI looks things up in steps and makes a new list from titles your
-libraries already hold. It never requests a title.
+libraries already hold. It never requests a title. It needs an AI provider and a model that can use tools.
 
-- **What should this row do?** 10 to 2000 characters.
-- **Who it is for** is everyone or each person. For everyone, it is one shared row and nobody's watch
-  history is read. For each person, the titles they watched recently go to your AI provider without
-  their name.
-- **What the agent can look at** adds TMDB's trending lists and web search to your libraries. Web search
-  uses the provider under **Settings → Connections**: Exa, SearXNG or Keenable. A run searches at most
-  6 times.
-- **New list** is made every 7 days unless you change it, by the **Pick new row themes** job.
-- **Stop after** (4 to 20 steps) and **Use at most** (20,000 to 500,000 tokens) limit what one list costs.
-  A step can use several thousand tokens.
+To make one:
 
-**Try it** shows the list and what the AI looked up. It saves nothing, and it costs tokens. Under
-**Change something**, say what to do differently. It applies from the next list, and the last 10 changes
-are kept.
+1. Click **Add a row**, pick **AI agent**, name it, choose who gets it, then click **Continue**.
+2. Under **What should this row do?**, write 10 to 2000 characters, or tap one of the examples.
+3. Click **Try it** to see the list, each title's reason and what the AI looked up. Nothing is saved or
+   written to Plex, but it costs tokens.
+4. Click **Add row**. Then open the row and click **Make a new list now**, or wait for the **Pick new row
+   themes** job. The row appears in Plex the next time it builds.
 
-The agent is only offered titles inside the row's year and running-time limits. A minimum rating still
-applies to a row for each person as it builds, but not to a shared agent row.
+The settings:
 
-If a list fails or hits a limit, the row keeps its last one and shows why. After 3 automatic runs in a
-row that spent tokens and made nothing, the next one waits the full number of days. Making a new list
-yourself still works at once. A row with no list yet is not
-built. The libraries must be indexed first: run **Index your libraries** on **Activity → Jobs**, or wait
-for a nightly run.
+- **Who it is for** is one list for everyone, or a list for each person. For everyone, it is one shared
+  row and nobody's watch history is read. For each person, the titles they watched recently go to your AI
+  provider without their name, and each person costs one AI job. Changing this on a saved row drops its
+  list.
+- **New list** is every day, every 3 days or every week.
+- **What the agent can look at** adds TMDB's trending charts and web search to your libraries. Web search
+  uses the search provider under **Settings → Connections**: Exa, SearXNG or Keenable. A list searches at
+  most 6 times.
+- **Stop after** (4 to 20 look-ups) and **Use at most** (20,000 to 500,000 tokens) limit what one list
+  costs. A look-up can use several thousand tokens.
 
-Set the model these rows use under **Settings → Connections**. It needs a model that can use tools.
+Under **Change something**, say what to do differently. It applies from the next list, and the last 10
+changes are kept. If a list fails, the reason shows there and on **Activity → Errors**. The run pages'
+**How we picked** shows what the AI looked up.
+
+The agent is only offered titles inside the row's year and running-time limits. A minimum rating applies
+only to a row with a list for each person.
+
+A list that fails or hits a limit leaves the row with its last one. After 3 automatic runs in a row that
+spent tokens and made nothing, the next one waits the full number of days. **Make a new list now** still
+works at once. A row with no list yet is not built. The libraries must be indexed first: run **Index your
+libraries** on **Activity → Jobs**, or wait for a nightly run.
+
+To give these rows their own model, set **Model for AI agent rows** under **Settings → Connections**.
 
 ### How a row changes over time
 

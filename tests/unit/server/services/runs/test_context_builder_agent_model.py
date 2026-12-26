@@ -23,3 +23,11 @@ def test_only_an_agent_caller_gets_the_agent_model(agent_model, agent, expected,
     }
 
     assert curator_kwargs(saved.get, call_guard=guard, agent=agent)["model"] == expected
+
+
+@pytest.mark.parametrize(
+    ("provider", "agent", "expected"),
+    [("anthropic", True, "claude-haiku-5-5"), ("anthropic", False, None), ("openai", True, None)],
+)
+def test_with_no_model_chosen_only_claude_agent_rows_get_one_of_their_own(provider, agent, expected):
+    assert curator_kwargs({"curator.provider": provider}.get, agent=agent).get("model") == expected

@@ -553,6 +553,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/collections/{collection_id}/refreshes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Refreshes
+         * @description The row's newest 20 refreshes after a watch, waiting ones included.
+         */
+        get: operations["list_refreshes_api_collections__collection_id__refreshes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/collections/{collection_id}/rename": {
         parameters: {
             query?: never;
@@ -1271,7 +1291,8 @@ export interface paths {
          * @description Recent runs, newest first.
          *
          *     `collection` (a row slug) narrows to runs that built that row. `before_id` is a cursor: pass the id of
-         *     the oldest run you already have to get the next older page.
+         *     the oldest run you already have to get the next older page. `watch` includes the short refreshes made
+         *     after someone finished something, which are left out otherwise.
          */
         get: operations["list_runs_api_runs_get"];
         put?: never;
@@ -3652,6 +3673,11 @@ export interface components {
              * @enum {string}
              */
             media: "movie" | "show";
+            /**
+             * Rating Key
+             * @description Its Plex key, for its poster.
+             */
+            rating_key: number;
             /** Reason */
             reason: string;
             /** Title */
@@ -4724,6 +4750,16 @@ export interface components {
              */
             theme_mode: "fixed" | "explore" | "agent";
             /**
+             * Trigger Gap Minutes
+             * @description Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent).
+             */
+            trigger_gap_minutes?: number | null;
+            /**
+             * Triggers
+             * @description Refresh this row soon after someone in its audience finishes something; [] is never.
+             */
+            triggers?: components["schemas"]["RowTriggerIn"][];
+            /**
              * Unstarted Only
              * @description Shows only: leave out every series the person has started.
              * @default false
@@ -5065,6 +5101,16 @@ export interface components {
              * @description The fixed theme's name; null for an ordinary row or an Explore row.
              */
             theme_name: string | null;
+            /**
+             * Trigger Gap Minutes
+             * @description Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent).
+             */
+            trigger_gap_minutes: number | null;
+            /**
+             * Triggers
+             * @description Refresh this row soon after someone in its audience finishes something; [] is never.
+             */
+            triggers: components["schemas"]["RowTriggerOut"][];
             /** Unstarted Only */
             unstarted_only: boolean;
             /** Watched Pct */
@@ -7177,6 +7223,55 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** RowRefreshOut */
+        RowRefreshOut: {
+            /** Added */
+            added: number;
+            /** At */
+            at: string;
+            /**
+             * Event
+             * @enum {string}
+             */
+            event: "finished_film" | "finished_episode" | "finished_show";
+            /** Id */
+            id: number;
+            /** Person */
+            person: string | null;
+            /**
+             * Reason
+             * @description Why nothing changed, or part of the row did not; blank otherwise.
+             */
+            reason: string;
+            /** Removed */
+            removed: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "waiting" | "running" | "done" | "unchanged" | "skipped";
+            /**
+             * Title
+             * @description What was finished. For the owner only: a shared row never says it.
+             */
+            title: string;
+            /**
+             * User Id
+             * @description Null for a shared row.
+             */
+            user_id: number | null;
+            /** Year */
+            year: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** RowRefreshesOut */
+        RowRefreshesOut: {
+            /** Refreshes */
+            refreshes: components["schemas"]["RowRefreshOut"][];
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * RowSourceServerOut
          * @description One Radarr/Sonarr server Overseerr sends to, and whether it stamps the requester's tag.
@@ -7297,6 +7392,42 @@ export interface components {
             [key: string]: unknown;
         };
         /**
+         * RowTriggerIn
+         * @description One kind of finished watch that refreshes a row early.
+         */
+        RowTriggerIn: {
+            /**
+             * Event
+             * @description A film, any episode, or the last episode someone had left of a show.
+             * @enum {string}
+             */
+            event: "finished_film" | "finished_episode" | "finished_show";
+            /**
+             * Genres
+             * @description Only titles with one of these genres; [] is any.
+             */
+            genres?: string[];
+            /**
+             * Libraries
+             * @description Only titles from these library keys; [] is any library.
+             */
+            libraries?: string[];
+        };
+        /** RowTriggerOut */
+        RowTriggerOut: {
+            /**
+             * Event
+             * @enum {string}
+             */
+            event: "finished_film" | "finished_episode" | "finished_show";
+            /** Genres */
+            genres: string[];
+            /** Libraries */
+            libraries: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        /**
          * RulesIO
          * @description A theme's hard limits. A missing or null one is no limit.
          */
@@ -7360,7 +7491,7 @@ export interface components {
              * Trigger
              * @enum {string}
              */
-            trigger: "schedule" | "manual" | "wizard" | "resume" | "assistant" | "request_landed";
+            trigger: "schedule" | "manual" | "wizard" | "resume" | "assistant" | "request_landed" | "watch";
             /** Users */
             users: components["schemas"]["RunUserOut"][];
             web_share?: components["schemas"]["WebShareOut"] | null;
@@ -7554,7 +7685,7 @@ export interface components {
              * Trigger
              * @enum {string}
              */
-            trigger: "schedule" | "manual" | "wizard" | "resume" | "assistant" | "request_landed";
+            trigger: "schedule" | "manual" | "wizard" | "resume" | "assistant" | "request_landed" | "watch";
         } & {
             [key: string]: unknown;
         };
@@ -10613,6 +10744,37 @@ export interface operations {
             };
         };
     };
+    list_refreshes_api_collections__collection_id__refreshes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RowRefreshesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     rename_collection_stream_api_collections__collection_id__rename_post: {
         parameters: {
             query?: never;
@@ -11604,6 +11766,7 @@ export interface operations {
                 limit?: number;
                 collection?: string | null;
                 before_id?: number | null;
+                watch?: boolean;
             };
             header?: never;
             path?: never;

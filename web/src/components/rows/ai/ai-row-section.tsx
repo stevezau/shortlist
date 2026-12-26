@@ -531,7 +531,7 @@ function Count({ label, value }: { label: string; value: number }) {
   );
 }
 
-function UsageAndPause({ collection, tokensSpent }: { collection: Collection | null; tokensSpent: number }) {
+export function UsageAndPause({ collection, tokensSpent }: { collection: Collection | null; tokensSpent: number }) {
   const pause = useSetAiPause();
   const pauseId = useId();
   if (collection === null) {
@@ -553,7 +553,7 @@ function UsageAndPause({ collection, tokensSpent }: { collection: Collection | n
         )}
         .
       </p>
-      {collection.theme_id !== null && (
+      {(collection.theme_id !== null || collection.theme_mode === "agent") && (
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1">
             <Label htmlFor={pauseId}>Pause AI for this row</Label>

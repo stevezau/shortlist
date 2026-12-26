@@ -19,6 +19,15 @@ from shortlist.server.services.requests.actions import service_destination, targ
 from shortlist.server.settings_store import DEFAULTS
 
 
+def _default_model(provider: str) -> str:
+    """The model a provider's client asks when none is configured; "" for one that has no fixed default."""
+    from shortlist.engine.curator.anthropic import DEFAULT_MODEL as ANTHROPIC_MODEL
+    from shortlist.engine.curator.google import DEFAULT_MODEL as GOOGLE_MODEL
+    from shortlist.engine.curator.openai import DEFAULT_MODEL as OPENAI_MODEL
+
+    return {"openai": OPENAI_MODEL, "anthropic": ANTHROPIC_MODEL, "google": GOOGLE_MODEL}.get(provider, "")
+
+
 def _external_search(store, mode: str) -> dict | None:
     """The descriptor for one search on the owner's web search provider, or None without a usable one."""
     if mode == "exa" and store.get("exa.apikey"):
@@ -69,18 +78,12 @@ def paid_effect_contract(config, store, *, config_hash):
         if provider_configured(provider):
             if provider != "openai_compatible" and not store.get("curator.api_key"):
                 raise ChangeError("invalid_selection", "Configure the selected provider credential before a paid run.")
-            from shortlist.engine.curator.anthropic import DEFAULT_MODEL as ANTHROPIC_MODEL
-            from shortlist.engine.curator.google import DEFAULT_MODEL as GOOGLE_MODEL
-            from shortlist.engine.curator.openai import DEFAULT_MODEL as OPENAI_MODEL
-
             model = str(store.get("curator.model") or "")
             if provider == "openai_compatible" and not model:
                 raise ChangeError(
                     "invalid_selection", "Configure an explicit compatible-provider model before a paid run."
                 )
-            model = model or {"openai": OPENAI_MODEL, "anthropic": ANTHROPIC_MODEL, "google": GOOGLE_MODEL}.get(
-                provider, ""
-            )
+            model = model or _default_model(provider)
             if not model:
                 raise ChangeError("invalid_selection", "The configured provider has no bounded model contract.")
             kind = "completion" if mode in EXTERNAL_SEARCH_MODES else "native_search"
@@ -94,7 +97,7 @@ def paid_effect_contract(config, store, *, config_hash):
     if agents and provider_configured(provider):
         from shortlist.server.services.runs.context_builder import curator_kwargs
 
-        model = str(curator_kwargs(store.get, agent=True).get("model") or "")
+        model = str(curator_kwargs(store.get, agent=True).get("model") or "") or _default_model(provider)
         append("agent_turn", provider, provider_destination(store), model or None)
         searches = any("web" in row.agent_tools for row in agents)
         if searches and (search := _external_search(store, mode)) and search not in descriptors:

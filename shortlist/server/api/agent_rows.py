@@ -84,6 +84,7 @@ class AgentPickOut(PassthroughModel):
     title: str
     year: int | None
     reason: str
+    rating_key: int = Field(description="Its Plex key, for its poster.")
 
 
 class AgentRunOut(PassthroughModel):

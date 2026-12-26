@@ -1,5 +1,6 @@
 import { AI_KIND_META, KIND_META, ROW_KINDS, type RowKind } from "@/lib/rows/row-kind-meta";
 import {
+  GENERATED_AGENT_TEMPLATES,
   GENERATED_AI_TEMPLATES,
   GENERATED_ROW_TEMPLATES,
 } from "@/lib/rows/row-templates.generated";
@@ -43,6 +44,17 @@ export const AI_TEMPLATE_GROUP: {
   description: AI_KIND_META.description,
 };
 
+/** The AI agent's tile (#291), which the add-a-row screen shows first. */
+export const AGENT_TEMPLATE_GROUP: {
+  kind: "agent";
+  heading: string;
+  description: string;
+} = {
+  kind: "agent",
+  heading: "AI agent",
+  description: "Write what you want. An AI agent looks things up and builds the row each time it refreshes.",
+};
+
 /** The gallery's headings: the row kinds in the picker's order, then AI. */
 export const GALLERY_GROUPS = [...ROW_TEMPLATE_GROUPS, AI_TEMPLATE_GROUP];
 
@@ -52,8 +64,10 @@ export const ROW_TEMPLATES: RowTemplate[] = GENERATED_ROW_TEMPLATES;
 /** AI row starting points generated from the same backend catalog. */
 export const AI_TEMPLATES: RowTemplate[] = GENERATED_AI_TEMPLATES;
 
+export const AGENT_TEMPLATES: RowTemplate[] = GENERATED_AGENT_TEMPLATES;
+
 /** Every template, ordinary rows first, then AI. */
-export const ALL_TEMPLATES: RowTemplate[] = [...ROW_TEMPLATES, ...AI_TEMPLATES];
+export const ALL_TEMPLATES: RowTemplate[] = [...ROW_TEMPLATES, ...AI_TEMPLATES, ...AGENT_TEMPLATES];
 
 export function findRowTemplate(id: string): RowTemplate | undefined {
   return ALL_TEMPLATES.find((template) => template.id === id);

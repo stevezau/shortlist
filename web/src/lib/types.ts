@@ -162,6 +162,11 @@ export type LibraryTitle = Schemas["LibraryTitleOut"];
 export type RowEffectiveness = Schemas["RowEffectivenessOut"];
 
 /** GET /api/themes/capabilities: whether an AI provider is set, so the AI row editor can offer its AI half. */
+/** One attempt by an AI agent row: the list, what was looked up and what it cost (GET /api/agent-rows/runs/{id}). */
+export type AgentRun = Schemas["AgentRunOut"];
+export type AgentStep = Schemas["AgentStepOut"];
+export type AgentStatus = Schemas["AgentStatusOut"];
+export type AgentTryInput = Partial<Schemas["AgentTryRequest"]> & { prompt: string };
 export type ThemeCapabilities = Schemas["CapabilitiesOut"];
 /** GET /api/themes/prompts: the guidance "Write the list" starts from, and the mechanics no one may edit. */
 export type ThemePrompts = Schemas["PromptsOut"];

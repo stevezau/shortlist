@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from loguru import logger
 from sqlalchemy import and_, case, func, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from shortlist.engine.agent.loop import AgentResult
@@ -59,6 +62,19 @@ def claim(session: Session, *, collection_id: int | None, user_id: int | None, c
 def release(run_id: int) -> None:
     with _GUARD:
         _ACTIVE.pop(run_id, None)
+
+
+def progress(sessions: Callable[[], Session], run_id: int, result: AgentResult) -> None:
+    """Save what a run has looked up so far, for the page watching it. Never raises: only `finish` matters."""
+    try:
+        with sessions() as session:
+            run = session.get(AgentRun, run_id)
+            if run is not None and run.status == "running":
+                run.steps = list(result.steps)
+                run.tokens = result.tokens
+                session.commit()
+    except SQLAlchemyError as e:
+        logger.warning("agent row: could not save progress ({})", type(e).__name__)
 
 
 def finish(session: Session, run_id: int, result: AgentResult, *, theme_id: int | None = None) -> None:
@@ -130,8 +146,8 @@ def view(session: Session, run: AgentRun) -> dict:
 
 
 def failing_since(session: Session, collection_id: int, user_id: int | None) -> datetime | None:
-    """When the newest of `FAILING_AFTER` scheduled runs started, if they all failed or were capped after using
-    tokens with no list made since. Else None."""
+    """When the newest of `FAILING_AFTER` scheduled or watch-made runs started, if they all failed or were capped
+    after using tokens with no list made since. Else None."""
     mine = (
         AgentRun.collection_id == collection_id,
         AgentRun.user_id.is_(None) if user_id is None else AgentRun.user_id == user_id,
@@ -139,7 +155,7 @@ def failing_since(session: Session, collection_id: int, user_id: int | None) -> 
     made = session.scalar(select(func.max(AgentRun.id)).where(*mine, AgentRun.status == "ok", AgentRun.cause != "try"))
     recent = session.scalars(
         select(AgentRun)
-        .where(*mine, AgentRun.cause == "schedule", AgentRun.id > (made or 0))
+        .where(*mine, AgentRun.cause.in_(("schedule", "event")), AgentRun.id > (made or 0))
         .order_by(AgentRun.id.desc())
         .limit(FAILING_AFTER)
     ).all()

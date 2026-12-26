@@ -70,6 +70,8 @@ export function fullCollection(patch: Partial<Collection> = {}): Collection {
     sorted_by: "shortlist",
     hide_watched: false,
     popular_days: null,
+    triggers: [],
+    trigger_gap_minutes: null,
     placement: "both",
     placement_friends: "both",
     show_days: [],

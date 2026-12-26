@@ -95,6 +95,8 @@ export function toInput(collection: Collection): CollectionInput {
     hide_watched: collection.hide_watched ?? false,
     // The response says any number; the request takes the two windows the control offers.
     popular_days: (collection.popular_days ?? null) as CollectionInput["popular_days"],
+    triggers: collection.triggers ?? [],
+    trigger_gap_minutes: collection.trigger_gap_minutes ?? null,
     placement: collection.placement ?? "both",
     placement_friends: collection.placement_friends ?? "both",
     show_days: collection.show_days ?? [],
@@ -113,7 +115,8 @@ export function toInput(collection: Collection): CollectionInput {
       mode: collection.ai_instructions?.mode ?? "default",
       text: collection.ai_instructions?.text ?? "",
     },
-    theme_id: collection.theme_id ?? null,
+    // An agent row's theme is the agent's and changes without a save, so the form never holds or sends it.
+    theme_id: collection.theme_mode === "agent" ? null : (collection.theme_id ?? null),
     theme_mode: collection.theme_mode ?? "fixed",
     explore_brief: collection.explore_brief ?? "",
     agent_prompt: collection.agent_prompt ?? "",
@@ -246,7 +249,7 @@ export function rowProblems(
     parts.push("A library it uses is gone from Plex");
   }
 
-  if (collection.theme_id != null && collection.ai_paused) {
+  if ((collection.theme_id != null || collection.theme_mode === "agent") && collection.ai_paused) {
     parts.push("AI paused");
   }
 

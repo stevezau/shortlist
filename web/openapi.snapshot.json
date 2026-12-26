@@ -329,6 +329,11 @@
             "title": "Media",
             "type": "string"
           },
+          "rating_key": {
+            "description": "Its Plex key, for its poster.",
+            "title": "Rating Key",
+            "type": "integer"
+          },
           "reason": {
             "title": "Reason",
             "type": "string"
@@ -358,7 +363,8 @@
           "media",
           "title",
           "year",
-          "reason"
+          "reason",
+          "rating_key"
         ],
         "title": "AgentPickOut",
         "type": "object"
@@ -2600,6 +2606,29 @@
             "title": "Theme Mode",
             "type": "string"
           },
+          "trigger_gap_minutes": {
+            "anyOf": [
+              {
+                "maximum": 10080.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent).",
+            "title": "Trigger Gap Minutes"
+          },
+          "triggers": {
+            "description": "Refresh this row soon after someone in its audience finishes something; [] is never.",
+            "items": {
+              "$ref": "#/components/schemas/RowTriggerIn"
+            },
+            "maxItems": 12,
+            "title": "Triggers",
+            "type": "array"
+          },
           "unstarted_only": {
             "default": false,
             "description": "Shows only: leave out every series the person has started.",
@@ -3479,6 +3508,26 @@
             "description": "The fixed theme's name; null for an ordinary row or an Explore row.",
             "title": "Theme Name"
           },
+          "trigger_gap_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent).",
+            "title": "Trigger Gap Minutes"
+          },
+          "triggers": {
+            "description": "Refresh this row soon after someone in its audience finishes something; [] is never.",
+            "items": {
+              "$ref": "#/components/schemas/RowTriggerOut"
+            },
+            "title": "Triggers",
+            "type": "array"
+          },
           "unstarted_only": {
             "title": "Unstarted Only",
             "type": "boolean"
@@ -3566,6 +3615,8 @@
           "sorted_by",
           "hide_watched",
           "popular_days",
+          "triggers",
+          "trigger_gap_minutes",
           "placement",
           "placement_friends",
           "show_days",
@@ -8568,6 +8619,123 @@
         "title": "RowOverrideSavedOut",
         "type": "object"
       },
+      "RowRefreshOut": {
+        "additionalProperties": true,
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "event": {
+            "enum": [
+              "finished_film",
+              "finished_episode",
+              "finished_show"
+            ],
+            "title": "Event",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person"
+          },
+          "reason": {
+            "description": "Why nothing changed, or part of the row did not; blank otherwise.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "waiting",
+              "running",
+              "done",
+              "unchanged",
+              "skipped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "description": "What was finished. For the owner only: a shared row never says it.",
+            "title": "Title",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a shared row.",
+            "title": "User Id"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "person",
+          "event",
+          "title",
+          "year",
+          "status",
+          "reason",
+          "added",
+          "removed",
+          "at"
+        ],
+        "title": "RowRefreshOut",
+        "type": "object"
+      },
+      "RowRefreshesOut": {
+        "additionalProperties": true,
+        "properties": {
+          "refreshes": {
+            "items": {
+              "$ref": "#/components/schemas/RowRefreshOut"
+            },
+            "title": "Refreshes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "refreshes"
+        ],
+        "title": "RowRefreshesOut",
+        "type": "object"
+      },
       "RowSourceServerOut": {
         "additionalProperties": true,
         "description": "One Radarr/Sonarr server Overseerr sends to, and whether it stamps the requester's tag.",
@@ -8821,6 +8989,78 @@
         "title": "RowTemplateDefinitionOut",
         "type": "object"
       },
+      "RowTriggerIn": {
+        "additionalProperties": false,
+        "description": "One kind of finished watch that refreshes a row early.",
+        "properties": {
+          "event": {
+            "description": "A film, any episode, or the last episode someone had left of a show.",
+            "enum": [
+              "finished_film",
+              "finished_episode",
+              "finished_show"
+            ],
+            "title": "Event",
+            "type": "string"
+          },
+          "genres": {
+            "description": "Only titles with one of these genres; [] is any.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Genres",
+            "type": "array"
+          },
+          "libraries": {
+            "description": "Only titles from these library keys; [] is any library.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Libraries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "event"
+        ],
+        "title": "RowTriggerIn",
+        "type": "object"
+      },
+      "RowTriggerOut": {
+        "additionalProperties": true,
+        "properties": {
+          "event": {
+            "enum": [
+              "finished_film",
+              "finished_episode",
+              "finished_show"
+            ],
+            "title": "Event",
+            "type": "string"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Genres",
+            "type": "array"
+          },
+          "libraries": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Libraries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "event",
+          "genres",
+          "libraries"
+        ],
+        "title": "RowTriggerOut",
+        "type": "object"
+      },
       "RulesIO": {
         "additionalProperties": true,
         "description": "A theme's hard limits. A missing or null one is no limit.",
@@ -9009,7 +9249,8 @@
               "wizard",
               "resume",
               "assistant",
-              "request_landed"
+              "request_landed",
+              "watch"
             ],
             "title": "Trigger",
             "type": "string"
@@ -9535,7 +9776,8 @@
               "wizard",
               "resume",
               "assistant",
-              "request_landed"
+              "request_landed",
+              "watch"
             ],
             "title": "Trigger",
             "type": "string"
@@ -16127,6 +16369,49 @@
         ]
       }
     },
+    "/api/collections/{collection_id}/refreshes": {
+      "get": {
+        "description": "The row's newest 20 refreshes after a watch, waiting ones included.",
+        "operationId": "list_refreshes_api_collections__collection_id__refreshes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "collection_id",
+            "required": true,
+            "schema": {
+              "title": "Collection Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowRefreshesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Refreshes",
+        "tags": [
+          "collections"
+        ]
+      }
+    },
     "/api/collections/{collection_id}/rename": {
       "post": {
         "description": "Rename this row's collections on Plex, streaming SSE events as each user's collection is\nrenamed. Returns a text/event-stream: one 'rename' event per user, then a 'done' event. While Shortlist is\nbusy changing Plex the rename is queued, and the stream is one event with `queued` set and the reason in `error`.",
@@ -17831,7 +18116,7 @@
         ]
       },
       "get": {
-        "description": "Recent runs, newest first.\n\n`collection` (a row slug) narrows to runs that built that row. `before_id` is a cursor: pass the id of\nthe oldest run you already have to get the next older page.",
+        "description": "Recent runs, newest first.\n\n`collection` (a row slug) narrows to runs that built that row. `before_id` is a cursor: pass the id of\nthe oldest run you already have to get the next older page. `watch` includes the short refreshes made\nafter someone finished something, which are left out otherwise.",
         "operationId": "list_runs_api_runs_get",
         "parameters": [
           {
@@ -17876,6 +18161,16 @@
                 }
               ],
               "title": "Before Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "watch",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Watch",
+              "type": "boolean"
             }
           }
         ],

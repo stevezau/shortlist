@@ -457,7 +457,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
               key: "curator.agent_model",
               label: "Model for AI agent rows",
               kind: "model",
-              blankNote: "Blank uses the model above.",
+              blankNote: "Blank uses the model above. With Claude and no model above, it uses Claude Haiku 5.5.",
               showIf: (v) => v["curator.provider"] !== "none",
             },
             {

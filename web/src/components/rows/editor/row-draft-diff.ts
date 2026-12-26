@@ -98,6 +98,8 @@ function describe(key: Key, input: CollectionInput): string | null {
       return showDaysSummary(input.show_days);
     case "ai_instructions":
       return AI_INSTRUCTIONS_MODE[input.ai_instructions.mode];
+    case "agent_scope":
+      return input.agent_scope === "person" ? "A list for each person" : "Same list for everyone";
     default:
       return null;
   }
@@ -123,7 +125,9 @@ export function draftChanges(
   const before = toInput(saved);
   for (const key of Object.keys(input) as Key[]) {
     if (!hasUnsavedChanges({ ...before, [key]: input[key] }, saved)) continue;
-    const label = labelFor(key);
+    // An agent row's scope is its build, so one line says both.
+    if (key === "build" && input.theme_mode === "agent" && input.agent_scope !== before.agent_scope) continue;
+    const label = key === "theme_days" && input.theme_mode === "agent" ? "New list" : labelFor(key);
     if (changes.has(label)) continue;
     const from = describe(key, before);
     const to = describe(key, input);

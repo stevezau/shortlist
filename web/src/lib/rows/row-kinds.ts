@@ -520,6 +520,8 @@ export const FIELD_SETTING: { readonly [K in keyof CollectionInput]-?: RowSettin
   sorted_by: "sorted_by",
   hide_watched: "sorted_by",
   popular_days: "min_watchers",
+  triggers: "schedule",
+  trigger_gap_minutes: "schedule",
   pick_order: "pick_order",
   placement: "placement",
   placement_friends: "placement",
@@ -699,6 +701,14 @@ export function aiRowSettings(): ReadonlySet<RowSettingKey> {
   ]);
 }
 
+/**
+ * What an AI agent row shows. The agent picks the titles, inside the row's length and year limits. A row
+ * for everyone is shared and reads nobody's watching, so it has nothing that depends on a person.
+ */
+export function agentRowSettings(scope: CollectionInput["agent_scope"]): ReadonlySet<RowSettingKey> {
+  return new Set<RowSettingKey>([...(scope === "person" ? aiRowSettings() : ALWAYS_VISIBLE), "limits"]);
+}
+
 /** The sources the engine gathers from for this row (`rows.settings.effective_row_sources`). */
 function rowSources(input: CollectionInput, ctx: Pick<RowKindContext, "globalSources">): readonly string[] {
   const sources = input.candidate_sources.length > 0 ? input.candidate_sources : ctx.globalSources;
@@ -715,6 +725,7 @@ export function visibleSettings(
   input: CollectionInput,
   ctx: Pick<RowKindContext, "isDefault" | "globalMaxSeeds" | "defaultRowName" | "globalSources">,
 ): ReadonlySet<RowSettingKey> {
+  if (input.theme_mode === "agent") return agentRowSettings(input.agent_scope);
   if (isAiRow(input)) return aiRowSettings();
   const { kind, fill } = rowKindOf(input, ctx);
   const shown = new Set<RowSettingKey>([...ALWAYS_VISIBLE, ...FILL_SETTINGS[fill]]);

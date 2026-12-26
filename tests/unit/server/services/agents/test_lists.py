@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 
 from shortlist.engine.curator.base import CuratorError
+from shortlist.engine.models import MediaType
 from shortlist.server.api import agent_rows
 from shortlist.server.db.models import AgentRun, Collection, Event, Theme, ThemeHistory, User
 from shortlist.server.services.agents import lists, records, rotation
@@ -183,6 +184,38 @@ def test_a_try_writes_only_its_own_run(sessions, tmp_path):
     assert row(sessions, row_id) == (None, 0)
     with sessions() as s:
         assert s.query(Theme).count() == 0
+
+
+def test_a_run_shows_what_it_has_looked_up_while_it_is_still_working(sessions, tmp_path):
+    seed(sessions)
+    brief = lists.Brief("A prompt long enough", "everyone", (), 10, 150_000, "movie", (), 10)
+    with sessions() as s:
+        run_id = records.claim(s, collection_id=None, user_id=None, cause="try")
+    seen = []
+
+    class Watched(ScriptedCurator):
+        def converse(self, *args, **kwargs):
+            seen.append(stored(sessions, run_id))
+            return super().converse(*args, **kwargs)
+
+    lists.try_it(deps(sessions, tmp_path, Watched(search(), build(SIX))), run_id, brief, None)
+
+    assert [(run["status"], len(run["steps"])) for run in seen] == [("running", 0), ("running", 1)]
+    assert seen[1]["tokens"] == 100
+
+
+def test_a_pick_carries_its_plex_key_for_the_poster(sessions, tmp_path):
+    seed(sessions)
+    brief = lists.Brief("A prompt long enough", "everyone", (), 10, 150_000, "movie", (), 10)
+    with sessions() as s:
+        run_id = records.claim(s, collection_id=None, user_id=None, cause="try")
+    table = library_table(tmp_path)
+
+    lists.try_it(deps(sessions, tmp_path, good()), run_id, brief, None)
+
+    for pick in stored(sessions, run_id)["picks"]:
+        [title] = table.by_tmdb(MediaType.MOVIE, [pick["tmdb_id"]])
+        assert pick["rating_key"] == title.rating_key
 
 
 def test_an_unindexed_library_is_said_before_any_call(sessions, tmp_path):

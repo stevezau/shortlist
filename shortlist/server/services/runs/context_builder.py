@@ -122,12 +122,18 @@ ON_SERVER = (User.departed_at.is_(None), User.removed_at.is_(None))
 BUILT_FOR = (User.enabled.is_(True), *ON_SERVER)
 
 
+#: What an AI agent row asks when the owner chose no model at all. A list takes many calls, and Haiku 5.5 made one for
+#: about 1/25 of what the provider's everyday default cost (measured 2026-12-26 on a 14,417-title library).
+_AGENT_MODELS = {"anthropic": "claude-haiku-5-5"}
+
+
 def curator_kwargs(
     get: Callable[[str], object], *, call_guard: ProviderCallGuard | None = None, agent: bool = False
 ) -> dict:
     """Assemble ``make_curator`` kwargs from settings. A local/OpenAI-compatible server takes a
     base_url and an OPTIONAL key; every other provider takes an api_key; an optional model applies
-    to all. ``agent`` asks for the model of AI agent rows, which is the main model until the owner picks one.
+    to all. ``agent`` asks for the model of AI agent rows: the owner's choice for them, else the main model,
+    else `_AGENT_MODELS`.
 
     The single source of truth the runtime context and the settings 'Test' probe both build from —
     so a change to how a provider is configured can't drift between them."""
@@ -142,6 +148,8 @@ def curator_kwargs(
     elif get("curator.api_key"):
         kwargs["api_key"] = get("curator.api_key")
     model = (get("curator.agent_model") if agent else None) or get("curator.model")
+    if agent and not model:
+        model = _AGENT_MODELS.get(str(provider))
     if model:
         kwargs["model"] = model
     if call_guard is not None:

@@ -8,6 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 
 from fastapi import HTTPException
 from loguru import logger
@@ -132,7 +133,12 @@ def _kinds(media: str) -> tuple[MediaType, ...]:
 
 
 def ask_agent(
-    deps: AgentDeps, brief: Brief, user_id: int | None, previous: records.LastList | None = None
+    deps: AgentDeps,
+    brief: Brief,
+    user_id: int | None,
+    previous: records.LastList | None = None,
+    finished: tuple[str, int | None] | None = None,
+    on_step: Callable[[AgentResult], None] = lambda _result: None,
 ) -> AgentResult:
     """Run the agent once. Never raises: every way it can fail is a result with a sentence.
 
@@ -171,10 +177,12 @@ def ask_agent(
             message=first_message(
                 brief.prompt,
                 changes=brief.changes,
+                finished=finished,
                 previous=None if previous is None else (previous.name, previous.idea),
             ),
             max_steps=brief.max_steps,
             max_tokens=brief.max_tokens,
+            on_step=on_step,
         )
     except Exception as e:
         log_failure("agent row: making a list failed", e, "WARNING", with_message=False)
@@ -184,7 +192,7 @@ def ask_agent(
 def try_it(deps: AgentDeps, run_id: int, brief: Brief, user_id: int | None) -> None:
     """A "Try it": the same agent, and nothing written but its own `agent_runs` row."""
     try:
-        result = ask_agent(deps, brief, user_id)
+        result = ask_agent(deps, brief, user_id, on_step=partial(records.progress, deps.sessions, run_id))
         with deps.sessions() as session:
             records.finish(session, run_id, result)
             session.commit()
@@ -192,8 +200,12 @@ def try_it(deps: AgentDeps, run_id: int, brief: Brief, user_id: int | None) -> N
         records.release(run_id)
 
 
-def make_list(deps: AgentDeps, run_id: int) -> AgentResult:
-    """Make and save the list for the claimed run ``run_id``. The caller holds the (row, person) lock."""
+def make_list(deps: AgentDeps, run_id: int, finished: tuple[str, int | None] | None = None) -> AgentResult:
+    """Make and save the list for the claimed run ``run_id``. The caller holds the (row, person) lock.
+
+    ``finished`` is the (title, year) the person just finished, when that is why. Never pass it for a row for
+    everyone.
+    """
     try:
         with deps.sessions() as session:
             run = session.get(AgentRun, run_id)
@@ -204,7 +216,11 @@ def make_list(deps: AgentDeps, run_id: int) -> AgentResult:
             paused = bool(collection.ai_paused)
             brief = brief_of(session, deps.secrets, collection)
             previous = records.last_list(session, collection_id, user_id)
-        result = AgentResult(error=PAUSED) if paused else ask_agent(deps, brief, user_id, previous)
+        if paused:
+            result = AgentResult(error=PAUSED)
+        else:
+            on_step = partial(records.progress, deps.sessions, run_id)
+            result = ask_agent(deps, brief, user_id, previous, finished, on_step)
         _record(deps, run_id, collection_id, user_id, brief.scope, result)
         return result
     finally:
@@ -263,7 +279,11 @@ def _record(
 def _backing_off(session: Session, run_id: int, collection: Collection, user_id: int | None) -> str:
     """What the audit says when this failed run is the one that makes the schedule wait."""
     run = session.get(AgentRun, run_id)
-    if run is None or run.cause != "schedule" or records.failing_since(session, collection.id, user_id) is None:
+    if (
+        run is None
+        or run.cause not in ("schedule", "event")
+        or records.failing_since(session, collection.id, user_id) is None
+    ):
         return ""
     return (
         f" It has failed {records.FAILING_AFTER} or more times in a row, so the next automatic try is in "

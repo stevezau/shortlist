@@ -53,7 +53,7 @@ for what AI does and what it costs.
 | --- | --- | --- |
 | <span id="key-curator-provider"></span>`curator.provider` | `none` | `anthropic`, `openai`, `openai_compatible` (any local or self-hosted OpenAI-API server), `google` or `none`. |
 | <span id="key-curator-api-key"></span><span id="key-curator-model"></span>`curator.api_key` / `curator.model` | none | Your own key, with a default model per provider. Optional for `openai_compatible`: a server on your own network needs none, a hosted gateway on the same API (ollama.com, OpenRouter) does. Changing the provider or server address clears the saved key, so enter the new one with it. |
-| <span id="key-curator-agent-model"></span>`curator.agent_model` | none | The model for AI agent rows. Empty uses `curator.model`. |
+| <span id="key-curator-agent-model"></span>`curator.agent_model` | none | The model for AI agent rows. Empty uses `curator.model`; with Claude and that empty too, `claude-haiku-5-5`. |
 | <span id="key-curator-image-model"></span>`curator.image_model` | none | The model that draws AI posters. Empty uses the built-in one: `gpt-image-2.5-flare` for OpenAI, `gemini-nano-banana-3` for Google. Google takes Gemini image models only. Clear it if you change provider, or if the model you set is retired. |
 | <span id="key-curator-openai-base-url"></span>`curator.openai_base_url` | none | The URL of your local or self-hosted server (Ollama, llama.cpp, LM Studio, vLLM, LocalAI, OpenRouter). A bare host gains `/v1` automatically. Required with `openai_compatible`: a save that leaves it empty is refused. |
 | <span id="key-llm-web-search-provider"></span>`llm_web.search_provider` | `native` | Which backend the `llm_web` source searches with, one of `native` (the provider's own web-search tool, Claude, GPT or Gemini only), `exa` (the hosted Exa search API), `searxng` (your own SearXNG, with no account, key or per-search bill) or `keenable` (the hosted Keenable search API, which works without a key; see `keenable.apikey`). Any external backend works with every provider, including a local model that can't search on its own. A named backend never falls back to another. |
@@ -229,6 +229,8 @@ These are set on a row, in its editor or through the [rows API](api.md).
 | ----- | ------- | ------------ |
 | `hide_watched` | `false` | **Hide titles each person has watched**. Only on a row Plex sorts that isn't a Watch it again row. See [Who sorts this row](../guides/rows/how-a-row-is-filled.md#who-sorts-this-row). |
 | `popular_days` | `null` (all time) | **Count what people watched in**, on a shared row: `30`, `90` or `null`. The Popular on this server template starts at `30`. |
+| `triggers` | `[]` (never) | Refresh the row soon after someone in its audience finishes something. A list of `{event, genres, libraries}`: `event` is `finished_film`, `finished_episode` or `finished_show`; an empty `genres` or `libraries` means any. |
+| `trigger_gap_minutes` | `null` | Least time between those refreshes: `null` is 10 for a row per person, 60 for a shared row and 720 for an AI agent row. |
 | `theme_mode` | `"fixed"` | `"agent"` makes an [AI agent row](../guides/ai.md#ai-agent-rows), with the settings below. |
 | `agent_prompt` | `""` | **What should this row do?** 10 to 2000 characters. |
 | `agent_scope` | `"everyone"` | **Who it is for**: `everyone` or `person`. |

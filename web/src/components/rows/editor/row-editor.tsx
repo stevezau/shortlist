@@ -5,6 +5,7 @@ import { Link } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
+import { AgentSection } from "@/components/rows/agent/agent-section";
 import { AiRowSection } from "@/components/rows/ai/ai-row-section";
 import { AiTryIt } from "@/components/rows/ai/ai-try-it";
 import { RowRequestSettings } from "@/components/rows/fields/row-request-settings";
@@ -111,6 +112,7 @@ import {
   refreshDaysGlobalValue,
   refreshDaysSeed,
 } from "@/lib/rows/row-globals";
+import { AGENT_PROMPT_MIN, agentScopePatch, describeScopeChange } from "@/lib/rows/agent";
 import {
   asRatingSource,
   RATING_LABELS,
@@ -131,6 +133,8 @@ function pickOrderHelp(
   order: CollectionInput["pick_order"],
   ratingLabel: string,
   sortedBy: CollectionInput["sorted_by"],
+  /** A shared agent row delivers its list in the agent's order; a row per person is still ranked for them. */
+  agentOrder: boolean,
 ): string {
   if (sortedBy === "plex") {
     switch (order) {
@@ -160,6 +164,7 @@ function pickOrderHelp(
     case "rotate":
       return "Rotates the front by one title a day; writes to Plex every day.";
     default:
+      if (agentOrder) return "The order the agent chose.";
       return "Strongest suggestions first, by how well each title matches what they watch.";
   }
 }
@@ -261,6 +266,10 @@ export function RowEditor({
   // An AI row (#138) is decided when the editor opens and never changes: a saved row follows a theme,
   // and a new one starts from the Describe a row template. It has no theme until its list is built.
   const [aiRow] = useState(() => isAiRow(input) || template?.kind === "ai");
+  // An AI agent row (#291), decided the same way. Its list is the agent's: the form holds no theme.
+  const [agentRow] = useState(() => input.theme_mode === "agent");
+  // A saved agent row's switch of who its list is for, waiting for the confirm dialog.
+  const [pendingScope, setPendingScope] = useState<CollectionInput["agent_scope"] | null>(null);
   // The list built or edited here and not saved yet; it is saved, as a theme, with the row.
   const [pendingTheme, setPendingTheme] = useState<PendingTheme | null>(null);
   // How many of the AI section's own boxes hold text, or an AI answer nobody has kept. Save doesn't take those.
@@ -395,7 +404,7 @@ export function RowEditor({
   const shown = aiRow ? aiRowSettings() : visibleSettings(draft, kindCtx);
   // Plex is asked to sort a row whose order only Shortlist can apply: saving waits for one of the three.
   const plexOrderMissing = shown.has("pick_order") && needsPlexOrder(input);
-  const hidden = aiRow ? [] : hiddenButRead(draft, kindCtx);
+  const hidden = aiRow || agentRow ? [] : hiddenButRead(draft, kindCtx);
   // Whether the engine forces this row to a nightly cadence — which it does for a row that FOLLOWS
   // a watch, by name or by cycling.
   const followsAWatch = rowFollowsAWatch(draft, kindCtx);
@@ -516,6 +525,10 @@ export function RowEditor({
       : []),
   ];
   const themeToSave = pendingTheme && followRow(pendingTheme, input.media);
+  const agentBlocked =
+    agentRow && input.agent_prompt.trim().length < AGENT_PROMPT_MIN
+      ? `Say what the row should do, in at least ${AGENT_PROMPT_MIN} characters.`
+      : null;
   // A row with no list has nothing to pick from, and the API refuses a theme that selects nothing.
   const aiBlocked = !aiRow
     ? null
@@ -585,7 +598,7 @@ export function RowEditor({
           ...withoutHiddenInstructions(input, kindCtx),
           theme_id: themeId,
           // Without a theme the server resets these, and refuses a row that sends any other value.
-          ...(themeId === null ? OVER_TIME_DEFAULTS : {}),
+          ...(themeId === null && !agentRow ? OVER_TIME_DEFAULTS : {}),
           hub_anchor,
           ...(renameTo
             ? {
@@ -640,6 +653,7 @@ export function RowEditor({
     // Tokens stay counted: a discarded list was still paid for, and the next theme save charges it.
     setPendingTheme(null);
     setPendingKind(null);
+    setPendingScope(null);
     setPendingRename(null);
     // A refused save described the draft that is being thrown away.
     save.reset();
@@ -662,7 +676,20 @@ export function RowEditor({
     closeToRename();
   };
 
+  const pickScope = (scope: CollectionInput["agent_scope"]) => {
+    if (scope === input.agent_scope) return;
+    // Back to the saved answer drops nothing, so it asks nothing.
+    if (savedRow && scope !== savedRow.agent_scope) setPendingScope(scope);
+    else set(agentScopePatch(scope));
+  };
+
   const sections: RowSection[] = [
+    ...(agentRow
+      ? [
+          { id: "agent", label: "AI agent" },
+          { id: "try-it", label: "Try it" },
+        ]
+      : []),
     { id: "name-and-look", label: "Name & look" },
     { id: "who-gets-it", label: "Who gets it" },
     { id: "what-goes-in", label: "What goes in" },
@@ -672,7 +699,7 @@ export function RowEditor({
     // A Your requests or From your watchlist row never searches, so it has nothing to ask for and nothing to
     // set here, and an empty section would only be somewhere to be wrong. An AI row is library-only and
     // never asks either.
-    ...(input.requests_row || input.watchlist_row || aiRow
+    ...(input.requests_row || input.watchlist_row || aiRow || agentRow
       ? []
       : [{ id: "requests", label: "Requests" }]),
     // A row being created has nothing on Plex to remove yet.
@@ -681,7 +708,9 @@ export function RowEditor({
 
   const summary = savedRow
     ? [
-        savedRow.build === "shared" ? "Shared" : "Per person",
+        ...(agentRow
+          ? ["AI agent row", ...(savedRow.build === "shared" ? [] : ["a list for each person"])]
+          : [savedRow.build === "shared" ? "Shared" : "Per person"]),
         savedRow.audience === "everyone"
           ? `everyone${savedReach === null ? "" : ` (${savedReach})`}`
           : `${savedReach === null ? "" : `${savedReach} `}chosen people`,
@@ -770,6 +799,19 @@ export function RowEditor({
             thing inside once pushed a 320px page 60px sideways. */}
         <OverridesTarget.Provider value={overridesList}>
           <fieldset disabled={addingSeason} aria-label="Row settings" className="mt-6 min-w-0 space-y-10">
+            {agentRow && (
+              <AgentSection
+                input={draft}
+                set={set}
+                collection={savedRow}
+                users={users}
+                settings={settings.data}
+                unsaved={changes.length > 0 || unsaved}
+                onScope={pickScope}
+                onUnfinished={onUnfinished}
+              />
+            )}
+
             <EditorSection
               id="name-and-look"
               title="Name & look"
@@ -800,7 +842,7 @@ export function RowEditor({
                       maxLength={ROW_NAME_MAX}
                       onChange={(e) => setPendingRename({ ...pendingRename, name: e.target.value })}
                     />
-                    <TemplateVarsHint seasonal={isSeasonal} themed={aiRow} />
+                    <TemplateVarsHint seasonal={isSeasonal} themed={aiRow || agentRow} />
                     {pendingProblem && (
                       <p role="alert" className="text-sm text-destructive-text">
                         {pendingProblem}
@@ -822,7 +864,7 @@ export function RowEditor({
                       placeholder="e.g. ✨ Hidden Gems for {user}"
                     />
                     {/* Just the placeholders. What the name BECOMES is the Plex card below. */}
-                    <TemplateVarsHint seasonal={isSeasonal} themed={aiRow} />
+                    <TemplateVarsHint seasonal={isSeasonal} themed={aiRow || agentRow} />
                   </>
                 )}
               </div>
@@ -841,7 +883,7 @@ export function RowEditor({
                   hasImage={hasUpload}
                   storedVersion={posterImageVersion(collection?.poster)}
                   seasonal={isSeasonal}
-                  themed={aiRow}
+                  themed={aiRow || agentRow}
                 />
               </div>
               <div className="border-t pt-4">
@@ -907,7 +949,7 @@ export function RowEditor({
             >
               {/* First: the kind decides every setting after it. Folded to its one line,
                   because the kinds with their descriptions are a page of their own. */}
-              {aiRow ? (
+              {agentRow ? null : aiRow ? (
                 <>
                   {/* An AI row can't be switched to another kind, and no other kind can become one,
                       because it needs a list first (`isAiRow`), so there is no row type to show. */}
@@ -975,8 +1017,10 @@ export function RowEditor({
                 </>
               )}
 
-              <div data-setting="libraries" className="space-y-2 border-t pt-4">
+              {/* An agent row has no kind settings, so the libraries open the card and take no dividing line. */}
+              <div data-setting="libraries" className={agentRow ? "space-y-2" : "space-y-2 border-t pt-4"}>
                 <LibraryPicker
+                  divided={!agentRow}
                   libraryKeys={input.library_keys}
                   media={input.media}
                   onChange={(next) =>
@@ -1055,7 +1099,12 @@ export function RowEditor({
                     </p>
                   ) : (
                     <p className="text-sm text-muted-foreground">
-                      {pickOrderHelp(input.pick_order, ratingLabel, input.sorted_by)}
+                      {pickOrderHelp(
+                        input.pick_order,
+                        ratingLabel,
+                        input.sorted_by,
+                        agentRow && input.agent_scope === "everyone",
+                      )}
                     </p>
                   )}
                   {input.sorted_by === "plex" && (
@@ -1107,7 +1156,8 @@ export function RowEditor({
                 set={set}
                 shown={shown}
                 settings={settings.data}
-                fill={aiRow ? "picked" : current.fill}
+                fill={aiRow || agentRow ? "picked" : current.fill}
+                hideRating={agentRow && input.agent_scope === "everyone"}
                 takeTurns={
                   current.fill === "again" && (
                     <TakeTurns
@@ -1217,7 +1267,9 @@ export function RowEditor({
               <p className="rounded-md bg-elevated px-3 py-2 text-sm text-muted-foreground">
                 <b className="font-semibold text-foreground">Next:</b>{" "}
                 {nextRunWords(input.schedule, nextRun)}{" "}
-                {titlesChangeWords({
+                {agentRow && input.agent_scope === "everyone"
+                  ? "Its titles change when the agent makes a new list."
+                  : titlesChangeWords({
                   followsAWatch: followsAWatch && current.fill !== "popular",
                   hasCadence: shown.has("refresh_days"),
                   cadence: effectiveCadence,
@@ -1294,7 +1346,7 @@ export function RowEditor({
               </details>
             </EditorSection>
 
-            {!input.requests_row && !input.watchlist_row && !aiRow && (
+            {!input.requests_row && !input.watchlist_row && !aiRow && !agentRow && (
               <EditorSection
                 id="requests"
                 title="Requests"
@@ -1354,9 +1406,9 @@ export function RowEditor({
             {saveTheme.isError && (
               <MutationAlert error={saveTheme.error} fallback="Couldn’t save this row’s list. Try again." />
             )}
-            {aiBlocked && (
+            {(aiBlocked ?? agentBlocked) && (
               <p role="status" className="text-sm text-warning">
-                {aiBlocked}
+                {aiBlocked ?? agentBlocked}
               </p>
             )}
           </fieldset>
@@ -1386,7 +1438,7 @@ export function RowEditor({
           // closing, and an AI row's own save after its list).
           busyMessage={addingSeason ? "Adding season… wait before saving this row." : saving ? "Saving…" : undefined}
           saveDisabled={
-            !input.name.trim() || pendingProblem !== null || enableSaving || aiBlocked !== null || plexOrderMissing
+            !input.name.trim() || pendingProblem !== null || enableSaving || aiBlocked !== null || agentBlocked !== null || plexOrderMissing
           }
           onSave={submit}
           onDiscard={discard}
@@ -1401,7 +1453,7 @@ export function RowEditor({
         onChange={setRenameDraft}
         changed={renamePending}
         seasonal={isSeasonal}
-        themed={aiRow}
+        themed={aiRow || agentRow}
         onConfirm={startRename}
       />
 
@@ -1425,6 +1477,16 @@ export function RowEditor({
         onConfirm={guard.leave}
       />
 
+      {pendingScope && savedRow && (
+        <RowKindChangeDialog
+          describe={() => describeScopeChange(savedRow, pendingScope)}
+          onCancel={() => setPendingScope(null)}
+          onConfirm={() => {
+            set(agentScopePatch(pendingScope));
+            setPendingScope(null);
+          }}
+        />
+      )}
       {pendingKind && (
         <RowKindChangeDialog
           describe={(renameTo) => describeSwitch(pendingKind, renameTo)}
