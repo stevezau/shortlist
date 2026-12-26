@@ -4808,10 +4808,19 @@ can't reach the internet, so it needs Exa, SearXNG or Keenable.
 
 ## Will it fight with Kometa?
 
-No. Shortlist changes the contents, names and artwork only of collections carrying its own `shortlist_*`
-label. Kometa overlays and your own collections are left alone. Placing rows can move other shelves, and
-their order relative to each other is kept. Kometa's collections are the same for everyone, and
-Shortlist's are different for each person. See [Kometa in the tools comparison](https://shortlistapp.dev/plex-recommendation-tools/#kometa).
+No, once two Kometa settings are checked. Shortlist changes the contents, names and artwork only of collections
+carrying its own `shortlist_*` label. Kometa overlays and your own collections are left alone. Kometa's
+collections are the same for everyone, and Shortlist's are different for each person.
+
+- **`delete_collections`**: with `configured: false` or `managed: false`, Kometa deletes collections it didn't
+  make, Shortlist's rows included. Use `configured: false` together with `managed: true` and it deletes only its
+  own. A deleted row comes back the next time Shortlist rebuilds it.
+- **`auto_sort_hubs`** and **`hub_priority`**: with either one set, Kometa sorts every collection on the shelf,
+  Shortlist's rows included, so the order changes each time either tool runs. Let one tool order the shelf: remove
+  both from Kometa, or turn off **Let Shortlist order the Recommended shelf** under
+  [row placement](https://shortlistapp.dev/guides/rows/placement/#row-placement-recommended-shelf).
+
+See [Kometa in the tools comparison](https://shortlistapp.dev/plex-recommendation-tools/#kometa).
 
 ## What information is sent to the AI?
 
@@ -5461,9 +5470,10 @@ There's a hosted Cloud beta so friends can request without access to your apps.
 ### Kometa
 
 [kometa.wiki](https://kometa.wiki/). Formerly Plex Meta Manager. A metadata and collection builder: it
-creates collections from rules you write in YAML (by genre, by decade, by Trakt list and more) and
-manages artwork and metadata. It does not recommend: it doesn't read anyone's watch history, and its
-collections are library-wide, so it can't give one person their own row.
+creates collections from rules you write in YAML (by genre, by decade, by IMDb or MDBList list and more) and
+manages artwork and metadata. Its charts can show what is popular on your server through Tautulli or Tracearr.
+Its collections are the same for everyone, so it can't give one person their own row. Its playlists can be sent
+to chosen people, each getting the same list.
 
 Shortlist runs alongside it without touching its collections
 ([FAQ](https://shortlistapp.dev/faq/#will-it-fight-with-kometa)). A workable split is Kometa for the shared shelves (genres,

@@ -86,10 +86,19 @@ can't reach the internet, so it needs Exa, SearXNG or Keenable.
 
 ## Will it fight with Kometa?
 
-No. Shortlist changes the contents, names and artwork only of collections carrying its own `shortlist_*`
-label. Kometa overlays and your own collections are left alone. Placing rows can move other shelves, and
-their order relative to each other is kept. Kometa's collections are the same for everyone, and
-Shortlist's are different for each person. See [Kometa in the tools comparison](plex-recommendation-tools.md#kometa).
+No, once two Kometa settings are checked. Shortlist changes the contents, names and artwork only of collections
+carrying its own `shortlist_*` label. Kometa overlays and your own collections are left alone. Kometa's
+collections are the same for everyone, and Shortlist's are different for each person.
+
+- **`delete_collections`**: with `configured: false` or `managed: false`, Kometa deletes collections it didn't
+  make, Shortlist's rows included. Use `configured: false` together with `managed: true` and it deletes only its
+  own. A deleted row comes back the next time Shortlist rebuilds it.
+- **`auto_sort_hubs`** and **`hub_priority`**: with either one set, Kometa sorts every collection on the shelf,
+  Shortlist's rows included, so the order changes each time either tool runs. Let one tool order the shelf: remove
+  both from Kometa, or turn off **Let Shortlist order the Recommended shelf** under
+  [row placement](guides/rows/placement.md#row-placement-recommended-shelf).
+
+See [Kometa in the tools comparison](plex-recommendation-tools.md#kometa).
 
 ## What information is sent to the AI?
 
