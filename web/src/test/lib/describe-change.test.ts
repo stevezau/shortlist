@@ -570,8 +570,9 @@ describe("describeChange — the variants inside a scope", () => {
   });
 
   it("says so when Plex never confirmed a trailer's reset", () => {
-    const reset = event("trailers.unwatch", { username: "sarah", title: "Heat", dry_run: false, unconfirmed: true });
-    expect(describeChange(reset).change).toBe("Trailer marked unwatched, but Plex didn’t confirm it");
+    const reset = event("trailers.unwatch", { username: "sarah", title: "Heat", dry_run: false, verified: false });
+    expect(describeChange(reset).change).toBe("Tried to mark the trailer unwatched, but Plex didn’t confirm it");
+    expect(changeFailed(reset)).toBe(true);
   });
 
   it("describes a trim and an undone trim", () => {

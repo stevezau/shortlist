@@ -340,7 +340,7 @@ def test_a_reset_whose_reply_was_lost_is_still_on_record(app, monkeypatch):
 
     assert app.server.leaf_view(account, clip) == (0, 0)
     (audit,) = _audits(app)
-    assert audit["unconfirmed"] is True
+    assert audit["verified"] is False
     assert audit["tmdb_id"] == FILM
 
 

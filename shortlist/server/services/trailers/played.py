@@ -281,7 +281,7 @@ def reset(
         reset_it = ctx.plex.unscrobble_as(clip.rating_key, token, dry_run=dry)
     except Exception:
         # Plex may have done it and lost the reply, so the write is on record either way.
-        record("warning", unconfirmed=True)
+        record("warning", verified=False)
         raise
     if not reset_it:
         logger.info("trailers: person {} cannot see the clip of tmdb {}", user_id, clip.tmdb_id)

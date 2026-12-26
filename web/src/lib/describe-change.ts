@@ -570,8 +570,8 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
         what: str(m.title),
         change: dry
           ? "Trailer would be marked unwatched"
-          : m.unconfirmed
-            ? "Trailer marked unwatched, but Plex didn’t confirm it"
+          : m.verified === false
+            ? "Tried to mark the trailer unwatched, but Plex didn’t confirm it"
             : "Trailer marked unwatched",
       };
     case "rows.visibility":
