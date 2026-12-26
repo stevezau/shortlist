@@ -639,7 +639,7 @@ class PlexClient:
         return by_type
 
     def build_library_index(
-        self, section: LibrarySection, *, genre_counts: Counter[str] | None = None
+        self, section: LibrarySection, *, genre_counts: Counter[str] | None = None, listing: list | None = None
     ) -> dict[int, int]:
         """Scan a section once, returning ``tmdb_id -> ratingKey`` for every TMDB-identified item.
 
@@ -654,12 +654,17 @@ class PlexClient:
         ``.labels``, which triggers a silent per-item re-read — the asymmetry is pinned by
         ``test_genres_ride_free_on_the_section_listing_but_labels_do_not`` because the whole
         library-genre baseline depends on it staying free.
+
+        Pass ``listing`` to be handed the items read, so the library table is built from this same read.
         """
         # A title with both a real copy and an Agregarr trailer resolves to the real copy, whichever Plex
         # lists last; a trailer-only title keeps the trailer, so it stays pickable (#151).
         trailers = self.placeholder_keys(section.key, section_kind(section)) or frozenset()
         index: dict[int, int] = {}
-        for item in section.all():
+        items = section.all()
+        if listing is not None:
+            listing.extend(items)
+        for item in items:
             if genre_counts is not None:
                 # Tolerant like every other row-level read in this scan: one item with an odd genre
                 # shape must not abort a whole section.

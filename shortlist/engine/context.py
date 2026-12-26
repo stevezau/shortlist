@@ -26,6 +26,7 @@ from shortlist.engine.clients.search import WebSearchProvider
 from shortlist.engine.clients.tmdb import Cache, NullCache, TmdbClient
 from shortlist.engine.clients.trakt import TraktClient
 from shortlist.engine.curator import Curator
+from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import (
     EngineConfig,
     MediaType,
@@ -250,6 +251,9 @@ class EngineContext:
     # (item count + last-updated). An unchanged library skips its full scan next run. NullCache (the
     # default) disables it — safe, since a stale/missing entry only ever means a re-scan.
     index_cache: Cache = field(default_factory=NullCache)
+    # The searchable copy of the libraries (`library.reader`), refreshed where the indexes are built. None
+    # keeps none.
+    library_table: LibraryTable | None = None
     # Cross-run cache for per-title web-search results, keyed (media, tmdb_id). A title many
     # users watched is searched ONCE server-wide (a paid backend bills per search). NullCache disables it — safe,
     # since a miss just re-searches.

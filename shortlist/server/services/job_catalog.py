@@ -187,6 +187,19 @@ CATALOG: tuple[JobKind, ...] = (
         ),
     ),
     JobKind(
+        kind="library.index",
+        label="Index your libraries",
+        description=(
+            "Reads your film and TV libraries into a searchable copy that Shortlist keeps beside its database. "
+            "A library that has not changed is skipped, and a run keeps the copy current as it goes. Nothing on "
+            "Plex changes."
+        ),
+        manual=True,
+        writes_plex=False,  # reads Plex, writes only its own library.db
+        # Each pass redoes whatever is out of date, so the next clean one is the retry of a failed one.
+        later_success_clears_failure=True,
+    ),
+    JobKind(
         kind="backup.take",
         label="Back up the database",
         description=(

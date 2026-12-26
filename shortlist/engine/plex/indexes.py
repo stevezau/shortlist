@@ -6,8 +6,12 @@ import json
 from collections import Counter
 from collections.abc import Mapping
 
+from loguru import logger
+
 from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.context import EngineContext, emit
+from shortlist.engine.library import reader
+from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import (
     MediaType,
     UserProfile,
@@ -44,7 +48,9 @@ def decode_index_entry(raw: str) -> tuple[dict[int, int], dict[str, int], bool]:
     return {int(k): v for k, v in payload["index"].items()}, payload.get("genres", {}), bool(payload.get("tallied"))
 
 
-def _library_index(ctx: EngineContext, section, genre_counts: Counter[str] | None = None) -> dict[int, int]:
+def _library_index(
+    ctx: EngineContext, section, genre_counts: Counter[str] | None = None, table: LibraryTable | None = None
+) -> dict[int, int]:
     """This section's ``tmdb_id -> ratingKey`` index — from the cross-run cache when unchanged.
 
     Keyed on the section + a change signature (item count + last-updated + Agregarr trailers, one small PMS
@@ -57,8 +63,13 @@ def _library_index(ctx: EngineContext, section, genre_counts: Counter[str] | Non
     actually fetched, and a cache hit fetches nothing — so a cached section would otherwise
     contribute an empty tally and silently skew the baseline toward whichever libraries happened to
     miss.
+
+    ``table``, when given and out of date for this section, is rebuilt from the listing read here, or from
+    one listing of its own when the index came from the cache.
     """
     signature = ctx.plex.section_signature(section)
+    # The library table is built from the same listing as the index, so a library is never listed twice.
+    stale_table = table if table is not None and reader.is_stale(table, section.key, signature) else None
     cache_key = index_cache_key(section.key, signature) if signature else None
     if cache_key and (cached := ctx.index_cache.get(cache_key)):
         cached_index, cached_genres, tallied = decode_index_entry(cached)
@@ -79,17 +90,23 @@ def _library_index(ctx: EngineContext, section, genre_counts: Counter[str] | Non
             if genre_counts is not None:
                 genre_counts.update(cached_genres)
             emit(ctx, section.title, "indexed (cached)", {"items": len(cached_index)})
+            if stale_table:
+                reader.refresh_section(stale_table, ctx.plex, section, signature)
             return cached_index
     emit(ctx, section.title, "indexing", {})
     section_genres: Counter[str] = Counter()
     # Only ask for the tally when someone wants it. Passing `genre_counts=` unconditionally would
     # make the call signature-sensitive for every caller and stub, for a value nobody reads when the
     # dial is off — an owner who never enables this makes exactly the call they always did.
+    listing: list = []
+    wanted: dict = {"listing": listing} if stale_table else {}
     if genre_counts is None:
-        index = ctx.plex.build_library_index(section)
+        index = ctx.plex.build_library_index(section, **wanted)
     else:
-        index = ctx.plex.build_library_index(section, genre_counts=section_genres)
+        index = ctx.plex.build_library_index(section, genre_counts=section_genres, **wanted)
         genre_counts.update(section_genres)
+    if stale_table:
+        reader.refresh_section(stale_table, ctx.plex, section, signature, listing=listing)
     if cache_key:
         ctx.index_cache.set(
             cache_key,
@@ -98,6 +115,22 @@ def _library_index(ctx: EngineContext, section, genre_counts: Counter[str] | Non
         )
     emit(ctx, section.title, "indexed", {"items": len(index)})
     return index
+
+
+def _tidy_library_table(ctx: EngineContext, sections: list, indexed: set[str]) -> None:
+    """Keep the rest of the library table true: libraries no row targets that it already holds, and gone ones.
+
+    Never raises: the table is a copy, and a run does not depend on it.
+    """
+    table = ctx.library_table
+    if table is None:
+        return
+    try:
+        held = table.section_keys() - indexed
+        reader.refresh_library(table, ctx.plex, [s for s in sections if str(s.key) in held])
+        table.drop_sections({str(section.key) for section in sections})
+    except Exception as e:
+        logger.warning("library table: could not tidy it ({}: {})", type(e).__name__, e)
 
 
 def build_indexes(
@@ -160,11 +193,13 @@ def build_indexes(
     want_genres = ctx.config.genre_avoidance > 0
     for section in index_sections:
         kind = section_kind(section)
-        index = _library_index(ctx, section, ctx.library_genre_counts[kind] if want_genres else None)
+        index = _library_index(ctx, section, ctx.library_genre_counts[kind] if want_genres else None, ctx.library_table)
         seed_index.update({rating_key: tmdb_id for tmdb_id, rating_key in index.items()})
         # Every library of a deliverable type is both a recommendation source (union) and a possible
         # delivery target (its own per-section index) — a row picks which ones under library_keys.
         library_index[kind].update(index)
         section_index[str(section.key)] = index
     ctx.section_index = section_index
+    if users:
+        _tidy_library_table(ctx, sections, {str(section.key) for section in index_sections})
     return seed_index, library_index

@@ -20,6 +20,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import EngineConfig, RowSpec, RunReport, ShelfRecord
 from shortlist.engine.plex.delivery import row_marker
 from shortlist.server.db.models import Event, Job
@@ -709,6 +710,7 @@ class TestHandlers:
             "sync.users",
             "sync.history",
             "backup.take",
+            "library.index",
             "maintenance.prune",
             # Takes no target either: it converges EVERY row onto the surfaces its own day schedule
             # asks for today, so aiming it at anything is meaningless (issue #102).
@@ -777,6 +779,8 @@ class TestHandlers:
             "sync.history",
             "backup.take",
             "maintenance.prune",
+            # Reads the libraries, writes only Shortlist's own library.db.
+            "library.index",
             "watch.reconcile",
             "notify.send",
             # Reads the libraries, writes only Shortlist's own database (#138).
@@ -3340,3 +3344,32 @@ class TestSyncCheckAuditsWhatItConverged:
         jobs._HANDLERS["sync.check"](state, payload)
 
         assert self._audited(app_sessions) == []
+
+
+class TestLibraryIndexJob:
+    def _state(self, app_sessions, table, sections, signature="1:1"):
+        plex = MagicMock()
+        plex.sections.return_value = sections
+        plex.section_signature.return_value = signature
+        plex.placeholder_keys.return_value = frozenset()
+        ctx = SimpleNamespace(plex=plex, library_table=table, config=SimpleNamespace(dry_run=False))
+        return SimpleNamespace(sessions=app_sessions, run_service=SimpleNamespace(build_context=lambda **kwargs: ctx))
+
+    def test_it_indexes_every_library_and_forgets_gone_ones(self, app_sessions, tmp_path):
+        table = LibraryTable(tmp_path / "library.db")
+        table.replace_section("9", "old", [])
+        films = MagicMock(key="1", type="movie", title="Films")
+        films.all.return_value = []
+
+        result = jobs._HANDLERS["library.index"](self._state(app_sessions, table, [films]), {})
+
+        assert table.section_keys() == {"1"}
+        assert "0 titles" in result["detail"]
+
+    def test_a_library_that_cannot_be_read_fails_the_job(self, app_sessions, tmp_path):
+        films = MagicMock(key="1", type="movie", title="Films")
+        films.all.side_effect = RuntimeError("Plex is down")
+        state = self._state(app_sessions, LibraryTable(tmp_path / "library.db"), [films])
+
+        with pytest.raises(RuntimeError, match="could not index 1 of 1"):
+            jobs._HANDLERS["library.index"](state, {})

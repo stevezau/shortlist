@@ -13,6 +13,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
+from pathlib import Path
 
 from loguru import logger
 from sqlalchemy import and_, case, func, or_
@@ -32,6 +33,7 @@ from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.clients.trakt import TraktClient
 from shortlist.engine.context import EngineContext
 from shortlist.engine.curator import make_curator
+from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import (
     ArrTarget,
     EngineConfig,
@@ -446,7 +448,10 @@ class _PlexConnection:
 class ContextBuilder:
     """Builds an EngineContext and user profiles from DB settings — the engine's server adapter."""
 
-    def __init__(self, session_factory: sessionmaker[Session], secrets, bus: EventBus):
+    def __init__(
+        self, session_factory: sessionmaker[Session], secrets, bus: EventBus, *, library_db: Path | None = None
+    ):
+        self._library_table = LibraryTable(library_db) if library_db else None
         self._sessions = session_factory
         self._secrets = secrets
         self._bus = bus
@@ -613,6 +618,7 @@ class ContextBuilder:
                 flush_debt=DbFlushDebt(self._sessions),
                 forget_group_verification=partial(forget_group_verification, self._sessions),
                 index_cache=DbCache(self._sessions, kind="library_index"),
+                library_table=self._library_table,
                 # The factory, not a session: the engine reads it from worker threads for the whole run.
                 pick_history=DbPickHistory(self._sessions),
                 web_search_cache=DbCache(self._sessions, kind="websearch"),
@@ -708,6 +714,7 @@ class ContextBuilder:
             store = SettingsStore(session, self._secrets)
             return EngineContext(
                 config=EngineConfig(dry_run=dry_run),
+                library_table=self._library_table,
                 plex=plex,
                 plextv=plextv,
                 tmdb=TmdbClient(store.get("tmdb.apikey"), cache=DbCache(self._sessions)),

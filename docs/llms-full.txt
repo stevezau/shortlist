@@ -3140,7 +3140,8 @@ The bridge never accepts a credential in the URL or as a command argument.
 
 ## Files under /config
 
-`shortlist.db` (SQLite: settings, users, runs, share-filter snapshots) · `secret.key` (encryption key, mode 600) ·
+`shortlist.db` (SQLite: settings, users, runs, share-filter snapshots) · `library.db` (a searchable copy of your
+libraries' titles; safe to delete, the next run rebuilds it) · `secret.key` (encryption key, mode 600) ·
 `session.secret` · `client.id` (this install's Plex client identifier) · `backups/` (database backups) · `logs/`.
 
 ---
@@ -3503,7 +3504,7 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
 
 `POST /api/system/jobs {kind, payload?, background?}` returns the job after an inline drain, or as soon as it is queued when `background` is set.
 
-- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme when one is due; changes nothing on Plex).
+- Only these kinds may be triggered by hand, and all take no target: `sync.users`, `sync.history`, `sync.check`, `privacy.sync`, `backup.take`, `library.index` (reads changed libraries into the searchable copy Shortlist keeps in `library.db`; changes nothing on Plex), `maintenance.prune` (retention trim of old runs, play history, log lines and expired caches; does nothing on Plex) and `rows.visibility` (puts each row on the shelves its day schedule asks for; a row on its day off is hidden and its collection kept; filters are re-merged before anything is shown) and `themes.rotate` (gives each person on an Explore row their next theme when one is due; changes nothing on Plex).
 - Every other kind is queued by Shortlist itself and is refused here with 422. `GET /api/system/jobs/catalog` lists the kinds and says which are `manual`.
 - `payload: {"dry_run": true}` previews without changing anything on `sync.check`, `privacy.sync`, `rows.visibility` and `themes.rotate`. The other kinds have no preview, and a dry run of one is refused with 422.
 - Queued work waits for any run in progress, is retried with backoff, survives a restart, and raises a notification if it gives up.

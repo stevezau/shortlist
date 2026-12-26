@@ -70,4 +70,6 @@ is something else: hand-written, reconstructed or a measurement log.
 | `ollama_api_ps.json` | Ollama 0.40.2 `GET /api/ps`, real reply | 2026-10-11 |
 | `ollama_api_version.json` | Ollama 0.40.2 `GET /api/version`, real reply | 2026-10-11 |
 | `pms_smart_collection_rules.json` | PMS 1.43.6.11212 smart collection rules with each show library's episode count; see the file's `_why` | 2026-12-03 |
+| `pms_library_listing_films.xml.txt` | PMS 1.43.6 `GET /library/sections/{key}/all?includeGuids=1`, a film library on a throwaway container. Genres, director, top cast, summary, year, duration and `slug` are inline. Paths and section UUID replaced; the files are short stand-in clips, so `duration` is not a real length | 2026-12-26 |
+| `pms_library_listing_shows.xml.txt` | The same read on a show library; `duration` is the episode length and there is no `Director` | 2026-12-26 |
 | `mdblist_ratings.json` | MDBList `GET /tmdb/{movie\|show}/{id}`, cut to `ratings`. `trakt`, `tmdb`, `tomatoes`, `metacritic` are out of 100; only `imdb` is out of 10 | 2026-12-26 |

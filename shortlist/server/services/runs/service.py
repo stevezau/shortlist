@@ -23,6 +23,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import get_args
 
 from loguru import logger
@@ -173,11 +174,13 @@ def record_seerr_identities(sessions: sessionmaker[Session], seen: dict[int, dic
 
 
 class RunService:
-    def __init__(self, session_factory: sessionmaker[Session], bus: EventBus, secret_box):
+    def __init__(
+        self, session_factory: sessionmaker[Session], bus: EventBus, secret_box, *, library_db: Path | None = None
+    ):
         self._sessions = session_factory
         self._bus = bus
         self._secrets = secret_box
-        self._ctx = ContextBuilder(session_factory, secret_box, bus)
+        self._ctx = ContextBuilder(session_factory, secret_box, bus, library_db=library_db)
         self._lock = asyncio.Lock()  # one run at a time; nightly + manual runs must not overlap
         # SQLite is single-writer, but the engine finishes users on a thread POOL — so the live
         # per-user persist (below) must serialize its commits across those worker threads.

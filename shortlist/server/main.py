@@ -189,7 +189,7 @@ def _open_database_and_wire_state(app: FastAPI, config_dir: Path) -> tuple[dict 
     app.state.bus = bus
     app.state.session_secret = _instance_secret(config_dir, "session.secret")
     app.state.client_id = _instance_secret(config_dir, "client.id")[:32]
-    app.state.run_service = RunService(sessions, bus, secret_box)
+    app.state.run_service = RunService(sessions, bus, secret_box, library_db=config_dir / "library.db")
     # Handed back so a finished run can drain the queue it was blocking, instead of the jobs
     # waiting out the worker's next 60s tick. Set after construction because `run_pending` needs
     # the whole state (handlers reach for `runs.service`, `secrets`, `sessions`), and that state

@@ -7,7 +7,7 @@ import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from itertools import zip_longest
-from typing import ClassVar, Protocol
+from typing import ClassVar, Literal, Protocol
 from urllib.parse import urlencode
 
 from loguru import logger
@@ -19,6 +19,7 @@ from shortlist.engine.threads import map_in_context
 
 API = "https://api.themoviedb.org/3"
 CACHE_TTL_S = 7 * 24 * 3600  # design: (tmdb_id, endpoint) cached 7 days
+TRENDING_TTL_S = 6 * 3600
 #: The vote floor for a whole-genre discover query. A genre holds tens of thousands of titles; this keeps
 #: to ones enough people have rated for a score to mean something.
 DISCOVER_MIN_VOTES = 200
@@ -133,7 +134,7 @@ class TmdbClient:
         self._cache = cache or NullCache()
         self._timeout = timeout
 
-    def _get(self, path: str, *, params: dict | None = None) -> dict:
+    def _get(self, path: str, *, params: dict | None = None, ttl_s: int = CACHE_TTL_S) -> dict:
         extra = params or {}
         # The cache keys on path + query (never the api_key): two discover queries that differ only
         # in their genres must cache separately, and the secret must not sit in a cache key.
@@ -144,7 +145,7 @@ class TmdbClient:
         data = self._fetch(path, extra)
         # Cache the miss too (like trakt.py's `related()` deliberately does): without this, a title TMDB
         # doesn't have is re-fetched every run for every user who has it as a seed. A 404 reads as {}.
-        self._cache.set(cache_key, json.dumps(data), CACHE_TTL_S)
+        self._cache.set(cache_key, json.dumps(data), ttl_s)
         return data
 
     def _fetch(self, path: str, params: dict) -> dict:
@@ -251,6 +252,24 @@ class TmdbClient:
             return []
         kind = _kind(media_type)
         return self._get(f"/search/{kind}", params={"query": query}).get("results", [])
+
+    def trending(self, media_type: MediaType, window: Literal["day", "week"] = "week") -> list[dict]:
+        """TMDB's trending list for the last day or week, its first page, cached for six hours.
+
+        Args:
+            media_type: Films or shows.
+            window: "day" or "week".
+
+        Returns:
+            Items in the shape ``suggestions`` items have, most trending first.
+
+        Raises:
+            ValueError: ``window`` is neither.
+            TmdbError: TMDB did not answer.
+        """
+        if window not in ("day", "week"):
+            raise ValueError(f"trending window must be 'day' or 'week', not {window!r}")
+        return self._get(f"/trending/{_kind(media_type)}/{window}", ttl_s=TRENDING_TTL_S).get("results", [])
 
     def genre_names(self, media_type: MediaType) -> dict[int, str]:
         kind = _kind(media_type)

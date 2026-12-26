@@ -1232,6 +1232,25 @@ async def _sync_history(state, payload: dict) -> dict:
     return {"detail": detail}
 
 
+@handler("library.index")
+def _index_library(state, payload: dict) -> dict:
+    """Bring the library table up to date for every film and TV library. Writes nothing to Plex."""
+    from shortlist.engine.library.reader import refresh_library
+
+    ctx, _dry_run = _job_context(state, payload, plex_only=True)
+    if ctx.library_table is None:
+        raise RuntimeError("no library table is configured")
+    sections = ctx.plex.sections()
+    result = refresh_library(ctx.library_table, ctx.plex, sections)
+    ctx.library_table.drop_sections({str(section.key) for section in sections})
+    if result.failed:
+        raise RuntimeError(
+            f"could not index {result.failed} of {len(sections)} libraries; they keep what they had (see the log)"
+        )
+    detail = f"Indexed {count_of(result.titles, 'title')}; {result.unchanged} of {len(sections)} libraries unchanged"
+    return {"detail": detail}
+
+
 @handler("backup.take")
 def _backup_take(state, payload: dict) -> dict:
     """Copy the database to /config/backups and prune to the keep limit.

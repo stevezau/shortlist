@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MediaContainer size="2" allowSync="1" art="/:/resources/show-fanart.jpg" identifier="com.plexapp.plugins.library" librarySectionID="2" librarySectionTitle="Shows" librarySectionUUID="00000000-0000-0000-0000-000000000000" nocache="1" thumb="/:/resources/show.png" title1="Shows" title2="All Shows" viewGroup="show" viewMode="65592">
+<Directory ratingKey="5" key="/library/metadata/5/children" guid="plex://show/5f6b8866f340340042d80b41" slug="pachinko" studio="Media Res" type="show" title="Pachinko" originalTitle="&#54028;&#52828;&#53076;" contentRating="TV-MA" contentRatingAge="13" summary="Based on the New York Times bestseller, this sweeping saga chronicles the hopes and dreams of a Korean immigrant family across four generations as they leave their homeland in an indomitable quest to survive and thrive." index="1" audienceRating="7.9" year="2022" thumb="/library/metadata/5/thumb/1798281350" art="/library/metadata/5/art/1798281350" theme="/library/metadata/5/theme/1798281350" duration="3300000" originallyAvailableAt="2022-03-25" leafCount="1" viewedLeafCount="0" childCount="1" seasonCount="0" addedAt="1798281346" updatedAt="1798281350" audienceRatingImage="themoviedb://image.rating" hasPremiumExtras="1">
+<Image alt="Pachinko" type="coverPoster" url="/library/metadata/5/thumb/1798281350" />
+<Image alt="Pachinko" type="background" url="/library/metadata/5/art/1798281350" />
+<Image alt="Pachinko" type="clearLogo" url="/library/metadata/5/clearLogo/1798281350" />
+<Image alt="Pachinko" type="backgroundSquare" url="/library/metadata/5/squareArt/1798281350" />
+<UltraBlurColors topLeft="231841" topRight="13193a" bottomRight="461820" bottomLeft="632541" />
+<Guid id="imdb://tt8888462" />
+<Guid id="tmdb://110382" />
+<Guid id="tvdb://368124" />
+<Genre tag="Drama" />
+<Genre tag="History" />
+<Country tag="United States of America" />
+<Role tag="Youn Yuh-jung" />
+<Role tag="Soji Arai" />
+<Role tag="Jin Ha" />
+</Directory>
+<Directory ratingKey="8" key="/library/metadata/8/children" guid="plex://show/5e1622a54f2292003e912fcf" slug="slow-horses" studio="See-Saw Films" type="show" title="Slow Horses" contentRating="TV-MA" contentRatingAge="16" summary="A dysfunctional team of MI5 agents navigate the espionage world&#39;s smoke and mirrors to defend the UK from sinister forces." index="1" audienceRating="8.1" year="2022" tagline="Drinker. Thinker. Rebel. Spy" thumb="/library/metadata/8/thumb/1798281349" art="/library/metadata/8/art/1798281349" theme="/library/metadata/8/theme/1798281349" duration="3000000" originallyAvailableAt="2022-04-01" leafCount="1" viewedLeafCount="0" childCount="1" seasonCount="0" addedAt="1798281347" updatedAt="1798281349" audienceRatingImage="themoviedb://image.rating" hasPremiumPrimaryExtra="1" primaryExtraKey="/library/metadata/11">
+<Image alt="Slow Horses" type="coverPoster" url="/library/metadata/8/thumb/1798281349" />
+<Image alt="Slow Horses" type="background" url="/library/metadata/8/art/1798281349" />
+<Image alt="Slow Horses" type="clearLogo" url="/library/metadata/8/clearLogo/1798281349" />
+<Image alt="Slow Horses" type="backgroundSquare" url="/library/metadata/8/squareArt/1798281349" />
+<UltraBlurColors topLeft="09202c" topRight="0e2b35" bottomRight="143348" bottomLeft="051424" />
+<Guid id="imdb://tt5875444" />
+<Guid id="tmdb://95480" />
+<Guid id="tvdb://372264" />
+<Genre tag="Drama" />
+<Genre tag="Crime" />
+<Country tag="United Kingdom" />
+<Role tag="Gary Oldman" />
+<Role tag="Jack Lowden" />
+<Role tag="Kristin Scott Thomas" />
+</Directory>
+</MediaContainer>

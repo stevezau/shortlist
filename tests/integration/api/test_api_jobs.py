@@ -144,6 +144,7 @@ class TestDryRunIsRefusedWhereItWouldBeIgnored:
         "sync.users": False,
         "sync.history": False,
         "backup.take": False,
+        "library.index": False,
         "maintenance.prune": False,
     }
 
