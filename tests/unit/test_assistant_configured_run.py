@@ -11,7 +11,11 @@ from sqlalchemy import select
 from shortlist.engine.curator.openai import DEFAULT_MODEL as OPENAI_DEFAULT_MODEL
 from shortlist.engine.provider_calls import ProviderCall
 from shortlist.server.assistant.changes import ChangeError, ChangeService
-from shortlist.server.assistant.run_adapter import ConfiguredRunAdapter, ConfiguredRunIntent
+from shortlist.server.assistant.run_adapter import (
+    ConfiguredRunAdapter,
+    ConfiguredRunIntent,
+    validate_execution_in_session,
+)
 from shortlist.server.assistant.run_spend import RunSpendGuard
 from shortlist.server.assistant_auth import Capability, StoredGrantIdentity
 from shortlist.server.assistant_auth.models import AssistantGrant
@@ -23,7 +27,7 @@ from shortlist.server.settings_store import SettingsStore
 from tests.conftest import make_profile
 
 
-def _configured_run(state, *, provider="openai", dry_run=True, images=False, acquisitions=False):
+def _configured_run(state, *, provider="openai", dry_run=True, images=False, acquisitions=False, approved=False):
     with state.sessions() as session:
         session.add(Server(id=1, machine_id="configured", url="http://fake.invalid", owner_account_id=42))
         store = SettingsStore(session, state.secrets)
@@ -61,6 +65,8 @@ def _configured_run(state, *, provider="openai", dry_run=True, images=False, acq
         )
     service = ChangeService(state.sessions, {"configured_run": ConfiguredRunAdapter(state)})
     change = service.prepare(principal, "configured_run", {"row_ids": [1], "person_ids": [1], "dry_run": dry_run})
+    if approved:
+        service.approve(change["change_id"], owner_account_id=42)
     receipt = service.apply(principal, change["change_id"], "configured-once")
     run_id = receipt["result"]["run_id"]
     with state.sessions() as session:
@@ -204,6 +210,18 @@ def test_configured_guard_rechecks_current_role_and_settings_before_each_effect(
 
     with pytest.raises(error, match=refusal), guard(_planned_call()):
         pytest.fail("a changed grant or provider setting entered external I/O")
+
+
+def test_an_owner_approved_run_stops_when_the_connection_changes_after_approval(run_env):
+    receipt, _guard = _configured_run(run_env, approved=True)
+    assert receipt["authorization_basis"] == "operation_approval"
+    with run_env.sessions() as session:
+        run = session.get(Run, receipt["result"]["run_id"])
+        validate_execution_in_session(session, run_env, run)
+        session.get(AssistantGrant, "configured-grant").revision += 1
+        session.flush()
+        with pytest.raises(AuthorizationDenied, match="grant changed"):
+            validate_execution_in_session(session, run_env, run)
 
 
 @pytest.mark.parametrize(

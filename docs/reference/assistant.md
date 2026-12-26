@@ -44,7 +44,7 @@ have been resolved through `shortlist_search_titles`.
 
 `shortlist_get_instance`, `shortlist_get_setup_status`,
 `shortlist_get_guide` and `shortlist_diagnose`. Instance discovery includes current effective
-permissions and historical provider-call allowance where one exists. The
+permissions. The
 `shortlist://guides/{topic}` resource provides the setup, rows, themes, permissions and
 troubleshooting guides to clients that support resources. Setup status separately reports
 credentials, library discovery, roster discovery and wizard completion. A denied check returns
@@ -212,18 +212,14 @@ Revocation, expiry, role downgrade or a changed destination stops new authorized
 tools cannot read secrets, issue credentials, expand their own grant or invoke arbitrary HTTP, SQL,
 shell commands or job types.
 
-Manage Shortlist authorizes configured runs without a grant lifetime provider-call allowance.
-These normal runs can recur and may incur charges from the owner's saved providers, search and
-image services. Shortlist has no app-wide monetary cap for them. The engine's configured request
-bounds, timeouts, cancellation and acquisition cap still apply. The run contract pins selected
-rows and people, settings and service destinations; provider and acquisition calls keep durable
-started/outcome records. An uncertain outcome stops new effects and is not automatically retried.
+Manage Shortlist authorizes configured runs. These runs can recur and may incur charges from the
+owner's saved providers, search and image services. Shortlist has no app-wide monetary cap for
+them. The engine's configured request bounds, timeouts, cancellation and acquisition cap still
+apply. The run contract pins selected rows and people, settings and service destinations; provider
+and acquisition calls keep durable started/outcome records. An uncertain outcome stops new effects
+and is not automatically retried.
 
-Existing connections keep their actual permissions and lifetime allowance until the owner
-explicitly selects View only or Manage Shortlist. Their existing run rules and provider-call
-reservations remain in force in the meantime. Selecting a role preserves historical counters and
-usage; it does not turn old quota into new run authority. Standalone theme generation is not
-offered through MCP, including to older connections.
+Standalone theme generation is not offered through MCP.
 
 ### Configured runs
 
@@ -249,11 +245,6 @@ Search can perform multiple billable internal searches inside one provider reque
 Shortlist monetary cap. Inspect the operation and run report before starting another run after an
 uncertain result.
 
-Older unconverted connections continue to use their existing bounded run inputs and lifetime
-provider-call allowance. Their `max_provider_calls` reservation is atomic and is not refunded when
-unused; it counts requests, not currency. That allowance does not cap normal scheduled row
-automation. The new configured-run selectors do not inherit or reset it.
-
 Recurring configuration needs separate review. An enabled themed row can be topped up by
 Shortlist's provider even when its saved theme was authored externally. `ai_paused: true` prevents
 that top-up. Schedule, provider, prompt, poster and acquisition changes can alter recurring
@@ -263,8 +254,7 @@ effects. Disabling or revoking an assistant grant does not disable schedules it 
 
 Provider calls and acquisition sends record a durable checkpoint before dispatch. A crash or
 timeout after that checkpoint can leave the outcome unknown. Shortlist keeps the started
-outcome record, reports the uncertainty and does not spend or send again automatically. Older
-bounded runs also retain the provider-call reservation.
+outcome record, reports the uncertainty and does not spend or send again automatically.
 
 An acquisition plan freezes each title, destination and request configuration. Before each title
 starts, the worker rechecks the owner, grant, saved settings and candidate. A changed destination
@@ -294,15 +284,14 @@ The browser management API is separate from the assistant's MCP credential. Gran
 and exact approvals require the owner browser session; mutations also require its CSRF token.
 The legacy owner API bearer and an assistant bearer cannot substitute for that session.
 
-- `GET /api/assistant/status` reports enablement, canonical resource, issuer and available presets.
-- `GET /assistant/grants` lists named grants, effective access and historical provider-call usage;
+- `GET /api/assistant/status` reports enablement, canonical resource and issuer.
+- `GET /assistant/grants` lists named grants and their effective access;
   `POST /assistant/grants` creates one with `access_role: "view"` or `"manage"`.
-  `PATCH /assistant/grants/{grant_id}` changes the role under the grant revision guard. Older
-  granular grants retain their literal constraints until that explicit role selection.
-- `GET /assistant/destinations` remains available for older granular grants. Manage grants
-  resolve only currently configured, supported, credential-free service endpoints in the current
-  authorization transaction. URL and credential setup remain owner-only; a prepared plan pins its
-  destination and fails if the configured endpoint changes before dispatch.
+  `PATCH /assistant/grants/{grant_id}` changes the role under the grant revision guard.
+
+A connection can use only currently configured, supported, credential-free service endpoints,
+resolved in the current authorization transaction. URL and credential setup remain owner-only; a
+prepared plan pins its destination and fails if the configured endpoint changes before dispatch.
 - `POST /assistant/grants/{grant_id}/credentials` creates a one-time local credential;
   `POST /assistant/grants/{grant_id}/revoke` revokes the grant.
   `DELETE /assistant/grants/{grant_id}` removes a revoked grant from the list and keeps its audit

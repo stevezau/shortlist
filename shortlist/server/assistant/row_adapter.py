@@ -463,10 +463,7 @@ class RowAdapter:
                     "request_sends": Capability.REQUESTS_SEND.value in capabilities,
                     "destinations": list(destination_ids),
                     "budget_notice": (
-                        "Recurring provider and acquisition work is not capped by the one-operation generation quota; "
-                        "this recurring automation change needs exact browser approval."
-                        if paid
-                        else None
+                        "Recurring provider and download work has no cap and needs approval." if paid else None
                     ),
                 },
             },

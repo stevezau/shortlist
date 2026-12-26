@@ -151,10 +151,7 @@ class SettingsAdapter:
                 ],
                 "recurring_policy": "Saved settings and schedules persist after this connection expires.",
                 "recurring_external_effects": recurring_external,
-                "quota_policy": (
-                    "Owner-approved recurring provider or acquisition settings can authorize ongoing work. "
-                    "The assistant theme-generation call quota does not cap ordinary scheduled runs."
-                )
+                "quota_policy": "Recurring provider and download work has no cap and needs approval."
                 if recurring_external
                 else None,
             },

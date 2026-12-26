@@ -92,9 +92,7 @@ def test_configuration_never_returns_a_password_inside_a_service_address(service
 
 
 def test_an_unknown_configuration_group_is_refused(service, principal):
-    from shortlist.server.assistant_auth import AuthorizationDenied
-
-    with pytest.raises(AuthorizationDenied):
+    with pytest.raises(ValueError, match="unknown settings group"):
         service.configuration(principal, "made-up")
 
 

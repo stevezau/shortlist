@@ -81,7 +81,7 @@ def test_provider_configuration_requires_explicit_recurring_review(app_sessions)
         plan = SettingsAdapter(None).prepare(session, {"values": {"curator.model": "reviewed-model"}})
         assert plan.requirements.requires_approval
         assert plan.summary["recurring_external_effects"]
-        assert "does not cap" in plan.summary["quota_policy"]
+        assert "has no cap" in plan.summary["quota_policy"]
 
 
 @pytest.mark.parametrize(("backend", "destinations"), [("keenable", ("https://api.keenable.ai",)), ("native", ())])

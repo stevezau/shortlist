@@ -139,15 +139,14 @@ GUIDES = {
         "title": "Assistant permissions",
         "steps": [
             (
-                "The owner chooses View only or Manage Shortlist for each new connection. View only can read but "
-                "cannot change configuration, approve changes or start runs. Older connections retain their "
-                "existing authority and historical counters until the owner explicitly saves a new access level."
+                "The owner chooses View only or Manage Shortlist for each connection. View only can read but "
+                "cannot change configuration, approve changes or start runs."
             ),
             (
-                "A new Manage Shortlist connection can use supported settings groups, all current and future "
+                "A Manage Shortlist connection can use supported settings groups, all current and future "
                 "rows and libraries, and the services the owner has configured. Shortlist resolves each "
                 "registered service's exact current destination. A removed service or arbitrary caller URL "
-                "is not approved; older limited connections keep their saved resource bounds."
+                "is not approved."
             ),
             (
                 "Manage uses the owner's saved provider, history and request settings. Normal runs can incur "

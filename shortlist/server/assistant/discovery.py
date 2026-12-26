@@ -250,10 +250,10 @@ class DiscoveryService:
         )
 
     def configuration(self, principal: GrantContext, group: str) -> ToolResult:
-        require_authorized(principal, [Capability.CONFIG_READ], ResourceSelection(setting_groups=frozenset({group})))
         definitions = [item for item in get_settings_catalog() if item.group.value == group]
         if not definitions:
             raise ValueError("unknown settings group")
+        require_authorized(principal, [Capability.CONFIG_READ], ResourceSelection(setting_groups=frozenset({group})))
         values = {}
         with self.state.sessions() as session:
             store = SettingsStore(session, self.state.secrets)

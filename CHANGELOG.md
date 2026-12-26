@@ -20,6 +20,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Changed
 
+- An assistant connection made in an early test version with no View or Manage role is disconnected by the upgrade and has to be connected again.
 - Adding a row asks who gets it the same way the row editor does.
 - You stay signed in while you keep using Shortlist. A sign-in used to end 14 days after you made it. Now opening Shortlist restarts the 14 days, until 90 days after you signed in, when you sign in again. ([#289](https://github.com/stevezau/shortlist/issues/289))
 - A row now comes up short when it has few good matches, where loosely related titles were added before. A **Watch it again** row offers a series only once 80% of its episodes have been watched.
