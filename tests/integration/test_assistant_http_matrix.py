@@ -20,9 +20,9 @@ from httpx2 import Response
 from sqlalchemy import select
 
 from shortlist.server.assistant.changes import ChangeError
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
+from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.models import AssistantLocalCredential, AssistantOAuthCode
-from shortlist.server.assistant_auth.policy import basic_role_capabilities, owner_managed_capabilities
+from shortlist.server.assistant_auth.policy import basic_role_capabilities
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.assistant_models import AssistantChange, AssistantOperation
@@ -41,7 +41,6 @@ HTTP_CONTRACTS = frozenset(
         ("GET", "/api/assistant/changes/{change_id}"),
         ("POST", "/api/assistant/changes/{change_id}/approve"),
         ("GET", "/assistant/grants"),
-        ("GET", "/assistant/destinations"),
         ("POST", "/assistant/grants"),
         ("PATCH", "/assistant/grants/{grant_id}"),
         ("POST", "/assistant/grants/{grant_id}/credentials"),
@@ -116,101 +115,6 @@ def test_assistant_http_route_inventory_and_discovery_contracts(
         assert resource.status_code == 200 and resource.json()["resource"] == "http://localhost/mcp"
 
 
-def test_configured_service_catalog_requires_owner_browser_and_returns_no_credentials(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    with _owner_client(tmp_path, monkeypatch) as (client, app):
-        with app.state.sessions() as session:
-            session.add_all(
-                [
-                    Setting(key="curator.provider", value={"v": "openai"}),
-                    Setting(key="curator.api_key", value={"v": "encrypted-secret"}),
-                    Setting(key="searxng.url", value={"v": "http://localhost:8080/search/"}),
-                ]
-            )
-            session.commit()
-        response = client.get("/assistant/destinations")
-        assert response.status_code == 200
-        by_id = {choice["service_id"]: choice for choice in response.json()}
-        assert by_id["curator"]["destination_id"] == "https://api.openai.com/v1"
-        assert by_id["searxng"]["destination_id"] == "http://localhost:8080/search"
-        assert "encrypted-secret" not in response.text
-        assert "tmdb" not in by_id
-        assert client.get("/assistant/destinations", headers={"Authorization": "Bearer fake"}).status_code == 403
-        client.cookies.clear()
-        assert client.get("/assistant/destinations").status_code == 401
-
-
-def test_owner_profile_create_and_upgrade_are_explicit_browser_only_changes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    with _owner_client(tmp_path, monkeypatch) as (client, app):
-        ordinary = client.post(
-            "/assistant/grants",
-            json={"client_id": "legacy", "name": "Earlier", "preset": "inspect"},
-        )
-        assert ordinary.status_code == 201
-        legacy = ordinary.json()
-        assert legacy["constraints"]["owner_managed"] is False
-        assert (
-            client.patch(
-                f"/assistant/grants/{legacy['id']}",
-                json={"expected_revision": legacy["revision"], "constraints": {"owner_managed": True}},
-            ).status_code
-            == 422
-        )
-        assert (
-            client.patch(
-                f"/assistant/grants/{legacy['id']}",
-                json={"expected_revision": legacy["revision"], "upgrade_owner_managed": True},
-                headers={"Authorization": "Bearer fake"},
-            ).status_code
-            == 403
-        )
-        assert app.state.assistant_auth.repository.get_grant_context(legacy["id"]).constraints.owner_managed is False
-        upgraded = client.patch(
-            f"/assistant/grants/{legacy['id']}",
-            json={"expected_revision": legacy["revision"], "upgrade_owner_managed": True},
-        )
-        assert upgraded.status_code == 200, upgraded.text
-        assert upgraded.json()["constraints"]["owner_managed"] is True
-        assert (
-            client.patch(
-                f"/assistant/grants/{legacy['id']}",
-                json={"expected_revision": legacy["revision"], "upgrade_owner_managed": True},
-            ).status_code
-            == 409
-        )
-        new = client.post(
-            "/assistant/grants",
-            json={
-                "client_id": "new-owner-managed",
-                "name": "New",
-                "preset": "owner_automation",
-                "owner_managed": True,
-                "constraints": {"max_provider_calls": 0},
-            },
-        )
-        assert new.status_code == 201, new.text
-        assert new.json()["constraints"]["owner_managed"] is True
-        assert new.json()["constraints"]["destination_ids"] == []
-        assert "maintenance.execute" in new.json()["capabilities"]
-        assert "secrets.read" not in new.json()["capabilities"]
-        assert (
-            client.post(
-                "/assistant/grants",
-                json={
-                    "client_id": "forged",
-                    "name": "Forged",
-                    "preset": "owner_automation",
-                    "owner_managed": True,
-                    "constraints": {"destination_ids": ["https://unregistered.invalid"]},
-                },
-            ).status_code
-            == 422
-        )
-
-
 def test_grant_credential_and_stateless_mcp_contracts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with _owner_client(tmp_path, monkeypatch) as (client, app):
         repository = app.state.assistant_auth.repository
@@ -218,9 +122,8 @@ def test_grant_credential_and_stateless_mcp_contracts(tmp_path: Path, monkeypatc
             owner_account_id=42,
             client_id="http-matrix",
             name="HTTP matrix",
-            preset=GrantPreset.INSPECT,
+            access_role="manage",
             capabilities=frozenset({Capability.INSTANCE_READ}),
-            constraints=GrantConstraints(include_future_people=True),
         )
         issued = client.post(f"/assistant/grants/{grant.grant_id}/credentials", json={"expires_in_days": 1})
         assert issued.status_code == 201
@@ -314,7 +217,7 @@ async def _open_and_disconnect_sse(app: FastAPI, credential: str) -> tuple[int, 
 def _create_grant(client: TestClient, *, client_id: str = "http-matrix") -> dict:
     response = client.post(
         "/assistant/grants",
-        json={"client_id": client_id, "name": "HTTP matrix", "preset": "inspect", "expires_in_days": 1},
+        json={"client_id": client_id, "name": "HTTP matrix", "access_role": "view", "expires_in_days": 1},
     )
     assert response.status_code == 201, response.text
     return response.json()
@@ -349,16 +252,15 @@ def test_oauth_owner_narrowed_consent_binds_code_and_token_to_approved_intersect
         )
         assert registration.status_code == 201
         client_id = registration.json()["client_id"]
-        preset = "owner_automation" if requested_scope in {"all_advertised", "instance.read"} else "inspect"
-        create_body = {"client_id": client_id, "name": "Reduced owner approval", "preset": preset}
+        role = "manage" if requested_scope in {"all_advertised", "instance.read"} else "view"
+        create_body = {"client_id": client_id, "name": "Reduced owner approval", "access_role": role}
         if requested_scope == "instance.read":
-            create_body.update(owner_managed=True, capabilities=["instance.read"])
+            create_body.update(capabilities=["instance.read"])
         created = client.post("/assistant/grants", json=create_body)
         assert created.status_code == 201
         grant = created.json()
         original_capabilities = set(grant["capabilities"])
         if requested_scope == "instance.read":
-            assert grant["constraints"]["owner_managed"] is True
             assert grant["full_management"] is False
         requested = (
             {capability.value for capability in ASSISTANT_CAPABILITIES}
@@ -452,11 +354,10 @@ def test_oauth_owner_narrowed_consent_binds_code_and_token_to_approved_intersect
                         f"/assistant/grants/{grant['id']}",
                         json={
                             "expected_revision": grant["revision"],
-                            "upgrade_owner_managed": True,
+                            "access_role": "manage",
                         },
                     )
                     assert widened.status_code == 200, widened.text
-                    assert widened.json()["constraints"]["owner_managed"] is True
                     assert widened.json()["full_management"] is True
                     assert "config.write" in widened.json()["capabilities"]
                     still_denied = client.post(
@@ -473,7 +374,7 @@ def test_oauth_owner_narrowed_consent_binds_code_and_token_to_approved_intersect
                     assert still_denied.json()["result"]["isError"] is True
                     assert "missing_permission" in str(still_denied.json()["result"])
         expected_capabilities = (
-            {capability.value for capability in owner_managed_capabilities()}
+            {capability.value for capability in basic_role_capabilities("manage")}
             if requested_scope == "instance.read"
             else original_capabilities
         )
@@ -519,11 +420,11 @@ def test_owner_grant_lifecycle_changes_live_access_and_removes_revoked_record(
         credential = issued.json()["credential"]
         assert _mcp_initialize(client, credential).status_code == 200
         assert client.get("/assistant/grants").json()[0]["local_credential_count"] == 1
-        patch = {"expected_revision": grant["revision"], "constraints": {"max_batch_size": 3}}
+        patch = {"expected_revision": grant["revision"], "access_role": "manage"}
         updated = client.patch(f"/assistant/grants/{grant_id}", json=patch)
         assert updated.status_code == 200, updated.text
         assert updated.json()["revision"] == grant["revision"] + 1
-        assert app.state.assistant_auth.repository.get_grant_context(grant_id).constraints.max_batch_size == 3
+        assert app.state.assistant_auth.repository.get_grant_context(grant_id).access_role == "manage"
         assert client.patch(f"/assistant/grants/{grant_id}", json=patch).status_code == 409
         assert client.delete(f"/assistant/grants/{grant_id}").status_code == 409
         revoked = client.post(f"/assistant/grants/{grant_id}/revoke")
@@ -545,8 +446,7 @@ def test_a_local_credential_never_claims_to_outlive_its_connection(
             owner_account_id=42,
             client_id="http-matrix",
             name="Ends soon",
-            preset=GrantPreset.INSPECT,
-            constraints=GrantConstraints(),
+            access_role="manage",
             expires_at=connection_ends,
         )
 
@@ -716,8 +616,14 @@ def test_owner_change_review_approval_is_exact_csrf_protected_and_durable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with _owner_client(tmp_path, monkeypatch) as (client, app):
-        grant = _create_grant(client)
-        principal = app.state.assistant_auth.repository.get_grant_context(grant["id"])
+        # A Manage connection the app asked little for: it may propose, and each write needs the owner.
+        principal = app.state.assistant_auth.repository.create_grant(
+            owner_account_id=42,
+            client_id="proposer",
+            name="Proposer",
+            access_role="manage",
+            capabilities={Capability.INSTANCE_READ, Capability.CHANGES_PREPARE},
+        )
         service = app.state.assistant_changes
         change = service.prepare(principal, "configuration", {"values": {"runs.retention": 17}})
         change_id = change["change_id"]
@@ -814,8 +720,7 @@ def test_approving_a_dead_connection_says_why_and_keeps_the_sign_in_pending(
                 owner_account_id=42,
                 client_id=client_id,
                 name=name,
-                preset=GrantPreset.INSPECT,
-                constraints=GrantConstraints(),
+                access_role="manage",
                 **values,
             ).grant_id
 
@@ -935,8 +840,7 @@ def test_an_expired_connection_can_be_disconnected_and_then_removed(
                 owner_account_id=owner,
                 client_id=f"client-{owner}",
                 name="Expired",
-                preset=GrantPreset.INSPECT,
-                constraints=GrantConstraints(),
+                access_role="manage",
                 expires_at=datetime.now(UTC) - timedelta(seconds=1),
             ).grant_id
 

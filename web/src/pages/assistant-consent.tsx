@@ -16,11 +16,11 @@ import { formatDate } from "@/lib/format";
 import { queryKeys, useSession } from "@/lib/queries";
 import type { AssistantConsentFlow, AssistantGrant } from "@/lib/types";
 
-/** Grants this client could reuse: live, and not waiting on the owner's separate access approval. */
+/** Grants this client could reuse: its own, not disconnected or expired. */
 function compatibleGrants(grants: AssistantGrant[] | undefined, clientId: string): AssistantGrant[] {
   return (grants ?? []).filter(
     (grant) =>
-      !grant.revoked_at && !isExpiredGrant(grant) && !grant.requires_access_approval && grant.client_id === clientId,
+      !grant.revoked_at && !isExpiredGrant(grant) && grant.client_id === clientId,
   );
 }
 
@@ -43,7 +43,7 @@ export function AssistantConsentPage() {
   const initialized = useRef(false);
   const [flow, setFlow] = useState<AssistantConsentFlow | null>(null);
   const [selectedGrant, setSelectedGrant] = useState<string | null>(null);
-  const [role, setRole] = useState<AssistantAccessRole | null>("manage");
+  const [role, setRole] = useState<AssistantAccessRole>("manage");
   const params = useMemo(() => Object.fromEntries(new URLSearchParams(window.location.search)), []);
   const grants = useQuery({ queryKey: queryKeys.assistantGrantsFor(flow?.client.id), queryFn: api.getAssistantGrants, enabled: flow !== null });
   const begin = useMutation({ mutationFn: () => api.beginAssistantConsent(params), onSuccess: (nextFlow) => {
@@ -63,7 +63,7 @@ export function AssistantConsentPage() {
         approved,
         grant_id: approved && !creating ? grantId : null,
         // One call creates the connection and approves the sign-in, so a failure leaves nothing behind.
-        ...(creating ? { new_connection: { name: flow.client.name, access_role: role ?? "view" } } : {}),
+        ...(creating ? { new_connection: { name: flow.client.name, access_role: role } } : {}),
       });
     },
     onSuccess: ({ redirect_to }) => window.location.assign(redirect_to),
@@ -100,7 +100,7 @@ export function AssistantConsentPage() {
     <CardHeader><div className="flex items-start gap-3"><ShieldAlert aria-hidden="true" className="mt-0.5 h-5 w-5 text-warning" /><div><CardTitle>{flow.client.name} wants to connect</CardTitle><CardDescription className="mt-1">Review its access before you allow it.</CardDescription></div></div></CardHeader>
     <CardContent><form className="space-y-5" onSubmit={(event) => { event.preventDefault(); decide.mutate(true); }}>
       {compatible.length > 0 && <section className="space-y-2"><h2 className="text-sm font-semibold">Connection</h2>
-        {compatible.map((grant) => <label key={grant.id} className="flex cursor-pointer items-center justify-between gap-3 rounded-md border px-3 py-3"><span><span className="block text-sm font-medium">{grant.name}</span><span className="text-xs text-muted-foreground">{grant.access_role === "view" ? "View only" : grant.access_role === "manage" ? (grant.full_management ? "Manage Shortlist" : "Limited client access") : "Existing access"}. {grant.expires_at ? `Expires ${formatDate(grant.expires_at)}.` : "Never expires."}</span></span><input type="radio" name="grant" checked={effectiveGrant === grant.id} onChange={() => setSelectedGrant(grant.id)} className="h-4 w-4 accent-primary" /></label>)}
+        {compatible.map((grant) => <label key={grant.id} className="flex cursor-pointer items-center justify-between gap-3 rounded-md border px-3 py-3"><span><span className="block text-sm font-medium">{grant.name}</span><span className="text-xs text-muted-foreground">{grant.access_role === "view" ? "View only" : grant.full_management ? "Manage Shortlist" : "Limited client access"}. {grant.expires_at ? `Expires ${formatDate(grant.expires_at)}.` : "Never expires."}</span></span><input type="radio" name="grant" checked={effectiveGrant === grant.id} onChange={() => setSelectedGrant(grant.id)} className="h-4 w-4 accent-primary" /></label>)}
         <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md border px-3 py-3 text-sm"><span>Create a new connection</span><input type="radio" name="grant" checked={effectiveGrant === "new"} onChange={() => setSelectedGrant("new")} className="h-4 w-4 accent-primary" /></label>
       </section>}
       {selectedExisting ? <p className="text-sm text-muted-foreground">{readOnlyScopes ? "This sign-in is read-only. Your saved connection keeps its existing access." : "This sign-in can use only the permissions the client requested. Your saved connection keeps its existing access."}</p> : <AssistantPermissionFields role={role} setRole={setRole} manageAvailable={!readOnlyScopes} limitedScopes={limitedScopes} readOnlyScopes={readOnlyScopes} />}

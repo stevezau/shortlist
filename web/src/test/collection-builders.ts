@@ -76,7 +76,6 @@ export function fullCollection(patch: Partial<Collection> = {}): Collection {
     season_lead_days: 30,
     season_after_days: 0,
     season_status: null,
-    pin_top: false,
     hub_anchor: {},
     poster: { mode: "", title: "", subtitle: "", style: "", has_image: false, image_version: null },
     ai_instructions: { mode: "default", text: "" },

@@ -42,7 +42,6 @@ ROW_CASES = {
         "placement": "library",
         "placement_friends": "home",
         "show_days": [1, 3, 5],
-        "pin_top": True,
         "hub_anchor": {"1": {"anchor": "", "row": "matrix-row", "before": True, "top": False, "enabled": True}},
         "poster": {"mode": "text", "title": "SDK picks", "subtitle": "For {user}", "style": "Warm orange"},
         "ai_instructions": {"mode": "own", "text": "Recommend thoughtful mysteries."},

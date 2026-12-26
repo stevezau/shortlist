@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import threading
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -159,7 +159,7 @@ def _requests_spec(slug: str = "asked", **kw) -> RowSpec:
 def _ledger(
     *tmdb_ids: int, complete: bool = True, person: int = 100, media_type: MediaType = MediaType.MOVIE
 ) -> RequestLedger:
-    at = datetime(2026, 9, 27, tzinfo=UTC)
+    at = datetime.now(UTC) - timedelta(days=1)  # inside the row's 90-day window, whatever today is
     return RequestLedger(
         titles=[
             RequestedTitle(

@@ -65,11 +65,7 @@ async def permitted_choices(
     if kind == "plex_anchors":
         if library_key is None:
             raise ValueError("plex_anchors requires library_key from shortlist_list_libraries")
-        require_authorized(
-            principal,
-            [Capability.CONFIG_READ],
-            ResourceSelection(library_keys=frozenset({library_key})),
-        )
+        require_authorized(principal, [Capability.CONFIG_READ])
         with service_errors("Plex"):
             choices = await asyncio.to_thread(read_library_anchor_choices, state, library_key)
         items = [{"kind": "plex_anchor", **choice} for choice in choices]

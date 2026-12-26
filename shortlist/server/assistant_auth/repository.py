@@ -12,11 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.assistant_auth.credentials import CredentialHasher, IssuedSecret, credential_is_active
-from shortlist.server.assistant_auth.destinations import (
-    DestinationSelection,
-    configured_destinations,
-    validate_selected_destinations,
-)
+from shortlist.server.assistant_auth.destinations import configured_destinations
 from shortlist.server.assistant_auth.models import (
     AssistantConsentFlow,
     AssistantGrant,
@@ -26,19 +22,11 @@ from shortlist.server.assistant_auth.models import (
     AssistantOAuthRevokedFamily,
     AssistantOAuthToken,
 )
-from shortlist.server.assistant_auth.policy import (
-    AuthorizationDenied,
-    basic_role_capabilities,
-    capabilities_for_preset,
-    owner_managed_capabilities,
-)
+from shortlist.server.assistant_auth.policy import AuthorizationDenied, basic_role_capabilities
 from shortlist.server.assistant_auth.retention import evict_oldest_unused_oauth_clients, prune_unused_oauth_clients
 from shortlist.server.assistant_auth.types import (
-    ASSISTANT_CAPABILITIES,
     Capability,
-    GrantConstraints,
     GrantContext,
-    GrantPreset,
     GrantSummary,
     StoredGrantIdentity,
     VerifiedOAuthToken,
@@ -82,18 +70,14 @@ def _opaque_id(prefix: str) -> str:
 
 
 def _grant_context(row: AssistantGrant) -> GrantContext:
-    constraints = GrantConstraints.from_dict(row.constraints)
     capabilities = frozenset(Capability(value) for value in row.capabilities)
-    if constraints.basic_access_v1 is not None:
-        capabilities &= frozenset(basic_role_capabilities(constraints.basic_access_v1))
     return GrantContext(
         grant_id=row.id,
         owner_account_id=row.owner_account_id,
         client_id=row.client_id,
         name=row.name,
-        preset=GrantPreset(row.preset),
-        capabilities=capabilities,
-        constraints=constraints,
+        access_role=row.access_role,
+        capabilities=capabilities & frozenset(basic_role_capabilities(row.access_role)),
         revision=row.revision,
         expires_at=row.expires_at,
     )
@@ -144,19 +128,8 @@ def _apply_revisioned_update(
 
 
 def _effective_grant_context(session: Session, row: AssistantGrant) -> GrantContext:
-    """Resolve the reviewed profile against this transaction's configured services."""
-    context = _grant_context(row)
-    if not context.constraints.owner_managed:
-        return context
-    from shortlist.server.catalogs.settings import get_settings_catalog
-
-    constraints = replace(
-        context.constraints.covering_all_resources(),
-        setting_groups=frozenset(setting.group.value for setting in get_settings_catalog()),
-        destination_ids=frozenset(choice.destination_id for choice in configured_destinations(session)),
-        max_batch_size=None,
-    )
-    return replace(context, constraints=constraints)
+    """The grant, limited to the services configured in this transaction."""
+    return replace(_grant_context(row), destination_ids=configured_destinations(session))
 
 
 def require_current_grant_in_session(
@@ -193,79 +166,27 @@ def require_current_grant_in_session(
     raise TypeError("principal must be a GrantContext or StoredGrantIdentity")
 
 
-def grant_created_rows_in_session(
-    session: Session,
-    principal: GrantContext,
-    row_ids: Iterable[int],
-    *,
-    now: datetime | None = None,
-    approved_creation: bool = False,
-) -> GrantContext:
-    """Attach server-created rows to a bounded grant in the apply transaction.
-
-    The operation service supplies IDs returned by its trusted row adapter. A
-    client cannot claim an existing row by placing its ID in an input payload.
-    """
-    created = frozenset(row_ids)
-    if not created:
-        return require_current_grant_in_session(session, principal, now=now)
-    if any(not isinstance(row_id, int) or isinstance(row_id, bool) or row_id <= 0 for row_id in created):
-        raise ValueError("created row IDs must be positive integers")
-    current = require_current_grant_in_session(session, principal, now=now)
-    if Capability.ROWS_CREATE not in current.capabilities and not approved_creation:
-        raise AuthorizationDenied("missing permission: rows.create")
-    if current.constraints.owner_managed:
-        # Future rows are already covered. Avoid persisting a temporary catalog
-        # snapshot back into the durable profile marker while attaching them.
-        return current
-    row = session.get(AssistantGrant, principal.grant_id)
-    constraints = current.constraints
-    row.constraints = replace(constraints, row_ids=constraints.row_ids | created).as_dict()
-    row.revision += 1
-    row.updated_at = _now(now)
-    session.flush()
-    updated = _effective_grant_context(session, row)
-    # Resource ownership can grow after creation without widening an OAuth token's scopes.
-    return replace(updated, capabilities=updated.capabilities & current.capabilities)
-
-
 def _new_grant_row(
     *,
     owner_account_id: int,
     client_id: str,
     name: str,
-    preset: GrantPreset,
-    constraints: GrantConstraints,
+    access_role: str,
     capabilities: Iterable[Capability] | None,
     expires_at: datetime | None,
     timestamp: datetime,
 ) -> AssistantGrant:
-    """An unsaved grant, held to the ceiling its preset or access role allows."""
-    values = set(capabilities_for_preset(preset) if capabilities is None else capabilities)
-    if constraints.basic_access_v1 is not None:
-        profile = basic_role_capabilities(constraints.basic_access_v1)
-        values = profile if capabilities is None else profile & values
-        constraints = replace(constraints, owner_managed=True, max_provider_calls=0)
-    if constraints.owner_managed:
-        if constraints.basic_access_v1 is None:
-            profile = owner_managed_capabilities(paid=constraints.max_provider_calls > 0)
-            values = profile if capabilities is None else profile & values
-        constraints = replace(
-            constraints.covering_all_resources(),
-            setting_groups=frozenset(),
-            destination_ids=frozenset(),
-            max_batch_size=None,
-        )
-    if not ASSISTANT_CAPABILITIES.issuperset(values):
-        raise AuthorizationDenied("owner secrets and grant administration cannot be delegated")
+    """An unsaved grant, held to the ceiling its access role allows."""
+    values = basic_role_capabilities(access_role)
+    if capabilities is not None:
+        values &= set(capabilities)
     return AssistantGrant(
         id=_opaque_id("grt"),
         owner_account_id=owner_account_id,
         client_id=client_id,
         name=name,
-        preset=preset.value,
+        access_role=access_role,
         capabilities=sorted(capability.value for capability in values),
-        constraints=constraints.as_dict(),
         revision=1,
         created_at=timestamp,
         updated_at=timestamp,
@@ -286,10 +207,8 @@ class AssistantAuthRepository:
         owner_account_id: int,
         client_id: str,
         name: str,
-        preset: GrantPreset,
-        constraints: GrantConstraints,
+        access_role: str,
         capabilities: Iterable[Capability] | None = None,
-        selected_destinations: list[DestinationSelection] | None = None,
         expires_at: datetime | None = None,
         now: datetime | None = None,
     ) -> GrantContext:
@@ -298,16 +217,12 @@ class AssistantAuthRepository:
             owner_account_id=owner_account_id,
             client_id=client_id,
             name=name,
-            preset=preset,
-            constraints=constraints,
+            access_role=access_role,
             capabilities=capabilities,
             expires_at=expires_at,
             timestamp=_now(now),
         )
         with self.sessions() as session:
-            validate_selected_destinations(
-                session, selected_destinations or [], set(row.constraints["destination_ids"])
-            )
             session.add(row)
             session.commit()
             return _effective_grant_context(session, row)
@@ -319,8 +234,6 @@ class AssistantAuthRepository:
 
     def list_grant_summaries(self, owner_account_id: int) -> list[GrantSummary]:
         """List owner-visible status without returning credential bodies or digests."""
-        from shortlist.server.db.assistant_models import AssistantBudget
-
         with self.sessions() as session:
             counts = (
                 select(AssistantLocalCredential.grant_id, func.count(AssistantLocalCredential.id).label("count"))
@@ -329,13 +242,8 @@ class AssistantAuthRepository:
                 .subquery()
             )
             statement = (
-                select(
-                    AssistantGrant,
-                    func.coalesce(counts.c.count, 0),
-                    func.coalesce(AssistantBudget.provider_calls_reserved, 0),
-                )
+                select(AssistantGrant, func.coalesce(counts.c.count, 0))
                 .outerjoin(counts, counts.c.grant_id == AssistantGrant.id)
-                .outerjoin(AssistantBudget, AssistantBudget.grant_id == AssistantGrant.id)
                 .where(AssistantGrant.owner_account_id == owner_account_id)
                 .order_by(AssistantGrant.created_at.desc())
             )
@@ -347,196 +255,9 @@ class AssistantAuthRepository:
                     revoked_at=row.revoked_at,
                     last_used_at=row.last_used_at,
                     local_credential_count=count,
-                    provider_calls_reserved=reserved,
                 )
-                for row, count, reserved in session.execute(statement)
+                for row, count in session.execute(statement)
             ]
-
-    def patch_grant_constraints(
-        self,
-        grant_id: str,
-        *,
-        owner_account_id: int,
-        expected_revision: int,
-        constraints_patch: dict[str, object],
-        capabilities: Iterable[Capability] | None = None,
-        selected_destinations: list[DestinationSelection] | None = None,
-        now: datetime | None = None,
-    ) -> GrantContext:
-        """Merge explicit constraint fields through an owner-scoped revision CAS.
-
-        The audit event is committed with the grant update, so a failed audit cannot
-        leave a changed authority without its durable record.
-        """
-        if expected_revision <= 0:
-            raise ValueError("expected revision must be positive")
-        known = {
-            "row_ids",
-            "library_keys",
-            "setting_groups",
-            "destination_ids",
-            "include_future_rows",
-            "include_future_libraries",
-            "max_batch_size",
-            "max_work_per_operation",
-            "max_provider_calls",
-        }
-        unknown = set(constraints_patch) - known
-        if unknown:
-            raise ValueError(f"unknown assistant grant constraints: {', '.join(sorted(unknown))}")
-        capability_values = None if capabilities is None else set(capabilities)
-        if capability_values is not None and not ASSISTANT_CAPABILITIES.issuperset(capability_values):
-            raise ValueError("owner secrets and grant administration cannot be delegated")
-
-        timestamp = _now(now)
-        with self.sessions() as session:
-            row = self._owned_active_grant(session, grant_id, owner_account_id, expected_revision, timestamp)
-
-            current_constraints = GrantConstraints.from_dict(row.constraints)
-            if current_constraints.basic_access_v1 is not None:
-                raise GrantUpdateConflict("change this connection's access role instead")
-            if current_constraints.requires_access_approval:
-                raise GrantUpdateConflict("owner approval is required before changing this legacy grant")
-            merged_constraints = current_constraints.as_dict()
-            merged_constraints.update(constraints_patch)
-            updated_constraints = GrantConstraints.from_dict(merged_constraints)
-            validate_selected_destinations(
-                session,
-                selected_destinations or [],
-                set(updated_constraints.destination_ids) - set(current_constraints.destination_ids),
-            )
-            changed_fields = sorted(
-                field
-                for field in constraints_patch
-                if getattr(current_constraints, field) != getattr(updated_constraints, field)
-            )
-            if capability_values is not None and capability_values != set(_grant_context(row).capabilities):
-                changed_fields.append("capabilities")
-            _apply_revisioned_update(
-                session,
-                grant_id=grant_id,
-                owner_account_id=owner_account_id,
-                expected_revision=expected_revision,
-                timestamp=timestamp,
-                event_scope="assistant.grant.update",
-                event_details={
-                    "changed_fields": changed_fields,
-                },
-                values=dict(
-                    capabilities=(
-                        sorted(capability.value for capability in capability_values)
-                        if capability_values is not None
-                        else row.capabilities
-                    ),
-                    constraints=updated_constraints.as_dict(),
-                ),
-            )
-            session.refresh(row)
-            return _effective_grant_context(session, row)
-
-    def approve_updated_access(
-        self,
-        grant_id: str,
-        *,
-        owner_account_id: int,
-        expected_revision: int,
-        now: datetime | None = None,
-    ) -> GrantContext:
-        """Atomically convert one legacy grant to the all-people access model."""
-        timestamp = _now(now)
-        with self.sessions() as session:
-            row = self._owned_active_grant(session, grant_id, owner_account_id, expected_revision, timestamp)
-            current = GrantConstraints.from_dict(row.constraints)
-            if not current.requires_access_approval:
-                raise GrantUpdateConflict("assistant grant already has updated access")
-            updated = GrantConstraints(
-                setting_groups=current.setting_groups,
-                destination_ids=current.destination_ids,
-                max_batch_size=current.max_batch_size,
-                max_provider_calls=current.max_provider_calls,
-            ).covering_all_resources()
-            _apply_revisioned_update(
-                session,
-                grant_id=grant_id,
-                owner_account_id=owner_account_id,
-                expected_revision=expected_revision,
-                timestamp=timestamp,
-                event_scope="assistant.grant.approved_updated_access",
-                values=dict(
-                    constraints=updated.as_dict(),
-                ),
-            )
-            session.refresh(row)
-            return _effective_grant_context(session, row)
-
-    def update_owner_managed(
-        self,
-        grant_id: str,
-        *,
-        owner_account_id: int,
-        expected_revision: int,
-        upgrade: bool = False,
-        paid_enabled: bool | None = None,
-        max_provider_calls: int | None = None,
-        now: datetime | None = None,
-    ) -> GrantContext:
-        """Explicit owner profile upgrade or paid edit, atomically guarded by revision."""
-        from shortlist.server.db.assistant_models import AssistantBudget
-
-        timestamp = _now(now)
-        if expected_revision <= 0 or (paid_enabled is None and max_provider_calls is not None):
-            raise ValueError("invalid owner-managed update")
-        if paid_enabled is True and (max_provider_calls is None or not 1 <= max_provider_calls <= 100):
-            raise ValueError("paid calls require a finite allowance from 1 to 100")
-        if paid_enabled is False and max_provider_calls not in (None, 0):
-            raise ValueError("turning paid calls off requires a zero allowance")
-        with self.sessions() as session:
-            row = self._owned_active_grant(session, grant_id, owner_account_id, expected_revision, timestamp)
-            current = GrantConstraints.from_dict(row.constraints)
-            if current.basic_access_v1 is not None:
-                raise GrantUpdateConflict("change this connection's access role instead")
-            if not upgrade and not current.owner_managed:
-                raise GrantUpdateConflict("upgrade this connection before changing its paid access")
-            if (
-                upgrade
-                and current.owner_managed
-                and owner_managed_capabilities().issubset(Capability(value) for value in row.capabilities)
-            ):
-                raise GrantUpdateConflict("connection already has full Shortlist access")
-            reserved_row = session.get(AssistantBudget, grant_id)
-            reserved = reserved_row.provider_calls_reserved if reserved_row else 0
-            if paid_enabled and max_provider_calls is not None and max_provider_calls <= reserved:
-                raise ValueError("paid allowance must exceed used or uncertain calls")
-
-            values = set(Capability(value) for value in row.capabilities)
-            if upgrade:
-                paid_before = Capability.AI_GENERATE in values
-                values = owner_managed_capabilities(paid=paid_before)
-                current = replace(current.covering_all_resources(), max_batch_size=None, owner_managed=True)
-            if paid_enabled is not None:
-                if paid_enabled:
-                    values.add(Capability.AI_GENERATE)
-                    current = replace(current, max_provider_calls=max_provider_calls)
-                else:
-                    values.discard(Capability.AI_GENERATE)
-                    current = replace(current, max_provider_calls=0)
-            _apply_revisioned_update(
-                session,
-                grant_id=grant_id,
-                owner_account_id=owner_account_id,
-                expected_revision=expected_revision,
-                timestamp=timestamp,
-                event_scope="assistant.grant.owner_managed",
-                event_details={
-                    "changed_fields": ["owner_managed"] if upgrade else ["paid_services"],
-                },
-                values=dict(
-                    capabilities=sorted(capability.value for capability in values),
-                    constraints=current.as_dict(),
-                ),
-            )
-            session.refresh(row)
-            return _effective_grant_context(session, row)
 
     def set_basic_access(
         self,
@@ -547,22 +268,13 @@ class AssistantAuthRepository:
         access_role: str,
         now: datetime | None = None,
     ) -> GrantContext:
-        """Apply one explicit owner role decision without changing historical paid usage."""
+        """Apply one explicit owner role decision, with that role's full capabilities."""
         values = basic_role_capabilities(access_role)
         if expected_revision <= 0:
             raise ValueError("expected revision must be positive")
         timestamp = _now(now)
         with self.sessions() as session:
-            row = self._owned_active_grant(session, grant_id, owner_account_id, expected_revision, timestamp)
-            current = GrantConstraints.from_dict(row.constraints)
-            updated = replace(
-                current.covering_all_resources(),
-                setting_groups=frozenset(),
-                destination_ids=frozenset(),
-                max_batch_size=None,
-                owner_managed=True,
-                basic_access_v1=access_role,
-            )
+            self._owned_active_grant(session, grant_id, owner_account_id, expected_revision, timestamp)
             _apply_revisioned_update(
                 session,
                 grant_id=grant_id,
@@ -574,11 +286,11 @@ class AssistantAuthRepository:
                     "access_role": access_role,
                 },
                 values=dict(
+                    access_role=access_role,
                     capabilities=sorted(capability.value for capability in values),
-                    constraints=updated.as_dict(),
                 ),
             )
-            session.refresh(row)
+            row = session.get(AssistantGrant, grant_id, populate_existing=True)
             return _effective_grant_context(session, row)
 
     def revoke_grant(self, grant_id: str, *, owner_account_id: int | None = None, now: datetime | None = None) -> bool:
@@ -871,8 +583,7 @@ class AssistantAuthRepository:
                 owner_account_id=owner_account_id,
                 client_id=flow.client_id,
                 name=name,
-                preset=GrantPreset.OWNER_AUTOMATION,
-                constraints=GrantConstraints(owner_managed=True, basic_access_v1=access_role),
+                access_role=access_role,
                 capabilities={Capability(scope) for scope in flow.scope.split()},
                 expires_at=expires_at,
                 timestamp=now,

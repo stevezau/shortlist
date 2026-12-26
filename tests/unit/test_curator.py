@@ -27,7 +27,6 @@ from shortlist.engine.curator.openai import DEFAULT_MODEL as OPENAI_DEFAULT_MODE
 from shortlist.engine.curator.openai import OpenAICurator
 from shortlist.engine.curator.openai_compatible import OpenAICompatibleCurator, normalize_base_url
 from shortlist.engine.models import MediaType, Seed
-from shortlist.engine.provider_calls import ProviderCallControls
 from shortlist.engine.web_guidance import Guidance
 from shortlist.server.services.connection_choices import read_curator_models
 from shortlist.server.services.theme_author import ThemeAuthorError, author_theme
@@ -252,7 +251,7 @@ class TestAnthropicCurator:
 
 
 class TestOpenAIReasoningEffort:
-    """gpt-6 reasons at `medium` by default; the nightly path turns it down. Other models are unchanged."""
+    """Every gpt from 5 on reasons at `medium` by default; the nightly path turns it down."""
 
     @staticmethod
     def _curator(model: str):
@@ -266,20 +265,38 @@ class TestOpenAIReasoningEffort:
         )
         return curator
 
-    def test_gpt_6_searches_the_web_at_effort_low_because_at_none_it_never_stops_searching(self):
+    @pytest.mark.parametrize("model", ["gpt-6-luna", "gpt-6.2-sol", "gpt-5.4-mini", "gpt-5.6-terra", "gpt-10-luna"])
+    def test_web_search_runs_at_effort_low_because_at_none_it_never_stops_searching(self, model: str):
         # Measured live for #198: effort "none" with the web_search tool loops until the request times out.
-        curator = self._curator("gpt-6-luna")
+        curator = self._curator(model)
         curator.recommend_web(make_profile(), [], k=5)
         assert curator._client.responses.create.call_args.kwargs["reasoning"] == {"effort": "low"}
 
-    def test_gpt_6_sends_effort_none_on_chat_completions(self):
-        curator = self._curator("gpt-6.1-terra")
+    @pytest.mark.parametrize(
+        ("model", "effort"),
+        [
+            ("gpt-6-luna", "none"),
+            ("gpt-6.1-terra", "none"),
+            ("gpt-5.4-mini-2026-03-17", "none"),
+            ("gpt-5.5", "none"),
+            # These answer "none" with a 400, and a bounded run never retries.
+            ("gpt-6-astra", "low"),
+            ("gpt-6.2-sol", "low"),
+            ("gpt-5.3-codex", "low"),
+            ("gpt-5-mini", "low"),
+        ],
+    )
+    def test_a_plain_completion_sends_the_lowest_effort_the_model_takes(self, model: str, effort: str):
+        curator = self._curator(model)
         curator.complete("system", "user")
-        assert curator._client.chat.completions.create.call_args.kwargs["reasoning_effort"] == "none"
+        assert curator._client.chat.completions.create.call_args.kwargs["reasoning_effort"] == effort
         curator.ping()
-        assert curator._client.chat.completions.create.call_args.kwargs["reasoning_effort"] == "none"
+        assert curator._client.chat.completions.create.call_args.kwargs["reasoning_effort"] == effort
 
-    @pytest.mark.parametrize("model", ["gpt-4o-mini", "gpt-5-mini", "gpt-4.1-mini"])
+    @pytest.mark.parametrize(
+        "model",
+        ["gpt-4o-mini", "gpt-4.1-mini", "gpt-5.2-pro", "gpt-5.2-chat-latest", "gpt-5-search-api", "chatgpt-4o-latest"],
+    )
     def test_other_models_send_no_reasoning_parameter(self, model: str):
         curator = self._curator(model)
         curator.recommend_web(make_profile(), [], k=5)
@@ -350,16 +367,11 @@ class TestOpenAIReasoningEffort:
         assert curator._reasoning_supported is True
         assert curator._client.chat.completions.create.call_count == 1
 
-    def test_provider_controls_never_retry_without_reasoning(self):
+    def test_a_guarded_call_never_retries_without_reasoning(self):
         curator = OpenAICurator(
             api_key="sk-test",
             model="gpt-6-luna",
-            provider_controls=ProviderCallControls(
-                guard=lambda _call: contextlib.nullcontext(),
-                max_output_tokens=123,
-                max_native_tool_uses=2,
-                allow_provider_managed_search=False,
-            ),
+            call_guard=lambda _call: contextlib.nullcontext(),
         )
         curator._client = MagicMock()
         curator._client.responses.create.side_effect = openai.BadRequestError(
@@ -391,16 +403,17 @@ class TestOpenAIReasoningEffort:
 
 
 class TestOpenAISearchCap:
-    """Nothing else bounds what a web search costs, so gpt-6 requests carry a cap on search calls (#198)."""
+    """Nothing else bounds what a web search costs, so every gpt from version 5 on carries a cap (#198)."""
 
     _curator = staticmethod(TestOpenAIReasoningEffort._curator)
 
-    def test_gpt_6_caps_its_web_search_at_three_calls(self):
-        curator = self._curator("gpt-6-luna")
+    @pytest.mark.parametrize("model", ["gpt-6-luna", "gpt-5.4-mini", "gpt-6-pro", "gpt-6-chat-latest"])
+    def test_a_reasoning_model_is_capped_at_three_searches(self, model: str):
+        curator = self._curator(model)
         curator.recommend_web(make_profile(), [], k=5)
         assert curator._client.responses.create.call_args.kwargs["max_tool_calls"] == 3
 
-    def test_gpt_6_keeps_the_cap_once_reasoning_effort_was_rejected(self):
+    def test_the_cap_stays_once_reasoning_effort_was_rejected(self):
         curator = self._curator("gpt-6.1-terra")
         curator._reasoning_supported = False
 
@@ -410,28 +423,7 @@ class TestOpenAISearchCap:
         assert "reasoning" not in kwargs
         assert kwargs["max_tool_calls"] == 3
 
-    @pytest.mark.parametrize("budget", [2, 5])
-    def test_a_run_that_brings_its_own_search_budget_keeps_it(self, budget: int):
-        curator = OpenAICurator(
-            api_key="sk-test",
-            model="gpt-6-luna",
-            provider_controls=ProviderCallControls(
-                guard=lambda _call: contextlib.nullcontext(),
-                max_output_tokens=123,
-                max_native_tool_uses=budget,
-                allow_provider_managed_search=False,
-            ),
-        )
-        curator._client = MagicMock()
-        curator._client.responses.create.return_value = openai_responses.Response.model_validate(
-            _load("curator_openai_responses_web_search.json")
-        )
-
-        curator.recommend_web(make_profile(), [], k=5)
-
-        assert curator._client.responses.create.call_args.kwargs["max_tool_calls"] == budget
-
-    @pytest.mark.parametrize("model", ["gpt-4o-mini", "gpt-5-mini", "gpt-4.1-mini"])
+    @pytest.mark.parametrize("model", ["gpt-4o-mini", "gpt-4.1-mini"])
     def test_other_models_send_no_search_cap(self, model: str):
         curator = self._curator(model)
         curator.recommend_web(make_profile(), [], k=5)

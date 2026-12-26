@@ -21,19 +21,14 @@ vi.mock("@/lib/api", async (importOriginal) => {
 
 const status: AssistantStatus = {
   enabled: true, resource: "https://shortlist.example/mcp", issuer: "https://shortlist.example/assistant/oauth",
-  configuration_error: null, configuration_hint: "", presets: { inspect: [], manage_selected_rows: [], owner_automation: [] }, setting_groups: [],
+  configuration_error: null, configuration_hint: "",
 };
 function grant(overrides: Partial<AssistantGrant> = {}): AssistantGrant {
   return {
-    id: "old-grant", owner_account_id: 1, client_id: "old-client", name: "Earlier assistant", preset: "inspect",
-    access_role: null, capabilities: ["instance.read", "ai.generate"],
-    constraints: {
-      owner_managed: false, row_ids: [17], library_keys: ["2"], setting_groups: ["schedule"],
-      destination_ids: ["https://historical.example"], include_future_rows: false, include_future_libraries: false,
-      max_batch_size: 25, max_work_per_operation: 100, max_provider_calls: 0,
-    },
-    revision: 4, requires_access_approval: false, expires_at: "2027-01-01T00:00:00Z",
-    full_management: false, provider_call_quota: { lifetime_limit: 0, reserved: 1, remaining: 0 },
+    id: "old-grant", owner_account_id: 1, client_id: "old-client", name: "Earlier assistant",
+    access_role: "view", capabilities: ["instance.read"],
+    revision: 4, expires_at: "2027-01-01T00:00:00Z",
+    full_management: false,
     created_at: "2026-12-01T00:00:00Z", updated_at: "2026-12-01T00:00:00Z", revoked_at: null, last_used_at: null,
     local_credential_count: 0,
     ...overrides,
@@ -82,7 +77,7 @@ describe("simple assistant owner access", () => {
     await user.type(screen.getByLabelText("Connection name"), "Desk assistant");
     await user.click(screen.getByRole("button", { name: "Connect" }));
     await waitFor(() => expect(createAssistantGrant).toHaveBeenCalledWith({
-      client_id: expect.stringMatching(/^local-/), name: "Desk assistant", preset: "owner_automation", access_role: "manage",
+      client_id: expect.stringMatching(/^local-/), name: "Desk assistant", access_role: "manage",
     }));
   });
 
@@ -94,17 +89,16 @@ describe("simple assistant owner access", () => {
     await user.click(screen.getByRole("radio", { name: /View only/ }));
     await user.click(screen.getByRole("button", { name: "Connect" }));
     await waitFor(() => expect(createAssistantGrant).toHaveBeenCalledWith({
-      client_id: expect.stringMatching(/^local-/), name: "Reader", preset: "owner_automation", access_role: "view",
+      client_id: expect.stringMatching(/^local-/), name: "Reader", access_role: "view",
     }));
   });
 
-  it("keeps a restricted legacy connection unchanged until explicit revision-guarded role save", async () => {
+  it("leaves a connection unchanged until its new role is saved against the revision", async () => {
     const user = userEvent.setup();
     renderPage();
-    expect(await screen.findByText(/^Existing access/)).toBeVisible();
-    expect(updateAssistantGrant).not.toHaveBeenCalled();
+    expect(await screen.findByText(/^View only\./)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Change access" }));
-    expect(screen.getByRole("button", { name: "Save access" })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: /View only/ })).toBeChecked();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(updateAssistantGrant).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Change access" }));
@@ -248,15 +242,12 @@ describe("simple assistant owner access", () => {
     expect(await screen.findByRole("heading", { name: "Renamed elsewhere" })).toBeInTheDocument();
   });
 
-  it.each([
-    ["Expired", { expires_at: "2026-01-01T00:00:00Z" }, ["Disconnect"]],
-    ["Approval required", { requires_access_approval: true }, ["Change access", "Disconnect"]],
-  ])("labels a connection %s and offers only what still works", async (label, patch, buttons) => {
-    getAssistantGrants.mockResolvedValue([grant(patch)]);
+  it("labels a connection Expired and offers only what still works", async () => {
+    getAssistantGrants.mockResolvedValue([grant({ expires_at: "2026-01-01T00:00:00Z" })]);
     renderPage();
 
-    const card = (await screen.findByText(label)).closest("article")!;
+    const card = (await screen.findByText("Expired")).closest("article")!;
 
-    expect(within(card).queryAllByRole("button").map((button) => button.textContent?.trim())).toEqual(buttons);
+    expect(within(card).queryAllByRole("button").map((button) => button.textContent?.trim())).toEqual(["Disconnect"]);
   });
 });

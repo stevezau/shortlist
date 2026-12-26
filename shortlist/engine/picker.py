@@ -60,7 +60,13 @@ def reason_for(candidate: Candidate) -> str:
     base = f"Because you watched {seed.title}"
     if genres:
         base = f"{base}: more {genres}"
-    return base + _extra_causes(candidate, named_genres=bool(genres))
+    causes = _extra_causes(candidate)
+    while causes:
+        sentence = base + ("; " if genres else ": ") + ", and ".join(causes)
+        if len(sentence) <= _REASON_MAX_CHARS:
+            return sentence
+        causes.pop()
+    return base
 
 
 def _genres_to_name(candidate: Candidate, seed: Seed) -> str:
@@ -118,19 +124,16 @@ def _cut(text: str, limit: int) -> str:
 
 #: Beyond this the line stops being an explanation and becomes a list.
 _MAX_EXTRA_CAUSES = 2
-#: Longest franchise and cast clause added to a reason; a longer one is left off. The sentence before it is
-#: not counted.
-_EXTRA_CAUSES_MAX_CHARS = 180
+#: Longest whole reason that may name a franchise or a cast. Past it the last cause named is left off, never cut
+#: mid-word, because a long line buries the part that mattered.
+_REASON_MAX_CHARS = 180
 
 
-def _extra_causes(candidate: Candidate, *, named_genres: bool) -> str:
-    """The clause naming signals BEYOND the plain seed match, or "" when there is nothing to add.
+def _extra_causes(candidate: Candidate) -> list[str]:
+    """The signals BEYOND the plain seed match to name, the most telling first; usually none.
 
     Only franchise and cast: "similarity" is what the sentence already said, and repeating it as
     "…and is similar to Dune" would pad every reason on the server for no information.
-
-    Returns "" for the overwhelmingly common single-signal case, so the existing wording is
-    byte-identical for every pick that has nothing extra to explain.
     """
     extras: list[str] = []
     for attribution in candidate.attributions:
@@ -141,12 +144,7 @@ def _extra_causes(candidate: Candidate, *, named_genres: bool) -> str:
             extras.append(f"shares {attribution.detail} with {attribution.seed_title}")
         if len(extras) == _MAX_EXTRA_CAUSES:
             break
-    if not extras:
-        return ""
-    clause = ("; " if named_genres else ": ") + ", and ".join(extras)
-    # A row name is rendered next to this; a long clause buries the part that mattered. Drop the extras
-    # entirely rather than truncate mid-word.
-    return clause if len(clause) <= _EXTRA_CAUSES_MAX_CHARS else ""
+    return extras
 
 
 def build_picks(

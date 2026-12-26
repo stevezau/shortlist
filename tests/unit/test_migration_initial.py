@@ -88,8 +88,8 @@ class TestCurateSettingsCleared:
     """0036 clears the dead curation-recipe settings and the cut `llm_library` source.
 
     Seeded through the real stores/models — whatever the app writes is what the migration must read
-    — then the DB is stamped back to 0035 so `run_migrations` genuinely replays 0036. A DB already at
-    head replays nothing, so stamping back is what actually exercises the migration.
+    — then the DB is stamped back to 0035 so 0036 genuinely runs again. Only 0036: a later migration
+    may read columns the schema at head no longer has.
     """
 
     @staticmethod
@@ -138,7 +138,7 @@ class TestCurateSettingsCleared:
                 conn.commit()
             finally:
                 conn.close()
-            run_migrations(tmp_path)
+            command.upgrade(alembic_config(tmp_path), "0036")
         return ids
 
     def test_dead_recipe_settings_and_cut_source_are_gone(self, tmp_path: Path):

@@ -14,9 +14,16 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { isSecretUnchanged } from "@/components/ui/secret-input";
 import { api } from "@/lib/api";
+import { REDACTED } from "@/lib/constants";
 import { settingString } from "@/lib/format";
-import { CURATOR_PROVIDERS, type CuratorProviderInfo } from "@/lib/providers";
+import {
+  CURATOR_PROVIDERS,
+  type CuratorProviderInfo,
+  KEY_LEFT_BEHIND,
+  savedKeyLeftBehind,
+} from "@/lib/providers";
 import { useCuratorModels, useSaveSettings, useSettings } from "@/lib/queries";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { cn } from "@/lib/utils";
@@ -34,6 +41,7 @@ export function StepCurator({ data, update }: StepProps) {
   );
   const [apiKey, setApiKey] = useState("");
   const [ollamaUrl, setOllamaUrl] = useState("http://localhost:11434");
+  const [urlTyped, setUrlTyped] = useState(false);
   const [model, setModel] = useState(selected?.defaultModel ?? "");
   const keyId = useId();
   const modelId = useId();
@@ -69,11 +77,14 @@ export function StepCurator({ data, update }: StepProps) {
   // doesn't refetch per keystroke. An empty list (no key yet, or a provider that can't list) just
   // leaves the dropdown with its "Sensible default" and "Custom…" options.
   const providerId = selected?.id ?? "none";
-  const formGeneration = `${providerId} ${apiKey} ${ollamaUrl}`;
+  // The saved key stays with the address it was saved for, so its dots must not stand beside another.
+  const addressMoved = urlTyped && savedKeyLeftBehind(settings.data ?? {}, providerId, ollamaUrl);
+  const shownKey = addressMoved && apiKey === REDACTED ? "" : apiKey;
+  const formGeneration = `${providerId} ${shownKey} ${ollamaUrl}`;
   const settled = useDebouncedValue(formGeneration, 500) === formGeneration;
-  const credential = selected?.needsUrl ? ollamaUrl : apiKey;
+  const credential = selected?.needsUrl ? ollamaUrl : shownKey;
   const models = useCuratorModels(
-    { provider: providerId, apiKey, ollamaUrl },
+    { provider: providerId, apiKey: shownKey, ollamaUrl },
     Boolean(selected && selected.id !== "none" && credential) && settled,
   );
   const modelOptions = models.data?.models ?? [];
@@ -90,7 +101,7 @@ export function StepCurator({ data, update }: StepProps) {
         // Saved whenever the field is on screen, required or not: a blank optional key is the owner
         // saying "this server wants none", which the curator turns into its placeholder.
         ...(provider.needsKey || provider.optionalKey
-          ? { "curator.api_key": apiKey }
+          ? { "curator.api_key": shownKey }
           : {}),
         // Each URL-taking provider stores its endpoint under its own setting key.
         ...(provider.needsUrl && provider.urlKey
@@ -99,6 +110,8 @@ export function StepCurator({ data, update }: StepProps) {
         // Blank is saved too: it means the sensible default, and clears another provider's model.
         ...(provider.id !== "none" ? { "curator.model": model } : {}),
       });
+      // The save removed the key its dots stood for.
+      if (addressMoved) setApiKey((key) => (key === REDACTED ? "" : key));
       if (provider.id === "none")
         return {
           ok: true,
@@ -205,7 +218,10 @@ export function StepCurator({ data, update }: StepProps) {
                 <Input
                   id={ollamaId}
                   value={ollamaUrl}
-                  onChange={(event) => edit("url", setOllamaUrl)(event.target.value)}
+                  onChange={(event) => {
+                    setUrlTyped(true);
+                    edit("url", setOllamaUrl)(event.target.value);
+                  }}
                   placeholder={selected.urlPlaceholder}
                   autoComplete="off"
                 />
@@ -221,10 +237,13 @@ export function StepCurator({ data, update }: StepProps) {
                 <Input
                   id={keyId}
                   type="password"
-                  value={apiKey}
+                  value={shownKey}
                   onChange={(event) => edit("apiKey", setApiKey)(event.target.value)}
                   autoComplete="off"
                 />
+                {addressMoved && isSecretUnchanged(shownKey) && (
+                  <p className="text-sm text-warning">{KEY_LEFT_BEHIND}</p>
+                )}
                 {selected.keyHint && (
                   <p className="text-sm text-muted-foreground">
                     {selected.keyHint}

@@ -25,7 +25,6 @@ from shortlist.server.services.report_service import (
     RowNamer,
     _period_is_comparable,
     effectiveness,
-    engagement,
     resolve_outcomes,
     row_effectiveness,
 )
@@ -474,9 +473,8 @@ class TestTwoSharedRowsCarryingOneTitle:
 
 class TestASharedRowIsNotLabelledWithAPersonalRowsLibrary:
     def test_the_library_is_cleared_when_a_shared_row_wins_the_outcome(self, sessions):
-        """`engagement` renders `namer.label(row, library)`. A shared row is ONE collection and is not
-        inside the personal row's library, so carrying the old value over prints a shared TV row under
-        a Movies heading, so the personal row's library must be cleared.
+        """A shared row is ONE collection and is not inside the personal row's library, so carrying the old
+        value over would show a shared TV row as one in Movies.
         """
         # A personal row in Movies, watched LATER...
         seed_movie(sessions, delivered_ago=20, watched_ago=1)
@@ -499,18 +497,6 @@ class TestASharedRowIsNotLabelledWithAPersonalRowsLibrary:
 
         assert entry["row"] == "staff", "the earlier watch should own the outcome"
         assert entry["library"] == "", "kept the personal row's library on a shared row's label"
-
-
-class TestTheEngagementDetailSurvivesARosterChange:
-    def test_a_pick_belonging_to_a_deleted_user_does_not_break_the_page(self, sessions):
-        """`users[user_id]` with no guard raises KeyError and 500s the endpoint. Picks outlive the
-        person: `remove_departed_user` clears the account while their rows are still on record."""
-        seed_movie(sessions, user_id=999, delivered_ago=5, watched_ago=1)  # nobody
-
-        with sessions() as session:
-            report = engagement(session, "30")
-
-        assert report["people"] == [], "a departed user's pick should be skipped, not rendered or raised on"
 
 
 class TestTheRowPanelReportsFirstDeliveryNotLatest:
@@ -679,48 +665,6 @@ class TestRowNamerLabel:
         assert self.label(sessions, "{library_name}: because you watched {top_seed}") == (
             "Movies: because you watched…"
         )
-
-
-class TestEngagementPerPersonTruncation:
-    """A person's picks are sorted by outcome and cut at 40, so the ORDER decides what survives.
-
-    `dropped` has to lead `bounced`. The findings card keeps only `dropped` — a bounce is under 5%,
-    too little to tell a wrong pick from a mis-click — so with bounces first, one person with 40 or
-    more of them in the window had every real abandonment truncated away before the frontend saw it.
-    The card would then print "Everyone who got a pick watched something" directly beneath a tile
-    counting those very drops.
-    """
-
-    def test_a_drop_survives_a_person_with_forty_bounces(self, sessions):
-        # Three days back: an outcome is only settled after 24h with no further play, so a watch
-        # stamped NOW is "watching", not "bounced"/"dropped", and would not exercise the order.
-        # 40 bounces, then the one drop that actually matters.
-        for i in range(40):
-            seed_movie(
-                sessions,
-                tmdb_id=1000 + i,
-                title=f"Bounce {i}",
-                rating_key=0,
-                delivered_ago=3,
-                watched_ago=3,
-                max_percent=2,
-            )
-        seed_movie(
-            sessions,
-            tmdb_id=9999,
-            title="Real Drop",
-            rating_key=0,
-            delivered_ago=3,
-            watched_ago=3,
-            max_percent=60,
-        )
-
-        with sessions() as session:
-            people = engagement(session, "all")["people"]
-
-        assert people, "no people in the engagement payload"
-        titles = [p["title"] for p in people[0]["picks"]]
-        assert "Real Drop" in titles, "the one real abandonment was truncated away by 40 bounces"
 
 
 class TestADisabledPersonIsNotCountedAmongThoseWatching:

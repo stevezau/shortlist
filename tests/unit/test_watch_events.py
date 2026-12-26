@@ -437,8 +437,8 @@ class TestStartsCountEvenWhenTheFinishComesLater:
         assert started == base, "the credit hangs on the FIRST sitting, not the most recent"
 
 
-class TestEngagementReport:
-    """The detail behind the Dropped tile: four outcomes, and the split that matters most."""
+class TestPickOutcomes:
+    """The four things that can become of a watched pick, and the split that matters most."""
 
     def _pick(self, sessions, tmdb_id, *, watched, finished=None, percent=None, title="T"):
         with sessions() as s:
@@ -463,7 +463,7 @@ class TestEngagementReport:
             s.commit()
 
     def test_the_four_outcomes_are_told_apart(self, world):
-        from shortlist.server.services.report_service import engagement
+        from shortlist.server.services.report_service import resolve_outcomes
 
         self._pick(world, 1, watched=NOW - timedelta(hours=1), finished=NOW, percent=100, title="Seen out")
         self._pick(world, 2, watched=NOW - timedelta(hours=2), percent=40, title="Gave up")
@@ -474,9 +474,8 @@ class TestEngagementReport:
             s.commit()
 
         with world() as s:
-            data = engagement(s, "30")
+            outcomes = {entry["title"]: entry["outcome"] for entry in resolve_outcomes(s, None).values()}
 
-        outcomes = {p["title"]: p["outcome"] for p in data["people"][0]["picks"]}
         assert outcomes == {
             "Seen out": "finished",
             "Gave up": "dropped",

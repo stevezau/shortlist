@@ -1809,11 +1809,11 @@ def _deliver_one(
         library = getattr(section, "title", "?")
         if is_shared_label(wanted_label):
             return (
-                f"The row was not built in {library} because its name needs a watched title, and a shared row has "
-                "none. Give it a name without one."
+                f"“{template}” was not built in {library} because its name needs a watched title, and a shared row "
+                "has none. Give it a name without one."
             )
         return (
-            f"A row was not built in {library} because its name needs something they have watched. "
+            f"“{template}” was not built in {library} because its name needs something they have watched. "
             "Fill in Name for new people on the row to build it for them."
         )
     # What Plex is told to call it: the same thing, plus an invisible marker that makes it unique
@@ -1862,7 +1862,7 @@ def _deliver_one(
             _rating_key(other),
         )
         return (
-            f"A row was not built in {section.title} because another of their rows still has its name there. "
+            f"“{display}” was not built in {section.title} because another of their rows still has its name there. "
             "Give one of the two rows a different name."
         )
 

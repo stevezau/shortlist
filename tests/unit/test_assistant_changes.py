@@ -22,9 +22,8 @@ from shortlist.server.assistant.changes import (
     fingerprint,
 )
 from shortlist.server.assistant.runtime import build_change_service
-from shortlist.server.assistant_auth import GrantConstraints
 from shortlist.server.db.assistant_models import AssistantChange, AssistantOperation
-from shortlist.server.db.models import Collection, Event, Job, Run, Setting
+from shortlist.server.db.models import Event, Job, Run, Setting
 from tests.db_helpers import create_schema, disposing_engine
 
 NOW = datetime(2026, 10, 5, tzinfo=UTC)
@@ -41,7 +40,7 @@ class Policy:
             owner_account_id=principal.owner_account_id,
             client_id=principal.client_id,
             revision=revision.value["v"] if revision else 1,
-            constraints=GrantConstraints(basic_access_v1=access.value["role"] if access else None),
+            access_role=access.value["role"] if access else "manage",
         )
 
     def authorize(self, grant, requirements):
@@ -248,11 +247,12 @@ def test_view_role_blocks_an_already_approved_change_before_any_write(env):
         assert session.scalars(select(AssistantOperation)).all() == []
 
 
-def test_a_legacy_run_plan_does_not_advertise_apply_for_manage_role(env):
+def test_a_run_planned_by_an_earlier_version_stays_readable_but_cannot_be_applied(env):
     change = env.service.prepare(env.principal, "test.setting", {"value": 9})
     with env.sessions() as session:
         stored = session.get(AssistantChange, change["change_id"])
         stored.kind = "run"
+        stored.requirements = {**stored.requirements, "batch_size": 2, "work_units": 4, "provider_calls": 3}
         stored.content_hash = fingerprint(
             {
                 "schema_version": 1,
@@ -269,10 +269,37 @@ def test_a_legacy_run_plan_does_not_advertise_apply_for_manage_role(env):
 
     response = env.service.get_change(env.principal, change["change_id"])
     assert response["authorization"]["can_apply"] is False
-    with pytest.raises(ChangeError, match="saved Shortlist settings"):
+    with pytest.raises(ChangeError, match=r"planned by an earlier version of Shortlist\. Plan a new run\."):
         env.service.apply(env.principal, change["change_id"], "retired-plan")
     with env.sessions() as session:
         assert session.get(Setting, "test.value") is None
+
+
+def test_an_applied_run_from_an_earlier_version_can_still_be_read(env):
+    change = env.service.prepare(env.principal, "test.setting", {"value": 9})
+    receipt = env.service.apply(env.principal, change["change_id"], "request-a")
+    with env.sessions() as session:
+        stored = session.get(AssistantChange, change["change_id"])
+        stored.kind = "run"
+        stored.requirements = {**stored.requirements, "batch_size": 2, "work_units": 4, "provider_calls": 3}
+        stored.content_hash = fingerprint(
+            {
+                "schema_version": 1,
+                "kind": "run",
+                "intent": stored.intent,
+                "dependencies": stored.dependencies,
+                "requirements": stored.requirements,
+                "effects": stored.effects,
+                "summary": stored.summary,
+            }
+        )
+        session.add(Setting(key="test.revision", value={"v": 2}))
+        session.commit()
+
+    view = env.service.get_change(env.principal, change["change_id"])
+    assert view["operation_id"] == receipt["operation_id"]
+    assert view["authorization"]["can_apply"] is False
+    assert env.service.get_operation(env.principal, receipt["operation_id"])["change_id"] == change["change_id"]
 
 
 def test_foreign_owner_cannot_approve_or_read_a_plan(env):
@@ -383,8 +410,9 @@ def test_operation_reservation_failure_rolls_back_configuration_receipt_and_outb
 def test_every_registered_change_kind_has_a_review_preview_category():
     registered = build_change_service(SimpleNamespace(sessions=None, secrets=None)).adapters
 
-    assert set(registered) == set(changes_module._REVIEW_CATEGORIES)
-    assert set(registered) == set(changes_module._REVIEW_ACTIONS)
+    # "run" has no adapter any more, but a plan an earlier version stored still needs its review preview.
+    assert set(registered) | {"run"} == set(changes_module._REVIEW_CATEGORIES)
+    assert set(registered) | {"run"} == set(changes_module._REVIEW_ACTIONS)
 
 
 def test_every_job_an_adapter_can_queue_has_a_review_effect_category():
@@ -421,24 +449,6 @@ def test_an_expired_change_that_was_never_applied_is_refused(env):
 
     with pytest.raises(ChangeError, match="expired"):
         env.service.get_change(env.principal, change["change_id"])
-
-
-def test_an_adapter_cannot_claim_an_existing_row_as_one_it_created(env):
-    with env.sessions() as session:
-        session.add(Collection(id=5, slug="theirs", name="Theirs"))
-        session.commit()
-    plan, apply = env.adapter.prepare, env.adapter.apply
-    env.adapter.prepare = lambda session, intent: replace(
-        plan(session, intent), requirements=AccessRequirements(capabilities=("rows.create",))
-    )
-    env.adapter.apply = lambda session, intent: replace(apply(session, intent), created_row_ids=(5,))
-    change = env.service.prepare(env.principal, "test.setting", {"value": 9})
-
-    with pytest.raises(ChangeError, match="claim an existing"):
-        env.service.apply(env.principal, change["change_id"], "claim-row")
-
-    with env.sessions() as session:
-        assert session.get(Setting, "test.value") is None
 
 
 def test_an_adapter_cannot_claim_an_existing_run_as_one_it_created(env):
@@ -478,8 +488,6 @@ def _nested(depth: int) -> object:
     [
         ({"effects": tuple(EffectIntent("privacy.sync", {}, f"e{n}") for n in range(65))}, "too many"),
         ({"dependencies": {f"d{n}": "x" for n in range(1025)}}, "too many"),
-        ({"requirements": AccessRequirements(batch_size=-1)}, "bounded counts"),
-        ({"requirements": AccessRequirements(work_units=1_000_001)}, "bounded counts"),
         ({"effects": (EffectIntent("privacy.sync", {}, "a"), EffectIntent("privacy.sync", {}, "a"))}, "unique"),
         ({"effects": (EffectIntent("privacy.sync", {}, "a", max_attempts=21),)}, "retry limits"),
         ({"requirements": AccessRequirements(capabilities=("made.up",))}, "unrecognized capability"),

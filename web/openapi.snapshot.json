@@ -576,19 +576,6 @@
             ],
             "title": "Issuer"
           },
-          "presets": {
-            "additionalProperties": {
-              "items": {
-                "$ref": "#/components/schemas/Capability"
-              },
-              "type": "array"
-            },
-            "propertyNames": {
-              "$ref": "#/components/schemas/GrantPreset"
-            },
-            "title": "Presets",
-            "type": "object"
-          },
           "resource": {
             "anyOf": [
               {
@@ -599,13 +586,6 @@
               }
             ],
             "title": "Resource"
-          },
-          "setting_groups": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Setting Groups",
-            "type": "array"
           }
         },
         "required": [
@@ -613,9 +593,7 @@
           "resource",
           "issuer",
           "configuration_error",
-          "configuration_hint",
-          "presets",
-          "setting_groups"
+          "configuration_hint"
         ],
         "title": "AssistantStatusOut",
         "type": "object"
@@ -1468,12 +1446,6 @@
             "title": "Pick Order",
             "type": "string"
           },
-          "pin_top": {
-            "default": false,
-            "description": "Legacy: the engine ignores it. Use hub_anchor to place the row.",
-            "title": "Pin Top",
-            "type": "boolean"
-          },
           "placement": {
             "default": "both",
             "description": "Where the owner's own collection appears.",
@@ -2313,10 +2285,6 @@
             "title": "Pick Order",
             "type": "string"
           },
-          "pin_top": {
-            "title": "Pin Top",
-            "type": "boolean"
-          },
           "placement": {
             "description": "Where the owner's own collection appears.",
             "enum": [
@@ -2933,7 +2901,6 @@
           "season_lead_days",
           "season_after_days",
           "season_status",
-          "pin_top",
           "hub_anchor",
           "library_keys",
           "poster",
@@ -2999,44 +2966,6 @@
           "name"
         ],
         "title": "CompanyRefOut",
-        "type": "object"
-      },
-      "ConfiguredDestination": {
-        "additionalProperties": true,
-        "description": "A credential-free, currently configured service endpoint.",
-        "properties": {
-          "destination_id": {
-            "title": "Destination Id",
-            "type": "string"
-          },
-          "host": {
-            "title": "Host",
-            "type": "string"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "purposes": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Purposes",
-            "type": "array"
-          },
-          "service_id": {
-            "title": "Service Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "service_id",
-          "label",
-          "purposes",
-          "destination_id",
-          "host"
-        ],
-        "title": "ConfiguredDestination",
         "type": "object"
       },
       "ConnectionTestOut": {
@@ -3217,173 +3146,6 @@
           "loopback"
         ],
         "title": "ConsentRedirectOut",
-        "type": "object"
-      },
-      "ConstraintsIn": {
-        "additionalProperties": false,
-        "description": "Strict owner-selected resource bounds for a grant.",
-        "properties": {
-          "destination_ids": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Destination Ids",
-            "type": "array",
-            "uniqueItems": true
-          },
-          "include_future_libraries": {
-            "default": true,
-            "title": "Include Future Libraries",
-            "type": "boolean"
-          },
-          "include_future_rows": {
-            "default": true,
-            "title": "Include Future Rows",
-            "type": "boolean"
-          },
-          "library_keys": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Library Keys",
-            "type": "array",
-            "uniqueItems": true
-          },
-          "max_batch_size": {
-            "anyOf": [
-              {
-                "maximum": 1000.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": 25,
-            "title": "Max Batch Size"
-          },
-          "max_provider_calls": {
-            "default": 0,
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "Max Provider Calls",
-            "type": "integer"
-          },
-          "max_work_per_operation": {
-            "anyOf": [
-              {
-                "maximum": 100000.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Work Per Operation"
-          },
-          "row_ids": {
-            "items": {
-              "type": "integer"
-            },
-            "title": "Row Ids",
-            "type": "array",
-            "uniqueItems": true
-          },
-          "setting_groups": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Setting Groups",
-            "type": "array",
-            "uniqueItems": true
-          }
-        },
-        "title": "ConstraintsIn",
-        "type": "object"
-      },
-      "ConstraintsPatchIn": {
-        "additionalProperties": false,
-        "description": "Sparse owner-selected changes to a grant's resource bounds.",
-        "properties": {
-          "destination_ids": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Destination Ids",
-            "type": "array",
-            "uniqueItems": true
-          },
-          "include_future_libraries": {
-            "default": false,
-            "title": "Include Future Libraries",
-            "type": "boolean"
-          },
-          "include_future_rows": {
-            "default": false,
-            "title": "Include Future Rows",
-            "type": "boolean"
-          },
-          "library_keys": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Library Keys",
-            "type": "array",
-            "uniqueItems": true
-          },
-          "max_batch_size": {
-            "anyOf": [
-              {
-                "maximum": 1000.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Batch Size"
-          },
-          "max_provider_calls": {
-            "default": 0,
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "Max Provider Calls",
-            "type": "integer"
-          },
-          "max_work_per_operation": {
-            "anyOf": [
-              {
-                "maximum": 100000.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Work Per Operation"
-          },
-          "row_ids": {
-            "items": {
-              "type": "integer"
-            },
-            "title": "Row Ids",
-            "type": "array",
-            "uniqueItems": true
-          },
-          "setting_groups": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Setting Groups",
-            "type": "array",
-            "uniqueItems": true
-          }
-        },
-        "title": "ConstraintsPatchIn",
         "type": "object"
       },
       "CoverageOut": {
@@ -3637,26 +3399,6 @@
           "last_seen"
         ],
         "title": "DeletedRowOut",
-        "type": "object"
-      },
-      "DestinationSelection": {
-        "additionalProperties": false,
-        "description": "The exact catalog choice the owner saw before saving.",
-        "properties": {
-          "destination_id": {
-            "title": "Destination Id",
-            "type": "string"
-          },
-          "service_id": {
-            "title": "Service Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "service_id",
-          "destination_id"
-        ],
-        "title": "DestinationSelection",
         "type": "object"
       },
       "Dismiss": {
@@ -4009,145 +3751,6 @@
         "title": "EnforcementOut",
         "type": "object"
       },
-      "EngagementOut": {
-        "additionalProperties": true,
-        "properties": {
-          "people": {
-            "items": {
-              "$ref": "#/components/schemas/EngagementPersonOut"
-            },
-            "title": "People",
-            "type": "array"
-          },
-          "window": {
-            "title": "Window",
-            "type": "string"
-          }
-        },
-        "required": [
-          "window",
-          "people"
-        ],
-        "title": "EngagementOut",
-        "type": "object"
-      },
-      "EngagementPersonOut": {
-        "additionalProperties": true,
-        "properties": {
-          "display_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Display Name"
-          },
-          "picks": {
-            "items": {
-              "$ref": "#/components/schemas/EngagementPickOut"
-            },
-            "title": "Picks",
-            "type": "array"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          },
-          "username": {
-            "title": "Username",
-            "type": "string"
-          }
-        },
-        "required": [
-          "username",
-          "display_name",
-          "picks",
-          "total"
-        ],
-        "title": "EngagementPersonOut",
-        "type": "object"
-      },
-      "EngagementPickOut": {
-        "additionalProperties": true,
-        "description": "One pick and what became of it.\n\n`percent` is null when no live session observed the play. That is different from 0%, because Plex's\nwatched flag cannot see a partial play.",
-        "properties": {
-          "finished_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finished At"
-          },
-          "media_type": {
-            "title": "Media Type",
-            "type": "string"
-          },
-          "observed_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Observed At"
-          },
-          "outcome": {
-            "title": "Outcome",
-            "type": "string"
-          },
-          "percent": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Percent"
-          },
-          "row": {
-            "title": "Row",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "watched_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Watched At"
-          }
-        },
-        "required": [
-          "title",
-          "row",
-          "media_type",
-          "outcome",
-          "percent",
-          "watched_at",
-          "finished_at",
-          "observed_at"
-        ],
-        "title": "EngagementPickOut",
-        "type": "object"
-      },
       "EventOut": {
         "additionalProperties": true,
         "description": "One audit row. `message` is the writer's structured diff, and its keys depend on `scope`.",
@@ -4225,187 +3828,29 @@
         "title": "ExceptedTitleOut",
         "type": "object"
       },
-      "GrantConstraintsOut": {
-        "additionalProperties": true,
-        "description": "Publicly effective resource and work bounds.",
-        "properties": {
-          "destination_ids": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Destination Ids",
-            "type": "array"
-          },
-          "include_future_libraries": {
-            "title": "Include Future Libraries",
-            "type": "boolean"
-          },
-          "include_future_rows": {
-            "title": "Include Future Rows",
-            "type": "boolean"
-          },
-          "library_keys": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Library Keys",
-            "type": "array"
-          },
-          "max_batch_size": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Batch Size"
-          },
-          "max_provider_calls": {
-            "title": "Max Provider Calls",
-            "type": "integer"
-          },
-          "max_work_per_operation": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Work Per Operation"
-          },
-          "owner_managed": {
-            "title": "Owner Managed",
-            "type": "boolean"
-          },
-          "row_ids": {
-            "items": {
-              "type": "integer"
-            },
-            "title": "Row Ids",
-            "type": "array"
-          },
-          "setting_groups": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Setting Groups",
-            "type": "array"
-          }
-        },
-        "required": [
-          "row_ids",
-          "library_keys",
-          "setting_groups",
-          "destination_ids",
-          "include_future_rows",
-          "include_future_libraries",
-          "max_batch_size",
-          "max_work_per_operation",
-          "max_provider_calls",
-          "owner_managed"
-        ],
-        "title": "GrantConstraintsOut",
-        "type": "object"
-      },
-      "GrantConstraintsPatchIn": {
+      "GrantAccessPatchIn": {
         "additionalProperties": false,
-        "description": "Revision-guarded owner change to one grant's authority.",
+        "description": "Revision-guarded owner change to one grant's access role.",
         "properties": {
           "access_role": {
-            "anyOf": [
-              {
-                "enum": [
-                  "view",
-                  "manage"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "view",
+              "manage"
             ],
-            "title": "Access Role"
-          },
-          "approve_updated_access": {
-            "default": false,
-            "title": "Approve Updated Access",
-            "type": "boolean"
-          },
-          "capabilities": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/Capability"
-                },
-                "type": "array",
-                "uniqueItems": true
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Capabilities"
-          },
-          "constraints": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ConstraintsPatchIn"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "title": "Access Role",
+            "type": "string"
           },
           "expected_revision": {
             "exclusiveMinimum": 0.0,
             "title": "Expected Revision",
             "type": "integer"
-          },
-          "max_provider_calls": {
-            "anyOf": [
-              {
-                "maximum": 100.0,
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Max Provider Calls"
-          },
-          "paid_enabled": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Paid Enabled"
-          },
-          "selected_destinations": {
-            "items": {
-              "$ref": "#/components/schemas/DestinationSelection"
-            },
-            "title": "Selected Destinations",
-            "type": "array"
-          },
-          "upgrade_owner_managed": {
-            "default": false,
-            "title": "Upgrade Owner Managed",
-            "type": "boolean"
           }
         },
         "required": [
-          "expected_revision"
+          "expected_revision",
+          "access_role"
         ],
-        "title": "GrantConstraintsPatchIn",
+        "title": "GrantAccessPatchIn",
         "type": "object"
       },
       "GrantCreateIn": {
@@ -4413,19 +3858,12 @@
         "description": "Owner-approved named assistant grant.",
         "properties": {
           "access_role": {
-            "anyOf": [
-              {
-                "enum": [
-                  "view",
-                  "manage"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "view",
+              "manage"
             ],
-            "title": "Access Role"
+            "title": "Access Role",
+            "type": "string"
           },
           "capabilities": {
             "anyOf": [
@@ -4447,9 +3885,6 @@
             "minLength": 1,
             "title": "Client Id",
             "type": "string"
-          },
-          "constraints": {
-            "$ref": "#/components/schemas/ConstraintsIn"
           },
           "expires_in_days": {
             "anyOf": [
@@ -4470,27 +3905,12 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
-          },
-          "owner_managed": {
-            "default": false,
-            "title": "Owner Managed",
-            "type": "boolean"
-          },
-          "preset": {
-            "$ref": "#/components/schemas/GrantPreset"
-          },
-          "selected_destinations": {
-            "items": {
-              "$ref": "#/components/schemas/DestinationSelection"
-            },
-            "title": "Selected Destinations",
-            "type": "array"
           }
         },
         "required": [
           "client_id",
           "name",
-          "preset"
+          "access_role"
         ],
         "title": "GrantCreateIn",
         "type": "object"
@@ -4500,19 +3920,12 @@
         "description": "Safe browser-facing named grant authority.",
         "properties": {
           "access_role": {
-            "anyOf": [
-              {
-                "enum": [
-                  "view",
-                  "manage"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "view",
+              "manage"
             ],
-            "title": "Access Role"
+            "title": "Access Role",
+            "type": "string"
           },
           "capabilities": {
             "items": {
@@ -4524,9 +3937,6 @@
           "client_id": {
             "title": "Client Id",
             "type": "string"
-          },
-          "constraints": {
-            "$ref": "#/components/schemas/GrantConstraintsOut"
           },
           "expires_at": {
             "anyOf": [
@@ -4556,13 +3966,6 @@
             "title": "Owner Account Id",
             "type": "integer"
           },
-          "preset": {
-            "$ref": "#/components/schemas/GrantPreset"
-          },
-          "requires_access_approval": {
-            "title": "Requires Access Approval",
-            "type": "boolean"
-          },
           "revision": {
             "title": "Revision",
             "type": "integer"
@@ -4573,27 +3976,14 @@
           "owner_account_id",
           "client_id",
           "name",
-          "preset",
           "capabilities",
-          "constraints",
-          "requires_access_approval",
-          "full_management",
           "access_role",
+          "full_management",
           "revision",
           "expires_at"
         ],
         "title": "GrantOut",
         "type": "object"
-      },
-      "GrantPreset": {
-        "description": "Owner-facing starting points for a named assistant connection.",
-        "enum": [
-          "inspect",
-          "manage_selected_rows",
-          "owner_automation"
-        ],
-        "title": "GrantPreset",
-        "type": "string"
       },
       "GrantRevokedOut": {
         "additionalProperties": true,
@@ -4611,22 +4001,15 @@
       },
       "GrantSummaryOut": {
         "additionalProperties": true,
-        "description": "Grant authority plus owner-visible activity and call accounting.",
+        "description": "Grant authority plus owner-visible activity.",
         "properties": {
           "access_role": {
-            "anyOf": [
-              {
-                "enum": [
-                  "view",
-                  "manage"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "view",
+              "manage"
             ],
-            "title": "Access Role"
+            "title": "Access Role",
+            "type": "string"
           },
           "capabilities": {
             "items": {
@@ -4638,9 +4021,6 @@
           "client_id": {
             "title": "Client Id",
             "type": "string"
-          },
-          "constraints": {
-            "$ref": "#/components/schemas/GrantConstraintsOut"
           },
           "created_at": {
             "format": "date-time",
@@ -4691,16 +4071,6 @@
             "title": "Owner Account Id",
             "type": "integer"
           },
-          "preset": {
-            "$ref": "#/components/schemas/GrantPreset"
-          },
-          "provider_call_quota": {
-            "$ref": "#/components/schemas/ProviderCallQuotaOut"
-          },
-          "requires_access_approval": {
-            "title": "Requires Access Approval",
-            "type": "boolean"
-          },
           "revision": {
             "title": "Revision",
             "type": "integer"
@@ -4728,20 +4098,16 @@
           "owner_account_id",
           "client_id",
           "name",
-          "preset",
           "capabilities",
-          "constraints",
-          "requires_access_approval",
-          "full_management",
           "access_role",
+          "full_management",
           "revision",
           "expires_at",
           "created_at",
           "updated_at",
           "revoked_at",
           "last_used_at",
-          "local_credential_count",
-          "provider_call_quota"
+          "local_credential_count"
         ],
         "title": "GrantSummaryOut",
         "type": "object"
@@ -7292,31 +6658,6 @@
           "mechanics"
         ],
         "title": "PromptsOut",
-        "type": "object"
-      },
-      "ProviderCallQuotaOut": {
-        "additionalProperties": true,
-        "description": "Current conservative lifetime call accounting.",
-        "properties": {
-          "lifetime_limit": {
-            "title": "Lifetime Limit",
-            "type": "integer"
-          },
-          "remaining": {
-            "title": "Remaining",
-            "type": "integer"
-          },
-          "reserved": {
-            "title": "Reserved",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "lifetime_limit",
-          "reserved",
-          "remaining"
-        ],
-        "title": "ProviderCallQuotaOut",
         "type": "object"
       },
       "QualityProfileOut": {
@@ -16451,52 +15792,6 @@
         ]
       }
     },
-    "/api/report/engagement": {
-      "get": {
-        "description": "What people did with their picks: per person, per title, and where abandons cluster. The detail behind\nthe dashboard's Dropped tile.",
-        "operationId": "engagement_api_report_engagement_get",
-        "parameters": [
-          {
-            "description": "Report window in days: 7, 30, 90, or 'all'.",
-            "in": "query",
-            "name": "window",
-            "required": false,
-            "schema": {
-              "default": "30",
-              "description": "Report window in days: 7, 30, 90, or 'all'.",
-              "title": "Window",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EngagementOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Engagement",
-        "tags": [
-          "report"
-        ]
-      }
-    },
     "/api/report/sync": {
       "post": {
         "description": "Run the daily watch-status sync now, refreshing every person's watched picks.\n\nQueued as a `sync.history` job, the same one the Jobs page runs, so it is durable and retried.",
@@ -21480,31 +20775,6 @@
         ]
       }
     },
-    "/assistant/destinations": {
-      "get": {
-        "operationId": "list_configured_destinations_assistant_destinations_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ConfiguredDestination"
-                  },
-                  "title": "Response List Configured Destinations Assistant Destinations Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "List Configured Destinations",
-        "tags": [
-          "assistant-access"
-        ]
-      }
-    },
     "/assistant/grants": {
       "get": {
         "operationId": "list_grants_assistant_grants_get",
@@ -21605,8 +20875,8 @@
         ]
       },
       "patch": {
-        "description": "Apply explicit constraint changes without expanding grant administration.",
-        "operationId": "patch_grant_constraints_assistant_grants__grant_id__patch",
+        "description": "Change a connection's access role.",
+        "operationId": "patch_grant_access_assistant_grants__grant_id__patch",
         "parameters": [
           {
             "in": "path",
@@ -21622,7 +20892,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/GrantConstraintsPatchIn"
+                "$ref": "#/components/schemas/GrantAccessPatchIn"
               }
             }
           },
@@ -21650,7 +20920,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Patch Grant Constraints",
+        "summary": "Patch Grant Access",
         "tags": [
           "assistant-access"
         ]

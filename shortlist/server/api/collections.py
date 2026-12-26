@@ -275,7 +275,6 @@ class CollectionOut(PassthroughModel):
     season_status: SeasonStatusOut | None = Field(
         description="Where the row is in its calendar today; null for a row that follows no season."
     )
-    pin_top: bool
     hub_anchor: dict[str, HubAnchorOut]  # keyed by Plex section key, so the KEYS vary by library
     library_keys: list[str]
     poster: PosterOut

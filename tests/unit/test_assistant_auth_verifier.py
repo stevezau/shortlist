@@ -12,7 +12,6 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from starlette.requests import HTTPConnection
 
-from shortlist.server.assistant_auth import GrantConstraints, GrantPreset
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.oauth import OAuthService
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
@@ -38,8 +37,7 @@ def test_sqlite_expiry_keeps_utc_meaning_through_sdk_guard(tmp_path, monkeypatch
             owner_account_id=42,
             client_id="expiry-test",
             name="Expiry test",
-            preset=GrantPreset.INSPECT,
-            constraints=GrantConstraints(),
+            access_role="manage",
             expires_at=expires_at if credential_kind == "local_grant" else None,
             now=issued_at,
         )

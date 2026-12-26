@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from shortlist.server.assistant.connections import ConnectionService
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantContext, GrantPreset
+from shortlist.server.assistant_auth import Capability, GrantContext
 from shortlist.server.assistant_auth.models import AssistantGrant
 from shortlist.server.db.models import Server, Setting
 
@@ -29,9 +29,8 @@ def connections(principal, app_sessions):
                 owner_account_id=principal.owner_account_id,
                 client_id=principal.client_id,
                 name=principal.name,
-                preset=principal.preset.value,
+                access_role=principal.access_role,
                 capabilities=[cap.value for cap in principal.capabilities],
-                constraints=principal.constraints.as_dict(),
                 revision=1,
             )
         )
@@ -46,8 +45,7 @@ def principal():
         owner_account_id=1,
         client_id="client",
         name="Assistant",
-        preset=GrantPreset.OWNER_AUTOMATION,
+        access_role="manage",
         capabilities=frozenset({Capability.CONNECTIONS_MANAGE}),
-        constraints=GrantConstraints(),
         revision=1,
     )

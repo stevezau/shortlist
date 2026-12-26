@@ -36,7 +36,7 @@ GUIDES = {
                 "maintenance task setup.complete. It validates those prerequisites before completing the wizard."
             ),
             (
-                "Then read people, permitted libraries and row templates. Resolve selections to returned IDs. "
+                "Then read people, libraries and row templates. Resolve selections to returned IDs. "
                 "The installation timezone is deployment-managed; do not try to set it through MCP."
             ),
             ("Choose per-person or shared rows, explicit recipients, libraries, refresh schedule and request limits."),
@@ -73,8 +73,7 @@ GUIDES = {
             (
                 "Changing an existing row's media or library_keys verifies current Plex libraries on the server; "
                 "do not supply an internal snapshot. Changed library facts make the plan stale. Narrowing can "
-                "remove collections from former libraries, so both old and new scope need authority or exact "
-                "owner review. future_scope describes only the resulting row."
+                "remove collections from former libraries. future_scope describes only the resulting row."
             ),
             "New assistant-created rows start disabled unless activation is explicitly requested and permitted.",
             (
@@ -139,15 +138,14 @@ GUIDES = {
         "title": "Assistant permissions",
         "steps": [
             (
-                "The owner chooses View only or Manage Shortlist for each new connection. View only can read but "
-                "cannot change configuration, approve changes or start runs. Older connections retain their "
-                "existing authority and historical counters until the owner explicitly saves a new access level."
+                "The owner chooses View only or Manage Shortlist for each connection. View only can read but "
+                "cannot change configuration, approve changes or start runs."
             ),
             (
-                "A new Manage Shortlist connection can use supported settings groups, all current and future "
+                "A Manage Shortlist connection can use supported settings groups, all current and future "
                 "rows and libraries, and the services the owner has configured. Shortlist resolves each "
                 "registered service's exact current destination. A removed service or arbitrary caller URL "
-                "is not approved; older limited connections keep their saved resource bounds."
+                "is not approved."
             ),
             (
                 "Manage uses the owner's saved provider, history and request settings. Normal runs can incur "
@@ -182,7 +180,7 @@ GUIDES = {
                 "filtering and available titles."
             ),
             "Distinguish a saved configuration, queued work, successful delivery, and a partial or failed delivery.",
-            "Reports cover only permitted rows; do not expose watch history to explain an aggregate count.",
+            "Reports cover only rows that still exist; do not expose watch history to explain an aggregate count.",
             (
                 "Own run reports distinguish selected_row_ids (requested builds) from affected_row_ids "
                 "(the wider privacy, retirement and shelf footprint; legacy row_ids). Shared reason_code "

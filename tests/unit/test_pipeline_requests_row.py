@@ -96,6 +96,7 @@ class TestRequestsRow:
         assert report.counts.picks == 0
         assert report.breakdown == []
         assert "another of their rows still has its name there" in report.reason
+        assert "Movies you asked for" in report.reason, "someone with several rows is told which one"
 
     def test_an_empty_requests_row_is_removed_when_the_read_was_complete(self, ctx: EngineContext, mock_plextv):
         existing, _sibling = self._seed_server(ctx)

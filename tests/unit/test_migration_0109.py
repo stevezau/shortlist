@@ -11,7 +11,7 @@ import pytest
 from alembic import command
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from sqlalchemy import delete, insert, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
 from shortlist.server.assistant_auth.models import AssistantGrant
@@ -34,6 +34,24 @@ from tests.migration_helpers import alembic_config, upgrade_to
 pytestmark = pytest.mark.real_migrations
 
 
+def _insert_grant(session: Session, grant_id: str, constraints: dict) -> None:
+    """A grant as the schema of the time stored one; the current model has no preset or constraints."""
+    insert_legacy(
+        session,
+        AssistantGrant,
+        [
+            {
+                "id": grant_id,
+                "owner_account_id": 42,
+                "client_id": "client",
+                "name": "Old row only",
+                "preset": "manage_selected_rows",
+                "constraints": constraints,
+            }
+        ],
+    )
+
+
 def _legacy(tmp_path):
     upgrade_to(alembic_config(tmp_path), "0108")
     return make_engine(tmp_path)
@@ -41,10 +59,8 @@ def _legacy(tmp_path):
 
 def _insert_row(engine, name):
     with Session(engine) as session:
-        # A core insert: the ORM would also write columns a later migration adds, which this old schema lacks.
-        row_id = session.execute(
-            insert(Collection).values(slug=name, name=name, enabled=False).returning(Collection.id)
-        ).scalar_one()
+        insert_legacy(session, Collection, [{"slug": name, "name": name, "enabled": False}])
+        row_id = session.execute(select(Collection.id).where(Collection.slug == name)).scalar_one()
         session.commit()
         return row_id
 
@@ -73,15 +89,9 @@ def test_0109_sequence_exceeds_each_retained_historical_row_reference(tmp_path, 
         retired_id = 809
         now = datetime.now(UTC)
         with Session(engine) as session:
+            item = None
             if source == "grant":
-                item = AssistantGrant(
-                    id="historical-grant",
-                    owner_account_id=42,
-                    client_id="client",
-                    name="Old row only",
-                    preset="manage_selected_rows",
-                    constraints={"row_ids": [retired_id]},
-                )
+                _insert_grant(session, "historical-grant", {"row_ids": [retired_id]})
             elif source.startswith("change_"):
                 values = {"intent": {}, "requirements": {}, "summary": {}, "effects": []}
                 if source == "change_intent":
@@ -137,7 +147,8 @@ def test_0109_sequence_exceeds_each_retained_historical_row_reference(tmp_path, 
                 item = Event(scope="assistant.applied", message=message)
             else:
                 item = PosterAsset(key=f"upload:{retired_id}", image=b"retained-poster", content_type="image/png")
-            session.add(item)
+            if item is not None:
+                session.add(item)
             session.commit()
 
         command.upgrade(alembic_config(tmp_path), "head")
@@ -150,11 +161,8 @@ def test_0109_preserves_existing_rows_indexes_and_foreign_keys_and_prevents_reus
     with disposing_engine(_legacy(tmp_path)) as engine:
         if not empty:
             with Session(engine) as session:
-                session.execute(
-                    insert(Collection).values(
-                        id=42, slug="preserved", name="Preserved", enabled=False, poster={"mode": "text"}
-                    )
-                )
+                preserved = {"id": 42, "slug": "preserved", "name": "Preserved", "enabled": False}
+                insert_legacy(session, Collection, [{**preserved, "poster": {"mode": "text"}}])
                 insert_legacy(
                     session, User, [{"id": 12, "plex_account_id": 112, "username": "Person", "slug": "person"}]
                 )
@@ -244,7 +252,7 @@ def test_0109_preserves_a_preexisting_sequence_after_compatibility_downgrade(tmp
     with disposing_engine(_legacy(tmp_path)) as engine:
         command.upgrade(alembic_config(tmp_path), "head")
         with Session(engine) as session:
-            session.execute(insert(Collection).values(id=2000, slug="retired-high-id", name="Retired"))
+            insert_legacy(session, Collection, [{"id": 2000, "slug": "retired-high-id", "name": "Retired"}])
             session.commit()
             session.execute(delete(Collection).where(Collection.id == 2000))
             session.commit()
@@ -321,10 +329,6 @@ def test_0109_skips_unreadable_history_json_and_still_reserves_every_readable_re
 
 def _assistant_record(table: str):
     now = datetime.now(UTC)
-    if table == "assistant_grants":
-        return AssistantGrant(
-            id="g", owner_account_id=42, client_id="c", name="n", preset="manage_selected_rows", constraints={}
-        )
     if table == "assistant_changes":
         return AssistantChange(
             id="c",
@@ -369,7 +373,10 @@ def _assistant_record(table: str):
 def test_0109_still_refuses_an_unreadable_assistant_record(tmp_path, table, column):
     with disposing_engine(_legacy(tmp_path)) as engine:
         with Session(engine) as session:
-            session.add(_assistant_record(table))
+            if table == "assistant_grants":
+                _insert_grant(session, "g", {})
+            else:
+                session.add(_assistant_record(table))
             session.commit()
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as db:
             db.execute(f"UPDATE {table} SET {column} = 'not json {{'")

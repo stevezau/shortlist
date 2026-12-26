@@ -40,12 +40,6 @@ function status(enabled: boolean): AssistantStatus {
     issuer: enabled ? "https://media.example/shortlist/assistant/oauth" : null,
     configuration_error: enabled ? null : "SHORTLIST_MCP_URL is not configured.",
     configuration_hint: "Set the canonical MCP URL, then restart Shortlist.",
-    presets: {
-      inspect: ["instance.read"],
-      manage_selected_rows: ["instance.read", "rows.update"],
-      owner_automation: ["instance.read", "runs.execute"],
-    },
-    setting_groups: [],
   };
 }
 

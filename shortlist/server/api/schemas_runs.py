@@ -464,37 +464,3 @@ class SyncStartedOut(PassthroughModel):
     started: bool
     #: The queued `sync.history` job, so the caller can follow it like any other job.
     job_id: int
-
-
-class EngagementPickOut(PassthroughModel):
-    """One pick and what became of it.
-
-    `percent` is null when no live session observed the play. That is different from 0%, because Plex's
-    watched flag cannot see a partial play.
-    """
-
-    title: str
-    row: str
-    media_type: str
-    #: finished | dropped | bounced | watching (credited, but no session told us how far)
-    outcome: str
-    percent: int | None
-    watched_at: str | None
-    finished_at: str | None
-    #: When this outcome was observed — the credit if there is one, else the first delivery. What the
-    #: window is applied to, so an abandonment ages out instead of being kept alive by redelivery.
-    observed_at: str | None
-
-
-class EngagementPersonOut(PassthroughModel):
-    username: str
-    display_name: str | None
-    #: Capped at 40, ordered so observed outcomes lead — `total` is what they actually have, so the UI
-    #: can say "40 of 63" rather than presenting the cap as the number.
-    picks: list[EngagementPickOut]
-    total: int
-
-
-class EngagementOut(PassthroughModel):
-    window: str
-    people: list[EngagementPersonOut]

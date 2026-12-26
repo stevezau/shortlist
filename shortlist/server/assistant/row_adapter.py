@@ -35,7 +35,6 @@ from shortlist.server.services.row_editing import audience_after_set
 from shortlist.server.services.row_mutations import (
     create_row_in_session,
     delete_row_in_session,
-    prepare_row_edit,
     row_delete_steps,
     set_ai_paused_in_session,
     update_row_in_session,
@@ -53,7 +52,6 @@ _COSMETIC_FIELDS = frozenset(
         "hub_anchor",
         "name",
         "name_template",
-        "pin_top",
         "placement",
         "placement_friends",
         "poster",
@@ -75,6 +73,10 @@ def _generates_picks(values: dict, sources: tuple[str, ...]) -> bool:
 
 def _has_ai_poster(values: dict) -> bool:
     return (values.get("poster") or {}).get("mode") == "ai"
+
+
+def _row_uses_ai(values: dict, sources: tuple[str, ...]) -> bool:
+    return _generates_picks(values, sources) or _has_ai_poster(values)
 
 
 @dataclass(frozen=True)
@@ -265,19 +267,11 @@ class RowAdapter:
         accepted = create_body.model_dump(mode="json", include=set(values))
         capabilities = self._capabilities("create", accepted, build=create_body.build, steps=steps)
         sources = candidate_sources or tuple(SettingsStore(session, self.secrets).get("candidates.sources") or ())
-        # A template asks for AI to write the row's list. A row whose list arrives with this plan, and which
-        # will never call AI (fixed list, paused, no AI search, no AI poster), has nothing left to ask for.
-        never_calls_ai = (
-            trusted_theme is not None
-            and final_values.get("ai_paused") is True
-            and final_values.get("theme_mode") == "fixed"
-            and not _generates_picks(final_values, sources)
-            and not _has_ai_poster(final_values)
-        )
+        uses_ai = _row_uses_ai(final_values, sources)
         capabilities.update(
             capability.value
             for capability in template.required_capabilities
-            if not (never_calls_ai and capability is Capability.AI_GENERATE)
+            if uses_ai or capability is not Capability.AI_GENERATE
         )
         return _RowDraft(
             row_id=0,
@@ -313,7 +307,7 @@ class RowAdapter:
                 dependencies["library_sections"] = fingerprint(
                     sorted((str(section.key), str(section.type)) for section in library_sections)
                 )
-            row, steps, diff = update_row_in_session(
+            edit = update_row_in_session(
                 session,
                 self.secrets,
                 body.row_id or 0,
@@ -321,8 +315,8 @@ class RowAdapter:
                 library_sections=library_sections,
                 apply=False,
             )
+            row, steps, diff = edit.collection, edit.steps, edit.diff
             # Judged as it will be saved: the model accepts "true" and 1 for a switch, and an old poster mode name.
-            edit = prepare_row_edit(session, self.secrets, row.id, mutation_values)
             accepted = edit.body.model_dump(mode="json", include=set(mutation_values))
         else:
             row = session.get(Collection, body.row_id)
@@ -452,8 +446,6 @@ class RowAdapter:
                 destination_ids=destination_ids,
                 dynamic_audience=draft.audience_kind == "everyone",
                 dynamic_libraries=dynamic_libraries,
-                batch_size=1,
-                work_units=max(1, len(draft.audience_ids)) * max(1, len(library_keys)),
                 requires_approval=bool(paid),
             ),
             effects=effects,
@@ -471,10 +463,7 @@ class RowAdapter:
                     "request_sends": Capability.REQUESTS_SEND.value in capabilities,
                     "destinations": list(destination_ids),
                     "budget_notice": (
-                        "Recurring provider and acquisition work is not capped by the one-operation generation quota; "
-                        "this recurring automation change needs exact browser approval."
-                        if paid
-                        else None
+                        "Recurring provider and download work has no cap and needs approval." if paid else None
                     ),
                 },
             },
@@ -495,18 +484,18 @@ class RowAdapter:
             return DomainResult(
                 result={"row_id": row.id, "slug": row.slug, "enabled": bool(row.enabled)},
                 audit_diff={"created": {"id": row.id, "slug": row.slug, "values": body.values}},
-                created_row_ids=(row.id,),
             )
         if body.action == "update":
             mutation_values = {key: value for key, value in body.values.items() if key != "ai_paused"}
             if mutation_values:
-                row, _steps, diff = update_row_in_session(
+                edit = update_row_in_session(
                     session,
                     self.secrets,
                     body.row_id or 0,
                     mutation_values,
                     library_sections=self._library_sections(session, body.row_id or 0, mutation_values),
                 )
+                row, diff = edit.collection, edit.diff
             else:
                 row = session.get(Collection, body.row_id)
                 if row is None:

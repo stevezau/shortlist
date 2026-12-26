@@ -11,7 +11,7 @@ import threading
 import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import httpx
@@ -22,10 +22,9 @@ from mcp.client.streamable_http import streamable_http_client
 
 import shortlist
 from shortlist.engine.provider_calls import ProviderCall
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
+from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES, GrantContext
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
-from shortlist.server.catalogs.settings import get_settings_catalog
 from shortlist.server.db.models import Collection, CollectionAudience, Theme, User
 from shortlist.server.main import create_app
 from shortlist.server.services.watch_stream import WatchStream
@@ -297,16 +296,8 @@ def _wire_app(
             owner_account_id=OWNER_ACCOUNT_ID,
             client_id=CLIENT_ID,
             name="Disposable MCP wire matrix",
-            preset=GrantPreset.OWNER_AUTOMATION,
+            access_role="manage",
             capabilities=capabilities,
-            constraints=GrantConstraints(
-                destination_ids=frozenset({"https://api.openai.com/v1", "https://api.themoviedb.org/3"}),
-                setting_groups=frozenset(item.group.value for item in get_settings_catalog()),
-                include_future_rows=True,
-                include_future_people=True,
-                include_future_libraries=True,
-                max_provider_calls=4,
-            ),
         )
         credential = repository.issue_local_credential(grant.grant_id).take()
         yield McpWire(url=f"{url}/mcp", credential=credential), app, state
@@ -348,39 +339,27 @@ def _wait_for_operation(wire: McpWire, operation_id: str, timeout_s: float = 60)
     raise AssertionError(f"operation {operation_id} did not settle: {last}")
 
 
-def replace_wire_authority(
-    app: FastAPI,
-    *,
-    without: frozenset[Capability] = frozenset(),
-    add_destinations: frozenset[str] = frozenset(),
-    **constraint_changes: object,
-) -> GrantContext:
-    """Replace what the harness's own grant may do, keeping everything not named here."""
+def replace_wire_authority(app: FastAPI, *, without: frozenset[Capability]) -> GrantContext:
+    """Take capabilities away from the harness's own grant, keeping everything else."""
     repository = app.state.assistant_auth.repository
     grant = find_grant_for_client(repository, CLIENT_ID)
-    constraints = replace(grant.constraints, **constraint_changes)
-    if add_destinations:
-        constraints = replace(constraints, destination_ids=constraints.destination_ids | add_destinations)
     return replace_grant_authority(
         repository,
         grant.grant_id,
         capabilities=grant.capabilities - without,
-        constraints=constraints,
+        access_role=grant.access_role,
         expected_revision=grant.revision,
     )
 
 
-def _constrained_wire(wire, app, *, capabilities=ASSISTANT_CAPABILITIES):
+def _second_wire(wire, app, *, capabilities=ASSISTANT_CAPABILITIES):
     repository = app.state.assistant_auth.repository
     grant = repository.create_grant(
         owner_account_id=OWNER_ACCOUNT_ID,
-        client_id="pagination-scope-client",
-        name="Pagination scope test",
-        preset=GrantPreset.INSPECT,
+        client_id="second-client",
+        name="Second connection",
+        access_role="manage",
         capabilities=capabilities,
-        constraints=GrantConstraints(
-            row_ids=frozenset({10, 12}), library_keys=frozenset({"1"}), setting_groups=frozenset({"system"})
-        ),
     )
     return McpWire(wire.url, repository.issue_local_credential(grant.grant_id).take())
 

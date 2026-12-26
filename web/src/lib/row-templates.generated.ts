@@ -72,7 +72,6 @@ export function generatedRowInputDefaults(): CollectionInput {
   "seasons": [],
   "season_lead_days": 30,
   "season_after_days": 0,
-  "pin_top": false,
   "hub_anchor": {},
   "poster": {
     "mode": "",

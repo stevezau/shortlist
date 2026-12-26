@@ -37,7 +37,7 @@ from shortlist.engine.placeholders import names_a_person
 from shortlist.engine.provider_calls import (
     PROVIDER_MAX_RETRIES,
     ProviderCall,
-    ProviderCallControls,
+    ProviderCallGuard,
     provider_call,
 )
 from shortlist.server.db.models import PosterAsset, utcnow
@@ -141,7 +141,7 @@ def _naming_a_missing_model(provider: str, model: str) -> Iterator[None]:
 
 
 def make_studio(
-    store: SettingsStore, sessions: sessionmaker[Session], *, provider_controls: ProviderCallControls | None = None
+    store: SettingsStore, sessions: sessionmaker[Session], *, call_guard: ProviderCallGuard | None = None
 ) -> PosterStudio:
     """Build the poster studio: the built-in text renderer always, plus the AI engine when the curator
     provider can generate images. Rendered images are cached in the DB by (engine, text, style)."""
@@ -150,7 +150,7 @@ def make_studio(
         key = store.get("curator.api_key")
         provider = str(store.get("curator.provider")).strip()
         artist = _OpenAIArtist if provider == "openai" else _GoogleArtist
-        ai = artist(key, model=image_model(store, provider), provider_controls=provider_controls)
+        ai = artist(key, model=image_model(store, provider), call_guard=call_guard)
     return PosterStudio(sessions, ai)
 
 
@@ -233,36 +233,34 @@ def ai_image_prompt(title: str, subtitle: str, style: str) -> str:
 class _OpenAIArtist:
     """OpenAI Images (GPT Image models). Always returns base64 in ``data[0].b64_json``."""
 
-    def __init__(
-        self, api_key: str, *, model: str = OPENAI_IMAGE_MODEL, provider_controls: ProviderCallControls | None = None
-    ):
+    def __init__(self, api_key: str, *, model: str = OPENAI_IMAGE_MODEL, call_guard: ProviderCallGuard | None = None):
         self._api_key = api_key
         self._model = model
-        self._provider_controls = provider_controls
+        self._call_guard = call_guard
 
     def render(self, *, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
         try:
             import openai
         except ImportError as exc:  # pragma: no cover - image extra missing from the runtime
             raise ImportError("OpenAI image generation needs `pip install shortlist[openai]`") from exc
-        controls = self._provider_controls
+        guard = self._call_guard
         client = openai.OpenAI(
             api_key=self._api_key,
             timeout=120.0,
-            max_retries=0 if controls is not None else PROVIDER_MAX_RETRIES,
+            max_retries=0 if guard is not None else PROVIDER_MAX_RETRIES,
             **(
                 {
                     "base_url": OPENAI_API,
                     "http_client": openai.DefaultHttpxClient(follow_redirects=False),
                 }
-                if controls is not None
+                if guard is not None
                 else {}
             ),
         )
         with (
             _naming_a_missing_model("OpenAI", self._model),
             provider_call(
-                controls,
+                guard,
                 ProviderCall(
                     kind="image",
                     provider="openai",
@@ -284,23 +282,21 @@ class _GoogleArtist:
     The reply's last image is ``output_image``, whose ``data`` is base64.
     """
 
-    def __init__(
-        self, api_key: str, *, model: str = GOOGLE_IMAGE_MODEL, provider_controls: ProviderCallControls | None = None
-    ):
+    def __init__(self, api_key: str, *, model: str = GOOGLE_IMAGE_MODEL, call_guard: ProviderCallGuard | None = None):
         self._api_key = api_key
         self._model = model
-        self._provider_controls = provider_controls
+        self._call_guard = call_guard
 
     def render(self, *, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
         try:
             from google import genai
         except ImportError as exc:  # pragma: no cover - image extra missing from the runtime
             raise ImportError("Google image generation needs `pip install shortlist[google]`") from exc
-        controls = self._provider_controls
+        guard = self._call_guard
         # Always set: the SDK's default is no timeout at all, and a stalled image call would hold the run for ever.
         # The value is the OpenAI artist's (120s).
         http_options: dict = {"timeout": 120000}
-        if controls is not None:
+        if guard is not None:
             http_options.update(
                 base_url=GOOGLE_API,
                 client_args={"follow_redirects": False},
@@ -309,16 +305,16 @@ class _GoogleArtist:
         client = genai.Client(
             api_key=self._api_key,
             http_options=http_options,
-            **({"vertexai": False} if controls is not None else {}),
+            **({"vertexai": False} if guard is not None else {}),
         )
         # The OpenAI artist's retries, and none in a controlled run. Set here because the client's
         # `retry_options` cannot ask the Interactions API for none: it turns 0 attempts into 1, which this API
         # reads as one retry.
-        client.interactions.sdk_configuration.retry_config.max_retries = PROVIDER_MAX_RETRIES if controls is None else 0
+        client.interactions.sdk_configuration.retry_config.max_retries = PROVIDER_MAX_RETRIES if guard is None else 0
         with (
             _naming_a_missing_model("Google", self._model),
             provider_call(
-                controls,
+                guard,
                 ProviderCall(
                     kind="image",
                     provider="google",

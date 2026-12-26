@@ -19,12 +19,8 @@ from shortlist.server.services.request_actions import service_destination, targe
 from shortlist.server.settings_store import DEFAULTS
 
 
-def paid_effect_contract(config, store, intent, *, config_hash, configured: bool = False):
-    """Resolve saved effect descriptors without constructing any network client.
-
-    ``configured`` is supplied only by the trusted configured-run adapter. It omits
-    legacy assistant budget demands while retaining the exact effect projection.
-    """
+def paid_effect_contract(config, store, *, config_hash):
+    """Resolve saved effect descriptors without constructing any network client."""
     provider = str(store.get("curator.provider") or DEFAULTS["curator.provider"])
     mode = str(store.get("llm_web.search_provider") or DEFAULTS["llm_web.search_provider"])
     selected = [row for row in config.rows if config.should_build(row)]
@@ -37,8 +33,6 @@ def paid_effect_contract(config, store, intent, *, config_hash, configured: bool
         descriptors.append(asdict(ProviderCall(kind, name, destination, model)))
 
     if web:
-        if not configured and intent.max_provider_calls == 0:
-            raise ChangeError("budget_exceeded", "AI generation and search require an explicit provider-call budget.")
         if mode in EXTERNAL_SEARCH_MODES:
             if mode == "exa":
                 if not store.get("exa.apikey"):
@@ -81,15 +75,9 @@ def paid_effect_contract(config, store, intent, *, config_hash, configured: bool
                     "invalid_selection", "Compatible providers require a configured external search backend."
                 )
             if kind == "native_search" and provider == "google":
-                if not configured and not intent.allow_provider_managed_search:
-                    raise ChangeError(
-                        "missing_permission", "Google native search requires explicit provider-managed-search approval."
-                    )
                 managed_search = True
             append(kind, provider, provider_destination(store), model)
     if images:
-        if not configured and (intent.max_provider_calls == 0 or intent.max_images == 0):
-            raise ChangeError("budget_exceeded", "AI posters require explicit provider-call and image budgets.")
         from shortlist.server.services.poster_service import image_model
 
         if provider not in {"openai", "google"}:
@@ -119,10 +107,6 @@ def paid_effect_contract(config, store, intent, *, config_hash, configured: bool
                             "config_hash": config_hash(cfg),
                         }
                     )
-        if acquisitions and not configured and intent.max_acquisitions == 0:
-            raise ChangeError(
-                "budget_exceeded", "Configured automatic requests require an explicit acquisition budget."
-            )
     return {
         "providers": descriptors,
         "acquisitions": acquisitions,

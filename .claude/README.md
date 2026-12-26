@@ -8,7 +8,7 @@ For how the app itself works, see [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 ```
 issue ─► scout (facts) ─► planner (plan) ─► owner approves ─► implementer (code and tests)
-      ─► verifier (tests, lint) ─► reviewers in parallel ─► fixes ─► draft PR ─► owner merges
+      ─► lint and type checks ─► reviewers in parallel ─► fixes ─► verifier (tests) ─► draft PR ─► owner merges
 ```
 
 The main session runs these steps by following [deliver-issue](../.agents/skills/deliver-issue/SKILL.md). A person

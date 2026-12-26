@@ -245,6 +245,24 @@ class TestReasonFor:
 
         assert reason_for(c) == "Because you watched Dune"
 
+    def test_the_limit_covers_the_whole_sentence(self):
+        """The clause was measured alone, so a long watched title could push the finished line well past the limit."""
+        base = "Because you watched Dune"
+        room = 180 - len(f"{base}: also part of ")
+        fits, over = candidate(10), candidate(11)
+        fits.attributions.append(Attribution("franchise", "Dune", 1, "x" * room))
+        over.attributions.append(Attribution("franchise", "Dune", 1, "x" * (room + 1)))
+
+        assert len(reason_for(fits)) == 180
+        assert reason_for(over) == base
+
+    def test_only_the_cause_that_does_not_fit_is_left_off(self):
+        c = candidate(10)
+        c.attributions.append(Attribution("franchise", "Dune", 1, "Dune Collection"))
+        c.attributions.append(Attribution("cast", "Dune", 1, "y" * 150))
+
+        assert reason_for(c) == "Because you watched Dune: also part of Dune Collection"
+
 
 class TestTheDialsReachTheLayerRowsActuallyCalls:
     """`rows.py` calls `cut_per_media_type`, never `score` directly.

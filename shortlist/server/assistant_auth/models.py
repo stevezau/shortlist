@@ -19,9 +19,8 @@ class AssistantGrant(Base):
     owner_account_id: Mapped[int] = mapped_column(Integer, index=True)
     client_id: Mapped[str] = mapped_column(String(255), index=True)
     name: Mapped[str] = mapped_column(String(255))
-    preset: Mapped[str] = mapped_column(String(32))
+    access_role: Mapped[str] = mapped_column(String(8), server_default="view")
     capabilities: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
-    constraints: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
     revision: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
@@ -62,10 +61,8 @@ class AssistantOAuthClient(Base):
     )
     response_types: Mapped[list] = mapped_column(JSON, default=lambda: ["code"], server_default='["code"]')
     token_endpoint_auth_method: Mapped[str] = mapped_column(String(32), default="none", server_default="none")
-    client_secret_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
-    disabled_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
 
     def get_client_id(self) -> str:
         return self.client_id

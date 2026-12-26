@@ -1,4 +1,4 @@
-"""The weekly trend, the engagement cut, and which row names a tied watch."""
+"""The weekly trend, and which row names a tied watch."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.db.models import PickRow, SharedRowWatch, User, WatchSession
 from shortlist.server.services import report_service
-from shortlist.server.services.report_service import engagement, resolve_outcomes
+from shortlist.server.services.report_service import resolve_outcomes
 
 
 @pytest.fixture
@@ -95,18 +95,6 @@ def test_a_personal_row_keeps_a_watch_tied_with_a_shared_row(sessions, shared_sl
         entry = resolve_outcomes(session, None)[(1, 550, "movie")]
 
     assert (entry["row"], entry["library"]) == ("picked", "Movies")
-
-
-def test_the_forty_pick_cut_keeps_the_newest(sessions):
-    now = datetime.now(UTC)
-    with sessions() as session:
-        for days_ago in range(1, 46):
-            at = now - timedelta(days=days_ago)
-            session.add(_pick(days_ago, created=at, watched_at=at, finished_at=at))
-        session.commit()
-        picks = engagement(session, "all")["people"][0]["picks"]
-
-    assert [p["title"] for p in picks] == [f"Film {n}" for n in range(1, 41)]
 
 
 def test_one_persons_outcomes_match_their_share_of_everyones(sessions):

@@ -1342,6 +1342,7 @@ class TestWhyASeasonalRowBuiltNothing:
         shared = next(u for u in report.users if u.slug == "shared_together")
         assert shared.status == "skipped", "an ok shared row is counted as delivered"
         assert shared.picks == [] and shared.counts.picks == 0
+        assert shared.reason.startswith("“Because you watched {top_seed}” was not built in ")
         assert "its name needs a watched title, and a shared row has none" in shared.reason
 
     def test_someone_whose_other_row_built_picks_gets_no_reason(self, ctx):

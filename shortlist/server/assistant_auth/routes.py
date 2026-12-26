@@ -13,21 +13,11 @@ from authlib.oauth2.rfc6749 import OAuth2Error
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, RedirectResponse, Response
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from shortlist.server.assistant_auth.authlib_adapter import ASGIAuthorizationServer, PreparedOAuthRequest
-from shortlist.server.assistant_auth.destinations import (
-    ConfiguredDestination,
-    DestinationSelection,
-    DestinationSelectionConflict,
-    configured_destinations,
-)
 from shortlist.server.assistant_auth.oauth import OAuthService
-from shortlist.server.assistant_auth.policy import (
-    AuthorizationDenied,
-    basic_role_capabilities,
-    owner_managed_capabilities,
-)
+from shortlist.server.assistant_auth.policy import basic_role_capabilities
 from shortlist.server.assistant_auth.repository import (
     AssistantAuthRepository,
     GrantRemovalConflict,
@@ -37,8 +27,6 @@ from shortlist.server.assistant_auth.repository import (
 from shortlist.server.assistant_auth.types import (
     ASSISTANT_CAPABILITIES,
     Capability,
-    GrantConstraints,
-    GrantPreset,
     GrantSummary,
 )
 from shortlist.server.auth import BrowserOwnerDep
@@ -50,163 +38,21 @@ from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 _CONNECTION_DAYS = 90
 
 
-class ConstraintsIn(StrictRequestModel):
-    """Strict owner-selected resource bounds for a grant."""
-
-    row_ids: set[int] = Field(default_factory=set)
-    library_keys: set[str] = Field(default_factory=set)
-    setting_groups: set[str] = Field(default_factory=set)
-    destination_ids: set[str] = Field(default_factory=set)
-    include_future_rows: bool = True
-    include_future_libraries: bool = True
-    max_batch_size: int | None = Field(default=25, ge=1, le=1000)
-    max_work_per_operation: int | None = Field(default=None, ge=1, le=100_000)
-    max_provider_calls: int = Field(default=0, ge=0, le=100)
-
-    def to_domain(self) -> GrantConstraints:
-        has_rows = bool(self.row_ids)
-        has_libraries = bool(self.library_keys)
-        future_rows_supplied = "include_future_rows" in self.model_fields_set
-        future_libraries_supplied = "include_future_libraries" in self.model_fields_set
-        include_future_rows = self.include_future_rows if future_rows_supplied else not has_rows
-        include_future_libraries = self.include_future_libraries if future_libraries_supplied else not has_libraries
-        return GrantConstraints(
-            row_ids=frozenset(self.row_ids),
-            library_keys=frozenset(self.library_keys),
-            setting_groups=frozenset(self.setting_groups),
-            destination_ids=frozenset(self.destination_ids),
-            include_future_rows=include_future_rows,
-            include_future_libraries=include_future_libraries,
-            max_batch_size=self.max_batch_size,
-            max_work_per_operation=self.max_work_per_operation,
-            max_provider_calls=self.max_provider_calls,
-            include_future_people=True,
-        )
-
-
 class GrantCreateIn(StrictRequestModel):
     """Owner-approved named assistant grant."""
 
     client_id: str = Field(min_length=1, max_length=255)
     name: str = Field(min_length=1, max_length=255)
-    preset: GrantPreset
+    access_role: Literal["view", "manage"]
     capabilities: set[Capability] | None = None
-    constraints: ConstraintsIn = Field(default_factory=ConstraintsIn)
-    selected_destinations: list[DestinationSelection] = Field(default_factory=list)
     expires_in_days: int | None = Field(default=_CONNECTION_DAYS, ge=1, le=365)
-    owner_managed: bool = False
-    access_role: Literal["view", "manage"] | None = None
-
-    @model_validator(mode="after")
-    def owner_profile_is_server_defined(self) -> GrantCreateIn:
-        if self.access_role is not None and (
-            self.preset != GrantPreset.OWNER_AUTOMATION
-            or self.selected_destinations
-            or self.constraints.model_fields_set
-        ):
-            raise ValueError("basic access uses the server profile, not selected resources")
-        if self.owner_managed and (
-            self.preset != GrantPreset.OWNER_AUTOMATION
-            or self.selected_destinations
-            or self.constraints.model_fields_set - {"max_provider_calls"}
-        ):
-            raise ValueError("owner-managed access uses the server profile, not selected resources")
-        return self
 
 
-class ConstraintsPatchIn(StrictRequestModel):
-    """Sparse owner-selected changes to a grant's resource bounds."""
-
-    row_ids: set[int] = Field(default_factory=set)
-    library_keys: set[str] = Field(default_factory=set)
-    setting_groups: set[str] = Field(default_factory=set)
-    destination_ids: set[str] = Field(default_factory=set)
-    include_future_rows: bool = False
-    include_future_libraries: bool = False
-    max_batch_size: int | None = Field(default=None, ge=1, le=1000)
-    max_work_per_operation: int | None = Field(default=None, ge=1, le=100_000)
-    max_provider_calls: int = Field(default=0, ge=0, le=100)
-
-    def explicit_values(self) -> dict[str, object]:
-        """Return only fields the browser explicitly supplied, including nulls and empties."""
-        return {field: getattr(self, field) for field in self.model_fields_set}
-
-
-class GrantConstraintsPatchIn(StrictRequestModel):
-    """Revision-guarded owner change to one grant's authority."""
+class GrantAccessPatchIn(StrictRequestModel):
+    """Revision-guarded owner change to one grant's access role."""
 
     expected_revision: int = Field(gt=0)
-    constraints: ConstraintsPatchIn | None = None
-    capabilities: set[Capability] | None = None
-    selected_destinations: list[DestinationSelection] = Field(default_factory=list)
-    approve_updated_access: bool = False
-    upgrade_owner_managed: bool = False
-    paid_enabled: bool | None = None
-    max_provider_calls: int | None = Field(default=None, ge=0, le=100)
-    access_role: Literal["view", "manage"] | None = None
-
-    @model_validator(mode="after")
-    def require_one_change(self) -> GrantConstraintsPatchIn:
-        """Keep legacy approval separate from ordinary resource edits."""
-        if self.access_role is not None:
-            if (
-                self.approve_updated_access
-                or self.upgrade_owner_managed
-                or self.paid_enabled is not None
-                or self.max_provider_calls is not None
-                or self.constraints is not None
-                or self.capabilities is not None
-                or self.selected_destinations
-            ):
-                raise ValueError("access role cannot be combined with other changes")
-            return self
-        if self.approve_updated_access and (
-            self.constraints is not None
-            or self.capabilities is not None
-            or self.selected_destinations
-            or self.upgrade_owner_managed
-            or self.paid_enabled is not None
-            or self.max_provider_calls is not None
-        ):
-            raise ValueError("approve_updated_access cannot be combined with other changes")
-        if (self.upgrade_owner_managed or self.paid_enabled is not None) and (
-            self.constraints is not None or self.capabilities is not None or self.selected_destinations
-        ):
-            raise ValueError("owner-managed updates cannot be combined with granular changes")
-        if self.paid_enabled is None and self.max_provider_calls is not None:
-            raise ValueError("paid_enabled is required with max_provider_calls")
-        if (
-            not self.approve_updated_access
-            and not self.upgrade_owner_managed
-            and self.paid_enabled is None
-            and self.constraints is None
-            and self.capabilities is None
-        ):
-            raise ValueError("constraints or capabilities are required unless approving updated access")
-        return self
-
-
-class ProviderCallQuotaOut(PassthroughModel):
-    """Current conservative lifetime call accounting."""
-
-    lifetime_limit: int
-    reserved: int
-    remaining: int
-
-
-class GrantConstraintsOut(PassthroughModel):
-    """Publicly effective resource and work bounds."""
-
-    row_ids: list[int]
-    library_keys: list[str]
-    setting_groups: list[str]
-    destination_ids: list[str]
-    include_future_rows: bool
-    include_future_libraries: bool
-    max_batch_size: int | None
-    max_work_per_operation: int | None
-    max_provider_calls: int
-    owner_managed: bool
+    access_role: Literal["view", "manage"]
 
 
 class GrantOut(PassthroughModel):
@@ -216,25 +62,22 @@ class GrantOut(PassthroughModel):
     owner_account_id: int
     client_id: str
     name: str
-    preset: GrantPreset
     capabilities: list[Capability]
-    constraints: GrantConstraintsOut
-    requires_access_approval: bool
+    access_role: Literal["view", "manage"]
+    #: Whether the grant holds every capability its role allows, or only what the app asked for.
     full_management: bool
-    access_role: Literal["view", "manage"] | None
     revision: int
     expires_at: datetime | None
 
 
 class GrantSummaryOut(GrantOut):
-    """Grant authority plus owner-visible activity and call accounting."""
+    """Grant authority plus owner-visible activity."""
 
     created_at: datetime
     updated_at: datetime
     revoked_at: datetime | None
     last_used_at: datetime | None
     local_credential_count: int
-    provider_call_quota: ProviderCallQuotaOut
 
 
 class CredentialOut(PassthroughModel):
@@ -387,78 +230,36 @@ def create_owner_grant_router(repository: AssistantAuthRepository | None = None)
         expires_at = (
             datetime.now(UTC) + timedelta(days=body.expires_in_days) if body.expires_in_days is not None else None
         )
-        try:
-            constraints = body.constraints.to_domain()
-            # create_grant opens an owner-managed grant to every resource itself.
-            if body.access_role is not None:
-                constraints = GrantConstraints(owner_managed=True, basic_access_v1=body.access_role)
-            elif body.owner_managed:
-                constraints = GrantConstraints(owner_managed=True, max_provider_calls=constraints.max_provider_calls)
-            grant = current_repository.create_grant(
-                owner_account_id=owner.account_id,
-                client_id=body.client_id,
-                name=body.name,
-                preset=body.preset,
-                capabilities=body.capabilities,
-                constraints=constraints,
-                selected_destinations=body.selected_destinations,
-                expires_at=expires_at,
-            )
-        except DestinationSelectionConflict as error:
-            raise HTTPException(status_code=409, detail=str(error)) from None
-        except AuthorizationDenied as error:
-            raise HTTPException(status_code=422, detail=str(error)) from None
+        grant = current_repository.create_grant(
+            owner_account_id=owner.account_id,
+            client_id=body.client_id,
+            name=body.name,
+            access_role=body.access_role,
+            capabilities=body.capabilities,
+            expires_at=expires_at,
+        )
         return _serialize_grant(grant)
 
     @router.patch("/{grant_id}", response_model=GrantOut)
-    def patch_grant_constraints(
+    def patch_grant_access(
         request: Request,
         grant_id: str,
-        body: GrantConstraintsPatchIn,
+        body: GrantAccessPatchIn,
         owner: BrowserOwnerDep,
     ) -> dict[str, Any]:
-        """Apply explicit constraint changes without expanding grant administration."""
+        """Change a connection's access role."""
         current_repository = repository or _runtime(request).repository
         try:
-            if body.access_role is not None:
-                grant = current_repository.set_basic_access(
-                    grant_id,
-                    owner_account_id=owner.account_id,
-                    expected_revision=body.expected_revision,
-                    access_role=body.access_role,
-                )
-            elif body.approve_updated_access:
-                grant = current_repository.approve_updated_access(
-                    grant_id,
-                    owner_account_id=owner.account_id,
-                    expected_revision=body.expected_revision,
-                )
-            elif body.upgrade_owner_managed or body.paid_enabled is not None:
-                grant = current_repository.update_owner_managed(
-                    grant_id,
-                    owner_account_id=owner.account_id,
-                    expected_revision=body.expected_revision,
-                    upgrade=body.upgrade_owner_managed,
-                    paid_enabled=body.paid_enabled,
-                    max_provider_calls=body.max_provider_calls,
-                )
-            else:
-                grant = current_repository.patch_grant_constraints(
-                    grant_id,
-                    owner_account_id=owner.account_id,
-                    expected_revision=body.expected_revision,
-                    constraints_patch=body.constraints.explicit_values() if body.constraints else {},
-                    capabilities=body.capabilities,
-                    selected_destinations=body.selected_destinations,
-                )
+            grant = current_repository.set_basic_access(
+                grant_id,
+                owner_account_id=owner.account_id,
+                expected_revision=body.expected_revision,
+                access_role=body.access_role,
+            )
         except GrantUpdateNotFound as error:
             raise HTTPException(status_code=404, detail="assistant grant not found") from error
         except GrantUpdateConflict as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
-        except DestinationSelectionConflict as error:
-            raise HTTPException(status_code=409, detail=str(error)) from None
-        except ValueError as error:
-            raise HTTPException(status_code=422, detail=str(error)) from error
         return _serialize_grant(grant)
 
     @router.post("/{grant_id}/credentials", status_code=201, response_model=CredentialOut)
@@ -749,12 +550,6 @@ def create_assistant_auth_router() -> APIRouter:
     router.include_router(create_owner_grant_router())
     router.include_router(create_oauth_router())
 
-    @router.get("/assistant/destinations", response_model=list[ConfiguredDestination], tags=["assistant-access"])
-    def list_configured_destinations(request: Request, owner: BrowserOwnerDep) -> list[ConfiguredDestination]:
-        current_repository = _runtime(request).repository
-        with current_repository.sessions() as session:
-            return configured_destinations(session)
-
     @router.get("/.well-known/oauth-authorization-server", include_in_schema=False)
     def authorization_metadata(request: Request) -> dict[str, Any]:
         return authorization_server_metadata(_runtime(request).oauth)
@@ -813,13 +608,10 @@ def _serialize_grant(grant) -> dict[str, Any]:
         "owner_account_id": grant.owner_account_id,
         "client_id": grant.client_id,
         "name": grant.name,
-        "preset": grant.preset.value,
         "capabilities": sorted(capability.value for capability in grant.capabilities),
-        "constraints": grant.constraints.public_dict(),
-        "requires_access_approval": grant.constraints.requires_access_approval,
-        "full_management": grant.constraints.owner_managed
-        and owner_managed_capabilities().issubset(grant.capabilities),
-        "access_role": grant.constraints.basic_access_v1,
+        "access_role": grant.access_role,
+        "full_management": grant.access_role == "manage"
+        and basic_role_capabilities("manage").issubset(grant.capabilities),
         "revision": grant.revision,
         "expires_at": grant.expires_at.isoformat() if grant.expires_at else None,
     }
@@ -833,11 +625,6 @@ def _serialize_grant_summary(summary: GrantSummary) -> dict[str, Any]:
         revoked_at=summary.revoked_at.isoformat() if summary.revoked_at else None,
         last_used_at=summary.last_used_at.isoformat() if summary.last_used_at else None,
         local_credential_count=summary.local_credential_count,
-        provider_call_quota={
-            "lifetime_limit": summary.context.constraints.max_provider_calls,
-            "reserved": summary.provider_calls_reserved,
-            "remaining": max(0, summary.context.constraints.max_provider_calls - summary.provider_calls_reserved),
-        },
     )
     return serialized
 

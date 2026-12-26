@@ -107,7 +107,6 @@ export function toInput(collection: Collection): CollectionInput {
     seasons: collection.seasons ?? [],
     season_lead_days: collection.season_lead_days ?? 30,
     season_after_days: collection.season_after_days ?? 0,
-    pin_top: collection.pin_top ?? false,
     hub_anchor: collection.hub_anchor ?? {},
     poster: {
       mode: collection.poster?.mode ?? "",
@@ -419,7 +418,7 @@ export function rowOverrides(
     parts.push("Own refresh rules");
   }
 
-  // A per-library "Top" set via the Position control. The engine never reads the old row-wide `pin_top`.
+  // A per-library "Top" set via the Position control.
   const anchors = Object.values(collection.hub_anchor ?? {});
   if (anchors.some((a) => a.top))
     parts.push("Pinned to top");
