@@ -13,7 +13,7 @@ import respx
 import shortlist.engine.clients.plextv as plextv_mod
 from shortlist.engine.clients.plextv import DiscoverState, PlexTvClient
 from shortlist.engine.models import UserType
-from tests.unit.clients_support import FIXTURES
+from tests.unit.engine.clients.clients_support import FIXTURES
 
 USERS_XML = (FIXTURES / "plextv_users.xml.txt").read_text()
 

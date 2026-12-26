@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from shortlist.server.services.rule_error import RuleError
+from shortlist.server.services.rows.rule_error import RuleError
 
 
 def refuse_reversed_years(earliest: int | None, latest: int | None) -> None:

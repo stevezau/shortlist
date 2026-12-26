@@ -1,7 +1,7 @@
 import { useId, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import { scrollStrip, useScrollStrip } from "@/lib/use-scroll-strip";
+import { scrollStrip, useScrollStrip } from "@/lib/hooks/use-scroll-strip";
 import { selectedClass, unselectedClass } from "@/lib/selected";
 import { cn } from "@/lib/utils";
 

@@ -13,8 +13,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import DEFAULT_SLUG, Collection
-from shortlist.server.services import jobs, poster_service, theme_rotation
-from tests.integration.api_collections_support import add_people, ai_row, author, explore  # noqa: F401
+from shortlist.server.services import jobs
+from shortlist.server.services.rows import poster_service
+from shortlist.server.services.themes import theme_rotation
+from tests.integration.api.api_collections_support import add_people, ai_row, author, explore  # noqa: F401
 
 
 def _default(client: TestClient) -> dict:

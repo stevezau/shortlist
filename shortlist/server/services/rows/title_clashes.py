@@ -13,20 +13,20 @@ from shortlist.engine.models import (
     UserType,
     in_audience,
 )
-from shortlist.engine.placeholders import (
+from shortlist.engine.rows.placeholders import (
     fill_season,
     fill_theme,
     season_renderings,
     uses_theme,
 )
-from shortlist.engine.row_targets import rows_can_share_a_library
-from shortlist.engine.row_titles import render_row_name
-from shortlist.engine.seasons import Catalogue, Season
-from shortlist.engine.themes import ThemeSpec
+from shortlist.engine.rows.targets import rows_can_share_a_library
+from shortlist.engine.rows.titles import render_row_name
+from shortlist.engine.themes.seasons import Catalogue, Season
+from shortlist.engine.themes.themes import ThemeSpec
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Theme, ThemeHistory, User
-from shortlist.server.services.context_builder import BUILT_FOR, ContextBuilder
-from shortlist.server.services.season_catalogue import load_catalogue
-from shortlist.server.services.theme_store import spec_from_row
+from shortlist.server.services.runs.context_builder import BUILT_FOR, ContextBuilder
+from shortlist.server.services.themes.season_catalogue import load_catalogue
+from shortlist.server.services.themes.theme_store import spec_from_row
 from shortlist.server.settings_store import SettingsStore
 
 

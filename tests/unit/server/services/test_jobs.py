@@ -20,11 +20,11 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import EngineConfig, RowSpec, RunReport, ShelfRecord
+from shortlist.engine.plex.delivery import row_marker
 from shortlist.server.db.models import Event, Job
 from shortlist.server.services import job_catalog, jobs, write_audit
-from shortlist.server.services.season_catalogue import load_catalogue
+from shortlist.server.services.themes.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore
 from tests.plex_doubles import placement
 from tests.write_events import announce
@@ -260,7 +260,7 @@ class TestPlexContention:
         """Cancellation is cooperative: the engine stops taking new users, then falls through to the
         privacy merge and promote for everyone already delivered. Treating "cancel requested" as
         "finished" opens the queue inside the exact merge->promote window rule 1 protects."""
-        from shortlist.server.services.run_service import RunService
+        from shortlist.server.services.runs.service import RunService
 
         jobs.handler("t.ok")(lambda st, payload: {})
         jobs.enqueue(app_sessions, "t.ok")
@@ -1580,8 +1580,8 @@ class TestTheAuditRecordsTheEffectiveDryRun:
     @pytest.fixture
     def state(self, app_sessions, monkeypatch):
 
-        from shortlist.server.services import run_service as run_service_mod
-        from shortlist.server.services.run_service import RunService
+        from shortlist.server.services.runs import service as run_service_mod
+        from shortlist.server.services.runs.service import RunService
         from shortlist.server.services.sse import EventBus
 
         monkeypatch.setattr(run_service_mod, "force_dry_run", lambda: True)  # SHORTLIST_DRY_RUN=1
@@ -1883,7 +1883,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         assert shelf and shelf[0]["repositioned"] == 94
 
     def test_the_shelf_pass_is_audited_even_though_no_run_is_persisted(self, monkeypatch):
-        """`run_persistence` only audits a PERSISTED run, and this handler persists none.
+        """`runs.persistence` only audits a PERSISTED run, and this handler persists none.
 
         So without its own audit the `verified: False` record — the one thing that makes a shelf Plex
         refused to reorder visible to anyone — exists only on the path that never needed it
@@ -2164,7 +2164,7 @@ class TestScheduledRowVisibility:
 
     @pytest.fixture(autouse=True)
     def _freeze_today(self, monkeypatch):
-        import shortlist.server.services.context_builder as cb
+        import shortlist.server.services.runs.context_builder as cb
 
         monkeypatch.setattr(cb, "local_now", lambda: self.MONDAY)
 
@@ -2209,8 +2209,8 @@ class TestScheduledRowVisibility:
 
         self._engine_run(fake_engine_run)
 
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.secrets import SecretBox
+        from shortlist.server.services.runs.context_builder import ContextBuilder
+        from shortlist.server.services.settings.secrets import SecretBox
         from shortlist.server.services.sse import EventBus
 
         secrets = SecretBox(self._scratch)
@@ -2264,7 +2264,7 @@ class TestScheduledRowVisibility:
     # ---- seasonal rows (discussion #124) ----------------------------------------------------
 
     def _seed_seasonal(self, app_sessions, monkeypatch, *, today: datetime):
-        import shortlist.server.services.context_builder as cb
+        import shortlist.server.services.runs.context_builder as cb
         from shortlist.server.db.models import Collection, User
 
         monkeypatch.setattr(cb, "local_now", lambda: today)
@@ -3315,7 +3315,7 @@ class TestSyncCheckAuditsWhatItConverged:
         """The collection is gone from Plex before the shelf pass reads the libraries, and the retry's converge
         finds nothing left to delete — so a record written only on success would be lost for good. Driven
         through the queue and read back from a fresh session."""
-        from shortlist.engine import indexes
+        from shortlist.engine.plex import indexes
 
         state = self._state(app_sessions, monkeypatch, orphan=True, paused=False)
 

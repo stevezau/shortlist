@@ -5,9 +5,9 @@ Measured 2026-10-11 on a fresh SearXNG: after ~400 searches Brave, DuckDuckGo an
 those hid that title's suggestions for 24 hours — into the next night's run.
 """
 
-from shortlist.engine.candidates import _THIN_CACHE_TTL_S, WebSearchRequest, gather_candidates
 from shortlist.engine.clients.search import SearchResult, SearxngClient
-from tests.unit.candidates_support import DictCache, TextCurator, seed, web_profile
+from shortlist.engine.picking.candidates import _THIN_CACHE_TTL_S, WebSearchRequest, gather_candidates
+from tests.unit.engine.picking.candidates_support import DictCache, TextCurator, seed, web_profile
 
 
 class _Searx:

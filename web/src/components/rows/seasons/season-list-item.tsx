@@ -2,8 +2,8 @@ import { useId } from "react";
 
 import { badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { SeasonRow } from "@/lib/season-verdict";
-import { longDate, seasonTiming, seasonWindowLabel, timingLabel } from "@/lib/seasons";
+import type { SeasonRow } from "@/lib/seasons/season-verdict";
+import { longDate, seasonTiming, seasonWindowLabel, timingLabel } from "@/lib/seasons/seasons";
 import type { Season } from "@/lib/types";
 import { cn } from "@/lib/utils";
 

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useSSE } from "@/lib/sse";
 import type { RunUserStageEvent } from "@/lib/types";
-import { FakeEventSource } from "@/test/fake-event-source";
+import { FakeEventSource } from "@/test/support/fake-event-source";
 
 function latestSource(): FakeEventSource {
   const source = FakeEventSource.instances.at(-1);

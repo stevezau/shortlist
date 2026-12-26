@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 
-from shortlist.engine.seasons import DateRule, Season, build_on, next_anchors, shown_on
+from shortlist.engine.themes.seasons import DateRule, Season, build_on, next_anchors, shown_on
 
 
 def _month(month: int) -> Season:

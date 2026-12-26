@@ -16,12 +16,12 @@ from sqlalchemy.orm import sessionmaker
 from shortlist.server.api import runs as runs_api
 from shortlist.server.api.schemas_events import RunFinishedEvent, RunProgressEvent
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Job, Run, User
-from shortlist.server.services import run_service as run_service_mod
-from shortlist.server.services.run_service import RunService
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.runs import service as run_service_mod
+from shortlist.server.services.runs.service import RunService
+from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.api_events_support import assert_declared
+from tests.integration.api.api_events_support import assert_declared
 
 
 class _RecordingBus(EventBus):

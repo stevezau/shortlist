@@ -11,11 +11,11 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.delivery import apply_row_details
 from shortlist.engine.models import EngineConfig, MediaType, Pick, RowSpec, WrittenDetails
+from shortlist.engine.plex.delivery import apply_row_details
 from tests.conftest import make_profile
 from tests.plex_doubles import plex_client
-from tests.unit.delivery_support import deliver_rows
+from tests.unit.engine.plex.delivery_support import deliver_rows
 
 DISPLAY = "✨ Hidden Gems"
 NOTHING_WRITTEN = WrittenDetails()
@@ -301,7 +301,7 @@ class TestDeliverRowsWiring:
     ):
         """After `on_label_stored`, so a person's first row is already hidden from everyone else before
         anything cosmetic is written to it (plex-safety rule 1)."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         plex, movies, order = self._plex()
         plex.find_owned_collections.return_value[0].title = DISPLAY + row_marker(make_profile().plex_account_id)

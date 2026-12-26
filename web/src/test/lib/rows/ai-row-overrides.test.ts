@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { rowOverrides } from "@/lib/collections";
-import { fullCollection as row } from "@/test/collection-builders";
+import { rowOverrides } from "@/lib/rows/collections";
+import { fullCollection as row } from "@/test/support/collection-builders";
 
 describe("rowOverrides on an AI row", () => {
   const own = { mode: "own", text: "Only films before 2000." } as const;

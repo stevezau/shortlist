@@ -13,7 +13,7 @@ someone unpicks them:
   through `notify.scrub` first, or the owner's token lands in `Job.error`, the job list and the
   support bundle (plex-safety rule 9).
 * **The test button is not a separate implementation.** It hands its item to the same `deliver()` the
-  3am failure reaches. `tests/integration/test_api_settings.py` drives the button's endpoint and checks
+  3am failure reaches. `tests/integration/api/test_api_settings.py` drives the button's endpoint and checks
   what it sends.
 
 No test may touch the network: `respx` intercepts every httpx call, exactly as `test_arr.py` does.
@@ -35,7 +35,7 @@ from shortlist.server import notifications
 from shortlist.server.db.models import Job, Run
 from shortlist.server.services import job_catalog, jobs, notify
 from shortlist.server.settings_store import SECRET_KEYS, SettingsStore
-from tests.unit.notify_support import WEBHOOK, configure
+from tests.unit.server.services.notify_support import WEBHOOK, configure
 
 
 def drain(state) -> int:

@@ -8,7 +8,7 @@ import pytest
 
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.db.models import Theme, ThemeHistory, utcnow
-from tests.unit.assistant_discovery_support import principal, service  # noqa: F401
+from tests.unit.server.assistant.assistant_discovery_support import principal, service  # noqa: F401
 
 
 def test_a_theme_in_someones_history_is_listed_only_with_history_export(service, principal):

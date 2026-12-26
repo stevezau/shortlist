@@ -1,16 +1,16 @@
 import type { ReactNode } from "react";
 import { useId, useState } from "react";
 
-import { NumberInput } from "@/components/number-input";
+import { NumberInput } from "@/components/fields/number-input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { TOP_SEED } from "@/lib/placeholders";
-import { maxSeedsGlobal } from "@/lib/row-globals";
+import { maxSeedsGlobal } from "@/lib/rows/row-globals";
 import {
   effectiveMaxSeeds,
   namesASeed,
   type RowKindContext,
-} from "@/lib/row-kinds";
+} from "@/lib/rows/row-kinds";
 import type { CollectionInput, Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { selectedVerticalClass } from "@/lib/selected";

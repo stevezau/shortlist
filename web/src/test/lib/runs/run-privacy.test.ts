@@ -14,7 +14,7 @@ import {
   privacyFindings,
   runPrivacyVerdict,
   type RunPrivacy,
-} from "@/lib/run-privacy";
+} from "@/lib/runs/run-privacy";
 
 function privacy(overrides: Partial<RunPrivacy> = {}): RunPrivacy {
   return {

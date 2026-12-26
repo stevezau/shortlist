@@ -5,10 +5,10 @@ import { type ReactNode, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { RowAiInstructionsField, type RowHistory } from "@/components/rows/row-ai-instructions-field";
+import { RowAiInstructionsField, type RowHistory } from "@/components/rows/ai/row-ai-instructions-field";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
-import type { AiInstructionsInert } from "@/lib/sources";
+import type { AiInstructionsInert } from "@/lib/rows/sources";
 import type { AiInstructions, Settings } from "@/lib/types";
 
 const { getSettings, previewWebPrompt } = vi.hoisted(() => ({

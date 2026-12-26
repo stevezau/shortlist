@@ -8,8 +8,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import User
-from tests.integration.api_collections_context_support import row_spec
-from tests.integration.api_collections_support import _plex_jobs, make_theme
+from tests.integration.api.api_collections_context_support import row_spec
+from tests.integration.api.api_collections_support import _plex_jobs, make_theme
 
 
 class TestRowEffectiveness:

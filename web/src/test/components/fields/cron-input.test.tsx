@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { CronInput } from "@/components/cron-input";
+import { CronInput } from "@/components/fields/cron-input";
 
 /** The shared "Custom" schedule box. Its whole job is that nothing is committed on trust, so the
  *  branches that matter are: what it shows back, and when it does (and doesn't) call onChange. */

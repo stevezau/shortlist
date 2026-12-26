@@ -20,8 +20,10 @@ from shortlist.server.db.models import (
     User,
     WatchStateSnapshot,
 )
-from shortlist.server.services import collection_reconcile, jobs, pick_history
-from shortlist.server.services.watching_account import TransferReport
+from shortlist.server.services import jobs
+from shortlist.server.services.people.watching_account import TransferReport
+from shortlist.server.services.rows import collection_reconcile
+from shortlist.server.services.runs import pick_history
 
 LONG_AGO = datetime.now(UTC) - timedelta(days=200)
 
@@ -275,7 +277,7 @@ class TestOutcomesTheJobsPageShows:
         ],
     )
     def test_a_history_sync_says_who_it_read(self, app_sessions, monkeypatch, counts, detail):
-        from shortlist.server.services import watch_sync
+        from shortlist.server.services.watching import sync as watch_sync
 
         async def sync_watched():
             return None if counts is None else watch_sync.WatchSyncCounts(*counts)

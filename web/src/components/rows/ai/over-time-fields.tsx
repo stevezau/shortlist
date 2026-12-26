@@ -1,13 +1,13 @@
 import { useId, type ReactNode } from "react";
 
-import { NumberInput } from "@/components/number-input";
+import { NumberInput } from "@/components/fields/number-input";
 import { RowName } from "@/components/rows/row-name";
 import { QueryBoundary } from "@/components/query-boundary";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Select } from "@/components/ui/select";
-import { themedName } from "@/lib/collections";
+import { themedName } from "@/lib/rows/collections";
 import { usesTheme } from "@/lib/placeholders";
 import { useCollections } from "@/lib/queries";
 import type { Collection, CollectionInput } from "@/lib/types";

@@ -26,8 +26,8 @@ from shortlist.server.db.models import (
     WatchSession,
 )
 from shortlist.server.services import report_service
-from shortlist.server.services.pick_outcomes import reconcile_watched
-from shortlist.server.services.watch_events import (
+from shortlist.server.services.runs.pick_outcomes import reconcile_watched
+from shortlist.server.services.watching.events import (
     CURSOR_KEY,
     RowMembership,
     event_credits,

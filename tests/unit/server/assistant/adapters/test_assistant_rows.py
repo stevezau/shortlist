@@ -9,14 +9,14 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from shortlist.server.assistant.adapters.row import _COSMETIC_FIELDS, RowAdapter, RowIntent, _affects_recurrence
 from shortlist.server.assistant.changes import ChangeService
-from shortlist.server.assistant.row_adapter import _COSMETIC_FIELDS, RowAdapter, RowIntent, _affects_recurrence
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
 from shortlist.server.db.models import Collection, CollectionAudience, Event, Server, User
-from shortlist.server.services.row_models import CollectionIn
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.rows.models import CollectionIn
+from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import create_schema, disposing_engine
 
@@ -324,7 +324,7 @@ def test_current_libraries_are_read_before_the_write_lock_is_taken(tmp_path, mon
                 reads.append(True)
                 return [SimpleNamespace(key="1", type="movie"), SimpleNamespace(key="2", type="movie")]
 
-        monkeypatch.setattr("shortlist.server.assistant.row_adapter.PlexClient", Plex)
+        monkeypatch.setattr("shortlist.server.assistant.adapters.row.PlexClient", Plex)
         principal = AssistantAuthRepository(
             sessions, CredentialHasher(b"rows-lock-key-000000000000000000")
         ).create_grant(

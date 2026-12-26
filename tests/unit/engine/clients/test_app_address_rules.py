@@ -8,9 +8,9 @@ import pytest
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.server.services.context_builder import ContextBuilder
-from shortlist.server.services.request_actions import app_destination
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.requests.actions import app_destination
+from shortlist.server.services.runs.context_builder import ContextBuilder
+from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 
 

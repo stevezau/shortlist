@@ -18,7 +18,7 @@ from shortlist.engine.clients.plex_pms import (
 from tests.log_support import captured_messages
 from tests.plex_doubles import plex_client
 
-FIXTURE = json.loads((Path(__file__).parents[1] / "fixtures" / "pms_smart_collection_rules.json").read_text())
+FIXTURE = json.loads((Path(__file__).parents[3] / "fixtures" / "pms_smart_collection_rules.json").read_text())
 SLOW = FIXTURE["episode_unwatched_only_before_fix"]
 BASE = "server://X/com.plexapp.plugins.library/library/sections/2/all?"
 

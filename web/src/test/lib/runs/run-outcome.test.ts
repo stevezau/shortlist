@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { runOutcome } from "@/lib/run-outcome";
+import { runOutcome } from "@/lib/runs/run-outcome";
 
 describe("runOutcome — a run ends three ways, not two", () => {
   it("reports a cancelled run as stopped, never as failed", () => {

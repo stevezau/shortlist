@@ -33,13 +33,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from shortlist.engine.clients.poster import PosterArtist
 from shortlist.engine.curator.google import BASE_URL as GOOGLE_API
 from shortlist.engine.curator.openai import BASE_URL as OPENAI_API
-from shortlist.engine.placeholders import names_a_person
 from shortlist.engine.provider_calls import (
     PROVIDER_MAX_RETRIES,
     ProviderCall,
     ProviderCallGuard,
     provider_call,
 )
+from shortlist.engine.rows.placeholders import names_a_person
 from shortlist.server.db.models import PosterAsset, utcnow
 from shortlist.server.settings_store import SettingsStore
 
@@ -55,7 +55,7 @@ _POSTER_W, _POSTER_H = 1000, 1500  # 2:3 portrait for the built-in text renderer
 _TEXT_RENDERER_VERSION = 3  # 2: a word wider than the poster is broken. 3: drawn in Noto Sans.
 # Shipped (SIL OFL, licence beside it) because Pillow's own font has no accented letters. It covers Latin, Greek
 # and Cyrillic.
-_FONT_PATH = Path(__file__).resolve().parent.parent / "fonts" / "NotoSans-Regular.ttf"
+_FONT_PATH = Path(__file__).resolve().parent.parent.parent / "fonts" / "NotoSans-Regular.ttf"
 # Days a cached render survives unused. Text redraws for free; an AI image costs money to draw again, so it is
 # kept for over a year, long enough for a yearly season's poster to come round.
 TEXT_POSTER_KEEP_DAYS = 30
@@ -615,7 +615,7 @@ _SAMPLE_LIBRARY = "Movies"
 
 def _sample_text(field_value: str) -> str:
     from shortlist.engine.models import UserProfile, UserType
-    from shortlist.engine.row_posters import render_poster_text
+    from shortlist.engine.rows.posters import render_poster_text
 
     who = UserProfile(username=_SAMPLE_USER, plex_account_id=0, user_type=UserType.SHARED)
     return render_poster_text(field_value, who, [], _SAMPLE_LIBRARY)

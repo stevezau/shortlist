@@ -7,17 +7,23 @@ from __future__ import annotations
 
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import PlexTvClient
-from shortlist.engine.history import ShareTokenWatchSource
 from shortlist.engine.models import (
     RowSpec,
     UserProfile,
     UserType,
 )
 from shortlist.engine.pipeline import run as engine_run
-from shortlist.engine.privacy import allowed_shortlist_labels, shortlist_labels_in, unhidden_rows_on_home
-from tests.integration.engine_vs_fake_support import EngineConfig, clients, collection_id_from_hub, engine_ctx, roster
-from tests.integration.engine_vs_fake_support import _fake_servers as _fake_servers
-from tests.integration.engine_vs_fake_support import fakes as fakes
+from shortlist.engine.plex.privacy import allowed_shortlist_labels, shortlist_labels_in, unhidden_rows_on_home
+from shortlist.engine.watching.history import ShareTokenWatchSource
+from tests.integration.engine.engine_vs_fake_support import (
+    EngineConfig,
+    clients,
+    collection_id_from_hub,
+    engine_ctx,
+    roster,
+)
+from tests.integration.engine.engine_vs_fake_support import _fake_servers as _fake_servers
+from tests.integration.engine.engine_vs_fake_support import fakes as fakes
 
 
 def test_a_row_created_before_a_mid_delivery_failure_is_still_excluded_on_every_other_share(fakes):

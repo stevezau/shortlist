@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { User } from "@/lib/types";
-import { displayNameLookup } from "@/lib/user-names";
-import { makeUser } from "@/test/user-fixtures";
+import { displayNameLookup } from "@/lib/people/user-names";
+import { makeUser } from "@/test/support/user-fixtures";
 
 function user(overrides: Partial<User> = {}): User {
   return makeUser({ plex_account_id: 100, username: "sarah_p", slug: "sarah_p", ...overrides });

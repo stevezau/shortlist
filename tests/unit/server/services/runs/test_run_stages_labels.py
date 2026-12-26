@@ -6,8 +6,8 @@ import ast
 import re
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-RUN_STAGES_TS = ROOT / "web" / "src" / "lib" / "run-stages.ts"
+ROOT = Path(__file__).resolve().parents[5]
+RUN_STAGES_TS = ROOT / "web" / "src" / "lib" / "runs" / "run-stages.ts"
 
 
 def _emitted_stages() -> set[str]:

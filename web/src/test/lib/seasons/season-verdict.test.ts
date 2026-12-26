@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { seasonVerdict, titleNoun, verdictInBrief } from "@/lib/season-verdict";
+import { seasonVerdict, titleNoun, verdictInBrief } from "@/lib/seasons/season-verdict";
 
 const films = (size: number, perPerson: boolean) => ({ size, perPerson, media: "movie" as const });
 const both = (size: number) => ({ size, perPerson: false, media: "both" as const });

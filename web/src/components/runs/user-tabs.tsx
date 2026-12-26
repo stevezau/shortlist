@@ -9,12 +9,12 @@ import { PersonStatusIcon } from "@/components/runs/person-status-icon";
 import type { ReactNode } from "react";
 import { Fragment, useState } from "react";
 
-import { Segmented } from "@/components/segmented";
+import { Segmented } from "@/components/fields/segmented";
 import { Badge } from "@/components/ui/badge";
 import { UserAvatar } from "@/components/user-avatar";
 import { formatDuration } from "@/lib/format";
-import { personStatus } from "@/lib/run-stages";
-import { personName } from "@/lib/user-names";
+import { personStatus } from "@/lib/runs/run-stages";
+import { personName } from "@/lib/people/user-names";
 import { cn } from "@/lib/utils";
 import type { RunLogEntry, RunRowCost, RunUserResult } from "@/lib/types";
 

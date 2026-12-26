@@ -22,7 +22,7 @@ import respx
 from shortlist.engine.clients import plex_pms
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.models import MediaType
-from shortlist.engine.watch_replica import ItemState, OpKind, WriteOp
+from shortlist.engine.watching.replica import ItemState, OpKind, WriteOp
 from tests.log_support import captured_messages
 
 MOVIES_URL = "http://pms:32400/library/sections/1/all"
@@ -354,7 +354,7 @@ class TestTheRecordedResponses:
     def _fixture(name: str) -> str:
         """The recorded page as a whole answer: `totalSize` is cut to the rows kept in the file, so the
         reader does not go on asking for the thousands that were trimmed out of it."""
-        text = (Path(__file__).resolve().parents[1] / "fixtures" / f"{name}.xml.txt").read_text()
+        text = (Path(__file__).resolve().parents[3] / "fixtures" / f"{name}.xml.txt").read_text()
         return re.sub(r'totalSize="\d+"', f'totalSize="{text.count("<Video")}"', text)
 
     @respx.mock

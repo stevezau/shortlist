@@ -13,7 +13,7 @@ import pytest
 
 from shortlist.server.services.audit import PLEX_WRITE_SCOPES, RESTRICTION_RESTORED_SCOPE
 
-SHORTLIST = Path(__file__).resolve().parents[2] / "shortlist"
+SHORTLIST = Path(__file__).resolve().parents[4] / "shortlist"
 
 
 class TestPlexWriteScopes:

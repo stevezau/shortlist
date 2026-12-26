@@ -8,7 +8,12 @@ import httpx
 import pytest
 
 from shortlist.engine.breaker import TRIP_AFTER, Breaker
-from shortlist.engine.candidates import (
+from shortlist.engine.clients.search import SearchAnswerUnreadable, SearchResult, TitleCandidate
+from shortlist.engine.curator import NullCurator
+from shortlist.engine.curator.anthropic import AnthropicCurator
+from shortlist.engine.curator.base import parse_web_titles, try_parse_web_titles
+from shortlist.engine.models import MAX_ROW_SIZE, MediaType, Seed
+from shortlist.engine.picking.candidates import (
     _THIN_CACHE_TTL_S,
     _TRACE_SEEDS_SAMPLE,
     _WEB_PICK_CAP,
@@ -23,15 +28,10 @@ from shortlist.engine.candidates import (
     genre_coherence,
     web_recommendations,
 )
-from shortlist.engine.clients.search import SearchAnswerUnreadable, SearchResult, TitleCandidate
-from shortlist.engine.curator import NullCurator
-from shortlist.engine.curator.anthropic import AnthropicCurator
-from shortlist.engine.curator.base import parse_web_titles, try_parse_web_titles
-from shortlist.engine.models import MAX_ROW_SIZE, MediaType, Seed
-from shortlist.engine.web_guidance import Guidance
+from shortlist.engine.picking.web_guidance import Guidance
 from tests.conftest import make_candidate
 from tests.log_support import captured_messages
-from tests.unit.candidates_support import (
+from tests.unit.engine.picking.candidates_support import (
     DictCache,
     FakeCurator,
     FakeExtractingSearch,

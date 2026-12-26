@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useCopy } from "@/lib/use-copy";
+import { useCopy } from "@/lib/hooks/use-copy";
 
 /** A value that arrives when the test says so, like a report the server is still building. */
 function deferred() {

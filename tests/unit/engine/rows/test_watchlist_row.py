@@ -10,14 +10,14 @@ import respx
 
 from shortlist.engine.clients.seerr import SeerrClient, SeerrError
 from shortlist.engine.models import MediaType, RowSpec, SeerrTarget
-from shortlist.engine.watchlist_row import (
+from shortlist.engine.rows.watchlist import (
     WatchlistLedger,
     WatchlistTitle,
     build_watchlist_picks,
     collect_watchlists,
     distrust_an_all_empty_read,
 )
-from tests.unit.ledger_rows_support import ledger_person, ledger_policy, library_section
+from tests.unit.engine.rows.ledger_rows_support import ledger_person, ledger_policy, library_section
 
 TARGET = SeerrTarget(url="http://overseerr.test", api_key="SEERR-KEY-CANARY")
 BASE = f"{TARGET.url}/api/v1"

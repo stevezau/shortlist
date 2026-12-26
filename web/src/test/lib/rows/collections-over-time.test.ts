@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { blankInput, hasUnsavedChanges, OVER_TIME_DEFAULTS, toInput } from "@/lib/collections";
+import { blankInput, hasUnsavedChanges, OVER_TIME_DEFAULTS, toInput } from "@/lib/rows/collections";
 import type { Collection } from "@/lib/types";
-import { fullCollection } from "@/test/collection-builders";
+import { fullCollection } from "@/test/support/collection-builders";
 
 function row(patch: Partial<Collection> = {}): Collection {
   return fullCollection({ id: 9, slug: "twist", name: "Twist", theme_id: 5, ...patch });

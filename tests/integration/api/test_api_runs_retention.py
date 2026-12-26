@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import User
-from tests.integration.api_runs_support import add_run, pick_row
+from tests.integration.api.api_runs_support import add_run, pick_row
 
 
 class TestRunRetention:

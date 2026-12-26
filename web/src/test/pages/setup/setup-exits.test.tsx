@@ -13,7 +13,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { AppRoutes } from "@/App";
 import type * as ApiModule from "@/lib/api";
 import { api, ApiError } from "@/lib/api";
-import { testClient } from "@/test/render-app";
+import { testClient } from "@/test/support/render-app";
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();

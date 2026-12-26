@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import type { Collection } from "@/lib/types";
-import { fullCollection } from "@/test/collection-builders";
+import { fullCollection } from "@/test/support/collection-builders";
 import { RowsPage } from "@/pages/rows";
-import { renderWithProviders } from "@/test/render-app";
+import { renderWithProviders } from "@/test/support/render-app";
 
 const { getUsers, listCollections } = vi.hoisted(() => ({
   getUsers: vi.fn(),

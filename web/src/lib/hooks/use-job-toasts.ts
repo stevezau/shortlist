@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 
-import { jobTransitions, statusMap, useJobActivity, useJobLabels } from "@/lib/job-activity";
+import { jobTransitions, statusMap, useJobActivity, useJobLabels } from "@/lib/jobs/job-activity";
 import type { Job } from "@/lib/types";
 
 /** Steps whose SUCCESS is already announced by the page that triggers them, naming the person

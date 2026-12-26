@@ -7,7 +7,7 @@ whose three branches (genre / bare-seed / seedless) are otherwise only hit incid
 import pytest
 
 from shortlist.engine.models import Attribution, MediaType, Seed
-from shortlist.engine.picker import build_picks, reason_for
+from shortlist.engine.picking.picker import build_picks, reason_for
 from tests.conftest import make_candidate
 
 

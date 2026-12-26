@@ -159,7 +159,7 @@ type ConvergenceStep = Annotated[
     Field(discriminator="kind"),
 ]
 _STEPS = TypeAdapter(list[ConvergenceStep])
-#: The stored job kind. Jobs queued before an upgrade carry it, and `row_editing` queries it by name.
+#: The stored job kind. Jobs queued before an upgrade carry it, and `rows.editing` queries it by name.
 CONVERGE_JOB = "assistant.converge"
 _DOMAINS = {"settings", "people", "rows", "seasons", "themes"}
 
@@ -320,7 +320,7 @@ def _wants_default_artwork(state, slug: str) -> bool:
 
 def _current_name_template(state, slug: str) -> str:
     """The template the row is titled from now; empty once the row is gone."""
-    from shortlist.server.services.title_clashes import row_template
+    from shortlist.server.services.rows.title_clashes import row_template
 
     with state.sessions() as session:
         return row_template(session, slug, state.secrets)
@@ -332,14 +332,14 @@ async def _run_step(state, step: dict) -> dict:
     if kind in {"privacy.sync", "user.cleanup", "user.hide", "user.restore", "row.reconcile", "rows.visibility"}:
         return await jobs.run_handler_inline(state, kind, payload)
     if kind == "user.nickname_rename":
-        from shortlist.server.services.user_sync import rename_after_nickname
+        from shortlist.server.services.people.user_sync import rename_after_nickname
 
         error = await rename_after_nickname(state, payload["was_called"])
         if error:
             raise _RetryLater(error)
         return {"renamed": sorted(payload["was_called"])}
     if kind == "row.rename":
-        from shortlist.server.services.collection_reconcile import run_row_rename_from_plex
+        from shortlist.server.services.rows.collection_reconcile import run_row_rename_from_plex
 
         current = _current_name_template(state, payload["slug"])
         if not current:
@@ -351,7 +351,7 @@ async def _run_step(state, step: dict) -> dict:
             raise _RetryLater(result.passing_error)
         return {"renamed": result.renames, "error": result.error}
     if kind == "poster.reset":
-        from shortlist.server.services.collection_reconcile import run_poster_reset
+        from shortlist.server.services.rows.collection_reconcile import run_poster_reset
 
         if not _wants_default_artwork(state, payload["slug"]):
             return {"reset": [], "error": None}

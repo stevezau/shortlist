@@ -10,7 +10,7 @@
  * them in the code face; everything else is plain text.
  */
 import { capitalise, joinList, plural } from "@/lib/format";
-import { nameList } from "@/lib/run-privacy";
+import { nameList } from "@/lib/runs/run-privacy";
 import type { AuditEvent } from "@/lib/types";
 
 export interface ChangeDescription {
@@ -50,7 +50,7 @@ const DEMOTE_REASONS: Record<string, string> = {
   on_owner_home: "it was on your own Home",
 };
 
-/** The row-edit scopes that remove collections (row_changes.py `plan_row_changes`, api/collections.py), by cause. */
+/** The row-edit scopes that remove collections (rows/changes.py `plan_row_changes`, api/collections.py), by cause. */
 const REMOVAL_CAUSES: Record<string, string> = {
   "collection.build": "Changed how it's built",
   "collection.audience": "People taken out of its audience",
@@ -341,7 +341,7 @@ function scheduleSentence(message: Message, dry: boolean): string {
   return `Today's schedule applied to ${plural(collections, "collection")}`;
 }
 
-/** `TransferReport.as_dict()` (services/watching_account.py), with `error` added when the writes were interrupted. */
+/** `TransferReport.as_dict()` (services/people/watching_account.py), with `error` added when the writes were interrupted. */
 function watchHistorySentence(message: Message, dry: boolean): string {
   const planned = num(message.planned);
   if (dry) return `Would make ${plural(planned, "change")}`;
@@ -443,7 +443,7 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
 
   switch (event.scope) {
     case "run.user": {
-      // run_persistence.py `_persist_user_report` — one per person per run.
+      // runs/persistence.py `_persist_user_report` — one per person per run.
       const diff = record(m.diff);
       const change = rowFailed(m)
         ? `Failed: ${str(m.error) || "the run reported an error"}`
@@ -451,7 +451,7 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
       return { who: personName(str(m.user)), what: str(diff.collection_title) || "Their row", change };
     }
     case "run.shared": {
-      // run_persistence.py `_emit_shared_row_event` — `row` is the report slug, `shared_<row slug>`.
+      // runs/persistence.py `_emit_shared_row_event` — `row` is the report slug, `shared_<row slug>`.
       const diff = record(m.diff);
       const slug = str(m.row).startsWith(SHARED_PREFIX) ? str(m.row).slice(SHARED_PREFIX.length) : str(m.row);
       const reason = str(m.reason);
@@ -517,12 +517,12 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
     case "shelf.unplaced":
       return shelfUnplaced(m);
     case "run.requests":
-      // run_persistence.py `_emit_request_events` — one per run that queued or sent anything.
+      // runs/persistence.py `_emit_request_events` — one per run that queued or sent anything.
       return { who: "Requests", what: `${plural(num(m.considered), "title")} considered`, change: requestsSentence(m, dry) };
     case "collection.poster": {
       const who = rowName(str(m.slug));
       if (!("poster_reset" in m)) {
-        // api/collections.py `upload_poster_image`, row_editing.py `apply_row_patch` — only the stored setting changed.
+        // api/collections.py `upload_poster_image`, rows/editing.py `apply_row_patch` — only the stored setting changed.
         const poster = POSTER_MODES[str(m.mode)] ?? str(m.mode);
         return { who, what: "Poster setting", change: `Poster setting saved as ${poster}` };
       }
@@ -641,7 +641,7 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
       };
     }
     case "requests.failed": {
-      // run_persistence.py — the request pass raised.
+      // runs/persistence.py — the request pass raised.
       const detail = str(m.detail);
       const failed = "The request pass failed, so nothing was sent to your download apps";
       return { who: "Requests", what: "", change: detail ? `${failed}: ${detail}` : failed };

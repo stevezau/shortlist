@@ -7,8 +7,8 @@ import { ActivityPill } from "@/components/layout/activity-pill";
 import type * as ApiModule from "@/lib/api";
 import type { api } from "@/lib/api";
 import type { Run } from "@/lib/types";
-import { FakeEventSource } from "@/test/fake-event-source";
-import { makeUser } from "@/test/user-fixtures";
+import { FakeEventSource } from "@/test/support/fake-event-source";
+import { makeUser } from "@/test/support/user-fixtures";
 
 const { getRuns, getUsers } = vi.hoisted(() => ({
   getRuns: vi.fn<typeof api.getRuns>(),

@@ -3,13 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { NumberField } from "@/components/number-field";
-import { NumberInput } from "@/components/number-input";
-import { RowLimitsFields } from "@/components/rows/row-limits-fields";
-import { SeedWindowField } from "@/components/seed-window-field";
+import { NumberField } from "@/components/fields/number-field";
+import { NumberInput } from "@/components/fields/number-input";
+import { RowLimitsFields } from "@/components/rows/fields/row-limits-fields";
+import { SeedWindowField } from "@/components/fields/seed-window-field";
 import { IdleHoldField } from "@/components/settings/idle-hold-field";
 import { RefreshDaysField } from "@/components/settings/refresh-days-field";
-import { blankInput } from "@/lib/collections";
+import { blankInput } from "@/lib/rows/collections";
 import type { CollectionInput } from "@/lib/types";
 
 /**

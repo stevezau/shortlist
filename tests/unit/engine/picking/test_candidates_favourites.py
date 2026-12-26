@@ -2,10 +2,10 @@
 
 from types import SimpleNamespace
 
-from shortlist.engine.candidates import GatherStats, WebSearchRequest, gather_candidates
 from shortlist.engine.curator.base import build_web_prompt
-from shortlist.engine.taste import TastePrompt
-from tests.unit.candidates_support import (
+from shortlist.engine.picking.candidates import GatherStats, WebSearchRequest, gather_candidates
+from shortlist.engine.picking.taste import TastePrompt
+from tests.unit.engine.picking.candidates_support import (
     TASTE,
     DictCache,
     FakeExtractingSearch,

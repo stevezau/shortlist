@@ -6,7 +6,7 @@ import pytest
 
 from shortlist.server.catalogs.models import SettingDefinition, ValueType
 from shortlist.server.catalogs.settings import get_settings_catalog
-from shortlist.server.services.settings_validation import VALIDATORS
+from shortlist.server.services.settings.validation import VALIDATORS
 
 _CATALOG = [definition for definition in get_settings_catalog() if definition.key in VALIDATORS]
 

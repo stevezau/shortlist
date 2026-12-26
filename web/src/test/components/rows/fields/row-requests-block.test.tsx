@@ -14,14 +14,14 @@ import { useState } from "react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { YourRequestsBlock } from "@/components/rows/row-kind-settings";
+import { YourRequestsBlock } from "@/components/rows/fields/row-kind-settings";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
-import { blankInput } from "@/lib/collections";
-import { visibleSettings } from "@/lib/row-kinds";
+import { blankInput } from "@/lib/rows/collections";
+import { visibleSettings } from "@/lib/rows/row-kinds";
 import type { CollectionInput, RowSources } from "@/lib/types";
-import { CTX } from "@/test/row-kind-fixtures";
-import { CONNECTED } from "@/test/row-source-fixtures";
+import { CTX } from "@/test/support/row-kind-fixtures";
+import { CONNECTED } from "@/test/support/row-source-fixtures";
 
 const { getRequestRowSources } = vi.hoisted(() => ({
   getRequestRowSources: vi.fn<(pattern: string, rowId: number | null) => Promise<RowSources>>(),

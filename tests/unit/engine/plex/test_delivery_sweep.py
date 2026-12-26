@@ -7,12 +7,12 @@ from unittest.mock import MagicMock, call
 
 import pytest
 
-from shortlist.engine import delivery
-from shortlist.engine.delivery import remove_row, row_marker, sweep_broken_rows
 from shortlist.engine.models import CollectionDiff, EngineConfig, RowSpec, UserProfile, UserType
+from shortlist.engine.plex import delivery
+from shortlist.engine.plex.delivery import remove_row, row_marker, sweep_broken_rows
 from tests.conftest import make_profile
 from tests.log_support import captured_logs, captured_messages
-from tests.unit.delivery_support import _section, deliver_rows, picks, plex_mock
+from tests.unit.engine.plex.delivery_support import _section, deliver_rows, picks, plex_mock
 
 
 class TestSweepBrokenRows:
@@ -50,7 +50,7 @@ class TestSweepBrokenRows:
     def test_deletes_a_name_freeing_helper_a_killed_run_left_behind(self, engine_config: EngineConfig, movies, shows):
         """`_reclaim_orphaned_name` deletes its helper in a `finally`, which a killed process never reaches.
         Nothing else matches the helper to a row, so it would sit on that person's Home for good."""
-        from shortlist.engine.delivery import FREED_NAME_HELPER_KEY
+        from shortlist.engine.plex.delivery import FREED_NAME_HELPER_KEY
 
         marker = row_marker(4242)
         helper = self._collection(movies, "Shortlist_mike", title=f"Shortlist freed name 0123456789ab{marker}")
@@ -67,7 +67,7 @@ class TestSweepBrokenRows:
         self, engine_config: EngineConfig, movies, shows
     ):
         """Killed between the helper's rename and its label write, it is swept as an unlabelled orphan."""
-        from shortlist.engine.delivery import FREED_NAME_HELPER_KEY
+        from shortlist.engine.plex.delivery import FREED_NAME_HELPER_KEY
 
         marker = row_marker(4242)
         helper = self._collection(movies, title=f"Shortlist freed name 0123456789ab{marker}")
@@ -419,7 +419,7 @@ class TestFindThisRowsCollection:
         return plex_mock(matches_section=matches_section)
 
     def test_matches_by_title_when_it_already_carries_the_current_marker(self):
-        from shortlist.engine.delivery import _find_this_rows_collection
+        from shortlist.engine.plex.delivery import _find_this_rows_collection
 
         section = _section("Movies", "movie", 1)
         marker = row_marker(1)
@@ -437,7 +437,7 @@ class TestFindThisRowsCollection:
     def test_matches_by_ledger_ratingkey_when_the_title_no_longer_renders(self):
         """A renamed template/library/nickname means the title we'd render today no longer matches
         what's on the server — the ledger's ratingKey is this row's identity, independent of title."""
-        from shortlist.engine.delivery import _find_this_rows_collection
+        from shortlist.engine.plex.delivery import _find_this_rows_collection
 
         section = _section("Movies", "movie", 1)
         marker = row_marker(1)
@@ -474,7 +474,7 @@ class TestFindThisRowsCollection:
         only when it's unambiguous: exactly one owned collection, and it already carries THIS
         account's marker — otherwise it could be a shared-tag row holding other people's picks too,
         and must be rebuilt rather than adopted."""
-        from shortlist.engine.delivery import _find_this_rows_collection
+        from shortlist.engine.plex.delivery import _find_this_rows_collection
 
         section = _section("Movies", "movie", 1)
         marker = row_marker(1)
@@ -498,7 +498,7 @@ class TestFindThisRowsCollection:
 
     def test_the_ledger_key_never_adopts_an_unmarked_collection(self):
         """An unmarked collection shares its tag, and so its contents, with other people's rows."""
-        from shortlist.engine.delivery import _find_this_rows_collection
+        from shortlist.engine.plex.delivery import _find_this_rows_collection
 
         shared_tag = MagicMock(title="Old Template Name", ratingKey=555)
         marker = row_marker(1)
@@ -600,13 +600,13 @@ class TestRemoveRowCollections:
     """The on-demand reconcile primitive: remove a row's collections outside a run (removal only)."""
 
     def test_strip_marker_is_the_inverse_of_the_marker_suffix(self):
-        from shortlist.engine.delivery import strip_marker
+        from shortlist.engine.plex.delivery import strip_marker
 
         assert strip_marker("Picked for You" + row_marker(1000001)) == "Picked for You"
         assert strip_marker("No marker here") == "No marker here"
 
     def test_removes_only_the_titles_asked_for(self, engine_config: EngineConfig, movies):
-        from shortlist.engine.delivery import remove_row_collections
+        from shortlist.engine.plex.delivery import remove_row_collections
 
         keep = MagicMock(title="💎 Hidden Gems" + row_marker(100))
         drop = MagicMock(title="✨ Picked for You" + row_marker(100))
@@ -619,7 +619,7 @@ class TestRemoveRowCollections:
         plex.delete_owned_collection.assert_called_once_with(drop)
 
     def test_displays_none_removes_every_collection_under_the_label(self, engine_config: EngineConfig, movies, shows):
-        from shortlist.engine.delivery import remove_row_collections
+        from shortlist.engine.plex.delivery import remove_row_collections
 
         m = MagicMock(title="🔥 Popular" + row_marker(0))
         s = MagicMock(title="🔥 Popular" + row_marker(0))
@@ -634,7 +634,7 @@ class TestRemoveRowCollections:
         plex.delete_owned_collection.assert_has_calls([call(m), call(s)], any_order=True)
 
     def test_dry_run_reports_but_deletes_nothing(self, engine_config: EngineConfig, movies):
-        from shortlist.engine.delivery import remove_row_collections
+        from shortlist.engine.plex.delivery import remove_row_collections
 
         c = MagicMock(title="✨ Picked for You" + row_marker(100))
         plex = plex_mock(movies)
@@ -850,7 +850,7 @@ class TestALedgerKeyNeverSelectsAnotherRowsName:
 
     @pytest.mark.parametrize(("title", "removed"), [("Hidden Gems", []), ("Because you watched Heat", ["gone"])])
     def test_remove_row_collections_checks_the_name_the_key_points_at(self, movies, title, removed):
-        from shortlist.engine.delivery import remove_row_collections
+        from shortlist.engine.plex.delivery import remove_row_collections
 
         keyed = MagicMock(title=title + row_marker(100), ratingKey=4242)
         plex = plex_mock(movies)
@@ -882,7 +882,7 @@ class TestARemovalThatFailsPartWayKeepsItsRecord:
         return plex
 
     def test_remove_row_collections_reports_each_delete_with_its_library(self, engine_config, movies, shows):
-        from shortlist.engine.delivery import remove_row_collections
+        from shortlist.engine.plex.delivery import remove_row_collections
 
         gone: list[tuple[str, str]] = []
 

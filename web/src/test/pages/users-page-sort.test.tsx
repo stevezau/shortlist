@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { UsersPage } from "@/pages/users";
-import { makeUser } from "@/test/user-fixtures";
+import { makeUser } from "@/test/support/user-fixtures";
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();

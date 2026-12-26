@@ -15,7 +15,7 @@ from shortlist.server.assistant_auth import Capability
 from shortlist.server.catalogs.models import ResetBehavior, ValueType
 from shortlist.server.catalogs.settings import get_setting_definition
 from shortlist.server.db.models import Collection, User
-from shortlist.server.services.settings_mutations import apply_settings_in_session, prepare_settings_in_session
+from shortlist.server.services.settings.mutations import apply_settings_in_session, prepare_settings_in_session
 from shortlist.server.settings_store import DEFAULTS, SettingsStore
 
 

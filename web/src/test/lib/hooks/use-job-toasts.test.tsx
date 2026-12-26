@@ -3,7 +3,7 @@ import { act, render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Job } from "@/lib/types";
-import { useJobToasts } from "@/lib/use-job-toasts";
+import { useJobToasts } from "@/lib/hooks/use-job-toasts";
 
 const {
   getJobs,

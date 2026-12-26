@@ -812,7 +812,7 @@ class TestCrontabWeekdays:
             crontab_trigger(cron)
 
     def test_nothing_calls_from_crontab_directly_when_the_wrapper_exists(self):
-        root = Path(__file__).resolve().parents[2] / "shortlist"
+        root = Path(__file__).resolve().parents[3] / "shortlist"
         offenders = [str(p) for p in root.rglob("*.py") if "from_crontab(" in p.read_text()]
         assert offenders == []
 
@@ -933,7 +933,7 @@ class TestRequestLandingsJob:
 
     def test_a_fire_runs_the_tick(self, app: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
         from shortlist.server.scheduler import REQUEST_LANDINGS_JOB_ID
-        from shortlist.server.services import request_landings
+        from shortlist.server.services.requests import landings as request_landings
 
         tick = AsyncMock()
         monkeypatch.setattr(request_landings, "tick", tick)
@@ -947,7 +947,7 @@ class TestRequestLandingsJob:
         self, app: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from shortlist.server.scheduler import REQUEST_LANDINGS_JOB_ID
-        from shortlist.server.services import request_landings
+        from shortlist.server.services.requests import landings as request_landings
 
         tick = AsyncMock(side_effect=RuntimeError("overseerr down"))
         monkeypatch.setattr(request_landings, "tick", tick)

@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import { RunsPage } from "@/pages/runs";
-import { FakeEventSource } from "@/test/fake-event-source";
+import { FakeEventSource } from "@/test/support/fake-event-source";
 
 const { getRuns, clearRuns, startRun, cancelRun, listCollections, getJobs, getRunsSummary, getSchedule } = vi.hoisted(() => ({
   getRuns: vi.fn(),

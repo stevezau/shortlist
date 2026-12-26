@@ -49,8 +49,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.server.db.models import Job, Setting, WatchSession
 from shortlist.server.services import jobs
-from shortlist.server.services.plex_reachability import log_failure
-from shortlist.server.services.watch_identity import verified_owner_account_id
+from shortlist.server.services.setup.plex_reachability import log_failure
+from shortlist.server.services.watching.identity import verified_owner_account_id
 from shortlist.server.settings_store import SettingsStore
 
 #: How long a session may go unheard-from before we call it over. Comfortably above the ~10s cadence

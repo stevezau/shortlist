@@ -21,7 +21,7 @@ from shortlist.server.auth import (
 )
 from shortlist.server.db.models import Server, Setting, User
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.api_plex_support import stand_in_plex_client
+from tests.integration.api.api_plex_support import stand_in_plex_client
 from tests.integration.conftest import OWNER_ID, OWNER_JSON
 from tests.log_support import captured_messages
 
@@ -557,7 +557,7 @@ class TestSetupApi:
 
     def test_the_probe_returns_the_whole_checklist_for_a_server_with_tautulli(self, client: TestClient, monkeypatch):
 
-        from shortlist.server.services import setup_probe
+        from shortlist.server.services.setup import probe as setup_probe
 
         self._sign_in_with_a_plex_token(client)
         monkeypatch.setattr(setup_probe, "plextv_account", lambda *a, **k: dict(OWNER_JSON))
@@ -597,7 +597,7 @@ class TestSetupApi:
         of a checklist. It must still be ABSENT, not an invented `null`: the route sets
         `response_model_exclude_unset`, so the model documents the payload without adding to it."""
 
-        from shortlist.server.services import setup_probe
+        from shortlist.server.services.setup import probe as setup_probe
 
         self._sign_in_with_a_plex_token(client)
         monkeypatch.setattr(setup_probe, "plextv_account", lambda *a, **k: dict(OWNER_JSON))
@@ -620,7 +620,8 @@ class TestSetupApi:
         # container is the usual reason — the answer used to be `could not reach that server: ConnectionError`.
         import requests
 
-        from shortlist.server.services import plex_reachability, setup_probe
+        from shortlist.server.services.setup import plex_reachability
+        from shortlist.server.services.setup import probe as setup_probe
 
         def refuse(url, *a, **k):
             raise requests.exceptions.ConnectionError(
@@ -640,7 +641,7 @@ class TestSetupApi:
         assert "http://host.docker.internal:32400" in r.json()["detail"]
 
     def test_the_probe_keeps_its_own_wording_for_any_other_failure(self, client: TestClient, monkeypatch):
-        from shortlist.server.services import setup_probe
+        from shortlist.server.services.setup import probe as setup_probe
 
         def broken(*a, **k):
             raise RuntimeError("X-Plex-Token=abcdefghij0123456789")
@@ -811,7 +812,7 @@ class TestUninstall:
         assert data["collections"][0]["orphan"] is True
 
     def test_owned_collections_audit_waits_only_as_long_as_a_screen_can(self, client: TestClient, monkeypatch):
-        from shortlist.server.services.connection_choices import INTERACTIVE_TIMEOUT_S
+        from shortlist.server.services.settings.connection_choices import INTERACTIVE_TIMEOUT_S
         from shortlist.server.settings_store import SettingsStore
 
         with client.app.state.sessions() as session:
@@ -828,7 +829,7 @@ class TestUninstall:
         self, client: TestClient, monkeypatch
     ):
         """An uninstall removes these, so the audit has to list them (plex-safety rule 4)."""
-        from shortlist.engine.marker import row_marker
+        from shortlist.engine.plex.marker import row_marker
         from shortlist.server.db.models import User
         from shortlist.server.settings_store import SettingsStore
 

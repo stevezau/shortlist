@@ -18,7 +18,6 @@ from loguru import logger
 from sqlalchemy import and_, case, func, or_
 from sqlalchemy.orm import Session, sessionmaker
 
-from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.mdblist import MdbListClient
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import PlexTvClient
@@ -33,7 +32,6 @@ from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.clients.trakt import TraktClient
 from shortlist.engine.context import EngineContext
 from shortlist.engine.curator import make_curator
-from shortlist.engine.history import ShareTokenWatchSource, distinct_recent, ratings_are_trustworthy
 from shortlist.engine.models import (
     ArrTarget,
     EngineConfig,
@@ -60,12 +58,14 @@ from shortlist.engine.models import (
     row_monitor_or_inherit,
     row_season_count_or_inherit,
 )
+from shortlist.engine.picking.web_guidance import AiInstructions
 from shortlist.engine.provider_calls import ProviderCallGuard
-from shortlist.engine.requests import AcquisitionGuard
-from shortlist.engine.row_settings import row_shown_today
-from shortlist.engine.row_titles import render_row_name
-from shortlist.engine.themes import ThemeSpec
-from shortlist.engine.web_guidance import AiInstructions
+from shortlist.engine.requests.missing import AcquisitionGuard
+from shortlist.engine.rows.settings import row_shown_today
+from shortlist.engine.rows.titles import render_row_name
+from shortlist.engine.themes import seasons as seasons_mod
+from shortlist.engine.themes.themes import ThemeSpec
+from shortlist.engine.watching.history import ShareTokenWatchSource, distinct_recent, ratings_are_trustworthy
 from shortlist.server.db.adapters import DbCache, DbFlushDebt, DbSnapshotStore, forget_group_verification
 from shortlist.server.db.models import (
     DEFAULT_SLUG,
@@ -85,24 +85,24 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.db.session import title_contains
 from shortlist.server.prefs import blocked_keys, blocked_list_keys
-from shortlist.server.services.connection_checks import app_address
-from shortlist.server.services.delivery_snapshots import current_pick_ids
-from shortlist.server.services.group_codes import claim_group_code
-from shortlist.server.services.linked_server import SWITCH_SERVERS_HELP, linked_server
-from shortlist.server.services.person_row_overrides import base_row_values, stored_override_values
-from shortlist.server.services.pick_history import DbPickHistory
-from shortlist.server.services.plex_reachability import explained
-from shortlist.server.services.poster_service import load_upload, make_studio
-from shortlist.server.services.request_actions import (
+from shortlist.server.services.people.group_codes import claim_group_code
+from shortlist.server.services.people.person_row_overrides import base_row_values, stored_override_values
+from shortlist.server.services.people.user_profiles import user_profile
+from shortlist.server.services.requests.actions import (
     AutomaticRequestGuard,
     app_destination,
     durable_handled_requests,
     recently_refused_requests,
 )
-from shortlist.server.services.season_catalogue import load_catalogue
+from shortlist.server.services.rows.delivery_snapshots import current_pick_ids
+from shortlist.server.services.rows.poster_service import load_upload, make_studio
+from shortlist.server.services.runs.pick_history import DbPickHistory
+from shortlist.server.services.settings.connection_checks import app_address
+from shortlist.server.services.setup.linked_server import SWITCH_SERVERS_HELP, linked_server
+from shortlist.server.services.setup.plex_reachability import explained
 from shortlist.server.services.sse import EventBus
-from shortlist.server.services.theme_store import spec_from_row
-from shortlist.server.services.user_profiles import user_profile
+from shortlist.server.services.themes.season_catalogue import load_catalogue
+from shortlist.server.services.themes.theme_store import spec_from_row
 from shortlist.server.settings_store import DEFAULTS, UNINSTALLED_AT_KEY, SettingsStore
 
 #: The season editor's PMS reads (#137). A page waits on them, so a stalled server fails in seconds rather
@@ -1227,7 +1227,7 @@ class ContextBuilder:
             web_instructions=str(store.get("llm_web.instructions") or ""),
             manage_shelf_order=bool(store.get("rows.manage_shelf_order")),
             # A fallback below of 0 or 0.0 keeps a deliberate zero. Every other fallback is the store's own
-            # default, taken for a stored blank; the validators (settings_validation.py) refuse 0 for those.
+            # default, taken for a stored blank; the validators (settings/validation.py) refuse 0 for those.
             watched_pct=float(store.get("recommendations.watched_pct") or 0.0),
             refresh_days=int(store.get("recommendations.refresh_days") or 0),
             idle_hold_days=int(store.get("recommendations.idle_hold_days") or 0),

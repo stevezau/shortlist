@@ -7,7 +7,7 @@ import { BlurSaveField } from "@/components/user-detail/blur-save-field";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import type { UserPatch } from "@/lib/types";
-import { makeUser } from "@/test/user-fixtures";
+import { makeUser } from "@/test/support/user-fixtures";
 
 const { patchUser } = vi.hoisted(() => ({ patchUser: vi.fn() }));
 

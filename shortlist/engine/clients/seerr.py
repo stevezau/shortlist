@@ -7,7 +7,7 @@ root folder, 4K routing and approval are its rules, and Shortlist stops having a
 Two consequences worth knowing before reading the code:
 
 * **A request is keyed by TMDB id**, but a show still needs a TheTVDB id, because the *seerr passes
-  it on to Sonarr by that id. The caller checks for one first (``requests._tvdb_for_sonarr``).
+  it on to Sonarr by that id. The caller checks for one first (``requests.missing._tvdb_for_sonarr``).
 * **A request carries no tags.** ``POST /request`` accepts only
   ``mediaType, mediaId, tvdbId, seasons, is4k, serverId, profileId, rootFolder, languageProfileId,
   userId`` — there is no tags field, so Shortlist's ``requests.tag`` and per-person ``auto_user_tag``
@@ -27,7 +27,7 @@ from shortlist.engine.clients.arr import json_shape
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.keyed_api import AppError, KeyedApiClient, NotSentError, RefusedError
 from shortlist.engine.models import MediaType, RequestStatus, SeerrTarget, TitleKey
-from shortlist.engine.show_seasons import describe_seasons
+from shortlist.engine.requests.show_seasons import describe_seasons
 from shortlist.engine.timestamps import parse_iso_utc
 
 #: ``MediaInfo.status``, mapped to the vocabulary the request inbox already speaks (the same four
@@ -335,7 +335,7 @@ class SeerrClient(KeyedApiClient[SeerrTarget]):
 
         ``plex_id`` is None for a local account never linked to Plex. A reset or reinstalled Overseerr can
         hand an id out again, but not with the same ``createdAt``. A stored choice is verified by comparing
-        ``createdAt`` plus ``plexId`` (see ``requests_row.verify_chosen``).
+        ``createdAt`` plus ``plexId`` (see ``rows.requested.verify_chosen``).
         """
         out: dict[int, dict] = {}
         for row in self._paged("/user", permission=_MANAGE_USERS, strict=True):

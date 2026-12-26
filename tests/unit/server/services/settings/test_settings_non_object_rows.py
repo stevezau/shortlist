@@ -8,7 +8,7 @@ import pytest
 
 from shortlist.server.assistant.connections import ConnectionService
 from shortlist.server.db.models import Setting
-from shortlist.server.services.watch_sync import plex_is_connected
+from shortlist.server.services.watching.sync import plex_is_connected
 
 
 @pytest.fixture

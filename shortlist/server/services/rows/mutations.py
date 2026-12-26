@@ -12,9 +12,8 @@ from dataclasses import dataclass
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from shortlist.engine.placeholders import fill_theme, uses_season, uses_theme
+from shortlist.engine.rows.placeholders import fill_theme, uses_season, uses_theme
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, CollectionAudience, Theme, ThemeHistory
-from shortlist.server.services import poster_service
 from shortlist.server.services.convergence import (
     poster_reset_step,
     privacy_sync_step,
@@ -23,7 +22,8 @@ from shortlist.server.services.convergence import (
     schedule_rebuild_step,
     visibility_step,
 )
-from shortlist.server.services.row_changes import (
+from shortlist.server.services.rows import poster_service
+from shortlist.server.services.rows.changes import (
     POSTER_RESET,
     PRIVACY_SYNC,
     RECONCILE,
@@ -33,7 +33,7 @@ from shortlist.server.services.row_changes import (
     RowChange,
     plan_row_changes,
 )
-from shortlist.server.services.row_editing import (
+from shortlist.server.services.rows.editing import (
     EXPLORE_COLUMNS,
     REQUEST_COLUMNS,
     TITLE_MOVING_FIELDS,
@@ -61,9 +61,9 @@ from shortlist.server.services.row_editing import (
     validate_row,
     validate_theme,
 )
-from shortlist.server.services.row_models import CollectionIn, PosterIn
-from shortlist.server.services.row_serialize import serialize_row
-from shortlist.server.services.theme_store import delete_themes, themes_only_in
+from shortlist.server.services.rows.models import CollectionIn, PosterIn
+from shortlist.server.services.rows.serialize import serialize_row
+from shortlist.server.services.themes.theme_store import delete_themes, themes_only_in
 
 
 @dataclass(frozen=True)
@@ -92,8 +92,8 @@ def set_ai_paused_in_session(
 
 def validate_create_row_in_session(session: Session, secrets, body, *, trusted_theme: Theme | None = None):
     """Validate a proposed row using only reads and return its resolved theme."""
-    from shortlist.server.services.season_catalogue import load_catalogue
-    from shortlist.server.services.theme_store import spec_from_row
+    from shortlist.server.services.themes.season_catalogue import load_catalogue
+    from shortlist.server.services.themes.theme_store import spec_from_row
 
     if body.dry_run:
         raise HTTPException(status_code=422, detail="dry_run is only supported on PATCH and DELETE")
@@ -245,7 +245,7 @@ def prepare_row_edit(session: Session, secrets, collection_id: int, values: dict
         HTTPException: 404 for an unknown row, 422 naming what is wrong.
         ValueError: ``values`` is empty or names a field a row does not have.
     """
-    from shortlist.server.services.season_catalogue import load_catalogue
+    from shortlist.server.services.themes.season_catalogue import load_catalogue
 
     unknown = set(values) - set(CollectionIn.model_fields)
     if unknown:
@@ -316,14 +316,14 @@ def _check_row_edit(
     Raises:
         HTTPException: 422 naming what is wrong.
     """
-    from shortlist.server.services.theme_store import spec_from_row
-    from shortlist.server.services.title_clashes import (
+    from shortlist.server.services.rows.title_clashes import (
         row_template,
         rows_titled_from,
         season_title,
         theme_of,
         title_key,
     )
+    from shortlist.server.services.themes.theme_store import spec_from_row
     from shortlist.server.settings_store import SettingsStore
 
     validate_row(body)

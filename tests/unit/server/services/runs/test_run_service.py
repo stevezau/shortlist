@@ -12,7 +12,7 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy.orm import sessionmaker
 
-import shortlist.server.services.run_service as run_service_mod
+import shortlist.server.services.runs.service as run_service_mod
 from shortlist.engine.clients import plex_http
 from shortlist.engine.models import (
     CollectionDiff,
@@ -25,11 +25,11 @@ from shortlist.engine.models import (
 )
 from shortlist.server.db.adapters import DbCache, DbSnapshotStore
 from shortlist.server.db.models import Delivery, Event, Job, PickRow, Run, RunLogLine, RunUser, User
-from shortlist.server.services.context_builder import ContextBuilder
-from shortlist.server.services.plex_reachability import PlexUnreachable
-from shortlist.server.services.run_log import _RUN_KEY, RunLogBuffer
-from shortlist.server.services.run_service import RunService
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.runs.context_builder import ContextBuilder
+from shortlist.server.services.runs.log import _RUN_KEY, RunLogBuffer
+from shortlist.server.services.runs.service import RunService
+from shortlist.server.services.settings.secrets import SecretBox
+from shortlist.server.services.setup.plex_reachability import PlexUnreachable
 from shortlist.server.services.sse import EventBus
 from shortlist.server.settings_store import SettingsStore
 from tests.log_support import captured_messages
@@ -1763,7 +1763,7 @@ class TestTheLiveRowSnapshotIsTakenBeforeTheRebuild:
         with sessions() as session:
             watched = session.query(PickRow).filter_by(tmdb_id=1).one()
             fresh = session.query(PickRow).filter_by(tmdb_id=2).one()
-            from shortlist.server.services.pick_outcomes import live_pick_ids
+            from shortlist.server.services.runs.pick_outcomes import live_pick_ids
 
             assert live_pick_ids(session)[fresh.user_id] == {fresh.id}, "the new delivery really replaced the row"
             assert watched.watched_at is not None, (

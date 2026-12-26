@@ -6,8 +6,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RowEnableToggle } from "@/components/rows/row-enable-toggle";
 import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
-import { overrideName } from "@/test/override-name";
-import { blankInput, toInput } from "@/lib/collections";
+import { overrideName } from "@/test/support/override-name";
+import { blankInput, toInput } from "@/lib/rows/collections";
 import {
   applyRowKind,
   describeKindChange,
@@ -20,12 +20,12 @@ import {
   ROW_KINDS,
   visibleSettings,
   type RowKindChoice,
-} from "@/lib/row-kinds";
-import { findRowTemplate, ROW_TEMPLATES, type RowTemplate } from "@/lib/row-templates";
+} from "@/lib/rows/row-kinds";
+import { findRowTemplate, ROW_TEMPLATES, type RowTemplate } from "@/lib/rows/row-templates";
 import type { Collection, CollectionInput } from "@/lib/types";
-import { dialogLines, renderRowEditor } from "@/test/render-row-editor";
-import { BYW_NAME, CTX, FIXTURES, named, row } from "@/test/row-kind-fixtures";
-import { BUILTINS, CATALOGUE, THANKSGIVING, THANKSGIVING_US, preview } from "@/test/season-fixtures";
+import { dialogLines, renderRowEditor } from "@/test/support/render-row-editor";
+import { BYW_NAME, CTX, FIXTURES, named, row } from "@/test/support/row-kind-fixtures";
+import { BUILTINS, CATALOGUE, THANKSGIVING, THANKSGIVING_US, preview } from "@/test/support/season-fixtures";
 
 // Mutable so a test can serve the owner's own seasons beside the built-ins.
 const catalogueData = vi.hoisted(() => ({
@@ -577,7 +577,7 @@ describe("the confirm dialog on a saved row", () => {
 
   it("won't take a new name that still follows a watch", async () => {
     // Popular, not Watch it again: the engine names a Watch it again row after a watch too, but a
-    // shared row has none to fill {top_seed} with (`shared_rows._shared_row`).
+    // shared row has none to fill {top_seed} with (`rows.shared._shared_row`).
     renderEditor(row({ ...named(BYW_NAME), max_seeds: 2 }));
     await userEvent.click(buildRadio("Shared"));
     const dialog = await screen.findByRole("dialog");

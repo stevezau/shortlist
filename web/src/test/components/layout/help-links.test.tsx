@@ -19,7 +19,7 @@ import type * as ApiModule from "@/lib/api";
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
-  const { versionInfo } = await import("@/test/report-builders");
+  const { versionInfo } = await import("@/test/support/report-builders");
   return {
     ...actual,
     api: {

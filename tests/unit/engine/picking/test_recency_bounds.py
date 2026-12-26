@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from fastapi import HTTPException
 
-from shortlist.server.services.settings_validation import validate_values
+from shortlist.server.services.settings.validation import validate_values
 
 
 class TestGlobalRecency:

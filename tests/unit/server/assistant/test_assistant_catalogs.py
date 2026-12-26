@@ -21,7 +21,7 @@ from shortlist.server.catalogs.models import NumericRange, SettingDefinition
 from shortlist.server.catalogs.responses import NumericRangeOut, SettingDefinitionOut
 from shortlist.server.catalogs.settings import _setting
 from shortlist.server.catalogs.templates import BROWSER_ROW_INPUT_DEFAULTS, ROW_INPUT_DEFAULTS
-from shortlist.server.services.row_models import CollectionIn
+from shortlist.server.services.rows.models import CollectionIn
 from shortlist.server.settings_store import DEFAULTS, KNOWN_KEYS, PRIVATE_KEYS, SECRET_KEYS
 
 
@@ -116,7 +116,7 @@ def test_internal_range_remains_strict_and_public_range_preserves_extensions() -
 
 
 def test_generated_frontend_row_templates_are_current() -> None:
-    generated = Path(__file__).resolve().parents[2] / "web/src/lib/row-templates.generated.ts"
+    generated = Path(__file__).resolve().parents[4] / "web/src/lib/rows/row-templates.generated.ts"
 
     assert generated.read_text() == render_row_templates_typescript()
 

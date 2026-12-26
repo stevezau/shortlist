@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ApiModule from "@/lib/api";
 import { UserRequestedByTag } from "@/components/user-detail/user-requested-by-tag";
 import type { User, UserPatch } from "@/lib/types";
-import { renderWithProviders } from "@/test/render-app";
-import { makeUser } from "@/test/user-fixtures";
+import { renderWithProviders } from "@/test/support/render-app";
+import { makeUser } from "@/test/support/user-fixtures";
 
 const { patchUser } = vi.hoisted(() => ({ patchUser: vi.fn() }));
 

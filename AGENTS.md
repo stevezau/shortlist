@@ -21,7 +21,7 @@ IPs and personal paths out of everything committed.
 ```bash
 # Backend
 pip install -r requirements.lock && pip install -e ".[dev]"   # lock first: same versions the image ships
-pytest tests/unit/test_foo.py   # one file while editing (see Testing)
+pytest tests/unit/engine/rows/test_foo.py   # one file while editing (see Testing)
 pytest -m e2e                   # Playwright vs an in-process app + fake_plex; rebuild web/dist first
 ruff check . --fix && ruff format .
 

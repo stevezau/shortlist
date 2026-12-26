@@ -4,18 +4,18 @@ import { useId } from "react";
 import {
   RECENT_COUNT_LABEL,
   RecentCountField,
-} from "@/components/recent-count-field";
-import { HistoryMixField, HISTORY_MIX_HELP, HISTORY_MIX_LABEL } from "@/components/history-mix-field";
-import { InheritableField } from "@/components/rows/inheritable-field";
-import { RowAiInstructionsField } from "@/components/rows/row-ai-instructions-field";
-import { RowLimitsFields } from "@/components/rows/row-limits-fields";
-import { RowMaxSeedsSetting } from "@/components/rows/row-max-seeds-setting";
-import { RowSourcesField } from "@/components/rows/row-sources-field";
+} from "@/components/fields/recent-count-field";
+import { HistoryMixField, HISTORY_MIX_HELP, HISTORY_MIX_LABEL } from "@/components/fields/history-mix-field";
+import { InheritableField } from "@/components/rows/fields/inheritable-field";
+import { RowAiInstructionsField } from "@/components/rows/ai/row-ai-instructions-field";
+import { RowLimitsFields } from "@/components/rows/fields/row-limits-fields";
+import { RowMaxSeedsSetting } from "@/components/rows/fields/row-max-seeds-setting";
+import { RowSourcesField } from "@/components/rows/fields/row-sources-field";
 import { RecencySlider } from "@/components/settings/recency-slider";
 import { WatchedSlider } from "@/components/settings/watched-slider";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { mixModeLine } from "@/lib/history-mix";
+import { mixModeLine } from "@/lib/rows/history-mix";
 import {
   historyMixGlobal,
   historyMixSeed,
@@ -25,12 +25,12 @@ import {
   recentCountSeed,
   watchedPctGlobal,
   watchedPctSeed,
-} from "@/lib/row-globals";
-import type { RowFill, RowSettingKey } from "@/lib/row-kinds";
+} from "@/lib/rows/row-globals";
+import type { RowFill, RowSettingKey } from "@/lib/rows/row-kinds";
 import {
   aiInstructionsInert,
   sourceShortLabel,
-  webSearchProvider, effectiveSources } from "@/lib/sources";
+  webSearchProvider, effectiveSources } from "@/lib/rows/sources";
 import type { CollectionInput, Settings } from "@/lib/types";
 
 /**

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[3]
 spec = importlib.util.spec_from_file_location("check_prose", REPO / "scripts" / "check_prose.py")
 check_prose = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check_prose)

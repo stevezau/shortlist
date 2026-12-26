@@ -9,7 +9,7 @@ import { QueryBoundary } from "@/components/query-boundary";
 import { TitlePoster } from "@/components/title-poster";
 import { UserAvatar } from "@/components/user-avatar";
 import { Why } from "@/components/why";
-import { Segmented } from "@/components/segmented";
+import { Segmented } from "@/components/fields/segmented";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ReportSkeleton } from "@/components/dashboard/report-skeleton";
@@ -23,10 +23,10 @@ import {
   useSyncWatched,
 } from "@/lib/queries";
 import type { EffectivenessReport, ReportWindow } from "@/lib/types";
-import { scrollStrip, useScrollStrip } from "@/lib/use-scroll-strip";
+import { scrollStrip, useScrollStrip } from "@/lib/hooks/use-scroll-strip";
 import { cn } from "@/lib/utils";
 import { dayTime, longDateTime } from "@/lib/when";
-import { personName } from "@/lib/user-names";
+import { personName } from "@/lib/people/user-names";
 import { coarseHitArea } from "@/lib/hit-area";
 
 const WINDOW_OPTIONS: { value: ReportWindow; label: string }[] = [

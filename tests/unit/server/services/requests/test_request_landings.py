@@ -12,8 +12,8 @@ import pytest
 
 from shortlist.engine.models import MediaType, RequestSources, SeerrTarget
 from shortlist.server.db.models import Collection, CollectionAudience, CollectionUserOverride, Event, Run, RunUser, User
-from shortlist.server.services import request_landings
-from shortlist.server.services.request_landings import (
+from shortlist.server.services.requests import landings as request_landings
+from shortlist.server.services.requests.landings import (
     MAX_EARLY_RUNS,
     Owed,
     landings,
@@ -556,8 +556,8 @@ class TestARunBuiltTheWayProductionBuildsIt:
     """
 
     def test_an_errored_early_run_still_covers_its_requests(self, sessions, tmp_path):
-        from shortlist.server.services.run_service import RunService
-        from shortlist.server.services.secrets import SecretBox
+        from shortlist.server.services.runs.service import RunService
+        from shortlist.server.services.settings.secrets import SecretBox
         from shortlist.server.services.sse import EventBus
 
         row, (u0,) = seed(sessions)
@@ -576,9 +576,9 @@ class TestARunBuiltTheWayProductionBuildsIt:
 
     def test_a_finished_early_run_with_an_in_row_verdict_settles_the_request(self, sessions, tmp_path):
         from shortlist.engine.models import RunReport
-        from shortlist.server.services.run_persistence import _finalize_run
-        from shortlist.server.services.run_service import RunService
-        from shortlist.server.services.secrets import SecretBox
+        from shortlist.server.services.runs.persistence import _finalize_run
+        from shortlist.server.services.runs.service import RunService
+        from shortlist.server.services.settings.secrets import SecretBox
         from shortlist.server.services.sse import EventBus
 
         row, (u0,) = seed(sessions)

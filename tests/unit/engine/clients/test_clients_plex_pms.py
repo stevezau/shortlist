@@ -26,11 +26,11 @@ from shortlist.engine.clients.plex_pms import (
     parse_pms_version,
     sentinel_title,
 )
-from shortlist.engine.marker import log_title, row_marker
 from shortlist.engine.models import MediaType, OwnedRow
+from shortlist.engine.plex.marker import log_title, row_marker
 from tests.conftest import fake_media_item
 from tests.log_support import captured_logs, captured_messages
-from tests.unit.clients_support import FIXTURES
+from tests.unit.engine.clients.clients_support import FIXTURES
 
 _DEMOTE_THEN_DELETE = [
     call.visibility(),
@@ -189,7 +189,8 @@ class TestPlexClient:
 
     def test_stored_label_sends_only_the_missing_label_beside_an_owner_label(self, mock_plex: PlexClient):
         """That the owner label survives the write is proved against the fake server in
-        ``tests/integration/test_engine_vs_fake_labels.py``: plexapi builds the absolute tag set, not this client."""
+        ``tests/integration/engine/test_engine_vs_fake_labels.py``: plexapi builds the absolute tag set, not
+        this client."""
         collection = MagicMock()
         collection.labels = [SimpleNamespace(tag="Shortlist_sarah")]
         collection.addLabel.side_effect = lambda _labels: setattr(
@@ -222,7 +223,7 @@ class TestPlexClient:
     def test_delete_accepts_an_unlabelled_orphan_that_carries_our_marker(self, mock_plex: PlexClient):
         # An orphan whose label write never landed still carries the invisible 64-char marker, which
         # proves it's ours even with no label — the sweep must be able to delete it (else it leaks).
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         orphan = MagicMock()
         orphan.title = "✨ Movies Picked for You" + row_marker(202)

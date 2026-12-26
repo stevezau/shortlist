@@ -10,7 +10,7 @@ from fastapi import FastAPI, File, Request, UploadFile
 from starlette.testclient import TestClient
 
 from shortlist.server.body_limit import MAX_BODY_BYTES, BodyLimitMiddleware
-from shortlist.server.services.poster_service import MAX_UPLOAD_BYTES
+from shortlist.server.services.rows.poster_service import MAX_UPLOAD_BYTES
 from tests.shared_app import app_for
 
 LIMIT = 1024

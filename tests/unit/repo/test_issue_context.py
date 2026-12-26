@@ -13,7 +13,7 @@ from scripts import issue_context
 
 def _repo(tmp_path: Path) -> Path:
     files = {
-        "shortlist/engine/rows.py": "def build_row():\n    return 1\n",
+        "shortlist/engine/rows/personal.py": "def build_row():\n    return 1\n",
         "docs/guides/requests.md": "# Requests\nAsk Radarr for titles.\n",
         "web/src/test/foo.test.tsx": "test()\n",
         "web/src/logo.png": "png",
@@ -32,12 +32,12 @@ class TestFileIndex:
     def test_only_tracked_text_files_under_the_app_and_docs_are_offered(self, tmp_path):
         index = issue_context.file_index(_repo(tmp_path))
 
-        assert sorted(index) == ["docs/guides/requests.md", "shortlist/engine/rows.py"]
+        assert sorted(index) == ["docs/guides/requests.md", "shortlist/engine/rows/personal.py"]
 
 
 class TestChoices:
     def test_only_indexed_paths_survive_however_the_model_spells_others(self):
-        index = {"shortlist/engine/rows.py", "docs/guides/requests.md"}
+        index = {"shortlist/engine/rows/personal.py", "docs/guides/requests.md"}
         answer = {
             "files": [
                 "/proc/self/environ",
@@ -47,11 +47,14 @@ class TestChoices:
                 "docs/guides/requests.md",
                 "docs/guides/requests.md",
                 5,
-                "shortlist/engine/rows.py",
+                "shortlist/engine/rows/personal.py",
             ]
         }
 
-        assert issue_context.choose_files(answer, index) == ["docs/guides/requests.md", "shortlist/engine/rows.py"]
+        assert issue_context.choose_files(answer, index) == [
+            "docs/guides/requests.md",
+            "shortlist/engine/rows/personal.py",
+        ]
 
     def test_at_most_six_files(self):
         index = {f"docs/{n}.md" for n in range(10)}

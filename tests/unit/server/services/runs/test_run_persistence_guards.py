@@ -8,7 +8,9 @@ import pytest
 
 from shortlist.engine.models import MediaType, MissingTitle, RequestWhy, RunReport, UserRunReport
 from shortlist.server.db.models import Event, PickRow, Run, RunLogLine, RunSharedRow, RunUser, User
-from shortlist.server.services import pick_outcomes, retention, run_persistence
+from shortlist.server.services import retention
+from shortlist.server.services.runs import persistence as run_persistence
+from shortlist.server.services.runs import pick_outcomes
 
 
 @pytest.fixture

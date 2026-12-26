@@ -2,12 +2,12 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { RowSeasonsField } from "@/components/rows/row-seasons-field";
+import { RowSeasonsField } from "@/components/rows/fields/row-seasons-field";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import { useCollections } from "@/lib/queries";
-import type { SeasonRow } from "@/lib/season-verdict";
-import { seasonDate } from "@/lib/seasons";
+import type { SeasonRow } from "@/lib/seasons/season-verdict";
+import { seasonDate } from "@/lib/seasons/seasons";
 
 import {
   ANIMATION_MONTH,
@@ -20,8 +20,8 @@ import {
   THANKSGIVING_US,
   VALENTINES,
   preview,
-} from "./season-fixtures";
-import { renderWithProviders } from "@/test/render-app";
+} from "@/test/support/season-fixtures";
+import { renderWithProviders } from "@/test/support/render-app";
 
 const mocks = vi.hoisted(() => ({
   getSeasons: vi.fn(),

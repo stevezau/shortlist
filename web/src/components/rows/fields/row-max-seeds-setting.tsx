@@ -1,6 +1,6 @@
-import { MAX_SEEDS_LABEL, MaxSeedsField } from "@/components/max-seeds-field";
-import { InheritableField } from "@/components/rows/inheritable-field";
-import { maxSeedsGlobal, maxSeedsSeed } from "@/lib/row-globals";
+import { MAX_SEEDS_LABEL, MaxSeedsField } from "@/components/fields/max-seeds-field";
+import { InheritableField } from "@/components/rows/fields/inheritable-field";
+import { maxSeedsGlobal, maxSeedsSeed } from "@/lib/rows/row-globals";
 import type { CollectionInput, Settings } from "@/lib/types";
 
 /**

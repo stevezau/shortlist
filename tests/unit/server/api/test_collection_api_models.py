@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from shortlist.server.api.collections import HubAnchorOut
-from shortlist.server.services.row_models import HubAnchorIn
+from shortlist.server.services.rows.models import HubAnchorIn
 
 
 def test_a_shelf_placement_is_published_with_every_field_it_accepts():

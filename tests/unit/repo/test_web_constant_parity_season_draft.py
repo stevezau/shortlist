@@ -10,10 +10,10 @@ from pathlib import Path
 
 import pytest
 
-from shortlist.engine.seasons import MAX_AFTER_DAYS, MAX_EASTER_OFFSET, MAX_LEAD_DAYS
+from shortlist.engine.themes.seasons import MAX_AFTER_DAYS, MAX_EASTER_OFFSET, MAX_LEAD_DAYS
 from shortlist.server.api.seasons import SeasonIn
 
-SEASON_DRAFT_TS = Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "season-draft.ts"
+SEASON_DRAFT_TS = Path(__file__).resolve().parents[3] / "web" / "src" / "lib" / "seasons" / "season-draft.ts"
 
 
 @pytest.fixture(scope="module")

@@ -1,12 +1,12 @@
 import { useId, type ReactNode } from "react";
 
-import { NumberInput } from "@/components/number-input";
+import { NumberInput } from "@/components/fields/number-input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { plural } from "@/lib/format";
-import { MAX_AFTER_DAYS, MAX_EASTER_OFFSET, MAX_LEAD_DAYS, daysOffered } from "@/lib/season-draft";
-import { MONTH_NAMES, WEEKDAY_NAMES } from "@/lib/seasons";
+import { MAX_AFTER_DAYS, MAX_EASTER_OFFSET, MAX_LEAD_DAYS, daysOffered } from "@/lib/seasons/season-draft";
+import { MONTH_NAMES, WEEKDAY_NAMES } from "@/lib/seasons/seasons";
 import { selectedClass, unselectedClass } from "@/lib/selected";
 import type { DateRule } from "@/lib/types";
 import { cn } from "@/lib/utils";

@@ -22,11 +22,11 @@ from loguru import logger
 from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.clients.plex_pms import section_kind
-from shortlist.engine.indexes import INDEX_CACHE_TTL_S, decode_index_entry, encode_index_entry, index_cache_key
 from shortlist.engine.models import MediaType, RowSpec
-from shortlist.engine.row_targets import target_sections
+from shortlist.engine.plex.indexes import INDEX_CACHE_TTL_S, decode_index_entry, encode_index_entry, index_cache_key
+from shortlist.engine.rows.targets import target_sections
 from shortlist.server.db.adapters import DbCache
-from shortlist.server.services.plex_reachability import log_failure
+from shortlist.server.services.setup.plex_reachability import log_failure
 
 if TYPE_CHECKING:
     from plexapi.library import LibrarySection
@@ -62,7 +62,7 @@ def library_index(
     """``tmdb_id -> ratingKey`` per media type, across the libraries one row builds in.
 
     A row draws only from its own libraries of its own media type, so a count over every library would
-    overstate what it can use (#137 I-1). Which libraries those are is `row_targets.target_sections`'s answer,
+    overstate what it can use (#137 I-1). Which libraries those are is `rows.targets.target_sections`'s answer,
     the very rule a run delivers by.
 
     Args:
@@ -82,7 +82,7 @@ def library_index(
 
 
 def row_sections(plex: LibraryReader, *, media: str, library_keys: Collection[str]) -> list[LibrarySection]:
-    """The libraries a row with this ``media`` and ``library_keys`` builds in, by `row_targets.target_sections`."""
+    """The libraries a row with this ``media`` and ``library_keys`` builds in, by `rows.targets.target_sections`."""
     row = RowSpec(slug="", name_template="", size=0, media=media, library_keys=[str(key) for key in library_keys])
     return target_sections(plex.sections(), row)
 

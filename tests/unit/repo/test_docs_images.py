@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 IMAGES = ROOT / "docs" / "images"
 #: Three shapes, because the sources write them differently: `images/<name>.<ext>` covers Liquid, Markdown,
 #: HTML and raw GitHub URLs, a YAML data file can name a bare `image: <name>.<ext>` that a layout

@@ -11,7 +11,7 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
-from shortlist.engine.privacy import row_group_labels
+from shortlist.engine.plex.privacy import row_group_labels
 from tests.e2e.conftest import ShortlistApp, build_real_rows, group_code_of
 from tests.fakes.fake_plex import DEMO_MOVIES, DEMO_SHOWS, FakePlexState
 

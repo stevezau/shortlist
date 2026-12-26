@@ -7,15 +7,15 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, Request
 from pydantic import Field
 
-from shortlist.engine.candidates import EXTERNAL_SEARCH_MODES, LLM_WEB_K
 from shortlist.engine.curator import provider_configured, supports_native_web_search
 from shortlist.engine.curator.base import builtin_guidance, builtin_template, web_system_prompt
 from shortlist.engine.models import RowSpec
-from shortlist.engine.row_settings import wide_taste_applies
-from shortlist.engine.web_guidance import MAX_INSTRUCTIONS_CHARS, AiInstructions, resolve_guidance
+from shortlist.engine.picking.candidates import EXTERNAL_SEARCH_MODES, LLM_WEB_K
+from shortlist.engine.picking.web_guidance import MAX_INSTRUCTIONS_CHARS, AiInstructions, resolve_guidance
+from shortlist.engine.rows.settings import wide_taste_applies
 from shortlist.server.auth import require_owner
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
-from shortlist.server.services.row_models import AiInstructionsIn
+from shortlist.server.services.rows.models import AiInstructionsIn
 from shortlist.server.settings_store import DEFAULTS, SettingsStore
 
 router = APIRouter(prefix="/ai", tags=["ai"], dependencies=[Depends(require_owner)])

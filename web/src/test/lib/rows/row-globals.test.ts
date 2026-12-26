@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { idleHoldGlobal, refreshDaysGlobal } from "@/lib/row-globals";
+import { idleHoldGlobal, refreshDaysGlobal } from "@/lib/rows/row-globals";
 
 describe("inherited day counts", () => {
   it("says day, not days, for one", () => {

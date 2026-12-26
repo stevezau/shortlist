@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
-import { PAGE_SIZES } from "@/lib/request-page-size";
+import { PAGE_SIZES } from "@/lib/requests/request-page-size";
 
 /**
  * "101 to 200 of 1,539", Previous and Next, and the page size. Hidden while everything fits on the

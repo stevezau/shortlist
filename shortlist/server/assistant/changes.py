@@ -633,7 +633,7 @@ class ChangeService:
                     receipt["status"] = "partially_applied"
             run_id = operation.result.get("run_id")
             if isinstance(run_id, int):
-                from shortlist.server.services.run_outcomes import run_outcome_status, run_usage
+                from shortlist.server.services.runs.outcomes import run_outcome_status, run_usage
 
                 run = session.get(Run, run_id)
                 usage = run_usage(session, run_id, operation.id)

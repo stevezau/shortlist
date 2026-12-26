@@ -8,7 +8,7 @@ import type * as ApiModule from "@/lib/api";
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
-  const { effectivenessReport, reportCoverage, reportOverall } = await import("@/test/report-builders");
+  const { effectivenessReport, reportCoverage, reportOverall } = await import("@/test/support/report-builders");
   const soon = new Date(Date.now() + 3 * 3_600_000).toISOString();
   return {
     ...actual,

@@ -4,11 +4,11 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { OverTimeFields } from "@/components/rows/over-time-fields";
+import { OverTimeFields } from "@/components/rows/ai/over-time-fields";
 import type * as ApiModule from "@/lib/api";
-import { blankInput } from "@/lib/collections";
+import { blankInput } from "@/lib/rows/collections";
 import type { Collection, CollectionInput } from "@/lib/types";
-import { fullCollection } from "@/test/collection-builders";
+import { fullCollection } from "@/test/support/collection-builders";
 
 const api = vi.hoisted(() => ({ listCollections: vi.fn() }));
 

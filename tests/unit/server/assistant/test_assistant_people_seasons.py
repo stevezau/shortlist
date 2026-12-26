@@ -8,7 +8,7 @@ from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.api.users import UserPatch
 from shortlist.server.db.models import Job, User
-from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
+from shortlist.server.services.people.person_changes import apply_person_in_session, prepare_person_in_session
 from tests.db_helpers import create_schema, disposing_engine
 
 
@@ -111,7 +111,7 @@ def test_assistant_nested_unknown_fields_are_rejected():
 def test_season_create_is_pure_then_rolls_back(people_db):
     from shortlist.server.api.seasons import SeasonIn
     from shortlist.server.db.models import SeasonDef
-    from shortlist.server.services.season_changes import apply_season_in_session, prepare_season_in_session
+    from shortlist.server.services.themes.season_changes import apply_season_in_session, prepare_season_in_session
 
     with people_db.sessions() as session:
         body = SeasonIn(name="Festival", emoji="🎬", rule={"kind": "month", "month": 10}, genre=28)
@@ -131,7 +131,7 @@ def test_season_delete_preserves_only_season_guard(people_db):
 
     from shortlist.server.api.seasons import SeasonIn
     from shortlist.server.db.models import Collection, SeasonDef
-    from shortlist.server.services.season_changes import apply_season_in_session, prepare_season_in_session
+    from shortlist.server.services.themes.season_changes import apply_season_in_session, prepare_season_in_session
 
     with people_db.sessions() as session:
         mutation = prepare_season_in_session(

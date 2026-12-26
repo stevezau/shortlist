@@ -6,7 +6,7 @@ from pathlib import Path
 
 from scripts import build_llms_full
 
-LLMS_TXT = Path(__file__).resolve().parents[2] / "docs" / "llms.txt"
+LLMS_TXT = Path(__file__).resolve().parents[3] / "docs" / "llms.txt"
 
 
 def test_every_nav_page_is_listed() -> None:

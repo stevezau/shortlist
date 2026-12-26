@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 import pytest
 
 from shortlist.server.db.models import Event, User
-from shortlist.server.services.group_codes import claim_group_code
+from shortlist.server.services.people.group_codes import claim_group_code
 
 
 def _user(session, account_id: int, **fields) -> User:

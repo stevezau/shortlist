@@ -2,7 +2,7 @@ import { render } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useHashScroll } from "@/lib/use-hash-scroll";
+import { useHashScroll } from "@/lib/hooks/use-hash-scroll";
 
 /** A page whose anchor target appears only once `ready` flips — the shape of a query-backed page. */
 function Page({ ready }: { ready: boolean }) {

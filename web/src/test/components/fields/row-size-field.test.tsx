@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 
-import { RowSizeField } from "@/components/row-size-field";
+import { RowSizeField } from "@/components/fields/row-size-field";
 
 /** Drives the controlled field the way the settings sections do, and records the committed values. */
 function Harness({

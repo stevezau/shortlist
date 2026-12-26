@@ -20,7 +20,7 @@ from shortlist.server.db.models import Event, Job
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services import backup as backup_mod
 from shortlist.server.services import job_catalog, jobs
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 from tests.log_support import captured_messages
 from tests.migration_helpers import alembic_config, upgrade_to

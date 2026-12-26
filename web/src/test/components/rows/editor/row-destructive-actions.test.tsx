@@ -4,10 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { RowDestructiveActions } from "@/components/rows/row-destructive-actions";
+import { RowDestructiveActions } from "@/components/rows/editor/row-destructive-actions";
 import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
-import { fullCollection } from "@/test/collection-builders";
+import { fullCollection } from "@/test/support/collection-builders";
 
 const cleanupCollection = vi.fn();
 const deleteCollection = vi.fn();

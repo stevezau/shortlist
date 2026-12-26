@@ -9,11 +9,11 @@ from unittest.mock import MagicMock
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from shortlist.engine import filter_flush, group_labels
 from shortlist.engine import pipeline as pipeline_mod
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import OwnedRow, RunReport
-from shortlist.engine.privacy import (
+from shortlist.engine.plex import filter_flush, group_labels
+from shortlist.engine.plex.privacy import (
     PAIR_CODE,
     enforced_excludes,
     group_excludes,
@@ -23,7 +23,7 @@ from shortlist.engine.privacy import (
     verified_row_groups,
 )
 from tests.conftest import make_profile, plextv_user
-from tests.unit.privacy_support import (
+from tests.unit.engine.plex.privacy_support import (
     coded_row,
     codes,
     hidden_everywhere,

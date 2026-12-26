@@ -1,9 +1,9 @@
-"""Which watches seed a row: only those from the libraries it delivers to (`row_watched.history_in_libraries`)."""
+"""Which watches seed a row: only those from the libraries it delivers to (`rows.watched.history_in_libraries`)."""
 
 from types import SimpleNamespace
 
 from shortlist.engine.models import RowSpec
-from shortlist.engine.row_watched import history_in_libraries, sections_of
+from shortlist.engine.rows.watched import history_in_libraries, sections_of
 from tests.conftest import make_watched
 
 

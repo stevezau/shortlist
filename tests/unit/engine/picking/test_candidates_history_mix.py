@@ -2,9 +2,9 @@
 
 from types import SimpleNamespace
 
-from shortlist.engine import candidates as candidates_mod
-from shortlist.engine.candidates import GatherStats, WebSearchRequest, gather_candidates
-from tests.unit.candidates_support import (
+from shortlist.engine.picking import candidates as candidates_mod
+from shortlist.engine.picking.candidates import GatherStats, WebSearchRequest, gather_candidates
+from tests.unit.engine.picking.candidates_support import (
     TASTE,
     NativeCurator,
     TextCurator,

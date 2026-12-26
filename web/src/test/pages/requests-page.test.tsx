@@ -16,7 +16,7 @@ import { ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import type { ArrStatus, AcquisitionClaim, RequestCandidate, RequestListParams, RequestPage, RequestSendResult, User } from "@/lib/types";
 import { RequestsPage } from "@/pages/requests";
-import { makeUser } from "@/test/user-fixtures";
+import { makeUser } from "@/test/support/user-fixtures";
 
 const {
   listRequests,
@@ -94,7 +94,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 type Served = RequestPage & { ids: number[] };
 
 /** A stand-in for the server's filtering, sorting, paging and facets, so the page can be driven by what it
- *  sends. The real thing is tested in `tests/integration/test_api_requests_inbox.py`. */
+ *  sends. The real thing is tested in `tests/integration/api/test_api_requests_inbox.py`. */
 function serveInbox(
   rows: RequestCandidate[],
   params: RequestListParams,

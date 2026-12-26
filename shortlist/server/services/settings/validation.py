@@ -10,7 +10,6 @@ from urllib.parse import urlsplit
 import httpx
 from fastapi import HTTPException
 
-from shortlist.engine.candidates import SEARCH_PROVIDERS
 from shortlist.engine.clients.http_retry import without_url_credentials
 from shortlist.engine.clients.mdblist import KNOWN_SOURCES as RATING_SOURCES
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
@@ -36,8 +35,9 @@ from shortlist.engine.models import (
     SONARR_MONITOR_MODES,
     is_language_code,
 )
-from shortlist.engine.placeholders import refusal
-from shortlist.engine.web_guidance import MAX_INSTRUCTIONS_CHARS
+from shortlist.engine.picking.candidates import SEARCH_PROVIDERS
+from shortlist.engine.picking.web_guidance import MAX_INSTRUCTIONS_CHARS
+from shortlist.engine.rows.placeholders import refusal
 from shortlist.logging_config import LOG_LEVELS
 from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
@@ -370,7 +370,7 @@ def _tmdb_names(noun: str):
 
 
 def _movie_genre_ids(value: object) -> str | None:
-    from shortlist.engine.themes import MOVIE_GENRE_IDS
+    from shortlist.engine.themes.themes import MOVIE_GENRE_IDS
 
     return _genre_ids("movie", MOVIE_GENRE_IDS)(value)
 
@@ -378,7 +378,7 @@ def _movie_genre_ids(value: object) -> str | None:
 def _show_genre_ids(value: object) -> str | None:
     # A movie genre id is refused here even where it looks plausible (Action 28, Sci-Fi 878): shows carry
     # TMDB's TV ids instead, so it would match no show, ever, while reading as a pick.
-    from shortlist.engine.request_holds import SHOW_GENRE_IDS
+    from shortlist.engine.requests.holds import SHOW_GENRE_IDS
 
     return _genre_ids("TV", SHOW_GENRE_IDS)(value)
 
@@ -388,7 +388,7 @@ _tmdb_companies = _tmdb_names("company")
 
 
 def _known_sources(value: object) -> str | None:
-    from shortlist.engine.candidates import KNOWN_SOURCES
+    from shortlist.engine.picking.candidates import KNOWN_SOURCES
 
     if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
         return "must be a list of source names"

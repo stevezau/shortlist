@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "@/lib/api";
 import type { RunDetail } from "@/lib/types";
 import { RunUserTracePage } from "@/pages/run-user-trace";
-import { renderWithProviders } from "@/test/render-app";
-import { makeRun } from "@/test/run-fixtures";
+import { renderWithProviders } from "@/test/support/render-app";
+import { makeRun } from "@/test/support/run-fixtures";
 
 function renderTrace(path: string) {
   renderWithProviders(

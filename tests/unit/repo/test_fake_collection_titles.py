@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from tests.fakes.fake_plex import make_fake_plex, seed_state
 
-FIXTURE = json.loads((Path(__file__).parents[1] / "fixtures" / "pms_collection_title_tags.json").read_text())
+FIXTURE = json.loads((Path(__file__).parents[2] / "fixtures" / "pms_collection_title_tags.json").read_text())
 MARKER = "​‌​"
 
 

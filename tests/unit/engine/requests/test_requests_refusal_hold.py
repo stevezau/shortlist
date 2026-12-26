@@ -8,8 +8,8 @@ from dataclasses import replace
 import pytest
 
 from shortlist.engine.models import ArrTarget, MediaType, MissingTitle, RequestConfig, SeerrTarget
-from shortlist.engine.requests import Refusal, SendSetup, _auto_eligible
-from shortlist.server.services.request_actions import target_snapshot
+from shortlist.engine.requests.missing import Refusal, SendSetup, _auto_eligible
+from shortlist.server.services.requests.actions import target_snapshot
 
 RADARR = ArrTarget(url="http://radarr", api_key="k", quality_profile_id=1, root_folder="/films")
 SEERR = SeerrTarget(url="http://seerr", api_key="k", request_as_user_id=3)

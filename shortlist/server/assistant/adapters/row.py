@@ -26,13 +26,13 @@ from shortlist.server.assistant.snapshots import settings_revision, snapshot, ta
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.catalogs.templates import ROW_INPUT_DEFAULTS, get_template_definition
 from shortlist.server.db.models import Collection, Theme, User
-from shortlist.server.services import title_clashes
 from shortlist.server.services.convergence import (
     schedule_rebuild_step,
 )
-from shortlist.server.services.request_actions import app_destination
-from shortlist.server.services.row_editing import audience_after_set
-from shortlist.server.services.row_mutations import (
+from shortlist.server.services.requests.actions import app_destination
+from shortlist.server.services.rows import title_clashes
+from shortlist.server.services.rows.editing import audience_after_set
+from shortlist.server.services.rows.mutations import (
     create_row_in_session,
     delete_row_in_session,
     row_delete_steps,
@@ -122,7 +122,7 @@ class RowIntent(StrictModel):
         elif self.action == "update":
             if self.row_id is None or self.template_id is not None or not self.values:
                 raise ValueError("update requires row_id and at least one value")
-            from shortlist.server.services.row_models import CollectionIn
+            from shortlist.server.services.rows.models import CollectionIn
 
             unknown = set(self.values) - (
                 (set(CollectionIn.model_fields) | {"ai_paused"}) - {"dry_run", "defer_rename"}
@@ -248,7 +248,7 @@ class RowAdapter:
         return tuple(session.scalars(select(User.id).where(User.removed_at.is_(None)).order_by(User.id)))
 
     def _draft_create(self, session, body: RowIntent, trusted_theme: Theme | None) -> _RowDraft:
-        from shortlist.server.services.row_models import CollectionIn
+        from shortlist.server.services.rows.models import CollectionIn
 
         template = get_template_definition(body.template_id or "")
         values = dict(template.effective_values)
@@ -472,7 +472,7 @@ class RowAdapter:
     def apply(self, session, intent: dict) -> DomainResult:
         body = RowIntent.model_validate(intent)
         if body.action == "create":
-            from shortlist.server.services.row_models import CollectionIn
+            from shortlist.server.services.rows.models import CollectionIn
 
             row = create_row_in_session(
                 session,

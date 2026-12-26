@@ -8,8 +8,8 @@ import httpx
 import respx
 from fastapi.testclient import TestClient
 
-from shortlist.engine import requests as requests_mod
 from shortlist.engine.models import ArrTarget, MediaType, RequestConfig, SeerrTarget, TitleKey
+from shortlist.engine.requests import missing as requests_mod
 from shortlist.server.db.models import Collection, RequestCandidate
 from tests.integration.requests_support import _RADARR, FakeArr, FakeTmdb, _fake_requests_ctx, _inbox
 from tests.integration.requests_support import client as client
@@ -72,7 +72,7 @@ class TestArrStatusEndpoint:
 
     @staticmethod
     def _patch(monkeypatch, client: TestClient, cfg: RequestConfig, *, radarr=None, sonarr=None):
-        from shortlist.server.services import request_send
+        from shortlist.server.services.requests import send as request_send
 
         monkeypatch.setattr(request_send, "RadarrClient", lambda *a, **k: radarr)
         monkeypatch.setattr(request_send, "SonarrClient", lambda *a, **k: sonarr)
@@ -205,7 +205,7 @@ class TestArrStatusEndpoint:
         — and the AttributeError was swallowed by a bare `except Exception` into a debug line. So on
         every v3 server the fallback silently no-op'd for ever and every show showed a blank status.
         """
-        from shortlist.server.services import request_send
+        from shortlist.server.services.requests import send as request_send
 
         asked: list = []
 

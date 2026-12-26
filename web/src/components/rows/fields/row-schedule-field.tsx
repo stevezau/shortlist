@@ -1,7 +1,7 @@
 import { useId, useState } from "react";
 
-import { CronInput } from "@/components/cron-input";
-import { Segmented } from "@/components/segmented";
+import { CronInput } from "@/components/fields/cron-input";
+import { Segmented } from "@/components/fields/segmented";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cronFromTime, isPresetCron, timeFromCron } from "@/lib/cron";

@@ -18,11 +18,11 @@ import pytest
 from shortlist.server.auth import API_TOKEN_KEY
 from shortlist.server.db.models import Server
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import disposing_engine
 
-ENTRYPOINT = Path(__file__).resolve().parents[2] / "docker" / "entrypoint.sh"
+ENTRYPOINT = Path(__file__).resolve().parents[3] / "docker" / "entrypoint.sh"
 
 #: Docker's default `docker stop` grace before it SIGKILLs.
 DOCKER_STOP_GRACE_S = 10

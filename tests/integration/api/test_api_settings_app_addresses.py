@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from shortlist.server.db.assistant_models import AssistantRequestDispatch
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.api_writers_support import _requests_to, _wanted
+from tests.integration.api.api_writers_support import _requests_to, _wanted
 
 _APP_URL_KEYS = ["requests.overseerr.url", "requests.radarr.url", "requests.sonarr.url"]
 

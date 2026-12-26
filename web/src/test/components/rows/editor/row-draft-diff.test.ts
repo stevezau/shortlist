@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { draftChanges, labelFor } from "@/components/rows/row-draft-diff";
-import { toInput } from "@/lib/collections";
-import { FIELD_SETTING } from "@/lib/row-kinds";
+import { draftChanges, labelFor } from "@/components/rows/editor/row-draft-diff";
+import { toInput } from "@/lib/rows/collections";
+import { FIELD_SETTING } from "@/lib/rows/row-kinds";
 import type { CollectionInput } from "@/lib/types";
-import { fullCollection } from "@/test/collection-builders";
+import { fullCollection } from "@/test/support/collection-builders";
 
 describe("draftChanges — who sorts the row", () => {
   it("names the control and the two choices", () => {

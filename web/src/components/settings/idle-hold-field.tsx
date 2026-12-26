@@ -1,4 +1,4 @@
-import { NumberInput } from "@/components/number-input";
+import { NumberInput } from "@/components/fields/number-input";
 import { MAX_REFRESH_DAYS } from "@/lib/constants";
 import { plural } from "@/lib/format";
 import { cn } from "@/lib/utils";

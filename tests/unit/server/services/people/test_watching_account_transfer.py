@@ -1,4 +1,4 @@
-"""shortlist/server/services/watching_account.py — what a transfer and its undo leave behind.
+"""shortlist/server/services/people/watching_account.py — what a transfer and its undo leave behind.
 
 The write lock, the audit trail of an interrupted copy, the watched cache after an undo, and the
 undo's read-back. The fake PMS and the fixtures are the ones in `watching_account_support.py`.
@@ -15,12 +15,12 @@ import httpx
 import pytest
 from sqlalchemy import event
 
-from shortlist.engine.watch_replica import WatchState
+from shortlist.engine.watching.replica import WatchState
 from shortlist.server.db.models import Event, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
-from shortlist.server.services import watching_account
-from shortlist.server.services.watching_account import PlexStoppedAnswering, stamp_true_dates
-from tests.unit import watching_account_support as base
-from tests.unit.watching_account_support import FakePlex, leaf, replicate, undo
+from shortlist.server.services.people import watching_account
+from shortlist.server.services.people.watching_account import PlexStoppedAnswering, stamp_true_dates
+from tests.unit.server.services.people import watching_account_support as base
+from tests.unit.server.services.people.watching_account_support import FakePlex, leaf, replicate, undo
 
 session = base.session
 

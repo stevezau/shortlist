@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { historyHint, runHealth } from "@/lib/run-status";
+import { historyHint, runHealth } from "@/lib/runs/run-status";
 import type { Run } from "@/lib/types";
 
 type Privacy = NonNullable<Run["privacy"]>;

@@ -9,10 +9,6 @@ from loguru import logger
 
 from shortlist.engine.clients.plex_pms import is_undated, section_kind
 from shortlist.engine.context import EngineContext
-from shortlist.engine.history import (
-    RatingsPolicy,
-    group_watches,
-)
 from shortlist.engine.models import (
     Candidate,
     EngineConfig,
@@ -25,10 +21,14 @@ from shortlist.engine.models import (
     UserRunReport,
     WatchedItem,
 )
-from shortlist.engine.row_pools import list_titles
-from shortlist.engine.row_settings import is_muted
-from shortlist.engine.row_targets import target_sections
+from shortlist.engine.rows.pools import list_titles
+from shortlist.engine.rows.settings import is_muted
+from shortlist.engine.rows.targets import target_sections
 from shortlist.engine.timestamps import as_utc
+from shortlist.engine.watching.history import (
+    RatingsPolicy,
+    group_watches,
+)
 
 
 def cold_origin(spec: RowSpec) -> str:

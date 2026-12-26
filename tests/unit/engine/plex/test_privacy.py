@@ -11,11 +11,11 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from shortlist.engine import privacy
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import FilterWriteRefused
 from shortlist.engine.models import UserType
-from shortlist.engine.privacy import (
+from shortlist.engine.plex import privacy
+from shortlist.engine.plex.privacy import (
     FilterParseError,
     RestoreVerificationError,
     desired_excludes,
@@ -32,7 +32,7 @@ from shortlist.engine.privacy import (
 from tests.conftest import MemorySnapshotStore, make_profile, plextv_user
 from tests.log_support import captured_messages
 from tests.strategies import filter_string
-from tests.unit.privacy_support import filter_snapshot, managed_account
+from tests.unit.engine.plex.privacy_support import filter_snapshot, managed_account
 
 
 class TestParseSerializeRoundTrip:
@@ -1115,7 +1115,7 @@ class TestRestrictedAccountFilters:
     """
 
     def _fixture(self) -> dict:
-        path = Path(__file__).resolve().parents[1] / "fixtures" / "plextv_restricted_user.json"
+        path = Path(__file__).resolve().parents[3] / "fixtures" / "plextv_restricted_user.json"
         return json.loads(path.read_text())
 
     def test_a_restricted_account_carries_content_rating_filters_not_label_ones(self):

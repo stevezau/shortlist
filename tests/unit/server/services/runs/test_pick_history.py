@@ -9,7 +9,7 @@ from sqlalchemy.orm import sessionmaker
 
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import PickRow, Run, User
-from shortlist.server.services.pick_history import DbPickHistory
+from shortlist.server.services.runs.pick_history import DbPickHistory
 from tests.watch_fixtures import live_row, personal_delivery
 
 NOW = datetime(2026, 10, 4, 12, tzinfo=UTC)

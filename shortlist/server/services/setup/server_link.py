@@ -14,8 +14,8 @@ from starlette.datastructures import State
 
 from shortlist.server.auth import owned_machine_ids
 from shortlist.server.db.models import Server
-from shortlist.server.services.linked_server import SWITCH_SERVERS_HELP, linked_server, read_machine_id
-from shortlist.server.services.plex_reachability import describe_address, explain_unreachable
+from shortlist.server.services.setup.linked_server import SWITCH_SERVERS_HELP, linked_server, read_machine_id
+from shortlist.server.services.setup.plex_reachability import describe_address, explain_unreachable
 from shortlist.server.settings_store import SettingsStore
 
 #: Why a link was refused, for the route to choose its status by.

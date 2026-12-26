@@ -15,8 +15,8 @@ from shortlist.server.assistant.contracts import StrictModel
 from shortlist.server.assistant.snapshots import audience_ids, column_values, snapshot, table_snapshot
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.db.models import CacheRow, Collection, Theme, ThemeHistory
-from shortlist.server.services import theme_store
-from shortlist.server.services.theme_models import (
+from shortlist.server.services.themes import theme_store
+from shortlist.server.services.themes.theme_models import (
     CollectionIO,
     RulesIO,
     TagIO,

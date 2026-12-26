@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { RunStatTiles } from "@/components/runs/run-stat-tiles";
-import { makeTilesRun } from "@/test/run-fixtures";
+import { makeTilesRun } from "@/test/support/run-fixtures";
 
 /**
  * A run that failed before it built anything must not caption its zeros as if it had run.

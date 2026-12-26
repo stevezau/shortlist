@@ -16,14 +16,14 @@ from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import DEFAULT_SLUG, Collection
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
-from shortlist.server.services import title_clashes
-from shortlist.server.services.plex_reachability import describe_address
-from shortlist.server.services.settings_validation import (
+from shortlist.server.services.rows import title_clashes
+from shortlist.server.services.settings.validation import (
     audit_change,
     check_settings_change,
     settings_diff,
     stored_value,
 )
+from shortlist.server.services.setup.plex_reachability import describe_address
 from shortlist.server.settings_store import DEFAULTS, REDACTED_PLACEHOLDER, SECRET_KEYS, SettingsStore
 
 

@@ -27,7 +27,7 @@ split by who does what.
 3. Set `__version__` in `shortlist/__init__.py`. `pyproject.toml` reads it, and the tag build fails if the tag
    differs from it. Set `stable_version` and `stable_released` in `docs/_config.yml` to the same release.
 4. Regenerate the derived files: `web/openapi.snapshot.json` (command in
-   `tests/unit/test_openapi_snapshot.py`), `python scripts/build_feed.py`, `python scripts/build_llms_full.py`.
+   `tests/unit/server/test_openapi_snapshot.py`), `python scripts/build_feed.py`, `python scripts/build_llms_full.py`.
 5. Run `python scripts/check_prose.py` and `ruff check . && ruff format --check .`.
 6. Run `safety-review` with `model: opus` on `git diff origin/master...dev`. A release always gets one, before the branch
    CI run, so its fixes land ahead of the one CI run. Fix HIGH findings first.

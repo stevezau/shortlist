@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from shortlist.engine.history import derive_seeds
 from shortlist.engine.models import MediaType, WatchedItem
-from shortlist.engine.taste import build_taste, history_mix, recent_taste
+from shortlist.engine.picking.taste import build_taste, history_mix, recent_taste
+from shortlist.engine.watching.history import derive_seeds
 from shortlist.server.prefs import blocked_keys, blocked_list_keys
 
 MOVIE = WatchedItem("The Film", MediaType.MOVIE, datetime(2026, 3, 1, tzinfo=UTC), tmdb_id=5)

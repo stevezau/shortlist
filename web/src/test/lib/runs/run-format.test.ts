@@ -12,7 +12,7 @@ import {
   runRefetchIntervalMs,
   runsListRefetchIntervalMs,
   tokenStepBreakdown,
-} from "@/lib/run-format";
+} from "@/lib/runs/run-format";
 import type { RunDetail, RunLogEntry } from "@/lib/types";
 
 describe("friendlyError", () => {

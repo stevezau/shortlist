@@ -5,7 +5,7 @@ import { useState } from "react";
 import { DisabledReason } from "@/components/disabled-reason";
 import { MutationAlert } from "@/components/mutation-alert";
 import { ErrorState } from "@/components/query-boundary";
-import { Segmented } from "@/components/segmented";
+import { Segmented } from "@/components/fields/segmented";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";

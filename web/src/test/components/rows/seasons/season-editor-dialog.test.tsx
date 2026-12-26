@@ -7,11 +7,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SeasonEditorDialog, type SeasonEditorTarget } from "@/components/rows/seasons/season-editor-dialog";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
-import type { SeasonRow } from "@/lib/season-verdict";
-import { longDate } from "@/lib/seasons";
+import type { SeasonRow } from "@/lib/seasons/season-verdict";
+import { longDate } from "@/lib/seasons/seasons";
 import type { SeasonInput, SeasonPreviewInput } from "@/lib/types";
 
-import { ANIMATION_MONTH, BUILTINS, FEBRUARY_SPOTLIGHT, THANKSGIVING, THANKSGIVING_US, preview } from "./season-fixtures";
+import { ANIMATION_MONTH, BUILTINS, FEBRUARY_SPOTLIGHT, THANKSGIVING, THANKSGIVING_US, preview } from "@/test/support/season-fixtures";
 
 const mocks = vi.hoisted(() => ({
   getSeasons: vi.fn(),

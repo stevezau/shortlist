@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
 import { PendingRow } from "@/components/requests/request-parts";
-import type { ArrView } from "@/lib/requests";
+import type { ArrView } from "@/lib/requests/requests";
 import type { RequestCandidate } from "@/lib/types";
 
 const ITEM: RequestCandidate = {

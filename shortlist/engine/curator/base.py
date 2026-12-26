@@ -18,10 +18,10 @@ from typing import NamedTuple, Protocol
 from loguru import logger
 
 from shortlist.engine.clients.search import SNIPPET_MAX_CHARS
-from shortlist.engine.history import distinct_recent
 from shortlist.engine.models import UserProfile, title_with_year
-from shortlist.engine.taste import NO_HISTORY_LINE, RECENT_TITLES_MAX, TastePrompt, recent_list_text
-from shortlist.engine.web_guidance import BUILTIN, Guidance, Lean, render_owner_text
+from shortlist.engine.picking.taste import NO_HISTORY_LINE, RECENT_TITLES_MAX, TastePrompt, recent_list_text
+from shortlist.engine.picking.web_guidance import BUILTIN, Guidance, Lean, render_owner_text
+from shortlist.engine.watching.history import distinct_recent
 
 
 class ThreadLocalTokenCounts:

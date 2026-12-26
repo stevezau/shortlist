@@ -12,7 +12,7 @@ import {
 
 describe("the theme placeholders (an AI row's name)", () => {
   it("are the engine's two, in the engine's spelling, and stay out of the list every row shows", () => {
-    // shortlist/engine/placeholders.py: THEME_PLACEHOLDERS
+    // shortlist/engine/rows/placeholders.py: THEME_PLACEHOLDERS
     expect(THEME_PLACEHOLDERS.map((p) => p.token)).toEqual(["{theme}", "{theme_emoji}"]);
     expect(PLACEHOLDERS.map((p) => p.token)).not.toContain("{theme}");
   });

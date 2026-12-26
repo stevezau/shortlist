@@ -6,10 +6,10 @@ from sqlalchemy import select
 from shortlist.engine.models import MediaType, MissingTitle, RequestConfig
 from shortlist.server.db.assistant_models import AssistantRequestDispatch
 from shortlist.server.db.models import RequestCandidate
-from shortlist.server.services.request_actions import AutomaticRequestGuard, acquisition_review_token
+from shortlist.server.services.requests.actions import AutomaticRequestGuard, acquisition_review_token
 from tests.integration.requests_support import _RADARR, FakeArr, _fake_requests_ctx
 from tests.integration.requests_support import client as client
-from tests.unit.requests_support import request_outcome
+from tests.unit.engine.requests.requests_support import request_outcome
 
 
 def _assert_skipped_claimed(response) -> None:
@@ -36,7 +36,7 @@ def test_owner_send_has_claim_before_vendor_and_blocks_automatic(client, monkeyp
             calls.append(tmdb_id)
             return super().add_movie(tmdb_id, **kwargs)
 
-    monkeypatch.setattr("shortlist.engine.requests.RadarrClient", lambda *args, **kwargs: GuardedArr())
+    monkeypatch.setattr("shortlist.engine.requests.missing.RadarrClient", lambda *args, **kwargs: GuardedArr())
     response = client.post("/api/requests/send", json={"ids": [1]})
     assert response.status_code == 200 and response.json()["sent"] == 1
     assert calls == [10]
@@ -48,7 +48,7 @@ def test_automatic_checkpoint_blocks_owner_send(client, monkeypatch):
     cfg = RequestConfig(enabled=True, radarr=_RADARR)
     monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: _fake_requests_ctx(cfg))
     monkeypatch.setattr(
-        "shortlist.engine.requests.RadarrClient", lambda *a, **k: pytest.fail("duplicate client constructed")
+        "shortlist.engine.requests.missing.RadarrClient", lambda *a, **k: pytest.fail("duplicate client constructed")
     )
     title = MissingTitle(
         tmdb_id=10, media_type=MediaType.MOVIE, title="Wanted Film", year=2024, rating=8, vote_count=1000
@@ -68,7 +68,7 @@ def test_owner_unknown_outcome_cannot_be_sent_again(client, monkeypatch):
             calls.append(tmdb_id)
             raise TimeoutError("unknown vendor acceptance")
 
-    monkeypatch.setattr("shortlist.engine.requests.RadarrClient", lambda *args, **kwargs: UncertainArr())
+    monkeypatch.setattr("shortlist.engine.requests.missing.RadarrClient", lambda *args, **kwargs: UncertainArr())
     assert client.post("/api/requests/send", json={"ids": [1]}).json()["sent"] == 0
     _assert_skipped_claimed(client.post("/api/requests/send", json={"ids": [1]}))
     assert calls == [10]
@@ -84,7 +84,7 @@ def test_send_skips_a_claimed_title_and_sends_the_rest(client, monkeypatch):
     cfg = RequestConfig(enabled=True, radarr=_RADARR)
     monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: _fake_requests_ctx(cfg))
     fake = FakeArr()
-    monkeypatch.setattr("shortlist.engine.requests.RadarrClient", lambda *args, **kwargs: fake)
+    monkeypatch.setattr("shortlist.engine.requests.missing.RadarrClient", lambda *args, **kwargs: fake)
 
     response = client.post("/api/requests/send", json={"ids": [1, 4]})
 
@@ -113,7 +113,7 @@ def test_skipped_claimed_detail_follows_the_claim_status(client, monkeypatch, st
     cfg = RequestConfig(enabled=True, radarr=_RADARR)
     monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: _fake_requests_ctx(cfg))
     monkeypatch.setattr(
-        "shortlist.engine.requests.RadarrClient", lambda *a, **k: pytest.fail("a claimed title was dispatched")
+        "shortlist.engine.requests.missing.RadarrClient", lambda *a, **k: pytest.fail("a claimed title was dispatched")
     )
     response = client.post("/api/requests/send", json={"ids": [1]})
     _assert_skipped_claimed(response)
@@ -293,7 +293,7 @@ def test_request_again_logs_an_event(client):
 def test_resend_after_request_again_is_accepted(client, monkeypatch):
     cfg = RequestConfig(enabled=True, radarr=_RADARR)
     monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: _fake_requests_ctx(cfg))
-    monkeypatch.setattr("shortlist.engine.requests.RadarrClient", lambda *args, **kwargs: FakeArr())
+    monkeypatch.setattr("shortlist.engine.requests.missing.RadarrClient", lambda *args, **kwargs: FakeArr())
     _mark_sent(client)
     _seed_claim(client, "succeeded")
     assert client.post("/api/requests/send", json={"ids": [1]}).json().get("sent", 0) == 0  # sent: not accepted

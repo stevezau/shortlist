@@ -9,7 +9,7 @@ from typing import Protocol
 from sqlalchemy.orm import Session
 
 from shortlist.server.assistant_auth import Capability, GrantContext, ResourceSelection, require_authorized
-from shortlist.server.services.linked_server import linked_server
+from shortlist.server.services.setup.linked_server import linked_server
 
 
 class ChangeError(ValueError):

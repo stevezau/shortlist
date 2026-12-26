@@ -44,45 +44,49 @@ docs/                 user docs and the GitHub Pages site
 .claude/ .agents/     the AI agent team, rules and skills (see the section on agents)
 ```
 
-Engine, `shortlist/engine/`:
+Engine, `shortlist/engine/`. The top level runs things; each folder is one area:
 
 - `pipeline.py`: runs the stages above for each person and owns the write order.
-- `run_inputs.py`, `indexes.py`: what a run reads before building anything: season, theme and request lists, and
-  which title each library holds. `shelf_order.py`: placing promoted rows on the recommended shelf.
+- `run_inputs.py`: what a run reads before building anything: season, theme and request lists.
 - `models.py`, `context.py`: the dataclasses (seeds, candidates, picks, run reports) and the run context.
-- `history.py`, `watch_replica.py`: the watched set per person; moving one account's watch state to another.
-- `candidates.py`: pools TMDB, Trakt and AI web-search titles and tags each with its seed.
-- `ranking.py`, `picker.py`: scoring, and the pick plus its plain-English reason.
-- `rows.py`: one person's rows, warm or cold, start to finish. `shared_rows.py`: the rows built for everyone.
-- `row_settings.py`, `row_watched.py`: what a row's settings and a person's watches resolve to.
-- `row_seeds.py`: which watches seed a row in each library, shared with the person page's "this week's mix".
-- `row_pools.py`, `row_picking.py`, `row_order.py`: the candidate pool, the picks from it and their order.
-- `row_cadence.py`: when a row rebuilds and when it reuses what it holds.
-- `row_delivery.py`: writing and removing a row under the Plex write lock. `row_trace.py`, `row_demand.py`: what a
-  run records about a row, and what it wants that no library holds.
-- `seasons.py`, `themes.py`, `over_time.py`: seasonal rows, AI themes, refresh and cooldown.
-- `requests.py`, `requests_row.py`, `request_*.py`: Radarr, Sonarr and Seerr requests and the "Your requests" row.
-- `watchlist_row.py`: the "From your watchlist" row, read from each person's Seerr watchlist.
-- `ledger_rows.py`: what those two rows share, turning a person's eligible titles into one library's picks.
-- `delivery.py`: create or update the Plex collection, its sort order, label and poster.
-- `row_titles.py`, `row_targets.py`, `row_posters.py`: what a row is called, which libraries it is built in, and
-  its poster art.
-- `privacy.py`: parse, merge and apply share filters; snapshots and diffs.
-- `group_labels.py`: the group labels on private rows that keep share filters short.
-- `filter_flush.py`: makes the PMS apply the share-filter writes of a pass.
-- `clients/plex_http.py`, `clients/plex_shelf.py`: how PMS calls behave, and planning the recommended shelf.
+- `rows/`: building one row.
+  - `personal.py`: one person's rows, warm or cold, start to finish. `shared.py`: the rows built for everyone.
+  - `settings.py`, `watched.py`: what a row's settings and a person's watches resolve to.
+  - `seeds.py`: which watches seed a row in each library, shared with the person page's "this week's mix".
+  - `pools.py`, `picking.py`, `order.py`: the candidate pool, the picks from it and their order.
+  - `cadence.py`: when a row rebuilds and when it reuses what it holds.
+  - `delivery.py`: writing and removing a row under the Plex write lock. `trace.py`, `demand.py`: what a run records
+    about a row, and what it wants that no library holds.
+  - `titles.py`, `placeholders.py`, `targets.py`, `posters.py`: what a row is called, which libraries it is built in,
+    and its poster art.
+  - `requested.py`, `watchlist.py`: the "Your requests" and "From your watchlist" rows. `ledger.py`: what they share,
+    turning a person's eligible titles into one library's picks.
+- `picking/`: `candidates.py` pools TMDB, Trakt and AI web-search titles and tags each with its seed. `ranking.py` and
+  `picker.py` score them and make the pick with its plain-English reason. `limits.py`, `over_time.py`: length, year
+  and rating limits, and cooldown.
+- `plex/`: writing to Plex.
+  - `delivery.py`: create or update the Plex collection, its sort order, label and poster.
+  - `privacy.py`: parse, merge and apply share filters; snapshots and diffs.
+  - `group_labels.py`: the group labels on private rows that keep share filters short.
+  - `filter_flush.py`: makes the PMS apply the share-filter writes of a pass.
+  - `indexes.py`: which title each library holds. `shelf_order.py`: placing promoted rows on the recommended shelf.
+- `requests/`: `missing.py` asks Radarr, Sonarr or Seerr for titles no library holds; the rest decide which and how many.
+- `themes/`: seasonal rows and AI themes.
+- `watching/`: `history.py`, the watched set per person; `replica.py`, moving one account's watch state to another.
 - `curator/`: LLM providers behind one interface (`anthropic.py`, `openai.py`, `openai_compatible.py`,
   `google.py`, `null.py`).
 - `clients/`: thin wrappers for the PMS, plex.tv, TMDB, Tautulli, Radarr and Sonarr, Seerr, Trakt, MDBList and search.
+  `plex_http.py`, `plex_shelf.py`: how PMS calls behave, and planning the recommended shelf.
 
 Server, `shortlist/server/`:
 
 - `main.py`: app factory; serves the built SPA from `web/dist` and registers the `/api` routers.
 - `api/`: one router module per area (users, collections, runs, settings, setup and so on).
-- `services/`: the logic behind the routes. `run_service.py` adapts the engine and emits SSE events;
-  `jobs.py` is the durable job queue (`job_catalog.py` lists every kind), and `convergence.py` the ordered job
-  that carries each edit to Plex. `run_persistence.py` saves a run; `write_audit.py`, `pick_outcomes.py` and
-  `retention.py` record its writes, credit watches and prune what has aged out.
+- `services/`: the logic behind the routes, in a folder per area: `rows/`, `themes/`, `runs/`, `people/`, `watching/`,
+  `requests/`, `settings/` and `setup/`. `runs/service.py` adapts the engine and emits SSE events, and
+  `runs/persistence.py` saves a run. What serves every area is at the top level: `jobs.py` is the durable job queue
+  (`job_catalog.py` lists every kind), `convergence.py` the ordered job that carries each edit to Plex, and
+  `write_audit.py` and `retention.py` record a run's writes and prune what has aged out.
 - `db/`: `models.py`, the session factory and Alembic migrations in `db/alembic/versions/`.
 - `scheduler.py`: APScheduler cron triggers (each job's built-in cron, plus a cron on each row).
 - `schedule_defaults.py`: those built-in crons (`DEFAULT_CRONS`), importable without loading APScheduler.
@@ -95,7 +99,8 @@ Server, `shortlist/server/`:
 
 Tests and scripts:
 
-- `tests/unit/`, `tests/integration/`, `tests/e2e/`: pytest suites; e2e drives the browser with Playwright.
+- `tests/unit/`, `tests/integration/`, `tests/e2e/`: pytest suites; e2e drives the browser with Playwright. `tests/unit/`
+  has the same folders as `shortlist/`, plus `repo/` for the scripts, docs and workflows.
 - `tests/fakes/fake_plex.py`: a stub PMS and plex.tv. `fake_arr.py` stubs Radarr and Sonarr.
 - `tests/fixtures/`: recorded PMS and plex.tv responses.
 - `scripts/devrun.sh`: a throwaway dev server in safe mode. `scripts/ci_already_green.sh`: the CI shortcut below.

@@ -1,11 +1,11 @@
 """Which titles count as watched or started, and how a row caps, prefers and pads with them."""
 
 from shortlist.engine.models import MediaType
-from shortlist.engine.picker import build_picks
-from shortlist.engine.row_picking import _apply_watched_cap, _prefer_watched
-from shortlist.engine.row_watched import started_shows, watched_titles
+from shortlist.engine.picking.picker import build_picks
+from shortlist.engine.rows.picking import _apply_watched_cap, _prefer_watched
+from shortlist.engine.rows.watched import started_shows, watched_titles
 from tests.conftest import make_candidate, make_seed
-from tests.unit.rows_support import make_pick
+from tests.unit.engine.rows.rows_support import make_pick
 
 
 class TestWatchedTitles:

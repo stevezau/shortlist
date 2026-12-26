@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import User
-from tests.integration.api_plex_support import MOVIES, TV
+from tests.integration.api.api_plex_support import MOVIES, TV
 
 
 class TestDeliveryLedger:
@@ -44,7 +44,7 @@ class TestDeliveryLedger:
         `_rendered_titles` deliberately returns nothing for it rather than match every row — and with
         run history cleared there is no recorded title either. The ledger's ratingKey is the only
         handle left."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
         from shortlist.server.db.models import Delivery
 
         created = client.post(
@@ -73,7 +73,7 @@ class TestDeliveryLedger:
     def test_identity_matching_never_reaches_another_rows_collection(self, client: TestClient, monkeypatch):
         """A ratingKey narrows the search; it must never widen ownership. Every candidate is still
         found under the user's own label, and only the keys THIS row recorded are matched."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
         from shortlist.server.db.models import Delivery
 
         keep = client.post("/api/collections", json={"name": "Keep Me"})

@@ -19,7 +19,7 @@ from google.genai._gaos.utils import retries
 from PIL import Image, ImageDraw, ImageFont
 
 from shortlist.engine.provider_calls import PROVIDER_MAX_RETRIES, ProviderCallGuard
-from shortlist.server.services import poster_service
+from shortlist.server.services.rows import poster_service
 from tests.log_support import captured_messages
 
 

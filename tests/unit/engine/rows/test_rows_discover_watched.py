@@ -13,9 +13,9 @@ import pytest
 import respx
 
 from shortlist.engine.clients.plextv import PlexTvClient
-from shortlist.engine.discover_watched import DiscoverWatched, read_discover_watched
 from shortlist.engine.models import MediaType, RowSpec, UserType
-from shortlist.engine.row_pools import RowPolicy
+from shortlist.engine.rows.pools import RowPolicy
+from shortlist.engine.watching.discover_watched import DiscoverWatched, read_discover_watched
 
 FILM = (10, MediaType.MOVIE)
 FINISHED_SHOW = (20, MediaType.SHOW)
@@ -109,7 +109,9 @@ class TestEveryoneElse:
         assert "discover_watched" not in policy.report.trace
 
 
-DISCOVER_FIXTURE = json.loads((Path(__file__).parent.parent / "fixtures" / "plex_discover_user_state.json").read_text())
+DISCOVER_FIXTURE = json.loads(
+    (Path(__file__).parent.parent.parent.parent / "fixtures" / "plex_discover_user_state.json").read_text()
+)
 WATCHED_FILM_HEX, UNWATCHED_FILM_HEX, _ = (
     m["ratingKey"] for m in DISCOVER_FIXTURE["body"]["MediaContainer"]["Metadata"]
 )

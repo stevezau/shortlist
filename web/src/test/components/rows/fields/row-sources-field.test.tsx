@@ -3,10 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { RowSourcesField } from "@/components/rows/row-sources-field";
+import { RowSourcesField } from "@/components/rows/fields/row-sources-field";
 import type { Settings } from "@/lib/types";
 import type * as ApiModule from "@/lib/api";
-import { renderWithProviders } from "@/test/render-app";
+import { renderWithProviders } from "@/test/support/render-app";
 
 const { getSettings } = vi.hoisted(() => ({ getSettings: vi.fn() }));
 

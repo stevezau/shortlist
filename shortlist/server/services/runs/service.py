@@ -6,9 +6,9 @@ the one-run-at-a-time lock and the Plex writer lock live here; everything a run 
 collaborator this module owns and delegates to:
 
 * ``context_builder.ContextBuilder`` — clients, engine config, user profiles.
-* ``run_log.RunLogBuffer`` — the live narration tail and its batched durable writes.
-* ``watch_sync.WatchSync`` — the watched-set cache top-up and the nightly read-only sweep.
-* ``run_persistence`` — run/run_user/pick/event rows, the approval inbox, and retention.
+* ``runs.log.RunLogBuffer`` — the live narration tail and its batched durable writes.
+* ``watching.sync.WatchSync`` — the watched-set cache top-up and the nightly read-only sweep.
+* ``runs.persistence`` — run/run_user/pick/event rows, the approval inbox, and retention.
 
 The thin methods below those section banners exist because `RunService` is the public surface:
 `app.state.run_service` is how the API layer, the job queue and the scheduler reach all of this.
@@ -36,19 +36,21 @@ from shortlist.engine.context import EngineContext
 from shortlist.engine.models import EngineConfig, RequestConfig, RequestSources, RunReport, UserProfile
 from shortlist.engine.pipeline import run as engine_run
 from shortlist.engine.provider_calls import ProviderCallGuard
-from shortlist.engine.requests import AcquisitionGuard
+from shortlist.engine.requests.missing import AcquisitionGuard
 from shortlist.server.db.models import Collection, Run, RunTrigger, RunUser, User
 from shortlist.server.safe_mode import force_dry_run
-from shortlist.server.services import jobs, notify, pick_outcomes, run_persistence, write_audit
-from shortlist.server.services.context_builder import ContextBuilder
-from shortlist.server.services.plex_reachability import error_text, log_failure
-from shortlist.server.services.poster_service import PosterStudio
+from shortlist.server.services import jobs, notify, write_audit
 from shortlist.server.services.report_cache import invalidate_report_cache
-from shortlist.server.services.run_log import RunLogBuffer, capture_warnings, problem_line
+from shortlist.server.services.rows.poster_service import PosterStudio
+from shortlist.server.services.rows.title_clashes import row_template
+from shortlist.server.services.runs import persistence as run_persistence
+from shortlist.server.services.runs import pick_outcomes
+from shortlist.server.services.runs.context_builder import ContextBuilder
+from shortlist.server.services.runs.log import RunLogBuffer, capture_warnings, problem_line
+from shortlist.server.services.setup.plex_reachability import error_text, log_failure
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.task_drain import finish_tasks
-from shortlist.server.services.title_clashes import row_template
-from shortlist.server.services.watch_sync import WatchSync, WatchSyncCounts
+from shortlist.server.services.watching.sync import WatchSync, WatchSyncCounts
 from shortlist.server.settings_store import SettingsStore
 
 #: How long after it started a scheduled run cut short by a restart is still worth finishing. Past this a
@@ -411,8 +413,8 @@ class RunService:
         """Hand off once; a committed handoff without a live task is an unknown outcome."""
         if self._closing:
             raise RuntimeError("Run service is shutting down")
+        from shortlist.server.assistant.adapters.run import validate_execution_in_session
         from shortlist.server.assistant.changes import ChangeError
-        from shortlist.server.assistant.run_adapter import validate_execution_in_session
 
         with self._sessions() as session:
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
@@ -453,8 +455,8 @@ class RunService:
 
     def _build_assistant_context(self, run_id: int, *, dry_run: bool, loop, log_sink):
         """Pin credentials and config in an explicit SQLite read snapshot before network I/O."""
+        from shortlist.server.assistant.adapters.run import config_fingerprint, validate_execution_in_session
         from shortlist.server.assistant.changes import ChangeError
-        from shortlist.server.assistant.run_adapter import config_fingerprint, validate_execution_in_session
         from shortlist.server.assistant.run_spend import RunSpendGuard
 
         with self._sessions() as session:
@@ -607,7 +609,7 @@ class RunService:
                     if assistant_run and (pending.status == "aborted" or pending.stats.get("cancel_requested")):
                         raise RuntimeError("The queued assistant run was cancelled before execution.")
                     if assistant_run:
-                        from shortlist.server.assistant.run_adapter import validate_execution_in_session
+                        from shortlist.server.assistant.adapters.run import validate_execution_in_session
 
                         validate_execution_in_session(session, self.state, pending)
                         assistant_authorized = True
@@ -1025,7 +1027,7 @@ class RunService:
         self._retried(run_id, "that it failed", functools.partial(self._mark_run_error, run_id, stats))
 
     def _record_failed_run_writes(self, run_id: int, report: RunReport) -> None:
-        """`run_persistence.audit_failed_run`, retried. Never raises."""
+        """`runs.persistence.audit_failed_run`, retried. Never raises."""
         write = functools.partial(run_persistence.audit_failed_run, self._sessions, run_id, report)
         self._retried(run_id, "what it changed on Plex", write)
 

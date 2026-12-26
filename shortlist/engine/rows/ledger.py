@@ -13,8 +13,8 @@ from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.models import MediaType, Pick, RowSpec
 
 if TYPE_CHECKING:
-    # rows.py imports the ledger rows; a runtime import here would close the cycle.
-    from shortlist.engine.row_pools import RowPolicy
+    # rows/personal.py imports the ledger rows; a runtime import here would close the cycle.
+    from shortlist.engine.rows.pools import RowPolicy
 
 
 class LedgerTitle(Protocol):

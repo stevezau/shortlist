@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
-import { Segmented } from "@/components/segmented";
+import { Segmented } from "@/components/fields/segmented";
 import { selectedClass, unselectedClass } from "@/lib/selected";
-import { DAY_CHIPS, type ShowDays, showDaysSentence } from "@/lib/show-days";
+import { DAY_CHIPS, type ShowDays, showDaysSentence } from "@/lib/rows/show-days";
 import { cn } from "@/lib/utils";
 
 type Mode = "always" | "days";

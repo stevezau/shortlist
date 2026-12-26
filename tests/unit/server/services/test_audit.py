@@ -10,7 +10,7 @@ import pytest
 from shortlist.server.db.models import Event
 from shortlist.server.services.audit import LEVELS, add_audit
 
-SERVER = Path(__file__).resolve().parents[2] / "shortlist"
+SERVER = Path(__file__).resolve().parents[4] / "shortlist"
 
 
 def _words(node: ast.expr) -> list[str]:

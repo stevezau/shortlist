@@ -6,9 +6,9 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 from shortlist.engine.context import EngineContext
-from shortlist.engine.history import RatingsPolicy
 from shortlist.engine.models import EngineConfig, MediaType, RowSpec, WatchedItem
-from shortlist.engine.row_pools import RowPolicy, rating_key_resolver
+from shortlist.engine.rows.pools import RowPolicy, rating_key_resolver
+from shortlist.engine.watching.history import RatingsPolicy
 from tests.conftest import MemorySnapshotStore, make_profile
 
 NOW = datetime(2026, 10, 1, tzinfo=UTC)

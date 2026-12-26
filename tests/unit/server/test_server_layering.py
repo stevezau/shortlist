@@ -4,7 +4,7 @@ import re
 import tomllib
 from pathlib import Path
 
-SERVER = Path(__file__).resolve().parents[2] / "shortlist" / "server"
+SERVER = Path(__file__).resolve().parents[3] / "shortlist" / "server"
 
 
 def test_every_router_is_on_the_banned_import_list():

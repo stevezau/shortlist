@@ -4,7 +4,7 @@ import type { ComponentProps } from "react";
 import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
 
-import { RowEditor } from "@/components/rows/row-editor";
+import { RowEditor } from "@/components/rows/editor/row-editor";
 
 type RenderOptions = Partial<ComponentProps<typeof RowEditor>> &
   Pick<ComponentProps<typeof RowEditor>, "collection"> & {

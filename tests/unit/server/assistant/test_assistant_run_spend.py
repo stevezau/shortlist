@@ -9,8 +9,8 @@ from sqlalchemy import select
 
 from shortlist.engine.curator.openai import DEFAULT_MODEL as OPENAI_DEFAULT_MODEL
 from shortlist.engine.provider_calls import ProviderCall
+from shortlist.server.assistant.adapters.run import ConfiguredRunAdapter
 from shortlist.server.assistant.changes import ChangeError, ChangeService
-from shortlist.server.assistant.run_adapter import ConfiguredRunAdapter
 from shortlist.server.assistant.run_spend import RunSpendGuard
 from shortlist.server.assistant_auth import Capability, StoredGrantIdentity
 from shortlist.server.assistant_auth.models import AssistantGrant
@@ -166,7 +166,7 @@ def test_a_later_revision_stops_a_run_whose_token_lost_a_capability(run_env):
 
 def _request(run_env):
     from shortlist.engine.models import MediaType, MissingTitle
-    from shortlist.engine.request_config import resolve_request_config
+    from shortlist.engine.requests.config import resolve_request_config
 
     with run_env.sessions() as session:
         config = run_env.run_service.engine_config(
@@ -179,7 +179,7 @@ def _request(run_env):
 def test_acquisition_count_is_atomic_with_global_claim_and_blocks_other_origins(run_env):
     from shortlist.engine.models import RequestOutcome
     from shortlist.server.db.assistant_models import AssistantRequestDispatch
-    from shortlist.server.services.request_actions import AutomaticRequestGuard
+    from shortlist.server.services.requests.actions import AutomaticRequestGuard
 
     _principal, _service, receipt, guard = _paid_run(run_env, dry_run=False, acquisitions=1)
     cfg, title = _request(run_env)
@@ -226,7 +226,7 @@ def test_existing_global_claim_does_not_consume_run_acquisition_allowance(run_en
 
     from shortlist.engine.models import RequestOutcome
     from shortlist.server.db.assistant_models import AssistantRequestDispatch
-    from shortlist.server.services.request_actions import AutomaticRequestGuard
+    from shortlist.server.services.requests.actions import AutomaticRequestGuard
 
     _principal, _service, _receipt, guard = _paid_run(run_env, dry_run=False, acquisitions=1)
     cfg, title = _request(run_env)
@@ -297,7 +297,7 @@ def test_startup_marks_interrupted_provider_call_unknown_without_replay(run_env)
 
 
 def test_public_run_and_preview_accept_only_saved_selectors():
-    from shortlist.server.assistant.run_adapter import ConfiguredRunIntent
+    from shortlist.server.assistant.adapters.run import ConfiguredRunIntent
     from shortlist.server.assistant.tools import PreviewRowInput
 
     assert set(ConfiguredRunIntent.model_json_schema()["properties"]) == {
@@ -426,7 +426,7 @@ def test_failed_result_checkpoint_stops_more_calls_and_terminal_receipt_is_unkno
 
 def test_a_group_code_the_run_claims_for_itself_does_not_stop_it(run_env):
     from shortlist.server.db.models import User
-    from shortlist.server.services.group_codes import claim_group_code
+    from shortlist.server.services.people.group_codes import claim_group_code
 
     _principal, _service, _receipt, guard = _paid_run(run_env)
     with run_env.sessions() as session:

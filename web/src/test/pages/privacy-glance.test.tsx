@@ -12,7 +12,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
-import { usePrivacyGlance } from "@/lib/privacy-attention";
+import { usePrivacyGlance } from "@/lib/privacy/privacy-attention";
 import { queryKeys, usePrivacyStatus } from "@/lib/queries";
 
 const { getPrivacyStatus } = vi.hoisted(() => ({ getPrivacyStatus: vi.fn() }));

@@ -29,7 +29,7 @@ from shortlist.engine.clients.search import (
 from shortlist.engine.curator import make_curator
 from shortlist.engine.curator.base import CuratorError
 from shortlist.engine.provider_calls import ProviderCall, ProviderCallGuard, ProviderCallRefused, provider_call
-from shortlist.server.services.poster_service import _GoogleArtist, _OpenAIArtist
+from shortlist.server.services.rows.poster_service import _GoogleArtist, _OpenAIArtist
 from tests.conftest import make_profile
 
 
@@ -592,7 +592,7 @@ def test_controlled_searxng_preserves_configured_destination_but_httpx_normalize
 
 def test_context_builder_forwards_the_guard_and_uses_reviewed_native_endpoints():
     from shortlist.engine.curator import make_curator
-    from shortlist.server.services.context_builder import curator_kwargs
+    from shortlist.server.services.runs.context_builder import curator_kwargs
 
     guard = _open_guard()
     values = {"curator.provider": "openai", "curator.api_key": "sk-test", "curator.model": "gpt-test"}
@@ -617,8 +617,8 @@ def test_context_builder_forwards_the_guard_and_uses_reviewed_native_endpoints()
 
 
 def test_context_builder_forwards_the_guard_to_external_search_and_studio(seeded_sessions):
-    from shortlist.server.services.context_builder import make_search_client
-    from shortlist.server.services.poster_service import make_studio
+    from shortlist.server.services.rows.poster_service import make_studio
+    from shortlist.server.services.runs.context_builder import make_search_client
 
     guard = _open_guard()
     values = {"llm_web.search_provider": "exa", "exa.apikey": "k", "exa.search_type": "deep-lite"}

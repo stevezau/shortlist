@@ -6,10 +6,10 @@ import {
   type RowFill,
   type RowKind,
   type RowKindChoice,
-} from "@/lib/row-kind-meta";
-import { GENERATED_PLEX_SORTABLE_ORDERS } from "@/lib/row-templates.generated";
-import { findRowTemplate } from "@/lib/row-templates";
-import { withoutWebSearchWhenSeasonal } from "@/lib/seasonal-sources";
+} from "@/lib/rows/row-kind-meta";
+import { GENERATED_PLEX_SORTABLE_ORDERS } from "@/lib/rows/row-templates.generated";
+import { findRowTemplate } from "@/lib/rows/row-templates";
+import { withoutWebSearchWhenSeasonal } from "@/lib/seasons/seasonal-sources";
 import type { CollectionInput, RowSources } from "@/lib/types";
 
 /**
@@ -20,7 +20,7 @@ import type { CollectionInput, RowSources } from "@/lib/types";
  * Only `applyRowKind` changes a field; every other function here is a read.
  */
 
-export type { KindMeta, RowFill, RowKind, RowKindChoice } from "@/lib/row-kind-meta";
+export type { KindMeta, RowFill, RowKind, RowKindChoice } from "@/lib/rows/row-kind-meta";
 export {
   AI_KIND_META,
   FILL_META,
@@ -29,7 +29,7 @@ export {
   ROW_FILLS,
   ROW_KINDS,
   SEASONAL_FILLS,
-} from "@/lib/row-kind-meta";
+} from "@/lib/rows/row-kind-meta";
 
 /**
  * The server-wide values a row's kind depends on. Each function takes only the part it reads.
@@ -64,7 +64,7 @@ export function namedRowSeeds(media: string): number {
 }
 
 /**
- * The name template the engine renders for this row (`row_titles.raw_row_template`): the row's own,
+ * The name template the engine renders for this row (`rows.titles.raw_row_template`): the row's own,
  * else — for the default row only — the global `row.name_template`. A new row has no template yet,
  * so its typed name stands in.
  */
@@ -168,7 +168,7 @@ export function kindDisabledReason(
   // The default row's name lives in Settings, so a switch made here can't take a {top_seed} out of
   // it: only the kinds that can carry one are left (`renameFor`). Picked for You would read straight
   // back as Because you watched, and a shared row or a requests row has no watch to fill it with;
-  // Watch it again is named after a watch by the engine too (`row_cadence.title_names_a_watch`).
+  // Watch it again is named after a watch by the engine too (`rows.cadence.title_names_a_watch`).
   if (ctx.isDefault && REFUSES_SEED.has(kind) && namesASeed(input, ctx)) {
     return SEED_NAME_IN_SETTINGS;
   }
@@ -679,7 +679,7 @@ export function aiRowSettings(): ReadonlySet<RowSettingKey> {
   ]);
 }
 
-/** The sources the engine gathers from for this row (`row_settings.effective_row_sources`). */
+/** The sources the engine gathers from for this row (`rows.settings.effective_row_sources`). */
 function rowSources(input: CollectionInput, ctx: Pick<RowKindContext, "globalSources">): readonly string[] {
   const sources = input.candidate_sources.length > 0 ? input.candidate_sources : ctx.globalSources;
   return withoutWebSearchWhenSeasonal(sources, input.seasons);
@@ -996,7 +996,7 @@ function changeLines(
   return lines;
 }
 
-/** What saving does on Plex, from the row as saved to the row as switched (`row_changes.plan_row_changes`). */
+/** What saving does on Plex, from the row as saved to the row as switched (`rows.changes.plan_row_changes`). */
 function plexNote(saved: CollectionInput, after: CollectionInput, ctx: Pick<RowKindContext, "pausedAll">): string {
   if (!saved.enabled) return PLEX_NOTE_OFF;
   // A build flip is planned alone — the plan returns straight after it — so it is all saving does.
@@ -1017,9 +1017,9 @@ function renameFor(
 ): KindChangeRename | null {
   const seedName = namesASeed(before, ctx);
   // A {top_seed} name reads a Picked for You row straight back as Because you watched, and a shared
-  // row has no watch to fill it with: its picks carry no seed (`shared_rows._shared_row`), so
-  // `row_titles.render_row_name` renders no name and the row isn't built. The API accepts it all the
-  // same. Watch it again keeps it: the engine names that row after a watch too (`row_cadence.title_names_a_watch`
+  // row has no watch to fill it with: its picks carry no seed (`rows.shared._shared_row`), so
+  // `rows.titles.render_row_name` renders no name and the row isn't built. The API accepts it all the
+  // same. Watch it again keeps it: the engine names that row after a watch too (`rows.cadence.title_names_a_watch`
   // ignores rewatch), and rebuilds it nightly.
   const refusesSeed = REFUSES_SEED.has(fill);
   const dropSeed = fill !== currentFill && seedName && refusesSeed;

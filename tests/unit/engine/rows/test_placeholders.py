@@ -1,4 +1,4 @@
-"""The one place a row name's placeholders are asked about (`shortlist/engine/placeholders.py`)."""
+"""The one place a row name's placeholders are asked about (`shortlist/engine/rows/placeholders.py`)."""
 
 import re
 from datetime import date
@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from shortlist.engine import placeholders
 from shortlist.engine.models import RowSeason
-from shortlist.engine.placeholders import (
+from shortlist.engine.rows import placeholders
+from shortlist.engine.rows.placeholders import (
     fill_season,
     names_a_seed,
     needs_a_run,
@@ -16,7 +16,7 @@ from shortlist.engine.placeholders import (
     season_renderings,
     uses_season,
 )
-from shortlist.engine.seasons import BUILTIN_SEASONS, DateRule, Season
+from shortlist.engine.themes.seasons import BUILTIN_SEASONS, DateRule, Season
 
 CHRISTMAS = RowSeason(slug="christmas", name="Christmas", emoji="🎄", anchor=date(2026, 12, 25))
 
@@ -93,7 +93,7 @@ class TestRefusal:
 
 def test_the_web_apps_copy_lists_the_same_placeholders() -> None:
     """`web/src/lib/placeholders.ts` is typed out by hand, so a token added on one side alone shows here."""
-    web = (Path(__file__).parents[2] / "web/src/lib/placeholders.ts").read_text(encoding="utf-8")
+    web = (Path(__file__).parents[4] / "web/src/lib/placeholders.ts").read_text(encoding="utf-8")
     web_tokens = set(re.findall(r'^export const \w+ = "(\{\w+\})";', web, flags=re.MULTILINE))
     engine_tokens = {v for k, v in vars(placeholders).items() if k.isupper() and isinstance(v, str)}
 

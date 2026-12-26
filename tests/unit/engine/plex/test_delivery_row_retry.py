@@ -8,12 +8,12 @@ from unittest.mock import MagicMock
 import pytest
 from plexapi.exceptions import BadRequest, NotFound
 
-from shortlist.engine import row_delivery
 from shortlist.engine.clients import plex_pms
-from shortlist.engine.marker import row_marker
 from shortlist.engine.models import MediaType, UserRunReport
+from shortlist.engine.plex.marker import row_marker
+from shortlist.engine.rows import delivery as row_delivery
 from tests.conftest import make_profile
-from tests.unit.delivery_support import _section, deliver_rows, picks, plex_mock
+from tests.unit.engine.plex.delivery_support import _section, deliver_rows, picks, plex_mock
 
 OVERLOADED = BadRequest("(500) internal_server_error; http://pms/1")
 

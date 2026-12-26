@@ -9,8 +9,8 @@ import pytest
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.db.models import User
-from shortlist.server.services.context_builder import ContextBuilder
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.runs.context_builder import ContextBuilder
+from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 from shortlist.server.settings_store import SettingsStore
 

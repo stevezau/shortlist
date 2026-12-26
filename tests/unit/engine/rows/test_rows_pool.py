@@ -1,16 +1,16 @@
-"""The candidate pool a row draws on: its sharing key, ordering against it and its logging (``engine/row_pools.py``)."""
+"""The candidate pool a row draws on: its sharing key, ordering against it and its logging (``rows/pools.py``)."""
 
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from shortlist.engine.models import Candidate, EngineConfig, MediaType, Pick, RowSpec, Seed, UserProfile, UserType
-from shortlist.engine.row_picking import _rank_against_pool
-from shortlist.engine.row_pools import RowPolicy, rating_key_resolver
-from shortlist.engine.row_trace import log_row_provenance
-from shortlist.engine.row_watched import started_shows, watched_titles
+from shortlist.engine.rows.picking import _rank_against_pool
+from shortlist.engine.rows.pools import RowPolicy, rating_key_resolver
+from shortlist.engine.rows.trace import log_row_provenance
+from shortlist.engine.rows.watched import started_shows, watched_titles
 from tests.conftest import make_candidate
 from tests.log_support import captured_messages
-from tests.unit.rows_support import make_pick
+from tests.unit.engine.rows.rows_support import make_pick
 
 
 class TestPoolKeyMatchesPoolExclusions:

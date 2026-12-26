@@ -2,7 +2,7 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { useId, type ReactNode } from "react";
 
 import { Skeleton } from "@/components/ui/skeleton";
-import { seasonVerdict, titleNoun, verdictInBrief, type SeasonRow } from "@/lib/season-verdict";
+import { seasonVerdict, titleNoun, verdictInBrief, type SeasonRow } from "@/lib/seasons/season-verdict";
 import type { SeasonPreview, SeasonPreviewInput } from "@/lib/types";
 import { cn } from "@/lib/utils";
 

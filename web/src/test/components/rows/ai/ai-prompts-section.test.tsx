@@ -4,10 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { useState, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AiPromptsSection } from "@/components/rows/ai-prompts-section";
+import { AiPromptsSection } from "@/components/rows/ai/ai-prompts-section";
 import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
-import { blankInput } from "@/lib/collections";
+import { blankInput } from "@/lib/rows/collections";
 import type { CollectionInput } from "@/lib/types";
 
 const api = vi.hoisted(() => ({ getThemePrompts: vi.fn() }));

@@ -3,8 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { ShowSeasonsControl } from "@/components/show-seasons-control";
-import type { SonarrMonitor } from "@/lib/sonarr-monitor";
+import { ShowSeasonsControl } from "@/components/fields/show-seasons-control";
+import type { SonarrMonitor } from "@/lib/requests/sonarr-monitor";
 
 function renderControl(
   mode: SonarrMonitor,

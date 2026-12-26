@@ -1,5 +1,5 @@
-import { languageName } from "@/lib/request-language";
-import type { DisplayNameLookup } from "@/lib/user-names";
+import { languageName } from "@/lib/requests/request-language";
+import type { DisplayNameLookup } from "@/lib/people/user-names";
 
 /** How the on-screen list is ordered: newest activity, best rated, or most-wanted first. */
 export type RequestSort = "recent" | "rating" | "demand";

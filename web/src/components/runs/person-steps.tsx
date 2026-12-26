@@ -1,7 +1,7 @@
 import { Check, Circle } from "lucide-react";
 
 import { PersonStatusIcon } from "@/components/runs/person-status-icon";
-import { personSteps } from "@/lib/run-stages";
+import { personSteps } from "@/lib/runs/run-stages";
 import type { RunLogEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { clockTime } from "@/lib/when";

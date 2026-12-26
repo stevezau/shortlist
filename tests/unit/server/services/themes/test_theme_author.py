@@ -9,15 +9,15 @@ import pytest
 
 from shortlist.engine.curator.base import CuratorError
 from shortlist.engine.models import MediaType, RowLimits, UserProfile, UserType, WatchedItem
-from shortlist.engine.themes import ThemePick, ThemeSpec
-from shortlist.server.services.theme_author import (
+from shortlist.engine.themes.themes import ThemePick, ThemeSpec
+from shortlist.server.services.themes.theme_author import (
     BUILD_SYSTEM_MECHANICS,
     ThemeAuthorError,
     author_theme,
     diff_themes,
 )
 from tests.log_support import captured_messages
-from tests.unit.theme_author_support import BRIEF, _answer, _author, _Curator, _Plex, _run, _Tmdb
+from tests.unit.server.services.themes.theme_author_support import BRIEF, _answer, _author, _Curator, _Plex, _run, _Tmdb
 
 
 def _assert_paid_for(error: pytest.ExceptionInfo[ThemeAuthorError]) -> None:
@@ -408,7 +408,7 @@ class TestFailures:
 
 class TestRefineKeeps:
     def test_refine_keeps_owner_picks_and_collections(self):
-        from shortlist.engine.seasons import CollectionRef
+        from shortlist.engine.themes.seasons import CollectionRef
 
         collection = CollectionRef("1", "My Favourites")
         current = ThemeSpec(
@@ -475,7 +475,7 @@ class TestRefiningAnExistingTheme:
         assert [(p.tmdb_id, p.origin) for p in draft.spec.picks] == [(4, "owner")]
 
     def test_refine_resolving_nothing_new_keeps_a_collection_without_raising(self):
-        from shortlist.engine.seasons import CollectionRef
+        from shortlist.engine.themes.seasons import CollectionRef
 
         current = _current_theme(picks=(), collections=(CollectionRef("1", "Mine"),))
 

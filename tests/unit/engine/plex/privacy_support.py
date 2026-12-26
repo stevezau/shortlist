@@ -13,7 +13,7 @@ from hypothesis import strategies as st
 
 from shortlist.engine.clients.plextv import PlexTvUser
 from shortlist.engine.models import GROUP_BITS, FilterSnapshot, UserType
-from shortlist.engine.privacy import row_group_labels, sync_user_restrictions
+from shortlist.engine.plex.privacy import row_group_labels, sync_user_restrictions
 from tests.conftest import MemorySnapshotStore, make_profile, plextv_user
 
 codes = st.integers(0, 2**GROUP_BITS - 1)

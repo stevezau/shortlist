@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from shortlist.server.services.settings_validation import FETCHED_URL_KEYS, SECRET_KEYS, audit_change
+from shortlist.server.services.settings.validation import FETCHED_URL_KEYS, SECRET_KEYS, audit_change
 
 
 @pytest.mark.parametrize("key", [k for k in FETCHED_URL_KEYS if k not in SECRET_KEYS])

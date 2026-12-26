@@ -3,8 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it } from "vitest";
 
-import { MinWatchersField } from "@/components/rows/row-min-watchers-field";
-import { blankInput } from "@/lib/collections";
+import { MinWatchersField } from "@/components/rows/fields/row-min-watchers-field";
+import { blankInput } from "@/lib/rows/collections";
 import type { CollectionInput } from "@/lib/types";
 
 function Harness() {

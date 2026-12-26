@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { ModelField } from "@/components/model-field";
+import { ModelField } from "@/components/fields/model-field";
 
 describe("ModelField when the model list can't be read", () => {
   it("says to choose Custom…, which is what reveals the box", async () => {

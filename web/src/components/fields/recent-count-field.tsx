@@ -1,4 +1,4 @@
-import { NumberField } from "@/components/number-field";
+import { NumberField } from "@/components/fields/number-field";
 import { MAX_RECENT_COUNT, MIN_RECENT_COUNT } from "@/lib/constants";
 
 /** The one name this setting goes by, everywhere it appears (Settings → Finding titles and the row

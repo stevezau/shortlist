@@ -3,7 +3,7 @@ import {
   RATING_LABELS,
   RATING_SOURCES,
   asRatingSource,
-} from "@/lib/rating-sources";
+} from "@/lib/requests/rating-sources";
 
 describe("asRatingSource", () => {
   it("keeps every known source", () => {

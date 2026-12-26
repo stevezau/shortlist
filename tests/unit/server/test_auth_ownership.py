@@ -144,7 +144,7 @@ class TestAgainstTheRecordedPlexTvShape:
         import json
         from pathlib import Path
 
-        path = Path(__file__).resolve().parents[1] / "fixtures" / "plextv_resources.json"
+        path = Path(__file__).resolve().parents[2] / "fixtures" / "plextv_resources.json"
         return json.loads(path.read_text())["entries"]
 
     @respx.mock

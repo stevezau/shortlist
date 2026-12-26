@@ -12,9 +12,9 @@ from sqlalchemy import select, text
 
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.db.models import Collection, CollectionAudience, Theme, ThemeHistory, User
-from shortlist.server.services.theme_rotation import queue_next
+from shortlist.server.services.themes.theme_rotation import queue_next
 from tests.assistant_grants import find_grant_for_client, replace_grant_authority
-from tests.integration.assistant_wire_support import (
+from tests.integration.assistant.assistant_wire_support import (
     _apply,
     _approve_owner_change,
     _call,
@@ -263,7 +263,7 @@ def test_sdk_up_next_waits_without_sqlite_writer_and_rechecks_after_rotation_loc
     monkeypatch,
     conflicting_write,
 ):
-    from shortlist.server.services import theme_rotation
+    from shortlist.server.services.themes import theme_rotation
 
     with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, _state):
         person_id = _explore(app)

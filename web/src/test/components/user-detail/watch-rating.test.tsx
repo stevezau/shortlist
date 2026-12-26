@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { WatchRating } from "@/components/user-detail/watch-rating";
-import { ratingVerdict } from "@/lib/rating-verdict";
+import { ratingVerdict } from "@/lib/requests/rating-verdict";
 import type { WatchedPage } from "@/lib/types";
 
 /** Ratings on, this account believed — the state a real viewer is in. */

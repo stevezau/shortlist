@@ -15,7 +15,7 @@ from shortlist.server.assistant.run_effects import paid_effect_contract
 from shortlist.server.assistant.runtime import settings_from_environment
 from shortlist.server.assistant_auth.destinations import provider_destination
 from shortlist.server.db.models import Collection, Job
-from shortlist.server.services import collection_reconcile, jobs, user_sync
+from shortlist.server.services import jobs
 from shortlist.server.services.convergence import (
     nickname_rename_step,
     poster_reset_step,
@@ -25,6 +25,8 @@ from shortlist.server.services.convergence import (
     validate_convergence_steps,
     visibility_step,
 )
+from shortlist.server.services.people import user_sync
+from shortlist.server.services.rows import collection_reconcile
 
 
 def _contract(settings: dict):

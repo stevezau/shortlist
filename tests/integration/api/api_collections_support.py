@@ -9,10 +9,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.engine.models import MediaType, RowLimits
-from shortlist.engine.themes import ThemeSpec
+from shortlist.engine.themes.themes import ThemeSpec
 from shortlist.server.db.models import ThemeHistory, User
-from shortlist.server.services import theme_rotation
-from shortlist.server.services.theme_author import ThemeDraft, ThemeStats
+from shortlist.server.services.themes import theme_rotation
+from shortlist.server.services.themes.theme_author import ThemeDraft, ThemeStats
 from shortlist.server.settings_store import SettingsStore
 
 
@@ -31,7 +31,7 @@ def _plex_jobs(client: TestClient) -> list[dict]:
     ]
 
 
-#: Every key `row_serialize.poster_view` renders, nested under `poster`.
+#: Every key `rows.serialize.poster_view` renders, nested under `poster`.
 POSTER_KEYS = {"mode", "title", "subtitle", "style", "has_image", "image_version"}
 
 

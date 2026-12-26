@@ -15,15 +15,15 @@ import pytest
 import requests
 from sqlalchemy.orm import sessionmaker
 
-import shortlist.server.services.context_builder as context_builder_mod
+import shortlist.server.services.runs.context_builder as context_builder_mod
 from shortlist.engine.clients.search import ExaClient, KeenableClient, SearxngClient
-from shortlist.engine.history import ShareTokenWatchSource
 from shortlist.engine.models import HoldFilter, MediaType, UserProfile, UserType
+from shortlist.engine.watching.history import ShareTokenWatchSource
 from shortlist.server.db.models import Collection, PickRow, User
-from shortlist.server.services.context_builder import ContextBuilder, make_search_client
-from shortlist.server.services.plex_reachability import PlexUnreachable
-from shortlist.server.services.run_service import RunService
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.runs.context_builder import ContextBuilder, make_search_client
+from shortlist.server.services.runs.service import RunService
+from shortlist.server.services.settings.secrets import SecretBox
+from shortlist.server.services.setup.plex_reachability import PlexUnreachable
 from shortlist.server.services.sse import EventBus
 from shortlist.server.settings_store import SettingsStore
 from tests.watch_fixtures import live_row, personal_delivery, watch_context
@@ -403,7 +403,7 @@ class TestBuildContext:
         assert str(raised.value).endswith(" Change the address under Settings → Connections.")
 
     def test_a_local_server_passes_its_url_and_needs_no_key(self):
-        from shortlist.server.services.context_builder import curator_kwargs
+        from shortlist.server.services.runs.context_builder import curator_kwargs
 
         stored = {"curator.provider": "openai_compatible", "curator.openai_base_url": "http://llama:8080/v1"}
 
@@ -411,7 +411,7 @@ class TestBuildContext:
 
     def test_a_hosted_gateway_may_still_carry_a_key(self):
         """A local server wants no key; OpenRouter does. Both are the same provider."""
-        from shortlist.server.services.context_builder import curator_kwargs
+        from shortlist.server.services.runs.context_builder import curator_kwargs
 
         stored = {
             "curator.provider": "openai_compatible",
@@ -478,7 +478,7 @@ class TestBuildContext:
     ):
         """The DB→engine wiring for the delivery ledger, asserted as the literal tuple.
 
-        `rows.py` unpacks `(user_slug, row_slug, section_key)` and looks up by `str(section.key)`. Swap
+        `rows/personal.py` unpacks `(user_slug, row_slug, section_key)` and looks up by `str(section.key)`. Swap
         two elements here, or drop the `str()`, and every lookup silently returns nothing — delivery
         falls back to the count guess, which is a full regression to the bug the ledger exists to fix,
         with a green suite. The sibling `_previous_picks` has exactly this test; this reader had none.
@@ -499,7 +499,7 @@ class TestBuildContext:
     def test_what_was_written_to_a_summary_and_sort_title_reaches_the_engine_under_the_same_key(
         self, service, seeded_sessions, configured
     ):
-        """Issue #120's DB→engine wiring, as the literal tuple — `row_delivery.written_details` unpacks it the
+        """Issue #120's DB→engine wiring, as the literal tuple — `rows.delivery.written_details` unpacks it the
         way it unpacks `delivered_keys`. A collection with no record is absent: nothing to hand back."""
         from shortlist.engine.models import WrittenDetails
         from shortlist.server.db.models import Delivery
@@ -632,7 +632,7 @@ class TestBuildContext:
         persist on the server, and a missing code would read as a codeless owner. The flush gap is the one the
         engine's `filter_flush` measured."""
         from shortlist.engine.models import APPLY_WAIT_S, FLUSH_GAP_S
-        from shortlist.engine.privacy import PAIR_CODE
+        from shortlist.engine.plex.privacy import PAIR_CODE
 
         with seeded_sessions() as session:
             session.add_all(
@@ -805,7 +805,7 @@ class TestBuildRequests:
         """The screen serves a retired mode as "inherits", so the run must agree — otherwise the row
         editor says one thing and tonight's request does another."""
         from shortlist.engine.models import row_monitor_or_inherit
-        from shortlist.server.services.context_builder import row_request_overrides
+        from shortlist.server.services.runs.context_builder import row_request_overrides
 
         assert row_monitor_or_inherit("recent") is None
         assert row_monitor_or_inherit("firstSeason") == "firstSeason"
@@ -832,7 +832,7 @@ class TestBuildRequests:
             assert ContextBuilder.build_requests(chosen).sonarr_monitor == "firstSeason"
 
     def test_the_season_count_reaches_the_engine_config_and_a_bad_row_value_inherits(self, seeded_sessions, tmp_path):
-        from shortlist.server.services.context_builder import row_request_overrides
+        from shortlist.server.services.runs.context_builder import row_request_overrides
 
         base = {"requests.enabled": True}
         with _store(seeded_sessions, tmp_path, base) as store:
@@ -847,7 +847,7 @@ class TestBuildRequests:
         assert row_request_overrides(zero).season_count is None
 
     def test_skipped_libraries_reach_the_overrides_and_alone_they_are_an_override(self):
-        from shortlist.server.services.context_builder import row_request_overrides
+        from shortlist.server.services.runs.context_builder import row_request_overrides
 
         assert row_request_overrides(Collection(slug="r", name="R", build="per_person")) is None
         assert (
@@ -860,7 +860,7 @@ class TestBuildRequests:
         """The editor shows such a row as inheriting the global, mode AND count — so the run must too.
         Otherwise an API or assistant write of the count alone asks for 5 seasons under a screen
         promising the global's 1."""
-        from shortlist.server.services.context_builder import row_request_overrides
+        from shortlist.server.services.runs.context_builder import row_request_overrides
 
         assert row_request_overrides(Collection(slug="r", name="R", build="per_person", req_season_count=5)) is None
 
@@ -969,7 +969,7 @@ class TestRequestTag:
     """`UserProfile.request_tag` carries only the tag the owner TYPED on a person.
 
     The automatic alternative — their slug, under `requests.auto_user_tag` — is applied in the engine
-    instead (`row_demand.record_demand`), because a row may override it either way and one value baked
+    instead (`rows.demand.record_demand`), because a row may override it either way and one value baked
     in here would be shared by every row."""
 
     def test_the_profile_carries_only_the_explicit_tag(self, seeded_sessions, tmp_path):
@@ -1406,7 +1406,7 @@ class TestSyncWatched:
         from datetime import timedelta
 
         from shortlist.engine.models import WatchedItem
-        from shortlist.server.services.pick_outcomes import reconcile_watched
+        from shortlist.server.services.runs.pick_outcomes import reconcile_watched
 
         with seeded_sessions() as session:
             user = session.query(User).one()
@@ -1696,7 +1696,7 @@ class TestSyncWatched:
         night, the playback listener's session persist twice in one sync.
         """
         from shortlist.engine.models import WatchedItem
-        from shortlist.server.services.watch_cache import WatchCache
+        from shortlist.server.services.watching.cache import WatchCache
 
         profile = sarah()
         blocked: list[str] = []
@@ -1815,7 +1815,7 @@ class TestRefusingADifferentServer:
 
     def _check(self, linked: str | None, reported: str):
 
-        from shortlist.server.services.context_builder import _refuse_a_different_server
+        from shortlist.server.services.runs.context_builder import _refuse_a_different_server
 
         session = SimpleNamespace(
             query=lambda model: SimpleNamespace(first=lambda: SimpleNamespace(machine_id=linked) if linked else None)

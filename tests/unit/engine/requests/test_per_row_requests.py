@@ -12,16 +12,16 @@ from dataclasses import replace
 
 import pytest
 
-from shortlist.engine import requests as requests_mod
 from shortlist.engine.models import (
     MediaType,
     MissingTitle,
     RequestConfig,
     RequestOverrides,
 )
-from shortlist.engine.request_config import resolve_request_config
-from shortlist.engine.requests import RowRequest
-from tests.unit.requests_support import RADARR, SONARR, FakeArr, FakeMdbList, FakeTmdb, demand_of
+from shortlist.engine.requests import missing as requests_mod
+from shortlist.engine.requests.config import resolve_request_config
+from shortlist.engine.requests.missing import RowRequest
+from tests.unit.engine.requests.requests_support import RADARR, SONARR, FakeArr, FakeMdbList, FakeTmdb, demand_of
 
 
 def _cfg(**kw) -> RequestConfig:

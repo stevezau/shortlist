@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { RunsPage } from "@/pages/runs";
-import { renderWithProviders } from "@/test/render-app";
+import { renderWithProviders } from "@/test/support/render-app";
 
 const { cancelRun } = vi.hoisted(() => ({ cancelRun: vi.fn(async () => ({})) }));
 

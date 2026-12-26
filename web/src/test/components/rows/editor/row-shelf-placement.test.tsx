@@ -4,10 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { RowShelfPlacement } from "@/components/rows/row-shelf-placement";
+import { RowShelfPlacement } from "@/components/rows/editor/row-shelf-placement";
 import type * as ApiModule from "@/lib/api";
 import type { HubAnchorMap } from "@/lib/types";
-import { renderWithProviders } from "@/test/render-app";
+import { renderWithProviders } from "@/test/support/render-app";
 
 const { getLibraries, getLibraryCollections, listCollections } = vi.hoisted(
   () => ({

@@ -8,15 +8,15 @@ import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import strip_marker
 from shortlist.engine.models import (
     MediaType,
     Pick,
     RowSpec,
 )
+from shortlist.engine.plex.delivery import strip_marker
 from tests.conftest import make_profile, make_watched, plextv_user
-from tests.unit.pipeline_support import _ranked, spy_build_picks
-from tests.unit.row_overrides_support import RowCtxHelpers
+from tests.unit.engine.pipeline_support import _ranked, spy_build_picks
+from tests.unit.engine.row_overrides_support import RowCtxHelpers
 
 
 class TestRowRefreshAndNaming(RowCtxHelpers):
@@ -736,7 +736,7 @@ class TestRowPickOrder(RowCtxHelpers):
         """Carried-forward picks delivered before 0056 have no rating or year. They must sort last
         and keep their order, so such a row degrades to its ranking for one cycle rather than
         scrambling — and the run must not raise on the None."""
-        from shortlist.engine.row_order import apply_order
+        from shortlist.engine.rows.order import apply_order
 
         picks = [
             Pick(tmdb_id=1, rating_key=0, title="no data A", rank=1, reason="", media_type=MediaType.MOVIE),

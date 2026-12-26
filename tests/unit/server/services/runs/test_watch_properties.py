@@ -33,14 +33,15 @@ from shortlist.server.db.models import (
     WatchEvent,
     WatchSession,
 )
-from shortlist.server.services import pick_outcomes, report_service
-from shortlist.server.services.pick_outcomes import (
+from shortlist.server.services import report_service
+from shortlist.server.services.report_service import BOUNCE_PERCENT, resolve_outcomes
+from shortlist.server.services.runs import pick_outcomes
+from shortlist.server.services.runs.pick_outcomes import (
     FINISHED_PERCENT,
     UNWATCH_WITHDRAW_DAYS,
     reconcile_from_events,
     reconcile_watched,
 )
-from shortlist.server.services.report_service import BOUNCE_PERCENT, resolve_outcomes
 from tests.conftest import freeze_clock
 from tests.db_helpers import memory_sessions
 from tests.watch_fixtures import personal_delivery, shared_delivery

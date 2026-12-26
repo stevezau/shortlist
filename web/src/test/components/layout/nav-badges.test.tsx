@@ -5,15 +5,15 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { NavBody } from "@/components/layout/app-shell";
 import type * as ApiModule from "@/lib/api";
-import { fullCollection } from "@/test/collection-builders";
-import { makeUser } from "@/test/user-fixtures";
+import { fullCollection } from "@/test/support/collection-builders";
+import { makeUser } from "@/test/support/user-fixtures";
 
 const listCollections = vi.fn<typeof ApiModule.api.listCollections>();
 const getUsers = vi.fn<typeof ApiModule.api.getUsers>();
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
-  const { versionInfo } = await import("@/test/report-builders");
+  const { versionInfo } = await import("@/test/support/report-builders");
   return {
     ...actual,
     api: {

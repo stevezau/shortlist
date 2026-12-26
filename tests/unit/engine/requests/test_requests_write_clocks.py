@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from shortlist.engine import requests as requests_mod
 from shortlist.engine.models import ArrTarget, MediaType, MissingTitle, RequestConfig
+from shortlist.engine.requests import missing as requests_mod
 
 
 def test_targets_on_different_servers_get_their_own_write_clock(monkeypatch):

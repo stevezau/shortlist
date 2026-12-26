@@ -21,7 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, apiUrl } from "@/lib/api";
-import { themedName } from "@/lib/collections";
+import { themedName } from "@/lib/rows/collections";
 import {
   formatDate,
   runStatusLabel,
@@ -38,16 +38,16 @@ import {
   useStartRun,
   useUsers,
 } from "@/lib/queries";
-import { mergeRunLog, stageBelongsToRun } from "@/lib/run-log";
-import { bannerListsPeople, failuresByReason, type FailureGroup } from "@/lib/run-format";
-import { privacyFindings } from "@/lib/run-privacy";
-import { runHealth } from "@/lib/run-status";
-import { isStopping } from "@/lib/run-stopping";
+import { mergeRunLog, stageBelongsToRun } from "@/lib/runs/run-log";
+import { bannerListsPeople, failuresByReason, type FailureGroup } from "@/lib/runs/run-format";
+import { privacyFindings } from "@/lib/runs/run-privacy";
+import { runHealth } from "@/lib/runs/run-status";
+import { isStopping } from "@/lib/runs/run-stopping";
 import { RunProgress } from "@/components/runs/run-progress";
-import { useHashScroll } from "@/lib/use-hash-scroll";
+import { useHashScroll } from "@/lib/hooks/use-hash-scroll";
 import { useSSE } from "@/lib/sse";
 import type { RunDetail, RunLogEntry, RunUserStageEvent } from "@/lib/types";
-import { displayNameLookup, personName } from "@/lib/user-names";
+import { displayNameLookup, personName } from "@/lib/people/user-names";
 
 /** Says how many people, and whether it was one cause or several — the two facts that decide
  *  whether this is "one bad account" or "the server was down". */

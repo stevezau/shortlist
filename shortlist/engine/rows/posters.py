@@ -15,14 +15,14 @@ from shortlist.engine.models import (
     RowSpec,
     UserProfile,
 )
-from shortlist.engine.placeholders import (
+from shortlist.engine.rows.placeholders import (
     fill_season,
     fill_theme,
     names_a_person,
     uses_theme,
 )
-from shortlist.engine.row_targets import target_sections
-from shortlist.engine.row_titles import render_row_name, resolve_row_template, seed_source
+from shortlist.engine.rows.targets import target_sections
+from shortlist.engine.rows.titles import render_row_name, resolve_row_template, seed_source
 
 
 def season_poster(spec: RowSpec) -> PosterSpec | None:

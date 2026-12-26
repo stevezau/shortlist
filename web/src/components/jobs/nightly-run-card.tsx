@@ -9,7 +9,7 @@ import { describeCron } from "@/lib/cron";
 import { latestFinishedRun, nextRowRun } from "@/lib/dashboard-status";
 import { plural, timeAgo, timeUntil } from "@/lib/format";
 import { useRecentRuns, useSchedule, useStartRun, useUsers } from "@/lib/queries";
-import { runHealth } from "@/lib/run-status";
+import { runHealth } from "@/lib/runs/run-status";
 
 /**
  * The nightly rows run, first on the Jobs tab: it is the product's core job, and the upkeep jobs

@@ -1,4 +1,4 @@
-import { NumberField } from "@/components/number-field";
+import { NumberField } from "@/components/fields/number-field";
 import { ROW_SIZE_MAX, ROW_SIZE_MIN } from "@/lib/constants";
 
 /** A free row-size picker: any whole number of titles from {@link ROW_SIZE_MIN} to {@link ROW_SIZE_MAX}. */

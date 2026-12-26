@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.services.redaction import known_identifiers, redact_all, shape_hosts
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 
 
@@ -33,7 +33,7 @@ def test_addresses_are_replaced(text: str, expected: str):
     "text",
     [
         "started 19:06:47",
-        "shortlist.engine.rows:_build:214 - built",
+        "shortlist.engine.rows.personal:_build:214 - built",
         "PMS 1.43.3.10861 ok",
         "v1.2.3.4.5",
         "a :: b",

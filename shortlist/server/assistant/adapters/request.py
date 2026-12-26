@@ -20,9 +20,7 @@ from shortlist.server.db.assistant_models import AssistantChange, AssistantOpera
 from shortlist.server.db.models import Job, RequestCandidate
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.context_builder import ContextBuilder
-from shortlist.server.services.linked_server import linked_server
-from shortlist.server.services.request_actions import (
+from shortlist.server.services.requests.actions import (
     MAX_ASSISTANT_REQUESTS,
     apply_request_action_in_session,
     build_request_send_payload,
@@ -37,7 +35,9 @@ from shortlist.server.services.request_actions import (
     reserve_request_dispatches,
     settle_unfinished_claims,
 )
-from shortlist.server.services.request_send import send_entry
+from shortlist.server.services.requests.send import send_entry
+from shortlist.server.services.runs.context_builder import ContextBuilder
+from shortlist.server.services.setup.linked_server import linked_server
 from shortlist.server.settings_store import SettingsStore
 
 #: What the plan shows as a title's "after" for each inbox outcome.
@@ -188,7 +188,7 @@ def _authorized_operation(session, job_id: int) -> tuple[Job, AssistantOperation
 
 def _begin_dispatch(state, job_id: int, entry: dict, planned_settings: str):
     """Freeze authority, credentials and target in the same SQLite snapshot as the dispatch marker."""
-    from shortlist.server.services.run_service import force_dry_run
+    from shortlist.server.services.runs.service import force_dry_run
 
     with state.sessions() as session:
         session.execute(text("BEGIN IMMEDIATE"))
@@ -282,7 +282,7 @@ async def dispatch_assistant_requests(state, payload: dict, *, job_id: int) -> d
     """Recover durable title claims; never repeat an uncertain external attempt."""
     import asyncio
 
-    from shortlist.engine.requests import RequestBatch
+    from shortlist.engine.requests.missing import RequestBatch
 
     batch = RequestBatch()
 

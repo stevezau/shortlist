@@ -15,7 +15,9 @@ from unittest.mock import MagicMock
 import pytest
 
 from shortlist.engine.clients.plex_pms import PlexClient, SectionNotShared, WatchedRead
-from shortlist.engine.history import (
+from shortlist.engine.models import MediaType, UserType
+from shortlist.engine.timestamps import as_utc
+from shortlist.engine.watching.history import (
     NoWatchToken,
     ShareTokenWatchSource,
     derive_seeds,
@@ -23,8 +25,6 @@ from shortlist.engine.history import (
     distinct_recent,
     ratings_are_trustworthy,
 )
-from shortlist.engine.models import MediaType, UserType
-from shortlist.engine.timestamps import as_utc
 from tests.conftest import NOW, make_profile, make_watched
 from tests.log_support import captured_messages
 
@@ -748,7 +748,7 @@ class TestWatchStampsRecordedFromARealServer:
     @staticmethod
     def _item(kind: str):
         recorded = json.loads(
-            (Path(__file__).parents[1] / "fixtures" / "pms_placeholder_watch_stamps.json").read_text()
+            (Path(__file__).parents[3] / "fixtures" / "pms_placeholder_watch_stamps.json").read_text()
         )
         attrs = dict(recorded[kind])
         el = ET.Element("Directory" if kind == "show" else "Video", {**attrs, "title": "T"})

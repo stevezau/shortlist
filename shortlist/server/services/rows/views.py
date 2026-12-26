@@ -10,7 +10,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from shortlist.engine.web_guidance import AiInstructions
+from shortlist.engine.picking.web_guidance import AiInstructions
 from shortlist.server.db.models import DEFAULT_SLUG, Collection
 from shortlist.server.settings_store import SettingsStore
 

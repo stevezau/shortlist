@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 
 import { RunRowsTab } from "@/components/runs/run-rows-tab";
 import type { RunDetail, RunUserResult } from "@/lib/types";
-import { renderWithProviders } from "@/test/render-app";
-import { makeRun, makeRunUser } from "@/test/run-fixtures";
+import { renderWithProviders } from "@/test/support/render-app";
+import { makeRun, makeRunUser } from "@/test/support/run-fixtures";
 
 const CONFIG_NAMES = {
   picked: "✨ {library_name} Picked for You",

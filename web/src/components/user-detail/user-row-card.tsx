@@ -2,11 +2,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 
-import { HistoryMixField, HISTORY_MIX_HELP, type HistoryMix } from "@/components/history-mix-field";
+import { HistoryMixField, HISTORY_MIX_HELP, type HistoryMix } from "@/components/fields/history-mix-field";
 import { MutationAlert } from "@/components/mutation-alert";
 import { QueryBoundary, EmptyState } from "@/components/query-boundary";
-import { RecentCountField } from "@/components/recent-count-field";
-import { RowSizeField } from "@/components/row-size-field";
+import { RecentCountField } from "@/components/fields/recent-count-field";
+import { RowSizeField } from "@/components/fields/row-size-field";
 import { SaveStatus } from "@/components/save-status";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,13 +16,13 @@ import { Switch } from "@/components/ui/switch";
 import { GroupedPicks } from "@/components/user-detail/grouped-picks";
 import { HistoryMixView } from "@/components/user-detail/history-mix-view";
 import { useAutosave } from "@/lib/autosave";
-import { mixModeLine } from "@/lib/history-mix";
+import { mixModeLine } from "@/lib/rows/history-mix";
 import { LIBRARY_NAME } from "@/lib/placeholders";
-import { resolveRowName } from "@/lib/run-rows";
+import { resolveRowName } from "@/lib/runs/run-rows";
 import { queryKeys, useSetUserRowOverride, useSettings, useUserRows } from "@/lib/queries";
 import type { RowOverridePatch, User, UserRow } from "@/lib/types";
-import { personName } from "@/lib/user-names";
-import { userState } from "@/lib/user-state";
+import { personName } from "@/lib/people/user-names";
+import { userState } from "@/lib/people/user-state";
 
 /** The title an owner reads for one of a person's rows: this library and this person's lead seed
  *  where they exist, plain words where the row has built nothing yet. */

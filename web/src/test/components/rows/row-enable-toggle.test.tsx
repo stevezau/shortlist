@@ -7,7 +7,7 @@ import type * as ApiModule from "@/lib/api";
 import { RowEnableToggle } from "@/components/rows/row-enable-toggle";
 import { useCollections } from "@/lib/queries";
 import type { Collection } from "@/lib/types";
-import { fullCollection } from "@/test/collection-builders";
+import { fullCollection } from "@/test/support/collection-builders";
 
 const { listCollections, updateCollection } = vi.hoisted(() => ({
   listCollections: vi.fn(),

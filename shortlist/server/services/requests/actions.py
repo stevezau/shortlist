@@ -14,8 +14,8 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import without_url_credentials
 from shortlist.engine.models import MediaType, MissingTitle, RequestConfig, TitleKey
-from shortlist.engine.request_config import resolve_request_config
-from shortlist.engine.requests import STANDING_REFUSALS, Refusal, SendSetup
+from shortlist.engine.requests.config import resolve_request_config
+from shortlist.engine.requests.missing import STANDING_REFUSALS, Refusal, SendSetup
 from shortlist.server.db.models import Collection, Job, RequestCandidate, User
 from shortlist.server.net_guard import is_plain_http_url
 from shortlist.server.services.audit import add_audit
@@ -263,7 +263,7 @@ def ensure_request_entries_available(session: Session, entries: list[dict]) -> N
 
 def request_configs_by_row(session: Session, base: RequestConfig) -> dict[str, RequestConfig]:
     """Each row's effective request config by slug. ``""``, and any slug with no row left, is ``base``."""
-    from shortlist.server.services.context_builder import row_request_overrides
+    from shortlist.server.services.runs.context_builder import row_request_overrides
 
     configs = {row.slug: resolve_request_config(base, row_request_overrides(row)) for row in session.query(Collection)}
     return {"": base} | configs

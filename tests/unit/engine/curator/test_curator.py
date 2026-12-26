@@ -27,13 +27,13 @@ from shortlist.engine.curator.openai import DEFAULT_MODEL as OPENAI_DEFAULT_MODE
 from shortlist.engine.curator.openai import OpenAICurator
 from shortlist.engine.curator.openai_compatible import OpenAICompatibleCurator, normalize_base_url
 from shortlist.engine.models import MediaType, Seed
-from shortlist.engine.web_guidance import Guidance
-from shortlist.server.services.connection_choices import read_curator_models
-from shortlist.server.services.theme_author import ThemeAuthorError, author_theme
+from shortlist.engine.picking.web_guidance import Guidance
+from shortlist.server.services.settings.connection_choices import read_curator_models
+from shortlist.server.services.themes.theme_author import ThemeAuthorError, author_theme
 from tests.conftest import make_profile
 from tests.log_support import captured_logs
 
-FIXTURES = Path(__file__).parent.parent / "fixtures"
+FIXTURES = Path(__file__).parent.parent.parent.parent / "fixtures"
 
 
 class _LazyModule:

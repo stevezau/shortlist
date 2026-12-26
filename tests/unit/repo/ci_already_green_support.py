@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).parents[2] / "scripts" / "ci_already_green.sh"
+SCRIPT = Path(__file__).parents[3] / "scripts" / "ci_already_green.sh"
 
 
 SHA = "909f8e02a751f5158417f5d86f5fe376086551c6"

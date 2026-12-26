@@ -8,7 +8,7 @@ import pytest
 
 from shortlist.engine.clients.seerr import SeerrError, SeerrNotSentError, SeerrRefusedError
 from shortlist.engine.models import MediaType, MissingTitle, RequestConfig
-from shortlist.engine.requests import _request_one_seerr, _send_claims
+from shortlist.engine.requests.missing import _request_one_seerr, _send_claims
 
 
 def _show() -> MissingTitle:

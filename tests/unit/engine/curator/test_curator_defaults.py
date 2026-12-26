@@ -22,7 +22,7 @@ from shortlist.engine.curator.anthropic import DEFAULT_MODEL as ANTHROPIC_DEFAUL
 from shortlist.engine.curator.google import DEFAULT_MODEL as GOOGLE_DEFAULT
 from shortlist.engine.curator.openai import DEFAULT_MODEL as OPENAI_DEFAULT
 
-_PROVIDERS_TS = Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "providers.ts"
+_PROVIDERS_TS = Path(__file__).resolve().parents[4] / "web" / "src" / "lib" / "providers.ts"
 
 # Each provider entry is `id: "x", ... defaultModel: "y"` with fields in between; capture the pair.
 _ENTRY = re.compile(r'id:\s*"(?P<id>[\w_]+)".*?defaultModel:\s*"(?P<model>[^"]*)"', re.DOTALL)

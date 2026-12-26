@@ -6,8 +6,8 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.orm import sessionmaker
 
-from shortlist.engine import row_delivery
 from shortlist.engine.models import SkipReason, UserRunReport
+from shortlist.engine.rows import delivery as row_delivery
 from shortlist.server.db.models import (
     Collection,
     CollectionAudience,
@@ -20,16 +20,16 @@ from shortlist.server.db.models import (
     RunUser,
     User,
 )
-from shortlist.server.services.collection_reconcile import forget_user_deliveries
-from shortlist.server.services.context_builder import ContextBuilder
-from shortlist.server.services.delivery_snapshots import current_pick_ids
-from shortlist.server.services.pick_outcomes import _decide_outcomes
 from shortlist.server.services.retention import prune_runs
-from shortlist.server.services.run_persistence import _persist_shared_row_report, _persist_user_report
-from shortlist.server.services.season_catalogue import load_catalogue
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.rows.collection_reconcile import forget_user_deliveries
+from shortlist.server.services.rows.delivery_snapshots import current_pick_ids
+from shortlist.server.services.runs.context_builder import ContextBuilder
+from shortlist.server.services.runs.persistence import _persist_shared_row_report, _persist_user_report
+from shortlist.server.services.runs.pick_outcomes import _decide_outcomes
+from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
-from shortlist.server.services.watch_events import RowMembership, tmdb_by_rating_key
+from shortlist.server.services.themes.season_catalogue import load_catalogue
+from shortlist.server.services.watching.events import RowMembership, tmdb_by_rating_key
 from shortlist.server.settings_store import SettingsStore
 
 NOW = datetime(2026, 10, 5, 12, tzinfo=UTC)
@@ -238,8 +238,8 @@ def test_shared_snapshot_and_current_personal_picks_survive_run_deletion(session
 
 def test_the_rows_list_collage_reads_the_current_snapshots_once(sessions, monkeypatch):
     """Both halves of the collage, the personal picks and the shared rows, come from one read."""
-    from shortlist.server.services import delivery_snapshots
-    from shortlist.server.services.row_serialize import preview_titles
+    from shortlist.server.services.rows import delivery_snapshots
+    from shortlist.server.services.rows.serialize import preview_titles
 
     deliver(sessions, [10], at=NOW - timedelta(hours=1))
     deliver(sessions, [11], at=NOW - timedelta(hours=1), shared=True)
@@ -258,7 +258,7 @@ def test_the_rows_list_collage_reads_the_current_snapshots_once(sessions, monkey
 
 
 def test_removal_and_recreation_do_not_bridge_the_gap(sessions, monkeypatch):
-    from shortlist.server.services import delivery_snapshots
+    from shortlist.server.services.rows import delivery_snapshots
     from tests.conftest import freeze_clock
 
     deliver(sessions, [10], at=NOW - timedelta(hours=3))
@@ -358,10 +358,10 @@ def retry_delivery(monkeypatch):
 
     import requests
 
-    from shortlist.engine import delivery
     from shortlist.engine.clients import plex_pms
     from shortlist.engine.clients.plex_pms import PlexClient
     from shortlist.engine.models import EngineConfig, MediaType, Pick, RowSpec
+    from shortlist.engine.plex import delivery
     from tests.conftest import make_profile
 
     world = SimpleNamespace(
@@ -648,7 +648,7 @@ def test_an_unattempted_successful_library_survives_terminal_failure(sessions, r
 
 
 def test_replayed_boundaries_preserve_same_time_and_newer_deliveries(sessions, retry_delivery):
-    from shortlist.server.services.delivery_snapshots import record_delivery_boundaries, record_snapshots
+    from shortlist.server.services.rows.delivery_snapshots import record_delivery_boundaries, record_snapshots
 
     deliver(sessions, [10], at=NOW - timedelta(hours=1))
     world = retry_delivery
@@ -676,7 +676,7 @@ def test_replayed_boundaries_preserve_same_time_and_newer_deliveries(sessions, r
 
 
 def test_boundary_is_scoped_to_exact_person_row_and_library_and_only_shortens(sessions):
-    from shortlist.server.services.delivery_snapshots import record_delivery_boundaries
+    from shortlist.server.services.rows.delivery_snapshots import record_delivery_boundaries
 
     with sessions() as session:
         user = session.get(User, 1)

@@ -8,19 +8,25 @@ from __future__ import annotations
 import copy
 
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
     RowSpec,
     UserProfile,
     UserType,
 )
 from shortlist.engine.pipeline import run as engine_run
+from shortlist.engine.plex.delivery import row_marker
 from tests.fakes.fake_plex import (
     FakeCollection,
 )
-from tests.integration.engine_vs_fake_support import EngineConfig, clients, collection_id_from_hub, engine_ctx, roster
-from tests.integration.engine_vs_fake_support import _fake_servers as _fake_servers
-from tests.integration.engine_vs_fake_support import fakes as fakes
+from tests.integration.engine.engine_vs_fake_support import (
+    EngineConfig,
+    clients,
+    collection_id_from_hub,
+    engine_ctx,
+    roster,
+)
+from tests.integration.engine.engine_vs_fake_support import _fake_servers as _fake_servers
+from tests.integration.engine.engine_vs_fake_support import fakes as fakes
 
 
 def test_engine_run_deletes_a_genuine_unlabelled_orphan_end_to_end(fakes):

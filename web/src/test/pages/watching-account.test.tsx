@@ -4,11 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import type { Collection, CollectionBody, User } from "@/lib/types";
-import { rowsOnTheSharedShelf } from "@/lib/collections";
+import { rowsOnTheSharedShelf } from "@/lib/rows/collections";
 import { WatchingAccountPage } from "@/pages/watching-account";
-import { fullCollection } from "@/test/collection-builders";
-import { renderWithProviders } from "@/test/render-app";
-import { makeUser } from "@/test/user-fixtures";
+import { fullCollection } from "@/test/support/collection-builders";
+import { renderWithProviders } from "@/test/support/render-app";
+import { makeUser } from "@/test/support/user-fixtures";
 
 const { getUsers, listCollections, updateCollection, dismissNotification } =
   vi.hoisted(() => ({

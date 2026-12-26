@@ -57,7 +57,6 @@ from shortlist.engine.clients.plex_shelf import (
     plan_shelf,
     surface_flags,
 )
-from shortlist.engine.marker import has_marker, log_title, marker_account
 from shortlist.engine.models import (
     GROUP_LABEL_PREFIX,
     LABEL_PREFIX,
@@ -68,8 +67,9 @@ from shortlist.engine.models import (
     is_group_label,
     owner_labels,
 )
+from shortlist.engine.plex.marker import has_marker, log_title, marker_account
 from shortlist.engine.threads import map_in_context
-from shortlist.engine.watch_replica import ItemState, OpKind, WatchState, WriteOp
+from shortlist.engine.watching.replica import ItemState, OpKind, WatchState, WriteOp
 
 # Label restrictions only apply on Home/Recommended/Related from this PMS build (PM-5174).
 MIN_PMS_VERSION = (1, 43, 2, 10687)

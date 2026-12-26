@@ -10,12 +10,12 @@ import xml.etree.ElementTree as ET
 import httpx
 
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.delivery import row_marker
+from shortlist.engine.plex.delivery import row_marker
 from tests.fakes.fake_plex import (
     FakeCollection,
 )
-from tests.integration.engine_vs_fake_support import _fake_servers as _fake_servers
-from tests.integration.engine_vs_fake_support import fakes as fakes
+from tests.integration.engine.engine_vs_fake_support import _fake_servers as _fake_servers
+from tests.integration.engine.engine_vs_fake_support import fakes as fakes
 
 
 class TestLabelReadsAgainstTheRealServerShape:

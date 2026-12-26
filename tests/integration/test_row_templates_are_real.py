@@ -23,7 +23,7 @@ libraries of its type, libraries no row targets are never even indexed, the pool
 per-section loop filters again. Disabling two of them at once still produced no leak, so these two
 assertions are correct but their teeth are unproven; the redundancy is the actual guarantee.
 
-The template values are parsed out of the shipped ``web/src/lib/row-templates.generated.ts`` rather than
+The template values are parsed out of the shipped ``web/src/lib/rows/row-templates.generated.ts`` rather than
 restated here, so this cannot silently drift from what actually ships. If that file's shape changes, the
 parser fails loudly (see :func:`_load_templates`) instead of quietly testing nothing.
 """
@@ -121,7 +121,7 @@ class TestEveryTemplateDelivers:
         """The row is built from one watch and named after it — the two must agree, or the row names one
         film and fills itself from thirty others."""
         import shortlist.engine.pipeline as pipeline_mod
-        from shortlist.engine.row_titles import render_row_name
+        from shortlist.engine.rows.titles import render_row_name
 
         engine_ctx.config.max_seeds = 30  # the global default the template must override
         # FOUR distinct watches: uncapped this is four searches, so "one" can only mean max_seeds=1.
@@ -183,7 +183,7 @@ class TestEveryTemplateDelivers:
         from datetime import UTC, datetime, timedelta
 
         import shortlist.engine.pipeline as pipeline_mod
-        from shortlist.engine.requests_row import RequestedTitle, RequestLedger
+        from shortlist.engine.rows.requested import RequestedTitle, RequestLedger
 
         spec = _spec("your-requests")
         assert spec.requests_row, "the tile is a requests row"
@@ -232,7 +232,7 @@ class TestEveryTemplateDelivers:
         A recommendation pool is offered too, so "only their saved titles" has something real to refuse.
         """
         import shortlist.engine.pipeline as pipeline_mod
-        from shortlist.engine.watchlist_row import WatchlistLedger, WatchlistTitle
+        from shortlist.engine.rows.watchlist import WatchlistLedger, WatchlistTitle
 
         spec = _spec("from-your-watchlist")
         assert spec.watchlist_row, "the tile is a watchlist row"
@@ -259,7 +259,7 @@ class TestEveryTemplateDelivers:
     def test_fresh_finds_delivers_nothing_already_watched_and_rebuilds_nightly(self, engine_ctx, mock_plextv):
         """Nothing they have finished reaches the row, and it refreshes "Nightly"."""
         import shortlist.engine.pipeline as pipeline_mod
-        from shortlist.engine.row_settings import effective_idle_hold_days
+        from shortlist.engine.rows.settings import effective_idle_hold_days
 
         engine_ctx.config.max_seeds = 1
         engine_ctx.config.watched_pct = 1.0
@@ -340,7 +340,7 @@ class TestEveryTemplateDelivers:
     def test_movie_night_is_movies_only_ten_picks_and_weekly(self, engine_ctx, mock_plextv):
         """Claims: "Movies only" and "Weekly", and the blurb's ten films."""
         import shortlist.engine.pipeline as pipeline_mod
-        from shortlist.engine.row_settings import effective_idle_hold_days
+        from shortlist.engine.rows.settings import effective_idle_hold_days
 
         spec = _spec("movie-night")
         engine_ctx.config.idle_hold_days = 90
@@ -369,9 +369,9 @@ class TestEveryTemplateDelivers:
         from datetime import date
 
         import shortlist.engine.pipeline as pipeline_mod
-        from shortlist.engine import seasons
         from shortlist.engine.models import RowSeason
-        from shortlist.engine.row_titles import render_row_name, resolve_row_template
+        from shortlist.engine.rows.titles import render_row_name, resolve_row_template
+        from shortlist.engine.themes import seasons
 
         values = TEMPLATES["seasonal"]
         assert values["seasons"] == ["valentines", "halloween", "christmas"]
@@ -413,8 +413,8 @@ class TestEveryTemplateDelivers:
         from datetime import date
 
         import shortlist.engine.pipeline as pipeline_mod
-        from shortlist.engine import seasons
         from shortlist.engine.models import RowSeason
+        from shortlist.engine.themes import seasons
 
         spec = _spec("seasonal", season=RowSeason("halloween", "Halloween", "🎃", date(2026, 10, 31)))
         assert spec.shared
@@ -471,10 +471,10 @@ class TestEveryTemplateDelivers:
     def test_describe_a_row_fills_from_its_theme_with_no_curator_call(self, engine_ctx, mock_plextv):
         """Claims: "The AI writes the list once", with one row per person. The AI is not asked again at run
         time: the row is picked in code from a theme's titles. Its wider behaviour (ranking, reasons,
-        failure handling) is covered in tests/unit/test_themes_rows.py."""
+        failure handling) is covered in tests/unit/engine/themes/test_themes_rows.py."""
         import shortlist.engine.pipeline as pipeline_mod
         from shortlist.engine.models import RowLimits
-        from shortlist.engine.themes import ThemeSpec
+        from shortlist.engine.themes.themes import ThemeSpec
 
         tag = 555
         theme = ThemeSpec(

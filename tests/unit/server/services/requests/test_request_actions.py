@@ -6,8 +6,8 @@ import pytest
 
 from shortlist.engine.models import RequestConfig
 from shortlist.server.db.models import RequestCandidate
-from shortlist.server.services.request_actions import apply_request_action_in_session, build_request_send_payload
-from tests.unit.assistant_fixtures import candidate
+from shortlist.server.services.requests.actions import apply_request_action_in_session, build_request_send_payload
+from tests.unit.server.assistant.assistant_fixtures import candidate
 
 STATUSES = ("pending", "rejected", "sent")
 

@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { RowSectionNavigation, type RowSection } from "@/components/rows/row-section-navigation";
+import { RowSectionNavigation, type RowSection } from "@/components/rows/editor/row-section-navigation";
 
 const SECTIONS: RowSection[] = [
   { id: "name-and-look", label: "Name & look" },

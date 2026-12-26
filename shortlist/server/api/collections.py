@@ -16,7 +16,7 @@ from pydantic import Field
 from sqlalchemy import func, select
 from starlette.responses import JSONResponse, StreamingResponse
 
-import shortlist.server.services.context_builder as context_builder
+import shortlist.server.services.runs.context_builder as context_builder
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import (
     COLD_STARTS,
@@ -25,7 +25,7 @@ from shortlist.engine.models import (
     MIN_SEASON_COUNT,
     SONARR_MONITOR_MODES,
 )
-from shortlist.engine.web_guidance import INSTRUCTION_MODES
+from shortlist.engine.picking.web_guidance import INSTRUCTION_MODES
 from shortlist.server.api.offload import off_loop
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
@@ -37,8 +37,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
-from shortlist.server.services import collection_reconcile as reconcile
-from shortlist.server.services import jobs, poster_service, report_service, theme_rotation, theme_store, title_clashes
+from shortlist.server.services import jobs, report_service
 from shortlist.server.services.audit import actor_of, add_audit, write_audit
 from shortlist.server.services.convergence import (
     poster_reset_step,
@@ -47,12 +46,14 @@ from shortlist.server.services.convergence import (
     schedule_rebuild_step,
 )
 from shortlist.server.services.local_effects import apply_local_steps
-from shortlist.server.services.person_up_next import (
+from shortlist.server.services.people.person_up_next import (
     apply_up_next_in_session,
     prepare_up_next_in_session,
     rotating_person,
 )
-from shortlist.server.services.row_changes import (
+from shortlist.server.services.rows import collection_reconcile as reconcile
+from shortlist.server.services.rows import poster_service, title_clashes
+from shortlist.server.services.rows.changes import (
     POSTER_RESET,
     PRIVACY_SYNC,
     RECONCILE,
@@ -62,8 +63,8 @@ from shortlist.server.services.row_changes import (
     RowChange,
     plan_row_changes,
 )
-from shortlist.server.services.row_editing import SORTERS, rows_anchored_to, stranded_sections
-from shortlist.server.services.row_models import (
+from shortlist.server.services.rows.editing import SORTERS, rows_anchored_to, stranded_sections
+from shortlist.server.services.rows.models import (
     AUDIENCES,
     BUILDS,
     MEDIA,
@@ -74,7 +75,7 @@ from shortlist.server.services.row_models import (
     PosterIn,
     closed_set_out,
 )
-from shortlist.server.services.row_mutations import (
+from shortlist.server.services.rows.mutations import (
     apply_row_edit,
     create_row_in_session,
     delete_row_in_session,
@@ -82,10 +83,11 @@ from shortlist.server.services.row_mutations import (
     row_delete_steps,
     set_ai_paused_in_session,
 )
-from shortlist.server.services.row_serialize import preview_titles, serialize_row
-from shortlist.server.services.season_catalogue import load_catalogue
-from shortlist.server.services.theme_author import PREVIEW_MAX_DETAILS, ThemeAuthorError
-from shortlist.server.services.theme_store import PAUSED, THEMES_REMEMBERED
+from shortlist.server.services.rows.serialize import preview_titles, serialize_row
+from shortlist.server.services.themes import theme_rotation, theme_store
+from shortlist.server.services.themes.season_catalogue import load_catalogue
+from shortlist.server.services.themes.theme_author import PREVIEW_MAX_DETAILS, ThemeAuthorError
+from shortlist.server.services.themes.theme_store import PAUSED, THEMES_REMEMBERED
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/collections", tags=["collections"], dependencies=[Depends(require_owner)])
@@ -175,7 +177,7 @@ def _row_field_text(field: str) -> str:
 class CollectionOut(PassthroughModel):
     """A curated row definition."""
 
-    # Response shape of serialize_row (services/row_serialize.py).
+    # Response shape of serialize_row (services/rows/serialize.py).
 
     id: int
     slug: str
@@ -420,7 +422,7 @@ async def update_collection(
     collection_id: int, body: CollectionIn, request: Request, auth: Annotated[dict, Depends(require_owner)]
 ) -> dict:
     """Edit a row. Validates the change, applies it, then queues and runs the Plex work it needs."""
-    # The table of what an edit owes Plex lives in services/row_changes.py.
+    # The table of what an edit owes Plex lives in services/rows/changes.py.
     # Only touch fields the request actually sent, so a partial PATCH (e.g. an enable toggle) never
     # resets the columns it omitted back to CollectionIn's defaults.
     sent = body.model_fields_set

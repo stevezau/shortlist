@@ -9,10 +9,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import EngineConfig, RowSpec
+from shortlist.engine.plex.delivery import row_marker
 from tests.conftest import make_profile
-from tests.unit.delivery_support import deliver_rows, picks, plex_mock
+from tests.unit.engine.plex.delivery_support import deliver_rows, picks, plex_mock
 
 
 def _collection(title: str, rating_key: int) -> MagicMock:

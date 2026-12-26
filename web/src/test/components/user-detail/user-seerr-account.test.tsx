@@ -7,8 +7,8 @@ import { ApiError } from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
 import { UserSeerrAccount } from "@/components/user-detail/user-seerr-account";
 import type { SeerrOptions, User, UserPatch } from "@/lib/types";
-import { renderWithProviders } from "@/test/render-app";
-import { makeUser } from "@/test/user-fixtures";
+import { renderWithProviders } from "@/test/support/render-app";
+import { makeUser } from "@/test/support/user-fixtures";
 
 const { getSeerrOptions, getUsers, getSettings, patchUser } = vi.hoisted(() => ({
   getSeerrOptions: vi.fn(),

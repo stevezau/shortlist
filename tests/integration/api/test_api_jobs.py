@@ -14,8 +14,8 @@ from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.db.models import Job, User
 from shortlist.server.services import job_catalog, jobs
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.api_collections_support import _plex_jobs
-from tests.integration.api_plex_support import mock_plextv_reads
+from tests.integration.api.api_collections_support import _plex_jobs
+from tests.integration.api.api_plex_support import mock_plextv_reads
 from tests.integration.conftest import sync_users
 
 
@@ -242,7 +242,7 @@ class TestFilterWritesAreQueuedWhenOwed:
         with client.app.state.sessions() as session:
             SettingsStore(session, client.app.state.secrets).set("plex.token", "owner-token")
             session.commit()
-        users_xml = (Path(__file__).parent.parent / "fixtures" / "plextv_users.xml.txt").read_text()
+        users_xml = (Path(__file__).parent.parent.parent / "fixtures" / "plextv_users.xml.txt").read_text()
         with respx.mock:
             mock_plextv_reads(users_xml)
             yield
@@ -401,7 +401,7 @@ class TestFilterWritesAreQueuedWhenOwed:
         backoff has not elapsed and takes the next one — so a `privacy.sync` that failed against a 503
         plex.tv would be skipped and the promotion behind it would land anyway, against a healthy PMS,
         with the excludes unmerged. `user.restore` therefore does the merge itself; the ordering test
-        that matters lives in tests/unit/test_jobs.py."""
+        that matters lives in tests/unit/server/services/test_jobs.py."""
         uid = self._sarah_id(client)
         client.patch(f"/api/users/{uid}", json={"prefs": {"paused": True}})
 

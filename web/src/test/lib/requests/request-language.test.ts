@@ -4,7 +4,7 @@ import {
   asLanguageMode,
   languageName,
   otherLanguageBar,
-} from "@/lib/request-language";
+} from "@/lib/requests/request-language";
 
 describe("asLanguageMode", () => {
   it("keeps a known mode", () => {

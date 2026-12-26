@@ -12,8 +12,9 @@ import pytest
 from shortlist.engine.clients.plextv import PlexTvUser
 from shortlist.engine.models import UserType
 from shortlist.server.db.models import Job, Server, User
-from shortlist.server.services import jobs, user_sync
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services import jobs
+from shortlist.server.services.people import user_sync
+from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 from shortlist.server.settings_store import SettingsStore
 

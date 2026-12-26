@@ -6,8 +6,8 @@ import { UserSharing } from "@/components/user-detail/user-sharing";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import type { User, UserPatch } from "@/lib/types";
-import { renderWithProviders } from "@/test/render-app";
-import { makeUser } from "@/test/user-fixtures";
+import { renderWithProviders } from "@/test/support/render-app";
+import { makeUser } from "@/test/support/user-fixtures";
 
 const patchUser = vi.hoisted(() => vi.fn<(id: number, patch: UserPatch) => Promise<unknown>>());
 

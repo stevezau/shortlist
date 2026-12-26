@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.services.redaction import known_identifiers, redact_all, redact_literals, shape_hosts
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.settings.secrets import SecretBox
 
 MACHINE_ID = "0123456789abcdef0123456789abcdef01234567"
 

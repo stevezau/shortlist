@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useRun, useStartRun } from "@/lib/queries";
 import type { Collection, RunDetail, User } from "@/lib/types";
-import { personName } from "@/lib/user-names";
+import { personName } from "@/lib/people/user-names";
 
 /**
  * Try an AI row for one person (#138): a scoped dry run of just this row, shown as the picks and the

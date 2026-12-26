@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[3]
 HOOKS = REPO / ".claude" / "hooks"
 VERSIONS = Path("shortlist/server/db/alembic/versions")
 FROZEN_FILE = "0029_run_user_reason.py"

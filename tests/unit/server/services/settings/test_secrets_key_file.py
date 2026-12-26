@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.settings.secrets import SecretBox
 
 
 def _key_files(config_dir: Path) -> list[str]:

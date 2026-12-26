@@ -4,8 +4,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from shortlist.server.assistant.adapters.run import ConfiguredRunAdapter, ConfiguredRunIntent
 from shortlist.server.assistant.changes import ChangeError
-from shortlist.server.assistant.run_adapter import ConfiguredRunAdapter, ConfiguredRunIntent
 from shortlist.server.assistant_auth.policy import AuthorizationDenied
 from shortlist.server.db.models import Collection, Theme
 
@@ -220,7 +220,7 @@ def test_interrupted_handoff_is_not_replayed(run_env):
 
 @pytest.mark.parametrize("reduced", [False, True])
 def test_queued_standing_run_rechecks_exact_authority_after_revision_change(run_env, reduced):
-    from shortlist.server.assistant.run_adapter import validate_execution_in_session
+    from shortlist.server.assistant.adapters.run import validate_execution_in_session
     from shortlist.server.assistant_auth.models import AssistantGrant
     from shortlist.server.db.models import Run
 
@@ -244,7 +244,7 @@ def test_queued_standing_run_rechecks_exact_authority_after_revision_change(run_
 
 
 def test_an_owner_approval_never_lets_a_run_use_a_permission_the_connection_lacks(run_env):
-    from shortlist.server.assistant.run_adapter import validate_execution_in_session
+    from shortlist.server.assistant.adapters.run import validate_execution_in_session
     from shortlist.server.db.models import Run
 
     _principal, _service, receipt = _authorized_run(run_env, approved=True)
@@ -341,7 +341,7 @@ def test_an_operation_whose_run_history_was_removed_is_judged_by_its_ledgers(run
 )
 def test_a_run_outcome_says_when_external_work_was_cut_short(run_status, stats, expected):
     from shortlist.server.db.models import Run
-    from shortlist.server.services.run_outcomes import run_outcome_status
+    from shortlist.server.services.runs.outcomes import run_outcome_status
 
     usage = {"outcome_unknown": False, "stopped": False}
 

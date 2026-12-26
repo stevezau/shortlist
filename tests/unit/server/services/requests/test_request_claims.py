@@ -10,7 +10,7 @@ from sqlalchemy import select, text
 from shortlist.engine.models import ArrTarget, MediaType, MissingTitle, RequestConfig, SeerrTarget
 from shortlist.server.db.assistant_models import AssistantRequestDispatch
 from shortlist.server.db.models import Job, RequestCandidate
-from shortlist.server.services.request_actions import (
+from shortlist.server.services.requests.actions import (
     AutomaticRequestGuard,
     durable_handled_requests,
     recently_refused_requests,
@@ -18,7 +18,7 @@ from shortlist.server.services.request_actions import (
     request_send_entry,
     reserve_request_dispatches,
 )
-from tests.unit.requests_support import FakeTmdb, request_outcome
+from tests.unit.engine.requests.requests_support import FakeTmdb, request_outcome
 
 
 def automatic_title():
@@ -104,7 +104,7 @@ def test_known_refusal_releases_automatic_claim(request_env):
 
 
 def test_startup_settles_only_orphaned_synchronous_work_and_is_idempotent(request_env):
-    from shortlist.server.services.request_actions import recover_abandoned_request_dispatches
+    from shortlist.server.services.requests.actions import recover_abandoned_request_dispatches
 
     env = request_env
     with env.state.sessions() as session:
@@ -161,7 +161,7 @@ def test_startup_settles_only_orphaned_synchronous_work_and_is_idempotent(reques
 def test_startup_settles_an_assistant_claim_only_when_no_job_will_come_back_for_it(
     request_env, job_status, claim_status, settled
 ):
-    from shortlist.server.services.request_actions import recover_abandoned_request_dispatches
+    from shortlist.server.services.requests.actions import recover_abandoned_request_dispatches
 
     env = request_env
     with env.state.sessions() as session:
@@ -194,7 +194,7 @@ class TestAFailureBeforeSendingNeverBlocksTheTitle:
     SHOW = MissingTitle(tmdb_id=202, media_type=MediaType.SHOW, title="Show", year=2020, rating=8, vote_count=900)
 
     def _send(self, env, tmdb, sonarr=None, monkeypatch=None):
-        from shortlist.engine import requests as requests_mod
+        from shortlist.engine.requests import missing as requests_mod
 
         if sonarr is not None:
             monkeypatch.setattr(requests_mod, "SonarrClient", lambda *a, **k: sonarr)
@@ -401,7 +401,7 @@ class TestWhatAFailedWriteLeavesBehind:
     ]
 
     def _send(self, env, cfg: RequestConfig):
-        from shortlist.engine import requests as requests_mod
+        from shortlist.engine.requests import missing as requests_mod
 
         [outcome] = requests_mod._send_claims(
             [("movies", self.MOVIE)],

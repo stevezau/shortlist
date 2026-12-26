@@ -2,8 +2,8 @@ import { Card } from "@/components/ui/card";
 import { LastRunExposure, ProfileFixSteps } from "@/components/user-detail/off-banner";
 import { useAccountExposure } from "@/components/user-detail/use-account-exposure";
 import type { User } from "@/lib/types";
-import { personName } from "@/lib/user-names";
-import { profileName } from "@/lib/user-profile";
+import { personName } from "@/lib/people/user-names";
+import { profileName } from "@/lib/people/user-profile";
 
 /**
  * Shown on the page of a person who is NOT Off but has a Restriction Profile and can see rows that

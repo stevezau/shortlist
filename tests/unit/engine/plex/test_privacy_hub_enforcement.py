@@ -17,8 +17,8 @@ import json
 
 import pytest
 
-from shortlist.engine.privacy import unhidden_rows_on_home
-from tests.unit.hub_enforcement_support import FIXTURE, GUEST_ROWS, _Acct, _drive_spot_check, _Row
+from shortlist.engine.plex.privacy import unhidden_rows_on_home
+from tests.unit.engine.plex.hub_enforcement_support import FIXTURE, GUEST_ROWS, _Acct, _drive_spot_check, _Row
 
 SHARED_ROW = [577628, 577629]
 

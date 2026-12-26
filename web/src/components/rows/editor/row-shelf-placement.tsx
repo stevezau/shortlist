@@ -4,7 +4,7 @@ import { QueryBoundary } from "@/components/query-boundary";
 import { Select } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { targetsLibrary } from "@/lib/placement";
+import { targetsLibrary } from "@/lib/rows/placement";
 import {
   useCollections,
   useLibraries,

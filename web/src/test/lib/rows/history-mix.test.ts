@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mixModeLine, mixName, presetFor } from "@/lib/history-mix";
+import { mixModeLine, mixName, presetFor } from "@/lib/rows/history-mix";
 
 describe("history mix presets", () => {
   it("derives the preset from the two counts", () => {

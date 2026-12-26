@@ -17,17 +17,6 @@ from loguru import logger
 from sqlalchemy import select
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.delivery import (
-    HELD,
-    KEPT,
-    REBUILD,
-    is_name_freeing_helper,
-    remove_row_collections,
-    rename_or_keep,
-    reset_row_posters,
-    row_marker,
-    strip_marker,
-)
 from shortlist.engine.models import (
     LABEL_PREFIX,
     SHARED_LABEL_PREFIX,
@@ -38,25 +27,36 @@ from shortlist.engine.models import (
     everyone_profile,
 )
 from shortlist.engine.pipeline import identity_map
-from shortlist.engine.placeholders import (
+from shortlist.engine.plex.delivery import (
+    HELD,
+    KEPT,
+    REBUILD,
+    is_name_freeing_helper,
+    remove_row_collections,
+    rename_or_keep,
+    reset_row_posters,
+    row_marker,
+    strip_marker,
+)
+from shortlist.engine.rows.delivery import other_rows_keys
+from shortlist.engine.rows.placeholders import (
     catalogue_seasons,
     fill_season,
     names_a_seed,
     needs_a_run,
     uses_season,
 )
-from shortlist.engine.row_delivery import other_rows_keys
-from shortlist.engine.row_targets import titles_other_rows_build
-from shortlist.engine.row_titles import render_row_name, resolve_row_template
-from shortlist.engine.seasons import Catalogue
+from shortlist.engine.rows.targets import titles_other_rows_build
+from shortlist.engine.rows.titles import render_row_name, resolve_row_template
+from shortlist.engine.themes.seasons import Catalogue
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Delivery, User
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.audit import write_audit
-from shortlist.server.services.context_builder import ContextBuilder
-from shortlist.server.services.pick_history import latest_delivered
-from shortlist.server.services.season_catalogue import load_catalogue
-from shortlist.server.services.title_clashes import row_template
-from shortlist.server.services.user_profiles import user_profile
+from shortlist.server.services.people.user_profiles import user_profile
+from shortlist.server.services.rows.title_clashes import row_template
+from shortlist.server.services.runs.context_builder import ContextBuilder
+from shortlist.server.services.runs.pick_history import latest_delivered
+from shortlist.server.services.themes.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore
 
 
@@ -260,7 +260,7 @@ def forget_user_deliveries(session, user_slug: str, in_sections: set[str] | None
     one of OUR labels first, so a stale key cannot reach anything) but it grows for ever and makes the
     audit lie about what is on the server. Found by testing a disable against a real PMS.
     """
-    from shortlist.server.services.delivery_snapshots import close_snapshots
+    from shortlist.server.services.rows.delivery_snapshots import close_snapshots
 
     close_snapshots(session, user_slug=user_slug, libraries=in_sections)
     query = session.query(Delivery).filter_by(user_slug=user_slug)
@@ -286,7 +286,7 @@ def _forget_deliveries(
     a share filter, and `_refuse_a_different_server` rules out a ledger from another machine — but
     "harmless" is too strong, which is why forgetting is scoped as tightly as it is.
     """
-    from shortlist.server.services.delivery_snapshots import close_snapshots
+    from shortlist.server.services.rows.delivery_snapshots import close_snapshots
 
     close_snapshots(session, collection_slug=slug, user_slugs=user_slugs, libraries=in_sections)
     query = session.query(Delivery).filter_by(collection_slug=slug)
@@ -428,7 +428,7 @@ def reconcile_row_removal(
 
             # The ledger records collections that EXIST, as the per-person branch below keeps it. A kept key is
             # handed dead to the row's next delivery, credits plays to a collection that is gone
-            # (`watch_events.RowMembership`), and, once Plex reuses it, makes another row's key ambiguous. So one
+            # (`watching.events.RowMembership`), and, once Plex reuses it, makes another row's key ambiguous. So one
             # library at a time, each forgotten as soon as its removal returns.
             # `sections()` is cached on the client, so walking it here costs no extra reads.
             for section in ctx.plex.sections():

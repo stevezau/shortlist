@@ -15,10 +15,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   RowRequestSettings,
   type RowRequestInput,
-} from "@/components/rows/row-request-settings";
+} from "@/components/rows/fields/row-request-settings";
 import type * as ApiModule from "@/lib/api";
 import type { PlexLibrary, Settings } from "@/lib/types";
-import { overrideName } from "@/test/override-name";
+import { overrideName } from "@/test/support/override-name";
 
 const { getArrOptions } = vi.hoisted(() => ({ getArrOptions: vi.fn() }));
 vi.mock("@/lib/api", async (importOriginal) => {

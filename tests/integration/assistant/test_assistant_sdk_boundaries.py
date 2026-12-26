@@ -9,7 +9,7 @@ from copy import deepcopy
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
 from shortlist.server.db.models import Collection, Event, RequestCandidate, Run, RunSharedRow, RunUser
-from tests.integration.assistant_wire_support import (
+from tests.integration.assistant.assistant_wire_support import (
     _apply,
     _second_wire,
     _wait_for_operation,
@@ -18,7 +18,7 @@ from tests.integration.assistant_wire_support import (
 
 
 def test_sdk_cancellation_stops_an_actually_running_engine_and_releases_the_writer(tmp_path, monkeypatch):
-    from shortlist.server.services import run_service
+    from shortlist.server.services.runs import service as run_service
 
     entered = threading.Event()
     release = threading.Event()

@@ -12,8 +12,8 @@ import { Switch } from "@/components/ui/switch";
 import { plural } from "@/lib/format";
 import { usePatchUser, useStartRun } from "@/lib/queries";
 import type { User } from "@/lib/types";
-import { profileBlocksRows, userState } from "@/lib/user-state";
-import { personName } from "@/lib/user-names";
+import { profileBlocksRows, userState } from "@/lib/people/user-state";
+import { personName } from "@/lib/people/user-names";
 
 /** The user page's identity header: avatar, status badges, stats, pause toggle, and Run now. */
 export function UserDetailHeader({ user }: { user: User }) {

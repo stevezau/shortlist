@@ -5,9 +5,9 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 from shortlist.engine.models import EngineConfig, RowSpec
-from shortlist.server.services.context_builder import ContextBuilder
-from shortlist.server.services.season_catalogue import load_catalogue
+from shortlist.server.services.runs.context_builder import ContextBuilder
 from shortlist.server.services.sse import EventBus
+from shortlist.server.services.themes.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore
 
 

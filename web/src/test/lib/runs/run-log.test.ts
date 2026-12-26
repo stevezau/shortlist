@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mergeRunLog, stageBelongsToRun } from "@/lib/run-log";
+import { mergeRunLog, stageBelongsToRun } from "@/lib/runs/run-log";
 import type { RunLogEntry } from "@/lib/types";
 
 function entry(patch: Partial<RunLogEntry>): RunLogEntry {

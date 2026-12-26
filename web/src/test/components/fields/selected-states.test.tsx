@@ -10,8 +10,8 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { NumberPresets } from "@/components/number-presets";
-import { Segmented } from "@/components/segmented";
+import { NumberPresets } from "@/components/fields/number-presets";
+import { Segmented } from "@/components/fields/segmented";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Tabs } from "@/components/ui/tabs";

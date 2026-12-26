@@ -7,7 +7,6 @@ import hashlib
 import zlib
 from datetime import datetime
 
-from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.models import (
     BlockedSeed,
     Candidate,
@@ -17,11 +16,12 @@ from shortlist.engine.models import (
     RowSpec,
     UserProfile,
 )
-from shortlist.engine.placeholders import names_a_seed
-from shortlist.engine.row_pools import RowPolicy
-from shortlist.engine.row_settings import effective_cold_start, effective_max_seeds, effective_seed_window
-from shortlist.engine.row_titles import named_seed_pick, resolve_row_template
-from shortlist.engine.themes import theme_content_hash
+from shortlist.engine.rows.placeholders import names_a_seed
+from shortlist.engine.rows.pools import RowPolicy
+from shortlist.engine.rows.settings import effective_cold_start, effective_max_seeds, effective_seed_window
+from shortlist.engine.rows.titles import named_seed_pick, resolve_row_template
+from shortlist.engine.themes import seasons as seasons_mod
+from shortlist.engine.themes.themes import theme_content_hash
 from shortlist.engine.timestamps import as_utc
 
 

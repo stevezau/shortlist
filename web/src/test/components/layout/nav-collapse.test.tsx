@@ -36,8 +36,8 @@ vi.mock("@/lib/sse", async (importOriginal) => {
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
   // Imported here: this factory runs before the file's own imports are initialised.
-  const { fullCollection } = await import("@/test/collection-builders");
-  const { versionInfo } = await import("@/test/report-builders");
+  const { fullCollection } = await import("@/test/support/collection-builders");
+  const { versionInfo } = await import("@/test/support/report-builders");
   return {
     ...actual,
     api: {

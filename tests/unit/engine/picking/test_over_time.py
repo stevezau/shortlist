@@ -8,7 +8,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from shortlist.engine.models import Candidate, MediaType, OverTime, TitleKey
-from shortlist.engine.over_time import apply_exclusions, excluded_titles
+from shortlist.engine.picking.over_time import apply_exclusions, excluded_titles
 
 TODAY = date(2026, 10, 4)
 

@@ -9,11 +9,19 @@ from unittest.mock import Mock
 
 import pytest
 
-from shortlist.engine import requests as requests_mod
 from shortlist.engine.models import HoldFilter, MediaType, MissingTitle, RequestOverrides
-from shortlist.engine.request_config import resolve_request_config
-from shortlist.engine.request_holds import HOLD_REASON_PREFIX, held_by, held_detail, hold_reason, is_story_film
-from tests.unit.requests_support import RADARR, SONARR, FakeArr, FakeTmdb, _cfg, _request_missing, demand_of
+from shortlist.engine.requests import missing as requests_mod
+from shortlist.engine.requests.config import resolve_request_config
+from shortlist.engine.requests.holds import HOLD_REASON_PREFIX, held_by, held_detail, hold_reason, is_story_film
+from tests.unit.engine.requests.requests_support import (
+    RADARR,
+    SONARR,
+    FakeArr,
+    FakeTmdb,
+    _cfg,
+    _request_missing,
+    demand_of,
+)
 
 MUSIC, DOCUMENTARY, DRAMA, ROMANCE, COMEDY, FAMILY = 10402, 99, 18, 10749, 35, 10751
 CONCERT, CONCERT_FILM, STANDUP = 6029, 156205, 9716

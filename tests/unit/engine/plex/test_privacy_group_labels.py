@@ -17,9 +17,9 @@ from unittest.mock import MagicMock
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from shortlist.engine.delivery import _apply_shortlist_label
 from shortlist.engine.models import GROUP_BITS, GROUP_LABEL_PREFIX, OwnedRow
-from shortlist.engine.privacy import (
+from shortlist.engine.plex.delivery import _apply_shortlist_label
+from shortlist.engine.plex.privacy import (
     PAIR_CODE,
     clear_our_excludes,
     complete_code,
@@ -35,7 +35,7 @@ from shortlist.engine.privacy import (
 from tests.conftest import make_profile, plextv_user
 from tests.plex_doubles import plex_client
 from tests.strategies import filter_string
-from tests.unit.privacy_support import (
+from tests.unit.engine.plex.privacy_support import (
     coded_row,
     codes,
     hidden_everywhere,
@@ -304,7 +304,7 @@ class TestTheMerge:
     @settings(max_examples=200, deadline=None)
     @given(filter_string, st.lists(st.sampled_from(["ann", "bob", "cat"]), unique=True, max_size=3))
     def test_row_groups_none_writes_exactly_todays_desired_set(self, raw, names):
-        from shortlist.engine.privacy import desired_excludes, plan_share_filter
+        from shortlist.engine.plex.privacy import desired_excludes, plan_share_filter
 
         stored = {name: f"Shortlist_{name}" for name in names}
         out, _ = sync_account(raw, code=None, row_groups=None, stored=stored)

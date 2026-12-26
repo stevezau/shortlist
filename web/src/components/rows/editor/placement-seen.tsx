@@ -1,4 +1,4 @@
-import { placementColumns } from "@/lib/placement";
+import { placementColumns } from "@/lib/rows/placement";
 import type { Placement } from "@/lib/types";
 
 /**

@@ -9,7 +9,6 @@ from typing import ClassVar
 
 import pytest
 
-from shortlist.engine import requests as requests_mod
 from shortlist.engine.clients.arr import ArrError
 from shortlist.engine.clients.seerr import SeerrError
 from shortlist.engine.models import (
@@ -19,8 +18,9 @@ from shortlist.engine.models import (
     SeerrTarget,
     TitleKey,
 )
+from shortlist.engine.requests import missing as requests_mod
 from tests.log_support import captured_messages
-from tests.unit.requests_support import (
+from tests.unit.engine.requests.requests_support import (
     RADARR,
     SONARR,
     FakeArr,
@@ -1589,7 +1589,7 @@ class TestLanguagePreference:
         assert requests_mod.other_language_bar(self._cfg_lang(min_rating=7.15)) == 8.7
 
     def test_the_derived_bar_matches_the_settings_screens_formula_on_every_legal_floor(self):
-        """Checks the engine against a copy of `otherLanguageBar` in web/src/lib/request-language.ts,
+        """Checks the engine against a copy of `otherLanguageBar` in web/src/lib/requests/request-language.ts,
         `Math.round(Math.min(10, m + 1.5) * 10) / 10`, across the whole domain.
         """
         for hundredths in range(0, 1001):

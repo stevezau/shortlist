@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { AI_KIND_META } from "@/lib/row-kind-meta";
+import { AI_KIND_META } from "@/lib/rows/row-kind-meta";
 import {
   AI_TEMPLATE_GROUP,
   AI_TEMPLATES,
@@ -8,8 +8,8 @@ import {
   GALLERY_GROUPS,
   ROW_TEMPLATE_GROUPS,
   ROW_TEMPLATES,
-} from "@/lib/row-templates";
-import { blankInput } from "@/lib/collections";
+} from "@/lib/rows/row-templates";
+import { blankInput } from "@/lib/rows/collections";
 
 describe("the Describe a row template", () => {
   const template = findRowTemplate("describe-a-row");

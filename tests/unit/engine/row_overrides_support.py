@@ -6,10 +6,10 @@ from dataclasses import replace
 from unittest.mock import MagicMock
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine.delivery import strip_marker
 from shortlist.engine.models import MediaType, Pick, RowSpec
+from shortlist.engine.plex.delivery import strip_marker
 from tests.conftest import make_profile, make_watched, plextv_user
-from tests.unit.pipeline_support import _ranked
+from tests.unit.engine.pipeline_support import _ranked
 
 
 class RowCtxHelpers:

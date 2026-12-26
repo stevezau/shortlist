@@ -1,9 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
-import { api } from "./api";
-import { invalidateAfterSend } from "./queries";
-import { chunk, SEND_BATCH, skippedLines } from "./request-batches";
+import { api } from "@/lib/api";
+import { invalidateAfterSend } from "@/lib/queries";
+import { chunk, SEND_BATCH, skippedLines } from "@/lib/requests/request-batches";
 
 export type BatchSendProgress = {
   /** Titles whose batch the server has answered, whether or not each was sent. */

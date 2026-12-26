@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.db.models import Collection
-from shortlist.server.services.row_changes import (
+from shortlist.server.services.rows.changes import (
     POSTER_RESET,
     PRIVACY_SYNC,
     RECONCILE,
@@ -12,7 +12,7 @@ from shortlist.server.services.row_changes import (
     VISIBILITY,
     PlannedWork,
 )
-from shortlist.server.services.row_mutations import delete_row_in_session, steps_for_row_plan
+from shortlist.server.services.rows.mutations import delete_row_in_session, steps_for_row_plan
 
 
 def test_each_planned_effect_becomes_its_step_with_every_argument_in_order():

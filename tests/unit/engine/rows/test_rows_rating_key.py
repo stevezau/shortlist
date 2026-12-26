@@ -5,7 +5,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 from shortlist.engine.models import MediaType, Pick
-from shortlist.engine.row_pools import with_resolved_rating_key
+from shortlist.engine.rows.pools import with_resolved_rating_key
 
 
 class TestACarriedForwardPickKeepsItsRatingKey:

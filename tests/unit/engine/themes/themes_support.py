@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from shortlist.engine.models import MediaType, RowLimits, RowSpec
-from shortlist.engine.themes import ThemeSpec
+from shortlist.engine.themes.themes import ThemeSpec
 
 TAG = 555
 

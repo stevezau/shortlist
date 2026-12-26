@@ -1,4 +1,4 @@
-import { hasCurator, webSearchProvider } from "@/lib/sources";
+import { hasCurator, webSearchProvider } from "@/lib/rows/sources";
 import type { Settings } from "@/lib/types";
 import { MAX_PAST_COUNT } from "@/lib/constants";
 

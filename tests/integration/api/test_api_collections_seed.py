@@ -8,12 +8,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.engine.models import RowLimits
-from shortlist.engine.row_order import ROW_ORDERS
+from shortlist.engine.rows.order import ROW_ORDERS
 from shortlist.server.db.models import DEFAULT_SLUG, User
-from shortlist.server.services.season_catalogue import load_catalogue
+from shortlist.server.services.themes.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.api_collections_context_support import build_rows, engine_config, retired_rows, row_spec
-from tests.integration.api_collections_support import POSTER_KEYS, _plex_jobs
+from tests.integration.api.api_collections_context_support import build_rows, engine_config, retired_rows, row_spec
+from tests.integration.api.api_collections_support import POSTER_KEYS, _plex_jobs
 
 
 class TestCollectionsSeed:
@@ -379,7 +379,7 @@ class TestCollectionsSeed:
 
     def test_an_int_min_rating_builds_the_same_spec_as_a_float_one(self, client: TestClient):
         from shortlist.server.db.models import Collection
-        from shortlist.server.services.context_builder import ContextBuilder
+        from shortlist.server.services.runs.context_builder import ContextBuilder
         from shortlist.server.services.sse import EventBus
 
         created = client.post("/api/collections", json={"name": "Rated Row", "min_rating": 7})
@@ -858,7 +858,7 @@ class TestCollectionsSeed:
         """Content-Length is checked before the handler reads the upload into memory."""
         from starlette.datastructures import UploadFile
 
-        from shortlist.server.services import poster_service
+        from shortlist.server.services.rows import poster_service
 
         async def must_not_read(self, size: int = -1) -> bytes:
             raise AssertionError("the upload was read despite its declared length")
@@ -873,7 +873,7 @@ class TestCollectionsSeed:
 
     def test_an_oversized_poster_that_understates_its_length_is_still_refused(self, client: TestClient):
         """The declared length is only a claim, so the bytes actually read are checked too."""
-        from shortlist.server.services import poster_service
+        from shortlist.server.services.rows import poster_service
 
         cid = client.post("/api/collections", json={"name": "Too Big"}).json()["id"]
         oversized = b"\0" * (poster_service.MAX_UPLOAD_BYTES + 1)
@@ -930,7 +930,7 @@ class TestCollectionsSeed:
         assert client.get(f"/api/collections/{cid}/poster/image").status_code == 404
 
     def test_dropping_a_custom_poster_triggers_a_reset(self, client: TestClient, monkeypatch):
-        from shortlist.server.services import collection_reconcile as rec
+        from shortlist.server.services.rows import collection_reconcile as rec
 
         calls: list[tuple[str, str, str]] = []
 

@@ -4,7 +4,7 @@ import importlib.util
 import re
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[3]
 spec = importlib.util.spec_from_file_location("build_llms_full", REPO / "scripts" / "build_llms_full.py")
 builder = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(builder)

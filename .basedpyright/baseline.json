@@ -1,6 +1,6 @@
 {
     "files": {
-        "./shortlist/engine/candidates.py": [
+        "./shortlist/engine/picking/candidates.py": [
             {
                 "code": "reportArgumentType",
                 "range": {
@@ -444,7 +444,7 @@
                 }
             }
         ],
-        "./shortlist/engine/delivery.py": [
+        "./shortlist/engine/plex/delivery.py": [
             {
                 "code": "reportArgumentType",
                 "range": {
@@ -462,7 +462,7 @@
                 }
             }
         ],
-        "./shortlist/engine/history.py": [
+        "./shortlist/engine/watching/history.py": [
             {
                 "code": "reportArgumentType",
                 "range": {
@@ -570,7 +570,7 @@
                 }
             }
         ],
-        "./shortlist/engine/requests.py": [
+        "./shortlist/engine/requests/missing.py": [
             {
                 "code": "reportArgumentType",
                 "range": {
@@ -580,7 +580,7 @@
                 }
             }
         ],
-        "./shortlist/engine/requests_row.py": [
+        "./shortlist/engine/rows/requested.py": [
             {
                 "code": "reportAttributeAccessIssue",
                 "range": {
@@ -646,7 +646,7 @@
                 }
             }
         ],
-        "./shortlist/engine/taste.py": [
+        "./shortlist/engine/picking/taste.py": [
             {
                 "code": "reportOperatorIssue",
                 "range": {

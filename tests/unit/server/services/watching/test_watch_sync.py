@@ -14,10 +14,10 @@ from shortlist.engine.clients.plex_pms import SectionNotShared, WatchedRead
 from shortlist.engine.models import UserProfile
 from shortlist.server.db.models import User, WatchedTitle
 from shortlist.server.services.sse import EventBus
-from shortlist.server.services.watch_cache import WatchCache
-from shortlist.server.services.watch_sync import WatchSync, _for_each_profile
+from shortlist.server.services.watching.cache import WatchCache
+from shortlist.server.services.watching.sync import WatchSync, _for_each_profile
 from tests.log_support import captured_messages
-from tests.unit.watch_sync_support import SECTIONS, FakePms, _ctx, _history_of, _people, _sync
+from tests.unit.server.services.watching.watch_sync_support import SECTIONS, FakePms, _ctx, _history_of, _people, _sync
 from tests.watch_fixtures import watch_context
 
 

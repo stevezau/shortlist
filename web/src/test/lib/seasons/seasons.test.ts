@@ -13,9 +13,9 @@ import {
   seasonWindowLabel,
   seasonWindows,
   timingLabel,
-} from "@/lib/seasons";
+} from "@/lib/seasons/seasons";
 
-import { CHRISTMAS, FEBRUARY_SPOTLIGHT, HALLOWEEN, THANKSGIVING, VALENTINES } from "./season-fixtures";
+import { CHRISTMAS, FEBRUARY_SPOTLIGHT, HALLOWEEN, THANKSGIVING, VALENTINES } from "@/test/support/season-fixtures";
 
 describe("seasonWindowLabel", () => {
   it("runs from its lead through its next day", () => {

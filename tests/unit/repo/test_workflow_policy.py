@@ -24,7 +24,7 @@ from pathlib import Path
 import pytest
 
 from scripts.ai_review import COMMENT_MARKER
-from tests.unit.workflow_policy_support import (
+from tests.unit.repo.workflow_policy_support import (
     GOOD_SHA,
     READ_ONLY,
     ROOT,

@@ -11,7 +11,6 @@ from unittest.mock import MagicMock
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import row_delivery, row_pools
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
     Candidate,
@@ -19,12 +18,14 @@ from shortlist.engine.models import (
     Pick,
     RowSpec,
 )
-from shortlist.engine.row_cadence import row_recipe
-from shortlist.engine.row_picking import _too_loose
+from shortlist.engine.rows import delivery as row_delivery
+from shortlist.engine.rows import pools as row_pools
+from shortlist.engine.rows.cadence import row_recipe
+from shortlist.engine.rows.picking import _too_loose
 from tests.conftest import fake_media_item, make_profile, make_watched, plextv_user
 from tests.log_support import captured_messages
-from tests.unit.candidates_support import FakeSnippetSearch, make_result, search_results
-from tests.unit.pipeline_support import (
+from tests.unit.engine.picking.candidates_support import FakeSnippetSearch, make_result, search_results
+from tests.unit.engine.pipeline_support import (
     _ledger,
     _policy,
     _ranked,
@@ -33,8 +34,8 @@ from tests.unit.pipeline_support import (
     capture_demand,
     radarr_requests,
 )
-from tests.unit.requests_support import FakeMdbList
-from tests.unit.row_overrides_support import RowCtxHelpers
+from tests.unit.engine.requests.requests_support import FakeMdbList
+from tests.unit.engine.row_overrides_support import RowCtxHelpers
 
 
 class TestRatingSource(RowCtxHelpers):
@@ -130,7 +131,7 @@ class TestRatingSource(RowCtxHelpers):
         same field nothing can tell them apart — so a quota-spent night sorted one row on two
         services' scales, which is worse than sorting it on either.
         """
-        from shortlist.engine.row_order import apply_order, rated_by_source
+        from shortlist.engine.rows.order import apply_order, rated_by_source
 
         picks = [
             Pick(tmdb_id=1, rating_key=1, title="A", rank=1, reason="", media_type=MediaType.MOVIE, rating=9.0),
@@ -567,7 +568,7 @@ class TestSeedCycling:
         and rebuild on every run — the same reason `is_refresh_night` uses crc32."""
         import zlib
 
-        from shortlist.engine.row_settings import seed_cycle_offset
+        from shortlist.engine.rows.settings import seed_cycle_offset
 
         assert seed_cycle_offset("picked", "sarah", 5) == 5 + zlib.crc32(b"picked|sarah")
         # And two people's rows sit at different points in the cycle, so a server does not re-derive
@@ -1141,7 +1142,7 @@ class TestRowLimitsRecipe:
     @staticmethod
     def _recipe(**spec_kw) -> str:
         from shortlist.engine.models import EngineConfig
-        from shortlist.engine.row_cadence import row_recipe
+        from shortlist.engine.rows.cadence import row_recipe
 
         cfg = EngineConfig()
         spec = RowSpec(slug="picked", name_template="", size=4, media="movie", **spec_kw)
@@ -1735,7 +1736,7 @@ class TestARankingFault:
 
 class TestTheTraceNamesASeedsLibrary:
     def test_a_film_and_a_show_with_one_tmdb_id_are_filed_under_their_own_libraries(self):
-        from shortlist.engine.row_watched import library_resolvers
+        from shortlist.engine.rows.watched import library_resolvers
 
         ctx = MagicMock()
         ctx.delivery_sections = [
@@ -1756,7 +1757,7 @@ class TestRemovalsWaitingOnTheWriteLock:
 
     @pytest.mark.parametrize("removal", ["uncovered_library", "empty_ledger_row"])
     def test_the_wait_is_charged_to_the_row_as_blocked(self, monkeypatch, removal):
-        import shortlist.engine.rows as rows_mod
+        import shortlist.engine.rows.personal as rows_mod
         from shortlist.engine.models import CollectionDiff, UserRunReport
 
         clock = [0.0]

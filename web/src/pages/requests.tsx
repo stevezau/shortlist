@@ -32,14 +32,14 @@ import {
   languageOptions,
   peopleOn,
   type RequestSort,
-} from "@/lib/request-filters";
-import { readPageSize, savePageSize } from "@/lib/request-page-size";
-import { arrViewFor, type ArrView } from "@/lib/requests";
+} from "@/lib/requests/request-filters";
+import { readPageSize, savePageSize } from "@/lib/requests/request-page-size";
+import { arrViewFor, type ArrView } from "@/lib/requests/requests";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { TabPanel } from "@/components/ui/tabs";
 import { settingBool, settingString } from "@/lib/format";
-import { languageName } from "@/lib/request-language";
+import { languageName } from "@/lib/requests/request-language";
 import {
   useArrStatus,
   useClearRequests,
@@ -53,11 +53,11 @@ import {
   useSettings,
   useUsers,
 } from "@/lib/queries";
-import { readLanguages, requestReadiness } from "@/lib/requests";
-import { useBatchedSend } from "@/lib/use-batched-send";
-import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { readLanguages, requestReadiness } from "@/lib/requests/requests";
+import { useBatchedSend } from "@/lib/hooks/use-batched-send";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import type { RequestCandidate, RequestListParams } from "@/lib/types";
-import { displayNameLookup } from "@/lib/user-names";
+import { displayNameLookup } from "@/lib/people/user-names";
 
 /** How long typing pauses before the search goes to the server. */
 const SEARCH_DELAY_MS = 300;
@@ -340,7 +340,7 @@ export function RequestsPage() {
         {(settings) => {
           const requestsEnabled = settingBool(settings, "requests.enabled");
           // Whether the strongest picks go out on their own decides what the empty state can
-          // promise: with this off, every qualifying title waits here instead (`requests.py`
+          // promise: with this off, every qualifying title waits here instead (`requests/missing.py`
           // queues them with the reason "auto-send is off").
           const autoSend = settingBool(settings, "requests.auto_send");
           const globalTag = settingString(settings, "requests.tag");

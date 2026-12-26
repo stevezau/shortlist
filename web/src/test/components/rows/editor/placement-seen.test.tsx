@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { PlacementSeen } from "@/components/rows/placement-seen";
+import { PlacementSeen } from "@/components/rows/editor/placement-seen";
 
 describe("PlacementSeen, the owner's column", () => {
   it("says everyone else's rows reach the owner's shelf when theirs claim one", () => {

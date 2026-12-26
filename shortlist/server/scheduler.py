@@ -455,8 +455,8 @@ def _register_request_landings(scheduler: AsyncIOScheduler, app) -> None:
     """
 
     async def fire() -> None:
-        # Imported here: `request_landings` imports this module for `crontab_trigger`.
-        from shortlist.server.services import request_landings
+        # Imported here: `requests.landings` imports this module for `crontab_trigger`.
+        from shortlist.server.services.requests import landings as request_landings
 
         try:
             await request_landings.tick(app)

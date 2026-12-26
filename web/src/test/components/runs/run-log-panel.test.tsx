@@ -19,7 +19,7 @@ function entry(patch: Partial<RunLogEntry>): RunLogEntry {
 }
 
 /**
- * A line the run's own work logged at WARNING or ERROR (`run_log.capture_warnings`): no person, the
+ * A line the run's own work logged at WARNING or ERROR (`runs.log.capture_warnings`): no person, the
  * level as its stage, the message as its reason. Before these existed the log carried narration only,
  * and a run's real warnings reached nobody but the container's log.
  */

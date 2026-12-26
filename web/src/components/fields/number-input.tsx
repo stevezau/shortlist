@@ -1,7 +1,7 @@
 import type { InputHTMLAttributes } from "react";
 
 import { Input } from "@/components/ui/input";
-import { useNumberBuffer } from "@/lib/use-number-buffer";
+import { useNumberBuffer } from "@/lib/hooks/use-number-buffer";
 
 type NumberInputProps = Omit<
   InputHTMLAttributes<HTMLInputElement>,

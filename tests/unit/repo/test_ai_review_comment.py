@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).parents[2] / "scripts" / "ai_review.py"
+SCRIPT = Path(__file__).parents[3] / "scripts" / "ai_review.py"
 spec = importlib.util.spec_from_file_location("ai_review", SCRIPT)
 ai_review = importlib.util.module_from_spec(spec)
 # dataclasses looks the module up by name while building Verdict.

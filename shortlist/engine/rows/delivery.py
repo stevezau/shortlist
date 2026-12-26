@@ -13,7 +13,6 @@ from shortlist.engine.clients.plex_http import retry_idempotent
 from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.clients.poster import PosterArtist
 from shortlist.engine.context import EngineContext, emit
-from shortlist.engine.delivery import RowDeliveryRetry, deliver_rows, remove_row
 from shortlist.engine.models import (
     CollectionDiff,
     EngineConfig,
@@ -25,11 +24,12 @@ from shortlist.engine.models import (
     WrittenDetails,
     plex_sort,
 )
-from shortlist.engine.row_pools import RowPolicy
-from shortlist.engine.row_posters import draw_posters
-from shortlist.engine.row_settings import effective_cold_start, is_muted, rows_as_seen_by
-from shortlist.engine.row_targets import titles_only_others_build
-from shortlist.engine.themes import ThemeSpec
+from shortlist.engine.plex.delivery import RowDeliveryRetry, deliver_rows, remove_row
+from shortlist.engine.rows.pools import RowPolicy
+from shortlist.engine.rows.posters import draw_posters
+from shortlist.engine.rows.settings import effective_cold_start, is_muted, rows_as_seen_by
+from shortlist.engine.rows.targets import titles_only_others_build
+from shortlist.engine.themes.themes import ThemeSpec
 
 
 def _blank_row_cost() -> dict[str, float]:

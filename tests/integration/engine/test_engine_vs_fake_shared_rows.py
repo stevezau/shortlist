@@ -17,9 +17,9 @@ from shortlist.engine.models import (
     WrittenDetails,
 )
 from shortlist.engine.pipeline import run as engine_run
-from tests.integration.engine_vs_fake_support import EngineConfig, _run, _watch, clients, engine_ctx, roster
-from tests.integration.engine_vs_fake_support import _fake_servers as _fake_servers
-from tests.integration.engine_vs_fake_support import fakes as fakes
+from tests.integration.engine.engine_vs_fake_support import EngineConfig, _run, _watch, clients, engine_ctx, roster
+from tests.integration.engine.engine_vs_fake_support import _fake_servers as _fake_servers
+from tests.integration.engine.engine_vs_fake_support import fakes as fakes
 
 
 def _shared_rows(plex: PlexClient, label: str) -> list:

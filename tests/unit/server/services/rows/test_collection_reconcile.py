@@ -1,7 +1,7 @@
-"""shortlist/server/services/collection_reconcile.py: the on-demand Plex reconciles that run outside
+"""shortlist/server/services/rows/collection_reconcile.py: the on-demand Plex reconciles that run outside
 the nightly pipeline (row delete/rename/build-flip/audience-shrink).
 
-Modeled on `tests/unit/test_delivery_rows.py` — a `MagicMock(spec=PlexClient)` stands in for the server,
+Modeled on `tests/unit/engine/plex/test_delivery_rows.py` — a `MagicMock(spec=PlexClient)` stands in for the server,
 and assertions land on the exact label/title arguments the SUT hands it, not just "was it called".
 """
 
@@ -14,11 +14,11 @@ from unittest.mock import MagicMock
 import pytest
 
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import LABEL_PREFIX, SHARED_LABEL_PREFIX, UserProfile, UserType
+from shortlist.engine.plex.delivery import row_marker
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Delivery, Event, Run, RunUser, User
-from shortlist.server.services import collection_reconcile as rec
-from shortlist.server.services import title_clashes
+from shortlist.server.services.rows import collection_reconcile as rec
+from shortlist.server.services.rows import title_clashes
 from shortlist.server.settings_store import SettingsStore
 
 
@@ -1188,7 +1188,7 @@ class TestReconcileRowRenameIter:
         """Everything under a shared row's label used to be renamed, in listing order: a helper a killed run left
         behind, or the unmarked copy an older rename left, would take the row's new name first, the real row
         would be refused, and the next run would adopt the copy."""
-        from shortlist.engine.delivery import FREED_NAME_PREFIX
+        from shortlist.engine.plex.delivery import FREED_NAME_PREFIX
 
         helper = _collection(FREED_NAME_PREFIX + "0123456789ab" + row_marker(0))
         unmarked_copy = _collection("Old Shared Name")

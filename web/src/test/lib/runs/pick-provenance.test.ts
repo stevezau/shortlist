@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { matchStrength, provenanceLabel } from "@/lib/pick-provenance";
+import { matchStrength, provenanceLabel } from "@/lib/runs/pick-provenance";
 import type { Pick } from "@/lib/types";
 
 function pick(over: Partial<Pick> = {}): Pick {

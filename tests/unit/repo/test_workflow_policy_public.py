@@ -3,9 +3,9 @@
 import importlib.util
 from pathlib import Path
 
-from tests.unit.workflow_policy_support import _load
+from tests.unit.repo.workflow_policy_support import _load
 
-ROOT = Path(__file__).parents[2]
+ROOT = Path(__file__).parents[3]
 
 
 def _check_prose():

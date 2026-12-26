@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from shortlist.engine.limits import RowLimits, apply_limits, apply_runtime_limit, runtime_minutes
 from shortlist.engine.models import MediaType, RowSpec
+from shortlist.engine.picking.limits import RowLimits, apply_limits, apply_runtime_limit, runtime_minutes
 from tests.conftest import make_candidate
 from tests.log_support import captured_logs, captured_messages
 
@@ -266,7 +266,7 @@ class TestPassesYearAndRating:
     """The free half of the limits, for titles a row will never fetch details for."""
 
     def test_judges_year_and_rating_and_keeps_what_it_cannot_judge(self):
-        from shortlist.engine.limits import passes_year_and_rating
+        from shortlist.engine.picking.limits import passes_year_and_rating
 
         limits = RowLimits(max_year=2000, min_rating=7.0)
         assert passes_year_and_rating(make_candidate(1, "ok", rating=8.0, year=1999, vote_count=50), limits)
@@ -276,7 +276,7 @@ class TestPassesYearAndRating:
         assert passes_year_and_rating(make_candidate(5, "no votes", rating=0.0, year=1999, vote_count=0), limits)
 
     def test_ignores_runtime(self):
-        from shortlist.engine.limits import passes_year_and_rating
+        from shortlist.engine.picking.limits import passes_year_and_rating
 
         assert passes_year_and_rating(make_candidate(1, "long", year=1999), RowLimits(max_runtime=60))
 
@@ -286,7 +286,7 @@ class TestSkippedCountUnderThreads:
         from concurrent.futures import ThreadPoolExecutor
 
         from shortlist.engine.breaker import TRIP_AFTER
-        from shortlist.engine.limits import _DetailsFetcher
+        from shortlist.engine.picking.limits import _DetailsFetcher
 
         fetcher = _DetailsFetcher(MagicMock())
         for _ in range(TRIP_AFTER):  # open the breaker: every get after this is skipped

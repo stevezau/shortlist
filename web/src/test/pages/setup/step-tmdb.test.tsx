@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { StepTmdb } from "@/pages/setup/step-tmdb";
-import { renderWithProviders, testClient } from "@/test/render-app";
+import { renderWithProviders, testClient } from "@/test/support/render-app";
 
 const { getSettings, putSettings, testConnection } = vi.hoisted(() => ({
   getSettings: vi.fn(),

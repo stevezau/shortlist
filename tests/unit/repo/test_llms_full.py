@@ -16,7 +16,7 @@ import pytest
 
 from scripts import build_llms_full
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[3]
 DOCS = REPO / "docs"
 GENERATED = DOCS / "llms-full.txt"
 

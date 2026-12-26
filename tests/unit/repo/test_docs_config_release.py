@@ -7,7 +7,7 @@ from pathlib import Path
 
 from scripts.build_feed import releases
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[3]
 
 
 def test_the_site_names_the_newest_release_that_was_not_withdrawn() -> None:

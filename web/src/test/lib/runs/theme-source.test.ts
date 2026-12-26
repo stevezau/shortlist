@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { provenanceLabel, sourceLabel } from "@/lib/pick-provenance";
-import { sourceRole } from "@/lib/trace";
+import { provenanceLabel, sourceLabel } from "@/lib/runs/pick-provenance";
+import { sourceRole } from "@/lib/runs/trace";
 import type { Pick } from "@/lib/types";
 
 describe("the theme source (an AI row's list)", () => {

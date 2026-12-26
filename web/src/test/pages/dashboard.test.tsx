@@ -23,7 +23,7 @@ import type {
   ScheduleResponse,
   User,
 } from "@/lib/types";
-import { effectivenessReport } from "@/test/report-builders";
+import { effectivenessReport } from "@/test/support/report-builders";
 
 const { getReport, getRuns, getSchedule, getPrivacyStatus, getUsers, startRun } = vi.hoisted(() => ({
   getReport: vi.fn<typeof api.getReport>(),

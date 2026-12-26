@@ -12,8 +12,6 @@ import httpx
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import row_marker, strip_marker
-from shortlist.engine.history import ShareTokenWatchSource
 from shortlist.engine.models import (
     MediaType,
     RowSpec,
@@ -21,6 +19,8 @@ from shortlist.engine.models import (
     UserType,
 )
 from shortlist.engine.pipeline import run as engine_run
+from shortlist.engine.plex.delivery import row_marker, strip_marker
+from shortlist.engine.watching.history import ShareTokenWatchSource
 from tests.fakes.fake_plex import (
     FakeCollection,
     FakePlexState,
@@ -28,7 +28,7 @@ from tests.fakes.fake_plex import (
     movie_title,
     show_title,
 )
-from tests.integration.engine_vs_fake_support import (
+from tests.integration.engine.engine_vs_fake_support import (
     EngineConfig,
     _run,
     clients,
@@ -36,8 +36,8 @@ from tests.integration.engine_vs_fake_support import (
     engine_ctx,
     roster,
 )
-from tests.integration.engine_vs_fake_support import _fake_servers as _fake_servers
-from tests.integration.engine_vs_fake_support import fakes as fakes
+from tests.integration.engine.engine_vs_fake_support import _fake_servers as _fake_servers
+from tests.integration.engine.engine_vs_fake_support import fakes as fakes
 
 
 def test_engine_run_end_to_end(fakes):
@@ -771,7 +771,7 @@ def test_a_scoped_run_does_not_resurrect_a_scheduled_off_seeded_row(fakes):
     # (`context_builder._delivered_keys`). The fake context is built fresh, so model it here — without
     # it this test proves nothing about production, where the ledger is exactly what identifies a row
     # whose title cannot be re-rendered.
-    from shortlist.engine.shelf_order import live_delivered_keys
+    from shortlist.engine.plex.shelf_order import live_delivered_keys
 
     ctx.delivered_keys = live_delivered_keys(ctx, report)
     assert any(row_slug == "seeded" for (_u, row_slug, _l) in ctx.delivered_keys), "ledger did not record it"

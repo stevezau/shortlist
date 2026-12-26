@@ -1,8 +1,8 @@
 """Row construction: turn one user's history into ranked, delivered picks.
 
 This module is the per-person orchestration: ``run_user`` walks a person's rows, warm or cold, and hands each
-to the modules that do the work (``row_settings``, ``row_watched``, ``row_pools``, ``row_picking``,
-``row_delivery``; ``shared_rows`` is the shared-row counterpart). The ordering that keeps a row private —
+to the modules that do the work (``rows.settings``, ``rows.watched``, ``rows.pools``, ``rows.picking``,
+``rows.delivery``; ``rows.shared`` is the shared-row counterpart). The ordering that keeps a row private —
 deliver unpromoted, merge filters, promote last — lives in ``pipeline.py``; nothing here promotes.
 """
 
@@ -14,12 +14,9 @@ from dataclasses import replace
 
 from loguru import logger
 
-from shortlist.engine import requests as requests_mod
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.context import EngineContext, emit
-from shortlist.engine.delivery import row_marker
-from shortlist.engine.ledger_rows import SOURCES_UNREADABLE, record_selection
 from shortlist.engine.models import (
     Candidate,
     CollectionDiff,
@@ -31,9 +28,9 @@ from shortlist.engine.models import (
     UserRunReport,
     WatchedItem,
 )
-from shortlist.engine.placeholders import fill_season, fill_theme
-from shortlist.engine.requests_row import build_requests_picks
-from shortlist.engine.row_delivery import (
+from shortlist.engine.plex.delivery import row_marker
+from shortlist.engine.requests import missing as requests_mod
+from shortlist.engine.rows.delivery import (
     deliver_row,
     drop_cold_skipped_rows,
     has_history_row,
@@ -42,19 +39,22 @@ from shortlist.engine.row_delivery import (
     remove_row_and_forget,
     row_timer,
 )
-from shortlist.engine.row_demand import record_demand
-from shortlist.engine.row_picking import build_section_picks
-from shortlist.engine.row_pools import (
+from shortlist.engine.rows.demand import record_demand
+from shortlist.engine.rows.ledger import SOURCES_UNREADABLE, record_selection
+from shortlist.engine.rows.picking import build_section_picks
+from shortlist.engine.rows.placeholders import fill_season, fill_theme
+from shortlist.engine.rows.pools import (
     RowPolicy,
     rating_key_resolver,
     run_now,
     unreadable_season,
     with_resolved_rating_key,
 )
-from shortlist.engine.row_settings import is_muted
-from shortlist.engine.row_targets import target_sections
-from shortlist.engine.row_titles import render_row_name, resolve_row_template, seed_source
-from shortlist.engine.row_trace import (
+from shortlist.engine.rows.requested import build_requests_picks
+from shortlist.engine.rows.settings import is_muted
+from shortlist.engine.rows.targets import target_sections
+from shortlist.engine.rows.titles import render_row_name, resolve_row_template, seed_source
+from shortlist.engine.rows.trace import (
     cold_origin,
     record_cold_start_trace,
     record_history_trace,
@@ -64,8 +64,8 @@ from shortlist.engine.row_trace import (
     why_nothing_rebuilt,
     why_season_row_empty,
 )
-from shortlist.engine.row_watched import library_resolvers
-from shortlist.engine.watchlist_row import build_watchlist_picks
+from shortlist.engine.rows.watched import library_resolvers
+from shortlist.engine.rows.watchlist import build_watchlist_picks
 
 
 class NothingToBuildFrom(RuntimeError):
@@ -427,7 +427,7 @@ def run_user(
     # A carried-forward pick is rebuilt from the database with `rating_key=0`
     # (`context_builder._previous_picks`), because the right key is per-library and only known once a
     # section is chosen. `delivery.deliver_rows` already corrects a COPY on its way to Plex, so
-    # delivery was always right — but this list is what `run_persistence` writes back, so every reused
+    # delivery was always right — but this list is what `runs.persistence` writes back, so every reused
     # pick was stored with 0. On a settled server that is most of them: 94.6% of one real run.
     #
     # Nothing depended on the stored value until the pick list grew artwork keyed on `rating_key`, at

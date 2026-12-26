@@ -5,14 +5,14 @@ import type { LucideIcon } from "lucide-react";
 import { StatusCell, StatusRow, StatusStrip } from "@/components/status-strip";
 import { Badge } from "@/components/ui/badge";
 import { failedSummary, formatDuration, people, runElapsedMs, runStatusLabel } from "@/lib/format";
-import { sourceLabel } from "@/lib/pick-provenance";
-import { nameList, runPrivacyVerdict } from "@/lib/run-privacy";
-import { builtRowSlugs } from "@/lib/run-rows";
-import { tokenSteps } from "@/lib/run-format";
-import { runHealth } from "@/lib/run-status";
+import { sourceLabel } from "@/lib/runs/pick-provenance";
+import { nameList, runPrivacyVerdict } from "@/lib/runs/run-privacy";
+import { builtRowSlugs } from "@/lib/runs/run-rows";
+import { tokenSteps } from "@/lib/runs/run-format";
+import { runHealth } from "@/lib/runs/run-status";
 import type { RunDetail } from "@/lib/types";
 import { clockTime } from "@/lib/when";
-import type { DisplayNameLookup } from "@/lib/user-names";
+import type { DisplayNameLookup } from "@/lib/people/user-names";
 
 /** A finished run's summary: one strip of facts read at a glance, rather than one dense text line. */
 

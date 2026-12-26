@@ -5,7 +5,7 @@ import json
 import pytest
 
 from scripts import ai_review
-from tests.unit.git_support import git, init_repo
+from tests.unit.repo.git_support import git, init_repo
 
 
 def _result(*findings: dict, not_reviewed: object = None) -> dict:
@@ -89,7 +89,7 @@ class TestNotReviewed:
     @pytest.mark.parametrize(
         "path",
         [
-            "shortlist/engine/rows.py",
+            "shortlist/engine/rows/personal.py",
             "./web/src/App.tsx",
             "b/scripts/x.py",
             ".github/workflows/ci.yml",
@@ -107,13 +107,13 @@ class TestNotReviewed:
         assert ai_review.aggregate(["code-review"], {"code-review": _result(not_reviewed=[path])}).passed
 
     def test_a_release_shows_the_unread_files_without_blocking(self):
-        results = {"architecture-review": _result(not_reviewed=["shortlist/engine/rows.py"])}
+        results = {"architecture-review": _result(not_reviewed=["shortlist/engine/rows/personal.py"])}
 
         verdict = ai_review.aggregate(["architecture-review"], results, release=True)
 
         assert verdict.passed
         comment = ai_review.render_comment(["architecture-review"], results, verdict)
-        assert "Not read by architecture-review: shortlist/engine/rows.py" in comment
+        assert "Not read by architecture-review: shortlist/engine/rows/personal.py" in comment
 
     def test_the_comment_and_the_summary_give_the_diffs_size_and_the_unread_files(self):
         results = {"code-review": _result(not_reviewed=[f"tests/t{n}.py" for n in range(40)] + ["@someone"])}

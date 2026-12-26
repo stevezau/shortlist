@@ -10,7 +10,7 @@ import respx
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.services import notify
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 
 

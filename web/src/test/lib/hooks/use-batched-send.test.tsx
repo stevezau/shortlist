@@ -3,9 +3,9 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { SEND_BATCH } from "@/lib/request-batches";
-import { useBatchedSend } from "@/lib/use-batched-send";
-import { testClient } from "@/test/render-app";
+import { SEND_BATCH } from "@/lib/requests/request-batches";
+import { useBatchedSend } from "@/lib/hooks/use-batched-send";
+import { testClient } from "@/test/support/render-app";
 
 const sendRequests = vi.fn();
 

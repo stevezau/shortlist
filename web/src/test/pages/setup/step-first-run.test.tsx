@@ -7,7 +7,7 @@ import { StepFirstRun } from "@/pages/setup/step-first-run";
 import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import type { SSEHandlers } from "@/lib/sse";
-import { testClient } from "@/test/render-app";
+import { testClient } from "@/test/support/render-app";
 const state = vi.hoisted(() => ({ header: vi.fn(), run: undefined as unknown, start: vi.fn(), handlers: {} as SSEHandlers, refetch: vi.fn(), useRun: vi.fn(), usersUnread: false }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),

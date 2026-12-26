@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { SeasonYearStrip } from "@/components/rows/seasons/season-year-strip";
 
-import { CHRISTMAS } from "./season-fixtures";
+import { CHRISTMAS } from "@/test/support/season-fixtures";
 
 describe("SeasonYearStrip across New Year", () => {
   it("draws a window that crosses it at both ends of the strip", () => {

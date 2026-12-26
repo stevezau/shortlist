@@ -5,9 +5,9 @@ import { queryKeys } from "@/lib/queries";
 import { UserDetailBody } from "@/pages/user-detail";
 import type * as ApiModule from "@/lib/api";
 import type { AccountPrivacy, PrivacyStatus, User, UserRow } from "@/lib/types";
-import { renderWithProviders } from "@/test/render-app";
-import { accountPrivacy, privacyReading, userPick, userRow } from "@/test/user-detail-fixtures";
-import { makeUser } from "@/test/user-fixtures";
+import { renderWithProviders } from "@/test/support/render-app";
+import { accountPrivacy, privacyReading, userPick, userRow } from "@/test/support/user-detail-fixtures";
+import { makeUser } from "@/test/support/user-fixtures";
 
 const { userRows, privacyStatus } = vi.hoisted(() => ({
   userRows: { current: [] as UserRow[] },
@@ -16,7 +16,7 @@ const { userRows, privacyStatus } = vi.hoisted(() => ({
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
   // Imported here: a mock factory runs before this file's own imports are bound.
-  const { userDetailApi } = await import("@/test/user-detail-fixtures");
+  const { userDetailApi } = await import("@/test/support/user-detail-fixtures");
   return {
     ...actual,
     api: userDetailApi({

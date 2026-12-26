@@ -11,9 +11,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.git_support import git, init_repo
+from tests.unit.repo.git_support import git, init_repo
 
-REPO = Path(__file__).parents[2]
+REPO = Path(__file__).parents[3]
 SCRIPT = REPO / ".claude" / "hooks" / "review_paths.py"
 spec = importlib.util.spec_from_file_location("review_paths", SCRIPT)
 review_paths = importlib.util.module_from_spec(spec)
@@ -286,13 +286,13 @@ class TestDiffStats:
 
 class TestNeedsOpusSafety:
     def test_a_privacy_module_needs_opus(self):
-        assert review_paths.needs_opus_safety(["tests/unit/test_x.py", "shortlist/engine/privacy.py"])
+        assert review_paths.needs_opus_safety(["tests/unit/test_x.py", "shortlist/engine/plex/privacy.py"])
 
     def test_a_path_under_a_listed_folder_needs_opus(self):
         assert review_paths.needs_opus_safety(["shortlist/server/db/alembic/versions/0001_x.py"])
 
     def test_an_unlisted_engine_file_does_not(self):
-        assert not review_paths.needs_opus_safety(["shortlist/engine/ranking.py", "web/src/App.tsx"])
+        assert not review_paths.needs_opus_safety(["shortlist/engine/picking/ranking.py", "web/src/App.tsx"])
 
     def test_no_paths_do_not(self):
         assert not review_paths.needs_opus_safety([])
@@ -300,25 +300,25 @@ class TestNeedsOpusSafety:
     @pytest.mark.parametrize(
         "path",
         [
-            "shortlist/engine/discover_watched.py",
-            "shortlist/engine/watch_replica.py",
-            "shortlist/engine/watchlist_row.py",
-            "shortlist/engine/row_delivery.py",
-            "shortlist/engine/row_pools.py",
-            "shortlist/engine/row_picking.py",
-            "shortlist/engine/shared_rows.py",
+            "shortlist/engine/watching/discover_watched.py",
+            "shortlist/engine/watching/replica.py",
+            "shortlist/engine/rows/watchlist.py",
+            "shortlist/engine/rows/delivery.py",
+            "shortlist/engine/rows/pools.py",
+            "shortlist/engine/rows/picking.py",
+            "shortlist/engine/rows/shared.py",
             "shortlist/server/api/support_report.py",
             "shortlist/server/oidc.py",
             "shortlist/server/sso_store.py",
             "shortlist/server/api/setup.py",
             "shortlist/server/api/sso.py",
             "shortlist/server/api/watching_account.py",
-            "shortlist/server/services/user_sync.py",
-            "shortlist/server/services/watch_cache.py",
-            "shortlist/server/services/watch_events.py",
-            "shortlist/server/services/watch_identity.py",
-            "shortlist/server/services/watch_stream.py",
-            "shortlist/server/services/watch_sync.py",
+            "shortlist/server/services/people/user_sync.py",
+            "shortlist/server/services/watching/cache.py",
+            "shortlist/server/services/watching/events.py",
+            "shortlist/server/services/watching/identity.py",
+            "shortlist/server/services/watching/stream.py",
+            "shortlist/server/services/watching/sync.py",
         ],
     )
     def test_auth_identity_and_watch_history_modules_need_opus(self, path):
@@ -361,7 +361,7 @@ class TestCli:
 
     def test_safety_review_is_marked_opus_when_a_risky_path_changed(self, repo, monkeypatch, capsys):
         (repo / "shortlist" / "engine").mkdir(parents=True)
-        (repo / "shortlist" / "engine" / "privacy.py").write_text("X = 1\n")
+        (repo / "shortlist" / "engine" / "pipeline.py").write_text("X = 1\n")
         monkeypatch.chdir(repo)
 
         review_paths.main(["dev"])
@@ -406,7 +406,7 @@ class TestCli:
             subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
 
         (repo / "shortlist" / "engine").mkdir(parents=True)
-        (repo / "shortlist" / "engine" / "privacy.py").write_text("X = 1\n")
+        (repo / "shortlist" / "engine" / "pipeline.py").write_text("X = 1\n")
         git("add", ".")
         git("commit", "-qm", "their change")
         git("switch", "-q", "dev")
@@ -416,7 +416,7 @@ class TestCli:
         assert review_paths.main(["dev...agent/x"]) == 0
 
         assert capsys.readouterr().out.splitlines() == ["code-review", "safety-review (opus)"]
-        assert review_paths.diff_stats(repo, "dev", "agent/x") == {"shortlist/engine/privacy.py": 1}
+        assert review_paths.diff_stats(repo, "dev", "agent/x") == {"shortlist/engine/pipeline.py": 1}
 
     def test_a_range_with_an_unknown_head_fails(self, repo, monkeypatch, capsys):
         monkeypatch.chdir(repo)

@@ -8,9 +8,8 @@ from datetime import date, timedelta
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import row_delivery, row_pools, run_inputs
+from shortlist.engine import run_inputs
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
     MediaType,
     Pick,
@@ -20,9 +19,12 @@ from shortlist.engine.models import (
     SeerrTarget,
     UserRunReport,
 )
-from shortlist.engine.watchlist_row import WatchlistLedger, WatchlistTitle
+from shortlist.engine.plex.delivery import row_marker
+from shortlist.engine.rows import delivery as row_delivery
+from shortlist.engine.rows import pools as row_pools
+from shortlist.engine.rows.watchlist import WatchlistLedger, WatchlistTitle
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
-from tests.unit.pipeline_support import label_collections
+from tests.unit.engine.pipeline_support import label_collections
 
 SEERR = RequestSources(overseerr=SeerrTarget(url="http://s", api_key="k"))
 

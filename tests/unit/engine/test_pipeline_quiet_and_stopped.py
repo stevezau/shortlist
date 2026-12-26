@@ -8,8 +8,8 @@ from unittest.mock import MagicMock
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import shelf_order
 from shortlist.engine.models import RowSpec
+from shortlist.engine.plex import shelf_order
 
 
 @pytest.mark.parametrize(("seasons", "reported"), [((MagicMock(),), 0), ((), 1)])

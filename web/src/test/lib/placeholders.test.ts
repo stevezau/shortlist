@@ -18,7 +18,7 @@ describe("usesSeason", () => {
 
 describe("the placeholder list", () => {
   it("is the engine's list, in the engine's spelling", () => {
-    // shortlist/engine/placeholders.py names exactly these; tests/unit/test_placeholders.py pins its side.
+    // shortlist/engine/rows/placeholders.py names exactly these; tests/unit/engine/rows/test_placeholders.py pins its side.
     expect(PLACEHOLDERS.map((p) => p.token)).toEqual([
       "{user}",
       "{library_name}",

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-ROOT = Path(__file__).parents[2]
+ROOT = Path(__file__).parents[3]
 EVERY_AREA = {"web": "true", "e2e": "true", "docker": "true", "website": "true"}
 # Every file directly under tests/ is shared: conftest.py, the helpers and plugins it loads, the durations files.
 SHARED_TEST_FILES = sorted(f"tests/{p.name}" for p in (ROOT / "tests").iterdir() if p.is_file())

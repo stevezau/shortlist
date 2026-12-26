@@ -13,7 +13,7 @@ import {
   useJobLabels,
   useRunActive,
   useWritesPlex,
-} from "@/lib/job-activity";
+} from "@/lib/jobs/job-activity";
 import type { Job } from "@/lib/types";
 
 function JobLine({

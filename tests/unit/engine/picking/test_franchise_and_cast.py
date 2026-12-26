@@ -10,10 +10,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from shortlist.engine import candidates as candidates_mod
-from shortlist.engine import ranking
 from shortlist.engine.models import Attribution, Candidate, MediaType, Seed
-from shortlist.engine.picker import reason_for
+from shortlist.engine.picking import candidates as candidates_mod
+from shortlist.engine.picking import ranking
+from shortlist.engine.picking.picker import reason_for
 
 
 def seed(tmdb_id: int, title: str, media_type: MediaType = MediaType.MOVIE) -> Seed:
@@ -265,7 +265,7 @@ class TestReasonFor:
 
 
 class TestTheDialsReachTheLayerRowsActuallyCalls:
-    """`rows.py` calls `cut_per_media_type`, never `score` directly.
+    """`rows/personal.py` calls `cut_per_media_type`, never `score` directly.
 
     Every other test in this file drives `score` or the factor functions, so all of them passed while
     `cut_per_media_type` accepted `franchise` and `cast` and forwarded neither — the dials were inert at
@@ -301,7 +301,7 @@ class TestTheDialsReachTheLayerRowsActuallyCalls:
 
 class TestCastEnrichmentIsIdempotentAndLossless:
     """Every ranking of a gather enriches the SAME shared Candidate objects, each on an overlapping subset
-    (`row_pools._rank_pool`)."""
+    (`rows.pools._rank_pool`)."""
 
     def _tmdb(self, casts: dict[int, list[str]], *, fail: bool = False):
         tmdb = MagicMock()

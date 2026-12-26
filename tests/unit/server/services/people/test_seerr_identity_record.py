@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from shortlist.server.db.models import User
-from shortlist.server.services.run_service import record_seerr_identities
+from shortlist.server.services.runs.service import record_seerr_identities
 
 NEW = {"created_at": "2026-12-01T09:00:00.000Z", "plex_id": None}
 KEPT = {"created_at": "2026-01-01T00:00:00.000Z", "plex_id": None}

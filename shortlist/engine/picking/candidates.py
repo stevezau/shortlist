@@ -50,12 +50,12 @@ from shortlist.engine.curator.base import (
     try_parse_web_titles,
 )
 from shortlist.engine.curator.openai_compatible import OLLAMA_CONTEXT_FIX
-from shortlist.engine.limits import LookupGuard
 from shortlist.engine.models import MAX_ROW_SIZE, Attribution, Candidate, MediaType, Seed, UserProfile
-from shortlist.engine.ranking import discount_web_only
-from shortlist.engine.taste import TastePrompt
-from shortlist.engine.title_match import TitleSet, best_match, release_year, title_words
-from shortlist.engine.web_guidance import Guidance
+from shortlist.engine.picking.limits import LookupGuard
+from shortlist.engine.picking.ranking import discount_web_only
+from shortlist.engine.picking.taste import TastePrompt
+from shortlist.engine.picking.title_match import TitleSet, best_match, release_year, title_words
+from shortlist.engine.picking.web_guidance import Guidance
 
 # One cached web search PER recent title (Exa bills per search): cache the RESULTS by (media, tmdb_id)
 # so a title many users watched is searched once server-wide.
@@ -1051,7 +1051,7 @@ def enrich_cast_affinity(ranked: list[Candidate], tmdb: TmdbClient) -> None:
                 best, best_seed = score, seed
                 best_actor = max(shared, key=lambda a: idf.get(a, 0.0))
         candidate.cast_overlap = best
-        # Candidates are SHARED objects and every row's ranking of a gather enriches them (`row_pools._rank_pool`), so
+        # Candidates are SHARED objects and every row's ranking of a gather enriches them (`rows.pools._rank_pool`), so
         # the cast reason is REPLACED, never appended to. Replaced only once the overlap has been worked out:
         # clearing it first left the boost applied and the reason gone when a TMDB failure stopped the rebuild.
         candidate.attributions = [a for a in candidate.attributions if a.signal != "cast"]

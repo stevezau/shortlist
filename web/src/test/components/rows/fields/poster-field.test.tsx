@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PosterField } from "@/components/rows/poster-field";
+import { PosterField } from "@/components/rows/fields/poster-field";
 import type * as ApiModule from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
 import type { PosterInput } from "@/lib/types";

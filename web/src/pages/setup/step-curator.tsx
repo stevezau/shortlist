@@ -2,7 +2,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Check, Loader2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
-import { ModelField } from "@/components/model-field";
+import { ModelField } from "@/components/fields/model-field";
 import { TestResult } from "@/components/test-result";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,7 +25,7 @@ import {
   savedKeyLeftBehind,
 } from "@/lib/providers";
 import { useCuratorModels, useSaveSettings, useSettings } from "@/lib/queries";
-import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { cn } from "@/lib/utils";
 
 import type { StepProps } from "./step-props";

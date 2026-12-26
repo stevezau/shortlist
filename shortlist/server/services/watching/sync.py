@@ -1,6 +1,6 @@
 """Watch-cache orchestration — who gets their watched set re-read, how completely, and when.
 
-`watch_cache.WatchCache` owns the per-section mechanics (upsert, and dropping un-watched titles). Every
+`watching.cache.WatchCache` owns the per-section mechanics (upsert, and dropping un-watched titles). Every
 sync reads each library in full. This module is the layer above it: it walks a person's libraries, falls
 back to a direct read when the cache cannot answer, decides when the periodic dead-library sweep is due,
 and drives the server-wide sync that keeps the effectiveness report fresh between runs.
@@ -24,18 +24,18 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.clients.plex_pms import SectionNotShared, section_kind
 from shortlist.engine.models import MediaType, UserProfile, UserType
-from shortlist.engine.row_settings import builds_anything_for
+from shortlist.engine.rows.settings import builds_anything_for
 from shortlist.engine.threads import map_in_context
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import User
-from shortlist.server.services.on_server import OnServer, on_server
-from shortlist.server.services.plex_reachability import log_failure
+from shortlist.server.services.people.user_profiles import user_profile
+from shortlist.server.services.people.watching_account import stamp_true_dates
 from shortlist.server.services.report_cache import invalidate_report_cache
+from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.sse import EventBus
-from shortlist.server.services.user_profiles import user_profile
-from shortlist.server.services.watch_cache import WatchCache
-from shortlist.server.services.watch_events import ingest_play_history
-from shortlist.server.services.watching_account import stamp_true_dates
+from shortlist.server.services.watching.cache import WatchCache
+from shortlist.server.services.watching.events import ingest_play_history
+from shortlist.server.services.watching.on_server import OnServer, on_server
 from shortlist.server.settings_store import SettingsStore
 
 

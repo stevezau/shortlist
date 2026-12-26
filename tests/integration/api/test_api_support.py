@@ -21,12 +21,12 @@ import httpx
 import pytest
 import respx
 
-from shortlist.engine.candidates import GatherStats, gather_candidates
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.models import Candidate, MediaType, Seed, UserRunReport
-from shortlist.engine.row_cadence import is_refresh_night
-from shortlist.engine.row_pools import _record_gather, _stamp_disposition
+from shortlist.engine.picking.candidates import GatherStats, gather_candidates
+from shortlist.engine.rows.cadence import is_refresh_night
+from shortlist.engine.rows.pools import _record_gather, _stamp_disposition
 from shortlist.server.api import support as support_api
 from shortlist.server.api.support import ENABLED_UNTIL_KEY, require_support_mode
 from shortlist.server.auth import require_owner
@@ -44,8 +44,8 @@ from shortlist.server.db.models import (
     WatchedTitle,
     WatchSyncState,
 )
-from shortlist.server.services import connection_choices
-from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
+from shortlist.server.services.settings import connection_choices
+from shortlist.server.services.settings.validation import FETCHED_URL_KEYS
 from shortlist.server.settings_store import ENV_SEEDS, SettingsStore
 from tests.plex_doubles import plex_client
 from tests.watch_fixtures import live_row
@@ -726,7 +726,7 @@ class TestCopyBlocks:
     def test_every_block_says_whether_shortlist_runs_in_a_container(self, client, monkeypatch, inside, word):
         """`localhost` means something different inside one, and a report that does not say which
         leaves "why can't it reach Plex" unanswerable (issue #139)."""
-        from shortlist.server.services import plex_reachability
+        from shortlist.server.services.setup import plex_reachability
 
         monkeypatch.setattr(plex_reachability, "in_container", lambda: inside)
         _enable(client)
@@ -1791,7 +1791,7 @@ class TestSharingCountsLabelsNotClauses:
     ):
 
         from shortlist.engine.models import OwnedRow
-        from shortlist.engine.privacy import group_excludes, row_group_labels
+        from shortlist.engine.plex.privacy import group_excludes, row_group_labels
         from shortlist.server.db.models import User
 
         excludes = ",".join(sorted(group_excludes(3)))
@@ -1827,7 +1827,7 @@ class TestSharingCountsLabelsNotClauses:
         assert body["accounts"][0]["other_conditions"] == []
 
     def test_group_excludes_left_behind_on_a_left_alone_account_are_reported_as_held(self, client, monkeypatch):
-        from shortlist.engine.privacy import group_excludes
+        from shortlist.engine.plex.privacy import group_excludes
         from shortlist.server.db.models import User
 
         excludes = ",".join(sorted(group_excludes(3)))
@@ -2716,7 +2716,7 @@ class TestNeverReadIsNotStatedAsAFault:
 
     Their only "problem" was a Sports library that had never been shared with them — correct
     configuration. And an unshared library is indistinguishable from a failing one at this layer:
-    `watch_sync` records nothing for a 403 or for a failed read, so neither leaves a trace. A check that
+    `watching.sync` records nothing for a 403 or for a failed read, so neither leaves a trace. A check that
     cannot tell them apart must not claim one; it points at the log, which can.
     """
 
@@ -2874,7 +2874,7 @@ class TestWhyMissingReadsTheRunsOwnTrace:
         assert "Dune: Part Two: Suggested, then dropped: not_in_your_libraries." in body["verdict"]
 
     def test_a_partial_sample_is_not_reported_as_never_suggested(self, client, mock_tmdb, monkeypatch):
-        import shortlist.engine.candidates as candidates
+        import shortlist.engine.picking.candidates as candidates
 
         monkeypatch.setattr(candidates, "_TRACE_RETURNS_SAMPLE", 1)
         _engine_traced_run(client.app, mock_tmdb)
@@ -3597,7 +3597,7 @@ class TestTheChecksTheTextNamesExist:
     """The server text sends people to other checks by name, so each name must be a label on the page."""
 
     def test_every_quoted_check_name_is_a_label_on_the_issue_page(self):
-        root = Path(__file__).resolve().parents[2]
+        root = Path(__file__).resolve().parents[3]
         page = (root / "web/src/pages/issue.tsx").read_text()
         labels = set(re.findall(r'label: "([^"]+)"', page))
 

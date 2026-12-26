@@ -27,13 +27,13 @@ from shortlist.engine.models import (
     UserProfile,
     slugify,
 )
-from shortlist.engine.picker import sanitise_ai_reason
-from shortlist.engine.seasons import CollectionReader
-from shortlist.engine.taste import RECENT_TITLES_MAX
-from shortlist.engine.themes import GENRE_IDS_BY_NAME, ThemePick, ThemeSpec, load_theme
-from shortlist.engine.title_match import best_match
-from shortlist.server.services.plex_reachability import log_failure
-from shortlist.server.services.theme_models import (
+from shortlist.engine.picking.picker import sanitise_ai_reason
+from shortlist.engine.picking.taste import RECENT_TITLES_MAX
+from shortlist.engine.picking.title_match import best_match
+from shortlist.engine.themes.seasons import CollectionReader
+from shortlist.engine.themes.themes import GENRE_IDS_BY_NAME, ThemePick, ThemeSpec, load_theme
+from shortlist.server.services.setup.plex_reachability import log_failure
+from shortlist.server.services.themes.theme_models import (
     BRIEF_MAX,
     EMOJI_MAX,
     GENRES_MAX,

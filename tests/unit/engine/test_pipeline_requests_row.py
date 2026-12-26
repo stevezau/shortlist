@@ -8,9 +8,8 @@ from unittest.mock import MagicMock
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import row_delivery, run_inputs
+from shortlist.engine import run_inputs
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
     ArrTarget,
     MediaType,
@@ -20,9 +19,11 @@ from shortlist.engine.models import (
     UserProfile,
     UserRunReport,
 )
+from shortlist.engine.plex.delivery import row_marker
+from shortlist.engine.rows import delivery as row_delivery
 from tests.conftest import fake_media_item, make_profile, plextv_user
 from tests.log_support import captured_messages
-from tests.unit.pipeline_support import _ledger, _requests_spec
+from tests.unit.engine.pipeline_support import _ledger, _requests_spec
 
 
 def _run_one(ctx: EngineContext, mock_plextv, profile) -> UserRunReport:

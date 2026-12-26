@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from shortlist.engine.clients.plex_pms import PlexClient
 from tests.fakes.fake_plex import FakeHistoryEntry, FakeMovie, FakePlexState, make_fake_plex, seed_state
 
-_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+_FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 #: Recorded on a play-log row and read by nothing: artwork, and the device that played it.
 _UNSERVED = {"thumb", "parentThumb", "grandparentThumb", "grandparentArt", "deviceID"}
 _WHEN = 1_752_200_000

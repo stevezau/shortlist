@@ -8,8 +8,8 @@ import pytest
 
 from shortlist.engine.clients.seerr import SeerrError
 from shortlist.engine.models import ArrTarget, RequestSources, SeerrTarget, UserProfile
-from shortlist.engine.requests_row import RequestLedger, collect_requests
-from tests.unit.ledger_rows_support import ledger_person
+from shortlist.engine.rows.requested import RequestLedger, collect_requests
+from tests.unit.engine.rows.ledger_rows_support import ledger_person
 
 SEERR = SeerrTarget(url="http://seerr", api_key="k")
 ARR = ArrTarget(url="http://arr", api_key="k", quality_profile_id=0, root_folder="")

@@ -1,5 +1,5 @@
 import { people, plural } from "@/lib/format";
-import { asColdStart, COLD_START_LABELS } from "@/lib/cold-start";
+import { asColdStart, COLD_START_LABELS } from "@/lib/rows/cold-start";
 import {
   IDLE_HOLD_DAYS_DEFAULT,
   MAX_SEEDS_DEFAULT,
@@ -13,14 +13,14 @@ import {
   languageName,
   otherLanguageBar,
   type LanguageMode,
-} from "@/lib/request-language";
+} from "@/lib/requests/request-language";
 import {
   asSeasonCount,
   asSonarrMonitor,
   sonarrMonitorSummary,
   type SonarrMonitor,
-} from "@/lib/sonarr-monitor";
-import { mixName } from "@/lib/history-mix";
+} from "@/lib/requests/sonarr-monitor";
+import { mixName } from "@/lib/rows/history-mix";
 import type { Settings } from "@/lib/types";
 
 /**

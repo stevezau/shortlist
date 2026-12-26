@@ -18,11 +18,13 @@ from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.api import settings as settings_api
 from shortlist.server.db.models import Collection, Server, User
-from shortlist.server.services import context_builder as cb
-from shortlist.server.services import jobs, notify, setup_workflow, theme_rotation
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services import jobs, notify
+from shortlist.server.services.runs import context_builder as cb
+from shortlist.server.services.settings.secrets import SecretBox
+from shortlist.server.services.setup import workflow as setup_workflow
 from shortlist.server.services.sse import EventBus
-from shortlist.server.services.theme_author import ThemeAuthorError
+from shortlist.server.services.themes import theme_rotation
+from shortlist.server.services.themes.theme_author import ThemeAuthorError
 from shortlist.server.settings_store import SettingsStore
 
 

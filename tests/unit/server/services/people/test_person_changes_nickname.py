@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import User
-from shortlist.server.services.person_changes import reject_display_name_clash
+from shortlist.server.services.people.person_changes import reject_display_name_clash
 
 GONE = datetime(2026, 8, 4, 10, 0, tzinfo=UTC)
 

@@ -2,11 +2,11 @@ import { ChevronRight, Loader2, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
-import { DiffCard } from "@/components/rows/ai-diff-card";
-import { AiHandEdit } from "@/components/rows/ai-hand-edit";
-import { AiPromptsSection } from "@/components/rows/ai-prompts-section";
-import { ExploreSection } from "@/components/rows/explore-section";
-import { OverTimeFields } from "@/components/rows/over-time-fields";
+import { DiffCard } from "@/components/rows/ai/ai-diff-card";
+import { AiHandEdit } from "@/components/rows/ai/ai-hand-edit";
+import { AiPromptsSection } from "@/components/rows/ai/ai-prompts-section";
+import { ExploreSection } from "@/components/rows/ai/explore-section";
+import { OverTimeFields } from "@/components/rows/ai/over-time-fields";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -27,8 +27,8 @@ import {
   withoutRule,
   type PendingTheme,
   type RuleChip,
-} from "@/lib/themes";
-import { MAX_BRIEF, themeBuildError, useThemeBuild } from "@/lib/theme-build";
+} from "@/lib/rows/themes";
+import { MAX_BRIEF, themeBuildError, useThemeBuild } from "@/lib/rows/theme-build";
 import type { Collection, CollectionInput, Theme, ThemePreview, ThemeSaveInput, ThemeStats } from "@/lib/types";
 
 type ThemeIn = ThemeSaveInput["draft"];

@@ -2,7 +2,7 @@
 
 The row is for "that thing I saved is here now": the titles on a person's watchlist that are in the library
 and that they have not watched. Seerr serves each account's watchlist at ``/user/{id}/watchlist``; a person is
-tied to a Seerr account the same way the requests row does it (``requests_row.seerr_identity``), so a
+tied to a Seerr account the same way the requests row does it (``rows.requested.seerr_identity``), so a
 watchlist only ever lands in the private row of the person whose account it is.
 
 Read once per run, only for the people whose row is due, a few at a time. Whether each person's read finished
@@ -24,13 +24,13 @@ from loguru import logger
 
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.seerr import SEERR_MEDIA_TYPE, SeerrClient, int_or_none
-from shortlist.engine.ledger_rows import is_watched, ledger_picks, record_selection, section_lookup
 from shortlist.engine.models import MediaType, Pick, RowSpec, SeerrTarget, TitleKey, UserProfile
-from shortlist.engine.requests_row import seerr_identity, verify_chosen
+from shortlist.engine.rows.ledger import is_watched, ledger_picks, record_selection, section_lookup
+from shortlist.engine.rows.requested import seerr_identity, verify_chosen
 
 if TYPE_CHECKING:
-    # rows.py imports this module and row_pools; a type-only import keeps this module off that chain.
-    from shortlist.engine.row_pools import RowPolicy
+    # rows/personal.py imports this module and row_pools; a type-only import keeps this module off that chain.
+    from shortlist.engine.rows.pools import RowPolicy
 
 # Seerr proxies each read to plex.tv, so a few at a time is plenty and keeps a large roster polite.
 _CONCURRENCY = 4

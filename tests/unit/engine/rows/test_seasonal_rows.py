@@ -15,9 +15,7 @@ import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine import run_inputs
-from shortlist.engine.candidates import GatherStats, WebSearchRequest, gather_candidates
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import remove_row, render_description, row_marker
 from shortlist.engine.models import (
     CollectionDiff,
     EngineConfig,
@@ -28,17 +26,19 @@ from shortlist.engine.models import (
     Seed,
     UserType,
 )
-from shortlist.engine.placeholders import uses_season
-from shortlist.engine.row_cadence import row_recipe
-from shortlist.engine.row_picking import _season_cold_picks
-from shortlist.engine.row_pools import row_named_titles
-from shortlist.engine.row_settings import effective_row_sources
-from shortlist.engine.row_titles import render_row_name, resolve_row_template
-from shortlist.engine.seasons import BUILTIN_SEASONS, SeasonTitles
-from shortlist.engine.themes import ThemePick
+from shortlist.engine.picking.candidates import GatherStats, WebSearchRequest, gather_candidates
+from shortlist.engine.plex.delivery import remove_row, render_description, row_marker
+from shortlist.engine.rows.cadence import row_recipe
+from shortlist.engine.rows.picking import _season_cold_picks
+from shortlist.engine.rows.placeholders import uses_season
+from shortlist.engine.rows.pools import row_named_titles
+from shortlist.engine.rows.settings import effective_row_sources
+from shortlist.engine.rows.titles import render_row_name, resolve_row_template
+from shortlist.engine.themes.seasons import BUILTIN_SEASONS, SeasonTitles
+from shortlist.engine.themes.themes import ThemePick
 from tests.conftest import MemorySnapshotStore, fake_media_item, make_profile, make_watched, plextv_user
 from tests.log_support import captured_messages
-from tests.unit.themes_support import theme_row, theme_spec
+from tests.unit.engine.themes.themes_support import theme_row, theme_spec
 
 CHRISTMAS = RowSeason(slug="christmas", name="Christmas", emoji="🎄", anchor=date(2026, 12, 25))
 HALLOWEEN = RowSeason(slug="halloween", name="Halloween", emoji="🎃", anchor=date(2026, 10, 31))
@@ -100,7 +100,7 @@ class TestOtherRowsClaimEverySeasonsTitle:
         out of season it wears the last one, which tonight's spec cannot render. Every season in the
         catalogue, not only the row's own: a season taken off the row since leaves its title on the
         collection until the next rebuild, and claiming more only ever removes less."""
-        from shortlist.engine.row_targets import titles_other_rows_build
+        from shortlist.engine.rows.targets import titles_other_rows_build
 
         section = SimpleNamespace(title="Movies", key="1", type="movie")
         claimed = titles_other_rows_build(
@@ -119,7 +119,7 @@ class TestOtherRowsClaimEverySeasonsTitle:
     def test_a_config_without_a_catalogue_refuses_rather_than_claiming_nothing(self):
         """An empty default once made this claim silently empty, so a plain row's removal could take a seasonal
         row's collection (#137). A config nobody gave a catalogue says so instead."""
-        from shortlist.engine.row_targets import titles_other_rows_build
+        from shortlist.engine.rows.targets import titles_other_rows_build
 
         section = SimpleNamespace(title="Movies", key="1", type="movie")
         with pytest.raises(RuntimeError, match=r"EngineConfig\.seasons was not set"):
@@ -129,7 +129,7 @@ class TestOtherRowsClaimEverySeasonsTitle:
 
     def test_a_config_without_a_catalogue_still_claims_plain_titles(self):
         """Only a name that uses the season needs the catalogue; every other caller keeps working without one."""
-        from shortlist.engine.row_targets import titles_other_rows_build
+        from shortlist.engine.rows.targets import titles_other_rows_build
 
         section = SimpleNamespace(title="Movies", key="1", type="movie")
         plain = RowSpec(slug="friday", name_template="Friday", size=5, media="movie")
@@ -422,7 +422,7 @@ class TestASeasonalRowInARun:
         """The season's shows are not a films row's to offer. Counted, they kept its gather from failing when
         the similar search was down: the pool held only shows, the media filter emptied it, and the row went
         on as if it had had a working source."""
-        from shortlist.engine.row_pools import _gather_pool
+        from shortlist.engine.rows.pools import _gather_pool
 
         ctx.tmdb.suggestions.side_effect = RuntimeError("TMDB 503")
         christmas_show = {"id": 10, "name": "A Christmas Show", "genre_ids": []}
@@ -608,7 +608,7 @@ class TestLoadingSeasonTitles:
         """Kometa deletes its seasonal collections out of season (#137 D5). The run reads the collection from
         the server's own Plex, says it was missing, and builds the season from its picks."""
 
-        from shortlist.engine.seasons import CollectionRef, DateRule, Season
+        from shortlist.engine.themes.seasons import CollectionRef, DateRule, Season
 
         pat = Season(
             slug="pat",
@@ -636,7 +636,7 @@ class TestLoadingSeasonTitles:
 
 class TestWhatDecidesARebuild:
     def _policy(self, ctx, spec: RowSpec):
-        from shortlist.engine.row_pools import RowPolicy, rating_key_resolver
+        from shortlist.engine.rows.pools import RowPolicy, rating_key_resolver
 
         return RowPolicy(
             ctx=ctx,
@@ -957,7 +957,7 @@ class TestLastSeasonsCollection:
     def _in_march(self, ctx, collection) -> None:
         """Sarah's row follows St Patrick's Day (with no titles in the library) and Christmas; tonight is St
         Patrick's, and her library still holds the Christmas collection the row last built."""
-        from shortlist.engine.seasons import DateRule, Season
+        from shortlist.engine.themes.seasons import DateRule, Season
 
         ctx.plex.find_owned_collections.side_effect = lambda section, label: (
             [collection] if label.lower() == "shortlist_sarah" else []
@@ -1140,7 +1140,7 @@ class TestLastSeasonsCollection:
 
 
 def _custom(slug: str, month: int, day: int, *, lead: int, after: int = 0):
-    from shortlist.engine.seasons import DateRule, Season
+    from shortlist.engine.themes.seasons import DateRule, Season
 
     return Season(
         slug=slug,
@@ -1164,7 +1164,7 @@ class TestWhichCollectionIsTonightsSeason:
     def _shown(
         day: date, built: str | None, seasons: dict, *, slugs: list[str], lead: int = 30, after: int = 0
     ) -> bool:
-        from shortlist.engine.seasons import row_season_on
+        from shortlist.engine.themes.seasons import row_season_on
 
         catalogue = {**BUILTIN_SEASONS, **seasons}
         tonight = row_season_on(slugs, lead, after, day, catalogue=catalogue)
@@ -1390,13 +1390,13 @@ class TestSeasonInTheDescriptionAndPoster:
 
     def test_the_poster_text_takes_the_season(self):
         from shortlist.engine.models import PosterSpec
-        from shortlist.engine.row_posters import season_poster
+        from shortlist.engine.rows.posters import season_poster
 
         spec = seasonal_spec(poster=PosterSpec(mode="text", title="{season}", subtitle="{season_emoji} for {user}"))
         poster = season_poster(spec)
         assert (poster.title, poster.subtitle) == ("Christmas", "🎄 for {user}")
 
     def test_a_row_without_a_poster_has_none(self):
-        from shortlist.engine.row_posters import season_poster
+        from shortlist.engine.rows.posters import season_poster
 
         assert season_poster(seasonal_spec()) is None

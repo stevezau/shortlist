@@ -7,8 +7,6 @@ from dataclasses import replace
 
 from loguru import logger
 
-from shortlist.engine import row_settings
-from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
@@ -16,9 +14,11 @@ from shortlist.engine.models import (
     RowSpec,
     UserProfile,
 )
-from shortlist.engine.requests_row import collect_requests
-from shortlist.engine.themes import ThemeSpec, load_theme
-from shortlist.engine.watchlist_row import collect_watchlists, distrust_an_all_empty_read
+from shortlist.engine.rows import settings as row_settings
+from shortlist.engine.rows.requested import collect_requests
+from shortlist.engine.rows.watchlist import collect_watchlists, distrust_an_all_empty_read
+from shortlist.engine.themes import seasons as seasons_mod
+from shortlist.engine.themes.themes import ThemeSpec, load_theme
 
 
 def load_season_titles(

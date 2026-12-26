@@ -29,7 +29,7 @@ def _no_write_spacing_wait(monkeypatch):
     monkeypatch.setattr(arr_mod.http_retry, "throttle", lambda last_write, min_interval, on_wait=None: 0.0)
 
 
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+FIXTURES = Path(__file__).resolve().parents[3] / "fixtures"
 
 RADARR = ArrTarget(url="http://radarr.test", api_key="rk", quality_profile_id=4, root_folder="/movies")
 SONARR = ArrTarget(url="http://sonarr.test", api_key="sk", quality_profile_id=7, root_folder="/tv")
@@ -832,7 +832,7 @@ class TestTheWriteClockBelongsToTheServer:
         assert order == ["throttle", "post"]
 
     def test_a_lone_client_still_owns_its_clock(self):
-        """`engine/requests.py` passes a clock in; a client built alone owns one."""
+        """`engine/requests/missing.py` passes a clock in; a client built alone owns one."""
         target = ArrTarget(url="http://radarr", api_key="k", quality_profile_id=1, root_folder="/m")
         assert RadarrClient(target)._write_clock == [0.0]
 

@@ -9,8 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import User
-from shortlist.server.services.context_builder import ContextBuilder
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.runs.context_builder import ContextBuilder
+from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.settings_store import SECRET_KEYS, SettingsStore, UnreadableSecret
 
 

@@ -20,7 +20,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from shortlist.engine.models import UserType
-from shortlist.engine.privacy import (
+from shortlist.engine.plex.privacy import (
     AmbiguousFilterError,
     FilterCondition,
     admit_own_rows,
@@ -32,13 +32,13 @@ from shortlist.engine.privacy import (
     sync_user_restrictions,
 )
 from tests.conftest import make_profile, plextv_user
-from tests.unit.privacy_support import (
+from tests.unit.engine.plex.privacy_support import (
     visible_and_binds_tighter,
     visible_left_to_right,
     visible_or_binds_tighter,
 )
 
-FIXTURE = json.loads((Path(__file__).parents[1] / "fixtures" / "pms_share_filter_allow_lists.json").read_text())
+FIXTURE = json.loads((Path(__file__).parents[3] / "fixtures" / "pms_share_filter_allow_lists.json").read_text())
 ME = "Shortlist_me"
 OTHER = "Shortlist_other"
 MY_ROW = {"label": {ME, "Shortlist"}}

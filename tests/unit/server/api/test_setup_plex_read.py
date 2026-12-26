@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from shortlist.server.db.models import Server, Setting, User
-from shortlist.server.services import setup_workflow
+from shortlist.server.services.setup import workflow as setup_workflow
 
 
 @pytest.fixture

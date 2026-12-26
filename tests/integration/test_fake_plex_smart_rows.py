@@ -10,11 +10,11 @@ from __future__ import annotations
 import pytest
 
 from shortlist.engine.clients.plex_pms import PlexClient, is_smart, smart_row_sort
-from shortlist.engine.delivery import row_marker, strip_marker
 from shortlist.engine.models import EngineConfig, MediaType, Pick, RowSpec, plex_sort
+from shortlist.engine.plex.delivery import row_marker, strip_marker
 from tests.conftest import make_profile
 from tests.fakes.fake_plex import make_fake_plex, seed_state
-from tests.unit.delivery_support import deliver_rows
+from tests.unit.engine.plex.delivery_support import deliver_rows
 from tests.uvicorn_thread import UvicornThread
 
 RATING = "audienceRating:desc"

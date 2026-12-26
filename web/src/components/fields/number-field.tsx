@@ -1,6 +1,6 @@
 import { useId } from "react";
 
-import { NumberInput } from "@/components/number-input";
+import { NumberInput } from "@/components/fields/number-input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { selectedClass } from "@/lib/selected";

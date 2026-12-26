@@ -38,7 +38,7 @@ from shortlist.server.db.models import (
     WatchEvent,
     WatchSession,
 )
-from shortlist.server.services.watch_identity import (
+from shortlist.server.services.watching.identity import (
     LOCAL_OWNER_ACCOUNT_ID,
     canonical_account_id,
     verified_owner_account_id,

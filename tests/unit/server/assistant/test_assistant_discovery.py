@@ -10,7 +10,7 @@ from shortlist.server.assistant_auth import Capability
 from shortlist.server.catalogs.settings import get_setting_definition
 from shortlist.server.catalogs.templates import ROW_FIELD_DEFINITIONS, ROW_INPUT_DEFAULTS
 from shortlist.server.db.models import Collection, Setting, Theme, ThemeHistory
-from tests.unit.assistant_discovery_support import principal, service  # noqa: F401
+from tests.unit.server.assistant.assistant_discovery_support import principal, service  # noqa: F401
 
 
 def test_directory_returns_all_people_without_grant_person_filtering(service, principal):

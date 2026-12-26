@@ -9,14 +9,14 @@ from unittest.mock import MagicMock
 import pytest
 from plexapi.exceptions import BadRequest
 
-from shortlist.engine import delivery
 from shortlist.engine.clients.plex_pms import CollectionRejectedItems
-from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import LABEL_PREFIX, SHARED_LABEL_PREFIX, CollectionDiff, EngineConfig, MediaType, Pick
-from shortlist.engine.privacy import row_group_labels
-from shortlist.engine.row_titles import render_row_name
+from shortlist.engine.plex import delivery
+from shortlist.engine.plex.delivery import row_marker
+from shortlist.engine.plex.privacy import row_group_labels
+from shortlist.engine.rows.titles import render_row_name
 from tests.conftest import make_profile
-from tests.unit.delivery_support import _section, deliver_rows, picks, plex_mock
+from tests.unit.engine.plex.delivery_support import _section, deliver_rows, picks, plex_mock
 
 
 def _named_pick(seed_title: str | None) -> Pick:
@@ -27,7 +27,7 @@ def _named_pick(seed_title: str | None) -> Pick:
 
 def test_target_sections_defaults_to_all_then_narrows_by_media_and_keys():
     from shortlist.engine.models import RowSpec
-    from shortlist.engine.row_targets import target_sections
+    from shortlist.engine.rows.targets import target_sections
 
     movies = _section("Movies", "movie", "1")
     movies4k = _section("4K Movies", "movie", "3")
@@ -134,8 +134,8 @@ class TestColdStartRowName:
         `{top_seed}` names something the person WATCHED; what they watched is not confined to the
         library a pick happens to live in.
         """
-        from shortlist.engine.delivery import strip_marker
         from shortlist.engine.models import RowSpec
+        from shortlist.engine.plex.delivery import strip_marker
 
         plex = plex_mock(movies, shows)
         seeded_movie = Pick(1, 101, "Sicario", rank=1, reason="r", media_type=MediaType.MOVIE, seed_title="Conjuring")
@@ -162,8 +162,8 @@ class TestColdStartRowName:
         """Issue #133. The TV picks carry no seed — the show they watched has no look-alikes in the library,
         so discover and web search filled the row — but the row WAS built from that show. It is named after
         it, not after the film the Movies half follows."""
-        from shortlist.engine.delivery import strip_marker
         from shortlist.engine.models import RowSpec
+        from shortlist.engine.plex.delivery import strip_marker
 
         plex = plex_mock(movies, shows)
         seeded_movie = Pick(1, 101, "Sicario", rank=1, reason="r", media_type=MediaType.MOVIE, seed_title="Conjuring")
@@ -188,7 +188,7 @@ class TestColdStartRowName:
     def test_a_library_with_no_watch_of_its_own_borrows_the_other_librarys(self):
         """#84's case, kept by #133: the row's seeds were all films, so the TV picks carry neither a seed nor
         a lead of their own, and the TV row borrows the film the Movies half was built from."""
-        from shortlist.engine.row_titles import seed_source
+        from shortlist.engine.rows.titles import seed_source
 
         film_row = [replace(_named_pick(None), lead_seed_title="Obsession")]
         show_row = [replace(_named_pick(None), tmdb_id=2, media_type=MediaType.SHOW)]
@@ -202,12 +202,12 @@ class TestColdStartRowName:
     def test_the_seed_source_rule_has_exactly_one_implementation(self):
         """`seed_source` is the whole cross-module contract, so cover its matrix here.
 
-        `delivery._deliver_one` renders the title Plex is given and `rows.run_user` re-renders it to
+        `delivery._deliver_one` renders the title Plex is given and `rows.personal.run_user` re-renders it to
         stamp `placement_titles`, which is how promote finds the collection delivery just wrote. Two
         copies of this rule that drift by one character mean promote looks up a title that was never
         written. Both now call THIS, so the only thing that can be wrong is the rule itself.
         """
-        from shortlist.engine.row_titles import seed_source
+        from shortlist.engine.rows.titles import seed_source
 
         seeded_here = [_named_pick("Fargo")]
         seeded_elsewhere = [_named_pick("Heat")]

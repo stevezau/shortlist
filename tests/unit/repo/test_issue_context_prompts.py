@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPTS = Path(__file__).parents[2] / "scripts"
+SCRIPTS = Path(__file__).parents[3] / "scripts"
 
 
 def _load(name: str):
@@ -82,7 +82,7 @@ class TestReplyRulesMatchTheFilter:
             "https://github.com/stevezau/shortlist/pull/34",
             "https://github.com/stevezau/shortlist/discussions/56",
             "`build_row`",
-            "`shortlist/engine/rows.py:12`",
+            "`shortlist/engine/rows/personal.py:12`",
             "Settings \u2192 Requests",
         ],
     )

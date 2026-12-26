@@ -159,7 +159,7 @@ class TestAScheduledRunCutShortIsFinishedOnce:
 
     @pytest.fixture
     def started(self, monkeypatch) -> list[dict]:
-        from shortlist.server.services.run_service import RunService
+        from shortlist.server.services.runs.service import RunService
 
         calls: list[dict] = []
 

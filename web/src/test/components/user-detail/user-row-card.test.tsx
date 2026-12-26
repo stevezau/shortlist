@@ -8,9 +8,9 @@ import type * as ApiModule from "@/lib/api";
 import { api, ApiError } from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
 import type { RowOverridePatch, User } from "@/lib/types";
-import { renderWithProviders } from "@/test/render-app";
-import { userRow as row } from "@/test/user-detail-fixtures";
-import { makeUser } from "@/test/user-fixtures";
+import { renderWithProviders } from "@/test/support/render-app";
+import { userRow as row } from "@/test/support/user-detail-fixtures";
+import { makeUser } from "@/test/support/user-fixtures";
 
 const { getUsers, getUserRows, setUserRowOverride, getHistoryMix, blockSeed, unblockSeed, getSettings } = vi.hoisted(() => ({
   getUsers: vi.fn(),

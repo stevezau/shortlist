@@ -35,7 +35,7 @@ DEFAULT_GLOBS = [
 ]
 # Their strings are prompts a model reads, not text shown to people, and the prompts use dashes.
 PROMPT_FILES = frozenset(
-    {"shortlist/engine/clients/search.py", "shortlist/engine/curator/base.py", "shortlist/engine/taste.py"}
+    {"shortlist/engine/clients/search.py", "shortlist/engine/curator/base.py", "shortlist/engine/picking/taste.py"}
 )
 SKIP_NAMES = {"api-schema.d.ts"}
 SKIP_SUFFIXES = (".test.ts", ".test.tsx")

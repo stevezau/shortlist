@@ -14,7 +14,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from shortlist.engine.models import MediaType, MissingTitle
-from shortlist.engine.request_alloc import allocate
+from shortlist.engine.requests.alloc import allocate
 
 
 def _title(tmdb_id: int) -> MissingTitle:

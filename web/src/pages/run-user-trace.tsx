@@ -31,7 +31,7 @@ import { BackLink } from "@/components/back-link";
 import { EmptyState, QueryBoundary } from "@/components/query-boundary";
 import { PageHeader } from "@/components/page-header";
 import { RowName } from "@/components/rows/row-name";
-import { rowDisplayName } from "@/lib/run-rows";
+import { rowDisplayName } from "@/lib/runs/run-rows";
 import { Select } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -44,7 +44,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDate, plural } from "@/lib/format";
-import { provenanceLabel, sourceLabel } from "@/lib/pick-provenance";
+import { provenanceLabel, sourceLabel } from "@/lib/runs/pick-provenance";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabPanel } from "@/components/ui/tabs";
 import {
@@ -72,8 +72,8 @@ import {
   webMechanism,
   type LibraryView,
   type WebSearch,
-} from "@/lib/trace";
-import { traceReadingLine, useScrollSpy } from "@/lib/use-scroll-spy";
+} from "@/lib/runs/trace";
+import { traceReadingLine, useScrollSpy } from "@/lib/hooks/use-scroll-spy";
 import type {
   Pick,
   RunLibraryBreakdown,
@@ -92,7 +92,7 @@ import type {
 } from "@/lib/types";
 import { coarseHitArea } from "@/lib/hit-area";
 import { cn } from "@/lib/utils";
-import { personName } from "@/lib/user-names";
+import { personName } from "@/lib/people/user-names";
 
 /** Rows filled from a list Shortlist already holds. Nothing is searched for or ranked for them. */
 const LEDGER_DECISIONS: ReadonlySet<TraceSelection["decision"]> = new Set(["requests", "watchlist"]);
@@ -463,7 +463,7 @@ function ShortlistTitles({ lib }: { lib: LibraryView }): ReactNode {
 /**
  * A row's NAME for these lines, from its slug.
  *
- * `TraceSelection.row` is the slug the engine writes (`ledger_rows.py`: `"row": spec.slug`), and both
+ * `TraceSelection.row` is the slug the engine writes (`rows/ledger.py`: `"row": spec.slug`), and both
  * lines below lead with it in bold — so a row configured as "✨ {library_name} Picked for You"
  * announced itself as **picked** in the middle of a sentence written for a person. `rowNames` is
  * the collections list keyed by slug; the slug remains the fallback for a row that has since been

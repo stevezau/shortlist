@@ -7,11 +7,11 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import patch
 
-from tests.unit.play_history_support import _response, client
+from tests.unit.engine.clients.play_history_support import _response, client
 
 __all__ = ["client"]
 
-RECORDED = (Path(__file__).resolve().parents[1] / "fixtures" / "pms_history_after_scrobble_empty.xml.txt").read_text()
+RECORDED = (Path(__file__).resolve().parents[3] / "fixtures" / "pms_history_after_scrobble_empty.xml.txt").read_text()
 
 
 def test_an_empty_log_reads_as_no_plays(client):

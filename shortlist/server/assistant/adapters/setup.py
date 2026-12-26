@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from pydantic import Field, model_validator
 
+from shortlist.server.assistant.adapters.row import RowAdapter, RowIntent
+from shortlist.server.assistant.adapters.theme import AssistantTheme, ThemeAdapter, ThemeIntent, resolved_theme_body
 from shortlist.server.assistant.changes import AccessRequirements, DomainPlan, DomainResult
 from shortlist.server.assistant.contracts import StrictModel
-from shortlist.server.assistant.row_adapter import RowAdapter, RowIntent
-from shortlist.server.assistant.theme_adapter import AssistantTheme, ThemeAdapter, ThemeIntent, resolved_theme_body
 from shortlist.server.db.models import Theme
-from shortlist.server.services import theme_store
+from shortlist.server.services.themes import theme_store
 
 
 class ThemeRowIntent(StrictModel):

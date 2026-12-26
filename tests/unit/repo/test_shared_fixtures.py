@@ -11,7 +11,7 @@ from unittest.mock import patch
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.server.settings_store import ENV_SEEDS
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
+_REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
 def test_mock_plex_has_every_field_the_constructor_sets(mock_plex) -> None:

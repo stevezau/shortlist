@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.models import MediaType, TitleKey
 from shortlist.server.db.models import PickRow, Run, RunUser, User
-from shortlist.server.services.delivery_snapshots import current_pick_ids
+from shortlist.server.services.rows.delivery_snapshots import current_pick_ids
 
 
 class DbPickHistory:

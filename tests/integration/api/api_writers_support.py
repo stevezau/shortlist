@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
-from shortlist.engine import requests as requests_mod
 from shortlist.engine.models import ArrTarget, RequestConfig
+from shortlist.engine.requests import missing as requests_mod
 from shortlist.server.db.models import RequestCandidate
 from tests.integration.requests_support import FakeArr, FakeTmdb
 

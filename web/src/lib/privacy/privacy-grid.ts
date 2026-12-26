@@ -1,4 +1,4 @@
-import { checkedAndSawNothing, nobodyChecked, rulesNotApplied } from "@/lib/privacy-attention";
+import { checkedAndSawNothing, nobodyChecked, rulesNotApplied } from "@/lib/privacy/privacy-attention";
 import type { AccountPrivacy, PrivacyStatus } from "@/lib/types";
 
 /** What one account can do with one row, as far as the live reading can say. */

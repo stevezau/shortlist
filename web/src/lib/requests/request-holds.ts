@@ -1,4 +1,4 @@
-import { readOptionalNumber } from "@/lib/requests";
+import { readOptionalNumber } from "@/lib/requests/requests";
 import type { SeasonTag } from "@/lib/types";
 
 /** The server's own cap (`_MAX_HOLD_TAGS`), for tags and studios alike. */

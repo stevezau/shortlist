@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.server.db.models import Setting, User
-from shortlist.server.services.linked_server import linked_server
+from shortlist.server.services.setup.linked_server import linked_server
 from shortlist.server.settings_store import SettingsStore
 
 #: What to say when the libraries could not be read at all, which is not the same as there being none.

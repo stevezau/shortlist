@@ -14,10 +14,10 @@ from shortlist.engine.clients.tautulli import TautulliClient
 from shortlist.engine.clients.tmdb import TmdbClient, TmdbError
 from shortlist.engine.clients.trakt import TraktClient, TraktError
 from shortlist.engine.models import MediaType
-from shortlist.engine.title_match import release_year
+from shortlist.engine.picking.title_match import release_year
 from tests.log_support import captured_logs
-from tests.unit.candidates_support import DictCache
-from tests.unit.clients_support import FIXTURES
+from tests.unit.engine.clients.clients_support import FIXTURES
+from tests.unit.engine.picking.candidates_support import DictCache
 
 
 class TestTmdbClient:

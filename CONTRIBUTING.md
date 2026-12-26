@@ -12,7 +12,7 @@ Security problems go through [SECURITY.md](SECURITY.md), never a public issue.
 ```bash
 # Backend (the lock first, so you get the versions the image ships)
 pip install -r requirements.lock && pip install -e ".[dev]"
-pytest tests/unit/test_foo.py     # while editing: just the file you're working on
+pytest tests/unit/engine/rows/test_foo.py     # while editing: just the file you're working on
 pytest -m e2e                     # Playwright against an in-process app + fake Plex
 ruff check . --fix && ruff format .
 

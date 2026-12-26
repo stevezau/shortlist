@@ -29,8 +29,8 @@ from sqlalchemy.orm import Session
 from shortlist.engine.clients.plex_pms import FUTURE_WATCH_TOLERANCE, UNDATED, WatchedRead, is_undated
 from shortlist.engine.models import MediaType, UserProfile, WatchedItem
 from shortlist.server.db.models import WatchedTitle, WatchSyncState, utcnow
-from shortlist.server.services.on_server import OnServer
-from shortlist.server.services.plex_reachability import log_failure
+from shortlist.server.services.setup.plex_reachability import log_failure
+from shortlist.server.services.watching.on_server import OnServer
 
 #: How far Plex's clock may be ahead of this host's before a copy's own scrobble reads as a later watch.
 COPY_CLOCK_SKEW = timedelta(minutes=5)

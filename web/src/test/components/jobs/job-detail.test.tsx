@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { JobDetail } from "@/components/jobs/job-history";
-import { fieldRows, formatFieldValue } from "@/lib/job-fields";
+import { fieldRows, formatFieldValue } from "@/lib/jobs/job-fields";
 import type { Job } from "@/lib/types";
 
 function job(patch: Partial<Job>): Job {

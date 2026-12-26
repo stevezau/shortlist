@@ -9,11 +9,11 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from shortlist.engine.seasons import BUILTIN_SEASONS, PRESETS
+from shortlist.engine.themes.seasons import BUILTIN_SEASONS, PRESETS
 from shortlist.server.db.models import Collection, SeasonDef
-from shortlist.server.services import context_builder
-from shortlist.server.services.season_catalogue import load_catalogue, make_slug, season_from_row
-from shortlist.server.services.season_rules import (
+from shortlist.server.services.runs import context_builder
+from shortlist.server.services.themes.season_catalogue import load_catalogue, make_slug, season_from_row
+from shortlist.server.services.themes.season_rules import (
     and_list,
     calendar_of,
     checked_rule,

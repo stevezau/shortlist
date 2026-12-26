@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from shortlist.server.services.connection_choices import (
+from shortlist.server.services.settings.connection_choices import (
     AppNotConfigured,
     cached_plex_read,
     configured_seerr_connection,

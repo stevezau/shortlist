@@ -12,9 +12,9 @@ from pathlib import Path
 
 import pytest
 
-SERVER = Path(__file__).resolve().parents[2] / "shortlist" / "server"
-SOURCES = (*SERVER.glob("api/*.py"), *SERVER.glob("assistant/*.py"))
-MODULES = tuple(sorted(f"{path.parent.name}/{path.stem}" for path in SOURCES))
+SERVER = Path(__file__).resolve().parents[4] / "shortlist" / "server"
+SOURCES = (*SERVER.glob("api/*.py"), *SERVER.glob("assistant/**/*.py"))
+MODULES = tuple(sorted(str(path.relative_to(SERVER).with_suffix("")) for path in SOURCES))
 #: What takes SQLite's write lock: inside a session block, or in a call that opens its own session.
 WRITES = ("commit()", "BEGIN IMMEDIATE", "_audit(", "add_audit(", "store.set(", "SettingsStore(session).set(")
 WRITING_CALLS = ("enqueue",)

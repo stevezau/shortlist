@@ -5,14 +5,14 @@ import { useState, type ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AiRowSection } from "@/components/rows/ai-row-section";
+import { AiRowSection } from "@/components/rows/ai/ai-row-section";
 import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
-import { blankInput } from "@/lib/collections";
-import type { PendingTheme } from "@/lib/themes";
+import { blankInput } from "@/lib/rows/collections";
+import type { PendingTheme } from "@/lib/rows/themes";
 import type { Collection, CollectionInput, Theme, ThemePreview } from "@/lib/types";
-import { fullCollection } from "@/test/collection-builders";
-import { themeStats } from "@/test/theme-fixtures";
+import { fullCollection } from "@/test/support/collection-builders";
+import { themeStats } from "@/test/support/theme-fixtures";
 
 const api = vi.hoisted(() => ({
   getThemeCapabilities: vi.fn(),

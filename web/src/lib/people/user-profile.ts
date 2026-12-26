@@ -1,5 +1,5 @@
 import type { User } from "@/lib/types";
-import { profileBlocksRows } from "@/lib/user-state";
+import { profileBlocksRows } from "@/lib/people/user-state";
 
 /** Plex restriction-profile helpers.
  *

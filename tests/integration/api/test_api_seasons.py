@@ -1,5 +1,5 @@
 """`/api/seasons`: the owner's own seasons for Seasonal rows (issue #137) — list, presets, CRUD, preview and
-the editor's searches. TMDB and Plex are faked at the `run_service` boundary; nothing touches the network."""
+the editor's searches. TMDB and Plex are faked at the `runs.service` boundary; nothing touches the network."""
 
 from __future__ import annotations
 
@@ -14,15 +14,15 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.engine import indexes
 from shortlist.engine.clients.plex_pms import LibraryCollection, LibraryTitle
 from shortlist.engine.models import MediaType
-from shortlist.engine.seasons import BUILTIN_SEASONS, DateRule, Season
+from shortlist.engine.plex import indexes
+from shortlist.engine.themes.seasons import BUILTIN_SEASONS, DateRule, Season
 from shortlist.server.db.adapters import DbCache
 from shortlist.server.db.models import CacheRow
-from shortlist.server.services import library_index as library_index_mod
-from shortlist.server.services import season_rules
-from shortlist.server.services.setup_messages import NO_PLEX
+from shortlist.server.services.setup.messages import NO_PLEX
+from shortlist.server.services.themes import library_index as library_index_mod
+from shortlist.server.services.themes import season_rules
 
 
 def _body(**overrides) -> dict:
@@ -91,7 +91,7 @@ def _rows(client: TestClient) -> dict[int, list[str]]:
 
 def _on(monkeypatch, day: datetime) -> None:
     """The server's clock reads ``day``: whether an edit changes what a row shows TODAY depends on the date."""
-    import shortlist.server.services.context_builder as context_builder
+    import shortlist.server.services.runs.context_builder as context_builder
 
     monkeypatch.setattr(context_builder, "local_now", lambda: day)
 

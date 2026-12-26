@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { queryKeys, useRejectRequests } from "@/lib/queries";
-import { ACTION_CHUNK } from "@/lib/request-batches";
+import { ACTION_CHUNK } from "@/lib/requests/request-batches";
 
 const { rejectRequests } = vi.hoisted(() => ({ rejectRequests: vi.fn() }));
 

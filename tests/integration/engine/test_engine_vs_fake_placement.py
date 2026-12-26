@@ -5,15 +5,15 @@ Rosters leave out accounts with a restriction profile, as ``context_builder.enab
 
 from __future__ import annotations
 
-from shortlist.engine.delivery import strip_marker
 from shortlist.engine.models import (
     HubAnchor,
     RowSpec,
 )
 from shortlist.engine.pipeline import run as engine_run
-from tests.integration.engine_vs_fake_support import EngineConfig, clients, engine_ctx, roster
-from tests.integration.engine_vs_fake_support import _fake_servers as _fake_servers
-from tests.integration.engine_vs_fake_support import fakes as fakes
+from shortlist.engine.plex.delivery import strip_marker
+from tests.integration.engine.engine_vs_fake_support import EngineConfig, clients, engine_ctx, roster
+from tests.integration.engine.engine_vs_fake_support import _fake_servers as _fake_servers
+from tests.integration.engine.engine_vs_fake_support import fakes as fakes
 
 
 def _placement_ctx(state, pms_url, rows):

@@ -10,7 +10,7 @@ from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.api.users import UserPatch
 from shortlist.server.db.models import Event, User
-from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
+from shortlist.server.services.people.person_changes import apply_person_in_session, prepare_person_in_session
 
 LEFT_AT = datetime(2026, 8, 4, tzinfo=UTC)
 IDENTITY = {"created_at": "2026-01-01T00:00:00Z", "plex_id": 11}

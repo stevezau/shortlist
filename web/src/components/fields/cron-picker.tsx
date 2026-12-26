@@ -1,7 +1,7 @@
 import { useState } from "react";
 
-import { CronInput } from "@/components/cron-input";
-import { Segmented } from "@/components/segmented";
+import { CronInput } from "@/components/fields/cron-input";
+import { Segmented } from "@/components/fields/segmented";
 import { dailyCronTime } from "@/lib/cron";
 
 /** The three interval presets every "how often" picker in Jobs offers. The blank preset is added

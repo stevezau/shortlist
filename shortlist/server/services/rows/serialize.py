@@ -8,15 +8,15 @@ from datetime import datetime
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-import shortlist.server.services.context_builder as context_builder
-from shortlist.engine import seasons as seasons_mod
+import shortlist.server.services.runs.context_builder as context_builder
 from shortlist.engine.models import (
     row_language_mode_or_inherit,
     row_languages_or_inherit,
     row_monitor_or_inherit,
     row_season_count_or_inherit,
 )
-from shortlist.engine.row_settings import row_shown_today
+from shortlist.engine.rows.settings import row_shown_today
+from shortlist.engine.themes import seasons as seasons_mod
 from shortlist.server.db.models import (
     DEFAULT_SLUG,
     Collection,
@@ -25,9 +25,9 @@ from shortlist.server.db.models import (
     Theme,
     iso_utc,
 )
-from shortlist.server.services import poster_service
 from shortlist.server.services.report_service import last_delivered
-from shortlist.server.services.row_views import ai_instructions_view, live_avoid_rows, row_display_name
+from shortlist.server.services.rows import poster_service
+from shortlist.server.services.rows.views import ai_instructions_view, live_avoid_rows, row_display_name
 
 
 def poster_view(session: Session, collection: Collection) -> dict:
@@ -103,7 +103,7 @@ def preview_titles(session: Session, slugs: list[str]) -> dict[str, list[dict]]:
     Returns:
         slug -> `{"rating_key", "title"}` dicts, best ranked first. A row that never built is absent.
     """
-    from shortlist.server.services.delivery_snapshots import current_pick_ids, current_snapshots
+    from shortlist.server.services.rows.delivery_snapshots import current_pick_ids, current_snapshots
 
     snapshots = current_snapshots(session)
     ids = {pick_id for picks in current_pick_ids(session, snapshots=snapshots).values() for pick_id in picks}

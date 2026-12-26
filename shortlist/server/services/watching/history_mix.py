@@ -7,12 +7,12 @@ from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
-from shortlist.engine.history import WatchKey, group_watches
 from shortlist.engine.models import EngineConfig, RowSpec, Seed, TitleKey, UserProfile
-from shortlist.engine.row_seeds import PreviewSeeds, RowSeeds
-from shortlist.engine.row_targets import target_sections
+from shortlist.engine.rows.seeds import PreviewSeeds, RowSeeds
+from shortlist.engine.rows.targets import target_sections
+from shortlist.engine.watching.history import WatchKey, group_watches
 from shortlist.server.db.models import Collection, User
-from shortlist.server.services.context_builder import ContextBuilder
+from shortlist.server.services.runs.context_builder import ContextBuilder
 from shortlist.server.settings_store import SettingsStore
 
 

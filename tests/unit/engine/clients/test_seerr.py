@@ -16,14 +16,14 @@ import httpx
 import pytest
 import respx
 
-from shortlist.engine import requests as requests_mod
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.seerr import PartialRead, SeerrClient, SeerrError
 from shortlist.engine.models import MediaType, MissingTitle, RequestConfig, SeerrTarget, TitleKey
+from shortlist.engine.requests import missing as requests_mod
 from tests.log_support import captured_logs, captured_messages
-from tests.unit.requests_support import demand_of
+from tests.unit.engine.requests.requests_support import demand_of
 
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+FIXTURES = Path(__file__).resolve().parents[3] / "fixtures"
 
 TARGET = SeerrTarget(url="http://overseerr.test", api_key="ok")
 BASE = "http://overseerr.test/api/v1"
@@ -700,7 +700,7 @@ class TestTheBlocklist:
     def test_a_broken_blocklist_never_fails_the_reconcile(self):
         """It sits inside the same guard as the media walk: a reconcile problem must cost a redundant
         request, never the whole request pass."""
-        from shortlist.engine.requests import _apply_seerr_state
+        from shortlist.engine.requests.missing import _apply_seerr_state
 
         class Boom(SeerrClient):
             def media_state(self):

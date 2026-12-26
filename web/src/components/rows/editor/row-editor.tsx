@@ -5,40 +5,40 @@ import { Link } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
-import { AiRowSection } from "@/components/rows/ai-row-section";
-import { AiTryIt } from "@/components/rows/ai-try-it";
-import { RowRequestSettings } from "@/components/rows/row-request-settings";
-import { AudiencePicker } from "@/components/rows/audience-picker";
-import { InheritableField } from "@/components/rows/inheritable-field";
-import { LibraryPicker } from "@/components/rows/library-picker";
-import { OverridesList } from "@/components/rows/overrides-list";
-import { OverridesTarget } from "@/components/rows/overrides-target";
-import { PlacementSeen } from "@/components/rows/placement-seen";
-import { PlacementToggles } from "@/components/rows/placement-toggles";
-import { PosterField } from "@/components/rows/poster-field";
-import { RowAudienceTable } from "@/components/rows/row-audience-table";
-import { RowContentsFields } from "@/components/rows/row-contents-fields";
-import { draftChanges } from "@/components/rows/row-draft-diff";
+import { AiRowSection } from "@/components/rows/ai/ai-row-section";
+import { AiTryIt } from "@/components/rows/ai/ai-try-it";
+import { RowRequestSettings } from "@/components/rows/fields/row-request-settings";
+import { AudiencePicker } from "@/components/rows/fields/audience-picker";
+import { InheritableField } from "@/components/rows/fields/inheritable-field";
+import { LibraryPicker } from "@/components/rows/fields/library-picker";
+import { OverridesList } from "@/components/rows/editor/overrides-list";
+import { OverridesTarget } from "@/components/rows/editor/overrides-target";
+import { PlacementSeen } from "@/components/rows/editor/placement-seen";
+import { PlacementToggles } from "@/components/rows/editor/placement-toggles";
+import { PosterField } from "@/components/rows/fields/poster-field";
+import { RowAudienceTable } from "@/components/rows/editor/row-audience-table";
+import { RowContentsFields } from "@/components/rows/fields/row-contents-fields";
+import { draftChanges } from "@/components/rows/editor/row-draft-diff";
 import { mediaLabel, overridesHint, reachedUsers, rowLibraries, rowReach, savedTheme } from "@/components/rows/row-facts";
-import { RowKindChangeDialog } from "@/components/rows/row-kind-change-dialog";
-import { RowBuildPicker, RowKindPicker } from "@/components/rows/row-kind-picker";
-import { RowLiveStrip } from "@/components/rows/row-live-strip";
+import { RowKindChangeDialog } from "@/components/rows/editor/row-kind-change-dialog";
+import { RowBuildPicker, RowKindPicker } from "@/components/rows/fields/row-kind-picker";
+import { RowLiveStrip } from "@/components/rows/editor/row-live-strip";
 import { RowName } from "@/components/rows/row-name";
-import { RowKindSettings, TakeTurns } from "@/components/rows/row-kind-settings";
+import { RowKindSettings, TakeTurns } from "@/components/rows/fields/row-kind-settings";
 import { RowPlexCard } from "@/components/rows/row-plex-card";
 import {
   RowDescriptionField,
   RowSortPrefixField,
-} from "@/components/rows/row-plex-details-field";
-import { RowRenameDialog } from "@/components/rows/row-rename-dialog";
-import { RowSaveBar } from "@/components/rows/row-save-bar";
-import { RowScheduleField } from "@/components/rows/row-schedule-field";
-import { RowShowDaysField } from "@/components/rows/row-show-days-field";
-import { RowDestructiveActions } from "@/components/rows/row-destructive-actions";
-import { RowSectionNavigation, type RowSection } from "@/components/rows/row-section-navigation";
-import { RowShelfPlacement } from "@/components/rows/row-shelf-placement";
+} from "@/components/rows/fields/row-plex-details-field";
+import { RowRenameDialog } from "@/components/rows/editor/row-rename-dialog";
+import { RowSaveBar } from "@/components/rows/editor/row-save-bar";
+import { RowScheduleField } from "@/components/rows/fields/row-schedule-field";
+import { RowShowDaysField } from "@/components/rows/fields/row-show-days-field";
+import { RowDestructiveActions } from "@/components/rows/editor/row-destructive-actions";
+import { RowSectionNavigation, type RowSection } from "@/components/rows/editor/row-section-navigation";
+import { RowShelfPlacement } from "@/components/rows/editor/row-shelf-placement";
 import { TemplateVarsHint } from "@/components/rows/template-vars-hint";
-import { Segmented } from "@/components/segmented";
+import { Segmented } from "@/components/fields/segmented";
 import { RefreshDaysField } from "@/components/settings/refresh-days-field";
 import { IdleHoldField } from "@/components/settings/idle-hold-field";
 import { Select } from "@/components/ui/select";
@@ -46,12 +46,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { RowSizeField } from "@/components/row-size-field";
-import { blankInput, hasUnsavedChanges, OVER_TIME_DEFAULTS, toInput } from "@/lib/collections";
+import { RowSizeField } from "@/components/fields/row-size-field";
+import { blankInput, hasUnsavedChanges, OVER_TIME_DEFAULTS, toInput } from "@/lib/rows/collections";
 import { DEFAULT_ROW_SLUG, ROW_NAME_MAX } from "@/lib/constants";
 import { LIBRARY_NAME } from "@/lib/placeholders";
-import { showDaysSummary } from "@/lib/show-days";
-import { hasHome, hasLibrary } from "@/lib/placement";
+import { showDaysSummary } from "@/lib/rows/show-days";
+import { hasHome, hasLibrary } from "@/lib/rows/placement";
 import { posterImageVersion } from "@/lib/poster-version";
 import { settingString } from "@/lib/format";
 import {
@@ -65,8 +65,8 @@ import {
   useSeasons,
   useSettings,
 } from "@/lib/queries";
-import { requestReadiness } from "@/lib/requests";
-import { effectiveSources } from "@/lib/sources";
+import { requestReadiness } from "@/lib/requests/requests";
+import { effectiveSources } from "@/lib/rows/sources";
 import {
   aiRowSettings,
   applyRowKind,
@@ -98,10 +98,10 @@ import {
   type RowKindChoice,
   type RowKindContext,
   type RowFill,
-} from "@/lib/row-kinds";
-import { nextRunWords, titlesChangeWords } from "@/lib/row-schedule-words";
-import { sentenceCaseHighlights, type RowTemplate } from "@/lib/row-templates";
-import { followRow, selectsNothing, toSaveBody, useSaveTheme, type PendingTheme } from "@/lib/themes";
+} from "@/lib/rows/row-kinds";
+import { nextRunWords, titlesChangeWords } from "@/lib/rows/row-schedule-words";
+import { sentenceCaseHighlights, type RowTemplate } from "@/lib/rows/row-templates";
+import { followRow, selectsNothing, toSaveBody, useSaveTheme, type PendingTheme } from "@/lib/rows/themes";
 import {
   idleHoldGlobal,
   idleHoldSeed,
@@ -109,14 +109,14 @@ import {
   refreshDaysGlobal,
   refreshDaysGlobalValue,
   refreshDaysSeed,
-} from "@/lib/row-globals";
+} from "@/lib/rows/row-globals";
 import {
   asRatingSource,
   RATING_LABELS,
   RATING_SOURCES,
-} from "@/lib/rating-sources";
+} from "@/lib/requests/rating-sources";
 import type { Collection, CollectionInput, User } from "@/lib/types";
-import { personName } from "@/lib/user-names";
+import { personName } from "@/lib/people/user-names";
 
 /** The global `row.name_template` every install ships with, until Settings says otherwise. */
 const DEFAULT_ROW_NAME = "✨ {library_name} Picked for You";

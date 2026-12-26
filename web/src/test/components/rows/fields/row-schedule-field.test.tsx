@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { RowScheduleField } from "@/components/rows/row-schedule-field";
+import { RowScheduleField } from "@/components/rows/fields/row-schedule-field";
 
 function renderField() {
   const onChange = vi.fn();

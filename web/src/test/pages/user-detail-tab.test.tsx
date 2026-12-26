@@ -4,9 +4,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { UserDetailBody } from "@/pages/user-detail";
 import type * as ApiModule from "@/lib/api";
 import type { UserRow } from "@/lib/types";
-import { renderWithProviders } from "@/test/render-app";
-import { userRow } from "@/test/user-detail-fixtures";
-import { makeUser } from "@/test/user-fixtures";
+import { renderWithProviders } from "@/test/support/render-app";
+import { userRow } from "@/test/support/user-detail-fixtures";
+import { makeUser } from "@/test/support/user-fixtures";
 
 // The page pulls several panels, each with its own query. Only the rows list serves anything (for
 // the row-card tests below); the tab tests only care which TAB the URL selects.
@@ -14,7 +14,7 @@ const { userRows } = vi.hoisted(() => ({ userRows: { current: [] as UserRow[] } 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
   // Imported here: a mock factory runs before this file's own imports are bound.
-  const { userDetailApi } = await import("@/test/user-detail-fixtures");
+  const { userDetailApi } = await import("@/test/support/user-detail-fixtures");
   return { ...actual, api: userDetailApi({ getUserRows: () => userRows.current }) };
 });
 

@@ -33,10 +33,10 @@ from shortlist.server.catalogs.templates import (
     get_template_catalog,
 )
 from shortlist.server.db.models import Collection, Setting, Theme, ThemeHistory, User
-from shortlist.server.services.person_row_overrides import read_person_row_override_in_session
-from shortlist.server.services.row_views import ai_instructions_view, live_avoid_rows
-from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
-from shortlist.server.services.setup_workflow import PLEX_READ_FAILED, read_setup_libraries, setup_readiness_in_session
+from shortlist.server.services.people.person_row_overrides import read_person_row_override_in_session
+from shortlist.server.services.rows.views import ai_instructions_view, live_avoid_rows
+from shortlist.server.services.settings.validation import FETCHED_URL_KEYS
+from shortlist.server.services.setup.workflow import PLEX_READ_FAILED, read_setup_libraries, setup_readiness_in_session
 from shortlist.server.settings_store import SettingsStore
 
 
@@ -475,7 +475,7 @@ class DiscoveryService:
             )
 
     def seasons(self, principal: GrantContext) -> ToolResult:
-        from shortlist.server.services.season_catalogue import load_catalogue
+        from shortlist.server.services.themes.season_catalogue import load_catalogue
 
         require_authorized(principal, [Capability.CATALOG_READ])
         with self.state.sessions() as session:

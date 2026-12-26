@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { useNumberBuffer } from "@/lib/use-number-buffer";
+import { useNumberBuffer } from "@/lib/hooks/use-number-buffer";
 
 function Box({ value, onCommit }: { value: number | null; onCommit: (typed: string) => void }) {
   return <input type="number" aria-label="Count" {...useNumberBuffer(value, onCommit)} />;

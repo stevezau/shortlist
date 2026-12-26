@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from shortlist.engine.models import MediaType, dedupe_slug
-from shortlist.engine.seasons import BUILTIN_SEASONS, CollectionRef, DateRule, Season, season_content_hash
+from shortlist.engine.themes.seasons import BUILTIN_SEASONS, CollectionRef, DateRule, Season, season_content_hash
 from shortlist.server.db.models import SeasonDef
 
 #: `seasons.slug` is String(64); this leaves room for a "-N" suffix of up to seven digits.

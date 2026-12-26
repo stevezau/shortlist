@@ -15,7 +15,7 @@ from sqlalchemy.orm import sessionmaker
 from shortlist.engine.clients.plex_pms import LibraryCollection, LibraryTitle, PlexClient
 from shortlist.engine.models import MediaType
 from tests.log_support import captured_messages
-from tests.unit.clients_support import FIXTURES
+from tests.unit.engine.clients.clients_support import FIXTURES
 
 
 class TestWatchedTitles:
@@ -363,8 +363,8 @@ class TestWatchedWindowCoverage:
         and an unproven read tops up instead.
         """
         from shortlist.server.db.models import User, WatchedTitle, WatchSyncState
-        from shortlist.server.services.on_server import OnServer
-        from shortlist.server.services.watch_cache import WatchCache
+        from shortlist.server.services.watching.cache import WatchCache
+        from shortlist.server.services.watching.on_server import OnServer
 
         with seeded_sessions() as session:
             user = User(username="sarah", slug="sarah", plex_account_id=1, user_type="shared", enabled=True)
@@ -1059,7 +1059,7 @@ class TestTheRecordedShowLibraryResponse:
     def test_most_of_what_it_returns_is_not_finished(self, mock_plex: PlexClient):
         """Half the recorded rows sit under the OLD `min(80%, max(3, 15%))` bar, so under the old
         rule they stayed eligible to be recommended back to the person watching them."""
-        from shortlist.engine.row_watched import watched_titles
+        from shortlist.engine.rows.watched import watched_titles
 
         mock_plex._server.url.return_value = self._URL
         respx.get(self._URL).mock(return_value=httpx.Response(200, text=self._fixture()))
@@ -1153,7 +1153,7 @@ class TestTheRecordedUserRatingResponse:
     def test_the_owner_rows_in_this_fixture_fail_the_account_level_guard(self, mock_plex: PlexClient):
         """The two layers composed, over the real recording: taken as one account, these ratings are
         mostly fractional, so NONE of them are believed — including the whole-numbered 6.0."""
-        from shortlist.engine.history import disliked_seed_keys, ratings_are_trustworthy
+        from shortlist.engine.watching.history import disliked_seed_keys, ratings_are_trustworthy
 
         owner_rows = [i for i in self._items(mock_plex) if i.tmdb_id in {333371, 63, 509967}]
         # The recording holds three owner rows and the account guard abstains under five, so the
@@ -1279,7 +1279,7 @@ class TestTheRecordedSeasonSourceReads:
         assert mock_plex.collection_members("9", "Something Else") is None, "a library that is gone"
 
     def test_collection_members_never_reads_a_shortlist_row(self, mock_plex: PlexClient):
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         ours = "🎄 Christmas picks" + row_marker(100)
         reads = self._serve(
@@ -1291,7 +1291,7 @@ class TestTheRecordedSeasonSourceReads:
         assert len(reads) == 1, "its members were never read"
 
     def test_list_collections_offers_every_library_but_never_a_shortlist_row(self, mock_plex: PlexClient):
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         self._serve(
             mock_plex,

@@ -12,7 +12,7 @@ const logout = vi.fn<typeof ApiModule.api.logout>();
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
-  const { versionInfo } = await import("@/test/report-builders");
+  const { versionInfo } = await import("@/test/support/report-builders");
   return {
     ...actual,
     api: {

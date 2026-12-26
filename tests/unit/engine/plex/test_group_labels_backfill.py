@@ -9,9 +9,9 @@ import pytest
 
 from shortlist.engine.clients.plex_pms import SENTINEL_TITLE_PREFIX, PlexClient
 from shortlist.engine.context import EngineContext
-from shortlist.engine.group_labels import backfill_group_labels, claim_codes, remove_leftover_sentinels
 from shortlist.engine.models import EngineConfig, RunReport, UserProfile, UserType
-from shortlist.engine.privacy import complete_code, row_group_labels
+from shortlist.engine.plex.group_labels import backfill_group_labels, claim_codes, remove_leftover_sentinels
+from shortlist.engine.plex.privacy import complete_code, row_group_labels
 from tests.fakes.fake_plex import FakeCollection, FakePlexState, FakeUser, make_fake_plex
 from tests.log_support import captured_messages
 from tests.uvicorn_thread import UvicornThread

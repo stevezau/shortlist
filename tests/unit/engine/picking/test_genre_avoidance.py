@@ -12,9 +12,9 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from shortlist.engine import candidates as candidates_mod
-from shortlist.engine import ranking
 from shortlist.engine.models import Candidate, MediaType, Seed
+from shortlist.engine.picking import candidates as candidates_mod
+from shortlist.engine.picking import ranking
 
 
 class TestGenreAvoidanceProfile:

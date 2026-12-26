@@ -27,7 +27,7 @@ import pytest
 from fastapi import FastAPI
 from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
 
-from shortlist.engine.privacy import is_group_label
+from shortlist.engine.plex.privacy import is_group_label
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.main import create_app
 from shortlist.server.settings_store import SettingsStore

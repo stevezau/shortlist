@@ -2,7 +2,7 @@ import { screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type * as WizardModule from "@/lib/wizard";
 import { SetupPage } from "@/pages/setup";
-import { renderWithProviders } from "@/test/render-app";
+import { renderWithProviders } from "@/test/support/render-app";
 vi.mock("@/lib/queries", () => ({
   queryKeys: {}, useSession: () => ({ data: { authenticated: true, login_required: true } }),
   useSetupState: () => ({ data: { completed: false } }),

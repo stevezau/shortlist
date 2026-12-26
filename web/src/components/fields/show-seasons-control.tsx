@@ -1,7 +1,7 @@
 import { Minus, Plus } from "lucide-react";
 import { useState } from "react";
 
-import { Segmented } from "@/components/segmented";
+import { Segmented } from "@/components/fields/segmented";
 import { Button } from "@/components/ui/button";
 import {
   MAX_SEASON_COUNT,
@@ -11,7 +11,7 @@ import {
   sonarrMonitorHint,
   takesSeasonCount,
   type SonarrMonitor,
-} from "@/lib/sonarr-monitor";
+} from "@/lib/requests/sonarr-monitor";
 
 type Start = Exclude<SonarrMonitor, "all">;
 

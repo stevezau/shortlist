@@ -9,7 +9,7 @@ import {
   personStatus,
   personSteps,
   writeChange,
-} from "@/lib/run-stages";
+} from "@/lib/runs/run-stages";
 import type { RunLogEntry } from "@/lib/types";
 
 describe("describeCounts", () => {

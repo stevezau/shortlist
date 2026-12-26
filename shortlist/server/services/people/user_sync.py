@@ -19,18 +19,18 @@ from typing import Any
 from loguru import logger
 from sqlalchemy.orm import Session, sessionmaker
 
-from shortlist.engine import placeholders
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.plextv import PlexTvClient, PlexTvUser
 from shortlist.engine.clients.tautulli import TautulliClient
 from shortlist.engine.models import UserType
+from shortlist.engine.rows import placeholders
 from shortlist.server.db.adapters import unique_slug
 from shortlist.server.db.models import User
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.linked_server import linked_server
-from shortlist.server.services.plex_reachability import log_failure
-from shortlist.server.services.setup_probe import plextv_account
+from shortlist.server.services.setup.linked_server import linked_server
+from shortlist.server.services.setup.plex_reachability import log_failure
+from shortlist.server.services.setup.probe import plextv_account
 from shortlist.server.settings_store import SettingsStore
 
 
@@ -89,8 +89,8 @@ async def rename_after_nickname(state: Any, was_called: dict[str, str]) -> str |
     The caller holds the Plex writer lock.
     """
     from shortlist.server.db.models import Collection
-    from shortlist.server.services.collection_reconcile import run_row_rename_from_plex
-    from shortlist.server.services.title_clashes import row_template
+    from shortlist.server.services.rows.collection_reconcile import run_row_rename_from_plex
+    from shortlist.server.services.rows.title_clashes import row_template
 
     if not was_called:
         return None

@@ -12,9 +12,9 @@ from shortlist.engine.models import (
     MediaType,
     RequestSources,
 )
-from shortlist.engine.requests_row import collect_requests
+from shortlist.engine.rows.requested import collect_requests
 from tests.log_support import captured_messages
-from tests.unit.requests_row_support import ARR, PERSON, SEERR, _item, _person_radarr, _request, _seerr
+from tests.unit.engine.rows.requests_row_support import ARR, PERSON, SEERR, _item, _person_radarr, _request, _seerr
 
 
 def _sonarr(items: list[dict]) -> MagicMock:

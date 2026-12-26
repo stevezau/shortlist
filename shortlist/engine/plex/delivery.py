@@ -14,7 +14,6 @@ from loguru import logger
 from plexapi.collection import Collection
 from plexapi.library import LibrarySection
 
-from shortlist.engine import placeholders
 from shortlist.engine.clients.plex_http import failure_summary, is_pms_overload, plex_status
 from shortlist.engine.clients.plex_pms import (
     CollectionRejectedItems,
@@ -24,7 +23,6 @@ from shortlist.engine.clients.plex_pms import (
     smart_row_sort,
 )
 from shortlist.engine.clients.poster import PosterArtist
-from shortlist.engine.marker import MARKER_LENGTH, has_marker, log_title, marker_account, row_marker, strip_marker
 from shortlist.engine.models import (
     LABEL_PREFIX,
     PLEX_SORTS,
@@ -39,17 +37,19 @@ from shortlist.engine.models import (
     is_shared_label,
     owner_labels,
 )
-from shortlist.engine.placeholders import (
+from shortlist.engine.plex.marker import MARKER_LENGTH, has_marker, log_title, marker_account, row_marker, strip_marker
+from shortlist.engine.plex.privacy import row_group_labels
+from shortlist.engine.rows import placeholders
+from shortlist.engine.rows.placeholders import (
     fill_season,
     fill_theme,
     names_a_seed,
     uses_season,
     uses_theme,
 )
-from shortlist.engine.privacy import row_group_labels
-from shortlist.engine.row_posters import POSTER_TEXT_MODES, library_picks, poster_request, season_poster
-from shortlist.engine.row_targets import target_sections, titles_only_others_build, titles_other_rows_build
-from shortlist.engine.row_titles import (
+from shortlist.engine.rows.posters import POSTER_TEXT_MODES, library_picks, poster_request, season_poster
+from shortlist.engine.rows.targets import target_sections, titles_only_others_build, titles_other_rows_build
+from shortlist.engine.rows.titles import (
     raw_row_template,
     render_row_name,
     resolve_row_template,
@@ -80,7 +80,7 @@ _FREED_NAME = re.compile(rf"^{re.escape(FREED_NAME_PREFIX)}[0-9a-f]{{12}}$")
 
 
 #: A row's membership, sort and smart-rule writes are tried once: the row's own retry
-#: (`row_delivery.deliver_with_retry`) repeats them, and backs off with the write lock released.
+#: (`rows.delivery.deliver_with_retry`) repeats them, and backs off with the write lock released.
 _ROW_WRITE_ATTEMPTS = 1
 
 
@@ -1378,7 +1378,7 @@ def _remove_row_duplicates(
     back to it rather than judged twice.
 
     **Never another row's collection.** ``owned`` holds none the delivery ledger gives this person's OTHER rows
-    (`_deliver_one`). Two of their rows can render one title in a library (`row_pools` warns about it), and the other
+    (`_deliver_one`). Two of their rows can render one title in a library (`rows.pools` warns about it), and the other
     row's collection looks exactly like a stray of this one. Deleting it would make the two rows rebuild each
     other every night.
 

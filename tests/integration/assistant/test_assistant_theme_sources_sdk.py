@@ -9,11 +9,11 @@ from pydantic import ValidationError
 
 from shortlist.engine.clients.plex_pms import LibraryTitle
 from shortlist.engine.models import MediaType
-from shortlist.engine.themes import load_theme
-from shortlist.server.assistant.theme_adapter import AssistantTheme
+from shortlist.engine.themes.themes import load_theme
+from shortlist.server.assistant.adapters.theme import AssistantTheme
 from shortlist.server.db.models import Theme
-from shortlist.server.services.theme_store import spec_from_row
-from tests.integration.assistant_wire_support import (
+from shortlist.server.services.themes.theme_store import spec_from_row
+from tests.integration.assistant.assistant_wire_support import (
     _apply,
     _call,
     _wire_app,

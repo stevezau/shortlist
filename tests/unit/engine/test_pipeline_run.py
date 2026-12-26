@@ -10,10 +10,8 @@ from unittest.mock import MagicMock
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import row_delivery, row_trace
 from shortlist.engine.clients.plextv import PlexTvUser
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
     MediaType,
     MissingTitle,
@@ -25,12 +23,15 @@ from shortlist.engine.models import (
     UserRunReport,
     UserType,
 )
-from shortlist.engine.requests import wanted_count
-from shortlist.engine.row_pools import RowPolicy
+from shortlist.engine.plex.delivery import row_marker
+from shortlist.engine.requests.missing import wanted_count
+from shortlist.engine.rows import delivery as row_delivery
+from shortlist.engine.rows import trace as row_trace
+from shortlist.engine.rows.pools import RowPolicy
 from shortlist.server.settings_store import DEFAULTS
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
 from tests.log_support import captured_logs, captured_messages
-from tests.unit.pipeline_support import (
+from tests.unit.engine.pipeline_support import (
     _ranked,
     label_collections,
     own_one_row,
@@ -640,7 +641,7 @@ class TestRun:
         ctx.plex.top_rated.assert_not_called()
 
     def test_cold_start_skip_keeps_the_user_flagged_cold_not_skipped(self, ctx: EngineContext, mock_plextv):
-        """`run_persistence` derives `user.cold_start` from this status, and the Users page reads that
+        """`runs.persistence` derives `user.cold_start` from this status, and the Users page reads that
         flag to explain the missing row. Reporting "skipped" would clear it and leave the UI silent."""
         sarah = self._make_cold(ctx, mock_plextv)
         ctx.config.cold_start = "skip"
@@ -957,8 +958,8 @@ class TestTheRunSummaryLine:
 
 
 class TestTheLiveWantedCountMatchesTheRecordedOne:
-    """The progress line and the finished run both count DISTINCT titles (`requests.wanted_count`). A sum over rows
-    on the progress line would count a title two rows want twice, and the number would drop as the run ended.
+    """The progress line and the finished run both count DISTINCT titles (`requests.missing.wanted_count`). A sum over
+    rows on the progress line would count a title two rows want twice, and the number would drop as the run ended.
     The run-level check is in `test_pipeline_picking.py`.
     """
 
@@ -1626,7 +1627,7 @@ class TestPoolCosts:
 
 
 class _FakeClock:
-    """A `time` stand-in for `row_delivery`: `monotonic()` moves only when the test says so."""
+    """A `time` stand-in for `rows.delivery`: `monotonic()` moves only when the test says so."""
 
     def __init__(self) -> None:
         self.now = 100.0

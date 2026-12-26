@@ -5,12 +5,12 @@ import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AiTryIt } from "@/components/rows/ai-try-it";
+import { AiTryIt } from "@/components/rows/ai/ai-try-it";
 import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import type { Collection, User } from "@/lib/types";
-import { makeUser } from "@/test/user-fixtures";
-import { fullCollection } from "@/test/collection-builders";
+import { makeUser } from "@/test/support/user-fixtures";
+import { fullCollection } from "@/test/support/collection-builders";
 
 const api = vi.hoisted(() => ({ startRun: vi.fn(), getRun: vi.fn() }));
 

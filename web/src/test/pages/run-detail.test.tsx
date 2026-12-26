@@ -6,9 +6,9 @@ import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import { RunDetailPage } from "@/pages/run-detail";
 import type { RunLogEntry, RunDetail, RunUserResult } from "@/lib/types";
-import { FakeEventSource } from "@/test/fake-event-source";
-import { renderWithProviders } from "@/test/render-app";
-import { makeRun, makeRunUser } from "@/test/run-fixtures";
+import { FakeEventSource } from "@/test/support/fake-event-source";
+import { renderWithProviders } from "@/test/support/render-app";
+import { makeRun, makeRunUser } from "@/test/support/run-fixtures";
 
 const { getRun, getUsers, getRunLog, listCollections, startRun, cancelRun } = vi.hoisted(() => ({
   startRun: vi.fn(),

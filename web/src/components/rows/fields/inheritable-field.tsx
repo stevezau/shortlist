@@ -1,10 +1,10 @@
 import type { CSSProperties, ReactNode } from "react";
 import { createPortal } from "react-dom";
 
-import { GlobalDefaultToggle } from "@/components/rows/global-default-row";
-import { overrideOrder, useOverridesTarget } from "@/components/rows/overrides-target";
+import { GlobalDefaultToggle } from "@/components/rows/fields/global-default-row";
+import { overrideOrder, useOverridesTarget } from "@/components/rows/editor/overrides-target";
 import { Label } from "@/components/ui/label";
-import type { RowSettingKey } from "@/lib/row-kinds";
+import type { RowSettingKey } from "@/lib/rows/row-kinds";
 import { cn } from "@/lib/utils";
 
 /**

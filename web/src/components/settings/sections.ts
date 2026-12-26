@@ -1,4 +1,4 @@
-import { SEARCH_BACKENDS } from "@/lib/sources";
+import { SEARCH_BACKENDS } from "@/lib/rows/sources";
 
 /** The Privacy page's switch: one name for it on the page, in the settings search and in the docs. */
 export const DISABLED_SEE_NOTHING_LABEL = "Disabled people see no rows at all";

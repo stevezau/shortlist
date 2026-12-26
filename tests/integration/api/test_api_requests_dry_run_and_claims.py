@@ -13,7 +13,7 @@ from shortlist.engine.models import RequestConfig
 from shortlist.server.api.offload import off_loop
 from shortlist.server.db.assistant_models import AssistantRequestDispatch
 from shortlist.server.db.models import Event, RequestCandidate
-from shortlist.server.services import request_send
+from shortlist.server.services.requests import send as request_send
 from tests.integration.requests_support import _RADARR, FakeArr, _fake_requests_ctx, client  # noqa: F401
 from tests.log_support import captured_messages
 
@@ -27,7 +27,7 @@ def logs():
 def _connect(monkeypatch, client, arr) -> None:
     cfg = RequestConfig(enabled=True, radarr=_RADARR)
     monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: _fake_requests_ctx(cfg))
-    monkeypatch.setattr("shortlist.engine.requests.RadarrClient", lambda *a, **k: arr)
+    monkeypatch.setattr("shortlist.engine.requests.missing.RadarrClient", lambda *a, **k: arr)
 
 
 def _state(client) -> dict[int, tuple[str, str, bool]]:
@@ -71,7 +71,7 @@ def test_an_unexpected_send_error_is_logged_and_worded(client, monkeypatch, logs
     def boom(*args, **kwargs):
         raise TypeError("bad thing apikey=SECRETKEY")
 
-    monkeypatch.setattr("shortlist.server.services.request_send.request_titles_by_row", boom)
+    monkeypatch.setattr("shortlist.server.services.requests.send.request_titles_by_row", boom)
 
     body = client.post("/api/requests/send", json={"ids": [1], "dry_run": dry_run}).json()
 

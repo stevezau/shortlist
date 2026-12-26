@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 
-import { NumberInput } from "@/components/number-input";
+import { NumberInput } from "@/components/fields/number-input";
 import { Button } from "@/components/ui/button";
 import { selectedClass, unselectedClass } from "@/lib/selected";
 

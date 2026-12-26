@@ -13,14 +13,9 @@ from functools import cached_property
 
 from loguru import logger
 
-from shortlist.engine import candidates as candidates_mod
-from shortlist.engine import limits as limits_mod
-from shortlist.engine import ranking
-from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.http_retry import describe_error, redact
 from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.context import EngineContext
-from shortlist.engine.discover_watched import DiscoverWatched
 from shortlist.engine.models import (
     Candidate,
     MediaType,
@@ -32,18 +27,23 @@ from shortlist.engine.models import (
     UserType,
     WatchedItem,
 )
-from shortlist.engine.row_seeds import RowSeeds
-from shortlist.engine.row_settings import (
+from shortlist.engine.picking import candidates as candidates_mod
+from shortlist.engine.picking import limits as limits_mod
+from shortlist.engine.picking import ranking
+from shortlist.engine.picking.web_guidance import BUILTIN, Guidance, resolve_guidance
+from shortlist.engine.rows.seeds import RowSeeds
+from shortlist.engine.rows.settings import (
     effective_recency,
     effective_refresh_days,
     run_year,
 )
-from shortlist.engine.row_targets import sections_for_keys
-from shortlist.engine.row_titles import resolve_row_template
-from shortlist.engine.row_watched import media_filter, sections_of, started_shows, watched_titles
-from shortlist.engine.themes import theme_content_hash
+from shortlist.engine.rows.targets import sections_for_keys
+from shortlist.engine.rows.titles import resolve_row_template
+from shortlist.engine.rows.watched import media_filter, sections_of, started_shows, watched_titles
+from shortlist.engine.themes import seasons as seasons_mod
+from shortlist.engine.themes.themes import theme_content_hash
 from shortlist.engine.timestamps import as_utc
-from shortlist.engine.web_guidance import BUILTIN, Guidance, resolve_guidance
+from shortlist.engine.watching.discover_watched import DiscoverWatched
 
 #: Ends a pool's label when the only rows ranking it have limits.
 _LIMITED_LABEL = " · limits"
@@ -760,7 +760,7 @@ class RowPolicy(RowSeeds):
         about them, identical across all their rows.
 
         `watched_at` is Plex's own `lastViewedAt`. A title Plex dates not at all arrives as the 1970
-        epoch (`plex_pms` substitutes it, and `watch_cache` carries it through), so it never wins this
+        epoch (`plex_pms` substitutes it, and `watching.cache` carries it through), so it never wins this
         `max()` and can never read as recent activity.
 
         Both directions of being wrong matter, and they cost differently. Reading too NEW costs one

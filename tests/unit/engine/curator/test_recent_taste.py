@@ -3,9 +3,9 @@
 from datetime import UTC, datetime, timedelta
 
 from shortlist.engine.curator.base import taste_summary
-from shortlist.engine.history import RatingsPolicy
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
-from shortlist.engine.taste import TastePrompt, recent_taste
+from shortlist.engine.picking.taste import TastePrompt, recent_taste
+from shortlist.engine.watching.history import RatingsPolicy
 
 NOW = datetime(2026, 10, 1, tzinfo=UTC)
 

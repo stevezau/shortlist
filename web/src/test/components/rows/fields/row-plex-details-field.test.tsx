@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { RowSortPrefixField } from "@/components/rows/row-plex-details-field";
+import { RowSortPrefixField } from "@/components/rows/fields/row-plex-details-field";
 import type { CollectionInput } from "@/lib/types";
 
 function renderField(rowName: string, media: CollectionInput["media"]) {

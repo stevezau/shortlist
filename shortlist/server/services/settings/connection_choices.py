@@ -13,9 +13,9 @@ from loguru import logger
 
 from shortlist.engine.clients.plex_shelf import can_anchor
 from shortlist.engine.curator import provider_configured
-from shortlist.engine.marker import has_marker
 from shortlist.engine.models import ArrTarget
-from shortlist.server.services.connection_checks import app_address
+from shortlist.engine.plex.marker import has_marker
+from shortlist.server.services.settings.connection_checks import app_address
 from shortlist.server.settings_store import SettingsStore
 
 if TYPE_CHECKING:

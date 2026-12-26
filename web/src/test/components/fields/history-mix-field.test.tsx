@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import { HistoryMixField, type HistoryMix } from "@/components/history-mix-field";
+import { HistoryMixField, type HistoryMix } from "@/components/fields/history-mix-field";
 
 const preset = (name: RegExp | string) => screen.getByRole("button", { name });
 

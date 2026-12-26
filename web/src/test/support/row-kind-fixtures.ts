@@ -1,6 +1,6 @@
-import type { RowKindContext } from "@/lib/row-kinds";
+import type { RowKindContext } from "@/lib/rows/row-kinds";
 import type { Collection } from "@/lib/types";
-import { fullCollection } from "@/test/collection-builders";
+import { fullCollection } from "@/test/support/collection-builders";
 
 /**
  * Every shape of row the owner's server could hold, one per kind and one per edge.

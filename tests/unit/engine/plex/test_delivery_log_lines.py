@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
-from shortlist.engine.delivery import row_marker
-from shortlist.engine.marker import log_title
 from shortlist.engine.models import EngineConfig, RowSpec
+from shortlist.engine.plex.delivery import row_marker
+from shortlist.engine.plex.marker import log_title
 from tests.conftest import make_profile
 from tests.log_support import captured_messages
-from tests.unit.delivery_support import deliver_rows, picks, plex_mock
+from tests.unit.engine.plex.delivery_support import deliver_rows, picks, plex_mock
 
 
 def _plex(movies: MagicMock, *, gone: tuple[int, ...] = ()) -> MagicMock:

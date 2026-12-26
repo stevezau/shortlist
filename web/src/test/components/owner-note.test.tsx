@@ -8,7 +8,7 @@ import { OwnerNote } from "@/components/owner-note";
 import type * as ApiModule from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
 import type { NotificationsPage } from "@/lib/types";
-import { OWNER_SHELF_ALERT_ID, OWNER_SHELF_NOTE_ID } from "@/lib/use-retire-owner-notices";
+import { OWNER_SHELF_ALERT_ID, OWNER_SHELF_NOTE_ID } from "@/lib/hooks/use-retire-owner-notices";
 
 const { getNotifications, dismissNotification } = vi.hoisted(() => ({
   getNotifications: vi.fn(() =>

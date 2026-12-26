@@ -14,9 +14,9 @@ from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.engine.curator.base import CuratorError
 from shortlist.server.api.settings import _TESTED_SERVICE
 from shortlist.server.db.models import Setting, User
-from shortlist.server.services.connection_checks import TESTABLE_SERVICES
+from shortlist.server.services.settings.connection_checks import TESTABLE_SERVICES
 from shortlist.server.settings_store import PRIVATE_KEYS, REDACTED_PLACEHOLDER, SECRET_KEYS, SettingsStore
-from tests.integration.api_plex_support import stand_in_plex_client
+from tests.integration.api.api_plex_support import stand_in_plex_client
 from tests.log_support import captured_messages
 
 
@@ -1071,7 +1071,7 @@ class TestSettingsApi:
         # `ConnectionError: HTTPSConnectionPool(host='localhost', port=34000): Max retries exceeded...`.
         import requests
 
-        from shortlist.server.services import plex_reachability
+        from shortlist.server.services.setup import plex_reachability
 
         def refuse(self, url, *a, **k):
             raise requests.exceptions.ConnectionError(
@@ -1126,7 +1126,7 @@ class TestAFailedTestIsAFinishedSentence:
         def _raise(*args, **kwargs):
             raise error
 
-        monkeypatch.setattr("shortlist.server.services.connection_checks.probe_read_only_connection", _raise)
+        monkeypatch.setattr("shortlist.server.services.settings.connection_checks.probe_read_only_connection", _raise)
 
         assert client.post("/api/settings/test/radarr").json() == {"ok": False, "message": expected}
 
@@ -1183,8 +1183,8 @@ class TestSettingsThatDoRealWork:
         labelled and promoted for ever, with nothing able to address a title no run would write again."""
         from unittest.mock import MagicMock
 
-        from shortlist.engine.delivery import row_marker
         from shortlist.engine.models import EngineConfig
+        from shortlist.engine.plex.delivery import row_marker
 
         with client.app.state.sessions() as session:
             user = session.query(User).order_by(User.id).first()

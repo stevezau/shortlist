@@ -4,10 +4,10 @@ import { useState } from "react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
-import { AudiencePicker } from "@/components/rows/audience-picker";
-import { RowAudienceTable } from "@/components/rows/row-audience-table";
+import { AudiencePicker } from "@/components/rows/fields/audience-picker";
+import { RowAudienceTable } from "@/components/rows/editor/row-audience-table";
 import type { CollectionInput, User } from "@/lib/types";
-import { makeUser } from "@/test/user-fixtures";
+import { makeUser } from "@/test/support/user-fixtures";
 
 function user(id: number, username: string): User {
   return makeUser({ id, username, slug: username.toLowerCase(), history_depth: 10 });

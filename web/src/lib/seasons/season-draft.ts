@@ -1,6 +1,6 @@
 import { ApiError, ERROR_CODE } from "@/lib/api";
-import { titleNoun, type RowMedia, type SeasonRow } from "@/lib/season-verdict";
-import { MONTH_NAMES } from "@/lib/seasons";
+import { titleNoun, type RowMedia, type SeasonRow } from "@/lib/seasons/season-verdict";
+import { MONTH_NAMES } from "@/lib/seasons/seasons";
 import type {
   DateRule,
   Season,

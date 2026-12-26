@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 
-import { InheritableField } from "@/components/rows/inheritable-field";
+import { InheritableField } from "@/components/rows/fields/inheritable-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -8,11 +8,11 @@ import {
   COLD_START_HINTS,
   COLD_START_LABELS,
   COLD_STARTS,
-} from "@/lib/cold-start";
+} from "@/lib/rows/cold-start";
 import { Select } from "@/components/ui/select";
 import { TOP_SEED } from "@/lib/placeholders";
-import { coldStartGlobal } from "@/lib/row-globals";
-import type { RowSettingKey } from "@/lib/row-kinds";
+import { coldStartGlobal } from "@/lib/rows/row-globals";
+import type { RowSettingKey } from "@/lib/rows/row-kinds";
 import type { CollectionInput, Settings } from "@/lib/types";
 import { plural } from "@/lib/format";
 

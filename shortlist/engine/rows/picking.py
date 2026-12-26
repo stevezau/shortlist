@@ -8,15 +8,8 @@ from typing import Any
 
 from loguru import logger
 
-from shortlist.engine import limits as limits_mod
-from shortlist.engine import picker
-from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.plex_pms import UNDATED, is_undated, section_kind
 from shortlist.engine.context import EngineContext
-from shortlist.engine.history import (
-    FAVOURITE_RATING,
-)
-from shortlist.engine.ledger_rows import record_selection
 from shortlist.engine.models import (
     Candidate,
     MediaType,
@@ -27,8 +20,11 @@ from shortlist.engine.models import (
     TitleKey,
     plex_sort,
 )
-from shortlist.engine.over_time import apply_exclusions, excluded_titles
-from shortlist.engine.row_cadence import (
+from shortlist.engine.picking import limits as limits_mod
+from shortlist.engine.picking import picker
+from shortlist.engine.picking.over_time import apply_exclusions, excluded_titles
+from shortlist.engine.picking.title_match import release_year
+from shortlist.engine.rows.cadence import (
     has_seed_moved,
     held_for_idle,
     is_refresh_night,
@@ -36,13 +32,17 @@ from shortlist.engine.row_cadence import (
     row_recipe,
     title_names_a_watch,
 )
-from shortlist.engine.row_order import apply_order, rated_by_source
-from shortlist.engine.row_pools import RowPolicy, row_named_titles, run_now, unreadable_season
-from shortlist.engine.row_settings import effective_idle_hold_days
-from shortlist.engine.row_trace import cold_origin, log_row_provenance
-from shortlist.engine.row_watched import rewatchable_titles
+from shortlist.engine.rows.ledger import record_selection
+from shortlist.engine.rows.order import apply_order, rated_by_source
+from shortlist.engine.rows.pools import RowPolicy, row_named_titles, run_now, unreadable_season
+from shortlist.engine.rows.settings import effective_idle_hold_days
+from shortlist.engine.rows.trace import cold_origin, log_row_provenance
+from shortlist.engine.rows.watched import rewatchable_titles
+from shortlist.engine.themes import seasons as seasons_mod
 from shortlist.engine.timestamps import as_utc
-from shortlist.engine.title_match import release_year
+from shortlist.engine.watching.history import (
+    FAVOURITE_RATING,
+)
 
 
 def _apply_watched_cap(
@@ -357,7 +357,7 @@ def _reseed_survivors(kept: list[Pick], sub: list[Candidate], seeds: list[Seed])
     """A named row's refresh survivors, each attributed only to a watch in tonight's seed set.
 
     A carried pick keeps the seed it was found through, and a `{top_seed}` title names the best-ranked
-    pick that has one (`row_titles.named_seed_pick`). Above one seed per library, a survivor whose seed has
+    pick that has one (`rows.titles.named_seed_pick`). Above one seed per library, a survivor whose seed has
     since left the set (un-watched, or pushed out by newer watches) can be re-ranked to the head of the
     row by `_rank_against_pool` while `has_seed_moved` passes — so the row was renamed after a watch it is no
     longer built from, until the next night's check read that name back and rebuilt the whole row.

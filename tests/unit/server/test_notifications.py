@@ -571,7 +571,7 @@ class TestSecretsWeCannotRead:
     left untouched and the owner is told which ones."""
 
     def _store_with_a_lost_key(self, session, tmp_path: Path):
-        from shortlist.server.services.secrets import SecretBox
+        from shortlist.server.services.settings.secrets import SecretBox
 
         box = SecretBox(tmp_path)
         store = SettingsStore(session, box)
@@ -580,7 +580,7 @@ class TestSecretsWeCannotRead:
         return SettingsStore(session, SecretBox(tmp_path))
 
     def test_does_not_fire_when_every_secret_decrypts(self, seeded_session, tmp_path: Path):
-        from shortlist.server.services.secrets import SecretBox
+        from shortlist.server.services.settings.secrets import SecretBox
 
         store = SettingsStore(seeded_session, SecretBox(tmp_path))
         store.set("plex.token", "real-plex-token")
@@ -588,7 +588,7 @@ class TestSecretsWeCannotRead:
         assert notif._secrets_we_cannot_read(store) is None
 
     def test_does_not_fire_when_nothing_is_stored(self, seeded_session, tmp_path: Path):
-        from shortlist.server.services.secrets import SecretBox
+        from shortlist.server.services.settings.secrets import SecretBox
 
         assert notif._secrets_we_cannot_read(SettingsStore(seeded_session, SecretBox(tmp_path))) is None
 
@@ -785,7 +785,7 @@ class TestRowsWeCannotHide:
         finding and clear the alert, and this test never saw it.
         """
         from shortlist.engine.models import RunReport
-        from shortlist.server.services.run_persistence import _finalize_run
+        from shortlist.server.services.runs.persistence import _finalize_run
 
         self._run(seeded_session, {"unhideable_rows": {"Kid": [21]}})
         died_early = RunReport(started_at=datetime.now(UTC))  # never reached the privacy phase
@@ -809,7 +809,7 @@ class TestRowsWeCannotHide:
     def test_a_run_that_did_measure_and_found_nothing_does_clear_the_finding(self, seeded_session):
         """The other half: once a real measurement comes back clean, the alert must go away."""
         from shortlist.engine.models import RunReport
-        from shortlist.server.services.run_persistence import _finalize_run
+        from shortlist.server.services.runs.persistence import _finalize_run
 
         self._run(seeded_session, {"unhideable_rows": {"Kid": [21]}})
         measured = RunReport(started_at=datetime.now(UTC))
@@ -1592,8 +1592,8 @@ class TestEveryNotificationIsRenderable:
     builder leaving them out fails `GET /api/notifications` outright while its alert fires."""
 
     def _seed_every_alert(self, session, tmp_path: Path, monkeypatch) -> SettingsStore:
-        from shortlist.server.services.secrets import SecretBox
-        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
+        from shortlist.server.services.settings.secrets import SecretBox
+        from shortlist.server.services.watching.stream import STREAM_DOWN_SINCE_KEY
 
         now = datetime.now(UTC)
         monkeypatch.setattr(notif, "check_for_update", lambda v: {"latest": "9.9.9", "url": "https://x"})

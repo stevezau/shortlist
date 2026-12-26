@@ -7,19 +7,19 @@ import { FailureDetails } from "@/components/runs/failure-details";
 import { LiveStateBadge } from "@/components/runs/person-status-icon";
 import { PersonSteps } from "@/components/runs/person-steps";
 import { TitlePoster } from "@/components/title-poster";
-import { Segmented } from "@/components/segmented";
+import { Segmented } from "@/components/fields/segmented";
 import { Button } from "@/components/ui/button";
-import { provenanceLabel } from "@/lib/pick-provenance";
+import { provenanceLabel } from "@/lib/runs/pick-provenance";
 import { titleLinks } from "@/lib/title-links";
 import {
   rankClass,
   rowTimingTitle,
   tokenStepBreakdown,
   webSearchSummary,
-} from "@/lib/run-format";
+} from "@/lib/runs/run-format";
 import { formatDuration, runStatusLabel, runStatusVariant } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
-import { RATING_LABELS, type RatingSource } from "@/lib/rating-sources";
+import { RATING_LABELS, type RatingSource } from "@/lib/requests/rating-sources";
 import { cn } from "@/lib/utils";
 import type {
   Pick,
@@ -30,7 +30,7 @@ import type {
   RunRowCost,
   RunUserResult,
 } from "@/lib/types";
-import { personName } from "@/lib/user-names";
+import { personName } from "@/lib/people/user-names";
 
 /** The score shown for a pick, e.g. "IMDb 7.7" or "TMDB 7.4".
  *

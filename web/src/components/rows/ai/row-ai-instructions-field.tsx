@@ -2,15 +2,15 @@ import { useState } from "react";
 import { Link } from "react-router";
 
 import { ErrorState } from "@/components/query-boundary";
-import { AiModePicker, AiTextFields, PROMPT_CLASS } from "@/components/rows/ai-text-fields";
-import { GLOBAL_SOURCES_HREF } from "@/components/rows/row-sources-field";
+import { AiModePicker, AiTextFields, PROMPT_CLASS } from "@/components/rows/ai/ai-text-fields";
+import { GLOBAL_SOURCES_HREF } from "@/components/rows/fields/row-sources-field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { joinList, settingString } from "@/lib/format";
 import { useBuiltinWebPrompt, useRowWebPrompt, useSettings } from "@/lib/queries";
-import { recencySeed } from "@/lib/row-globals";
-import type { AiInstructionsInert } from "@/lib/sources";
+import { recencySeed } from "@/lib/rows/row-globals";
+import type { AiInstructionsInert } from "@/lib/rows/sources";
 import type { AiInstructions } from "@/lib/types";
-import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 
 const PREVIEW_DEBOUNCE_MS = 400;
 const LINK_CLASS = "underline underline-offset-2 hover:text-foreground";

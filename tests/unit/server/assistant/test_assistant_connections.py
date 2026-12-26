@@ -10,9 +10,9 @@ from shortlist.server.assistant.connections import _CONNECTIONS
 from shortlist.server.assistant_auth import AuthorizationDenied, Capability
 from shortlist.server.assistant_auth.models import AssistantGrant
 from shortlist.server.db.models import CacheRow, Setting
-from shortlist.server.services.connection_checks import READ_ONLY_PROBES
+from shortlist.server.services.settings.connection_checks import READ_ONLY_PROBES
 from shortlist.server.settings_store import SettingsStore
-from tests.unit.assistant_connections_support import connections, principal  # noqa: F401
+from tests.unit.server.assistant.assistant_connections_support import connections, principal  # noqa: F401
 
 
 def test_handoff_is_browser_only_and_status_never_contains_secret(connections, principal):

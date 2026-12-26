@@ -8,10 +8,10 @@ import type * as ApiModule from "@/lib/api";
 import type { JobCatalogEntry, ScheduleResponse, UserSyncResult } from "@/lib/types";
 import { ActivityPage } from "@/pages/activity";
 import { JobsPanel } from "@/pages/jobs";
-import { fullCollection } from "@/test/collection-builders";
-import { jobRecord, jobResult } from "@/test/report-builders";
-import { FakeEventSource } from "@/test/fake-event-source";
-import { testClient } from "@/test/render-app";
+import { fullCollection } from "@/test/support/collection-builders";
+import { jobRecord, jobResult } from "@/test/support/report-builders";
+import { FakeEventSource } from "@/test/support/fake-event-source";
+import { testClient } from "@/test/support/render-app";
 
 const {
   syncWatched,

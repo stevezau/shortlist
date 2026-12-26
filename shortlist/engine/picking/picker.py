@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import re
 
-from shortlist.engine import ranking
 from shortlist.engine.models import Candidate, Pick, Seed, TitleKey
+from shortlist.engine.picking import ranking
 
 # Why a seedless pick is here, by the source that produced it. A seedless candidate has no "because
 # you watched X" to point at, but the reason must still be TRUE to its source — a blanket

@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from shortlist.server.db.models import Event
-from shortlist.server.services import user_sync
+from shortlist.server.services.people import user_sync
 
 
 @pytest.fixture

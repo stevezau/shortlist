@@ -8,8 +8,8 @@ import { RowCard } from "@/components/rows/row-card";
 import type * as ApiModule from "@/lib/api";
 import type { Collection, User } from "@/lib/types";
 import { queryKeys } from "@/lib/queries";
-import { fullCollection } from "@/test/collection-builders";
-import { makeUser } from "@/test/user-fixtures";
+import { fullCollection } from "@/test/support/collection-builders";
+import { makeUser } from "@/test/support/user-fixtures";
 
 const updateCollection = vi.fn((_id: number, _body: unknown) =>
   Promise.resolve({}),
@@ -282,7 +282,7 @@ describe("RowCard", () => {
 
   it("asks before turning a row OFF, and does not save until you confirm", async () => {
     // The toggle's consequence reaches past this screen: saving it takes the row off Plex for everyone
-    // who has it straight away (`row_changes.py`, RECONCILE collection.disable). A switch is the wrong
+    // who has it straight away (`rows/changes.py`, RECONCILE collection.disable). A switch is the wrong
     // amount of ceremony for that on its own.
     const user = userEvent.setup();
     updateCollection.mockClear();

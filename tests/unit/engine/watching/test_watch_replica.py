@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from shortlist.engine.watch_replica import (
+from shortlist.engine.watching.replica import (
     OFFSET_TOLERANCE_MS,
     ItemState,
     OpKind,
@@ -365,7 +365,7 @@ class TestRemovalsAreNamed:
     """
 
     def test_a_removal_is_named_even_when_the_wanted_side_has_no_title(self):
-        from shortlist.engine.watch_replica import removals_by_title
+        from shortlist.engine.watching.replica import removals_by_title
 
         # `want` as the snapshot rebuilds it: no title. `have` is the live read, which always has one.
         want = WatchState(items={10: ItemState(rating_key=10, media_type="movie", view_count=1)})
@@ -383,7 +383,7 @@ class TestRemovalsAreNamed:
 
     def test_it_still_falls_back_when_neither_side_has_a_name(self):
         """Better than crashing, and it only happens when Plex itself returned no title."""
-        from shortlist.engine.watch_replica import removals_by_title
+        from shortlist.engine.watching.replica import removals_by_title
 
         have = WatchState(items={20: ItemState(rating_key=20, media_type="movie", view_count=1)})
 

@@ -15,7 +15,7 @@ from shortlist.engine.clients.plex_pms import PlexClient, is_smart, smart_row_so
 from shortlist.engine.models import PLEX_SORTS, RowSpec, plex_sort
 from tests.log_support import captured_messages
 from tests.plex_doubles import plex_client
-from tests.unit.clients_support import FIXTURES
+from tests.unit.engine.clients.clients_support import FIXTURES
 
 RECORDED = json.loads((FIXTURES / "pms_smart_id_list_row.json").read_text())
 

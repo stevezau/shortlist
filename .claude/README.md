@@ -78,7 +78,7 @@ Each agent uses the cheapest model that does its job well.
 
 - The issue bot's AI has no tools. Code fetches what it reads and checks what it writes: known labels only,
   links only to this repo and its docs, no mentions, commands or hidden characters. The tests in
-  `tests/unit/test_issue_bot.py` hold one case per attack tried.
+  `tests/unit/repo/test_issue_bot.py` hold one case per attack tried.
 - `@claude` answers only the owner, can't push `dev`, `master` or tags (a PR is the only way into `dev`), can't edit `.claude/`, and has secrets
   scrubbed from what it runs.
 - Every bot job can reach only GitHub, Anthropic and the package registries it needs.

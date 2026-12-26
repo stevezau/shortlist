@@ -6,7 +6,7 @@ Each code must match both the current wording and any wording a past version sto
 
 import pytest
 
-from shortlist.engine.shared_rows import SHARED_AI_ROW_REASON
+from shortlist.engine.rows.shared import SHARED_AI_ROW_REASON
 from shortlist.server.assistant.monitoring import shared_outcome_view
 from shortlist.server.db.models import RunSharedRow
 

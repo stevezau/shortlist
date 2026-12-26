@@ -4,7 +4,7 @@ import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiErrorMessage } from "@/lib/api";
-import { targetsLibrary } from "@/lib/placement";
+import { targetsLibrary } from "@/lib/rows/placement";
 import { useLibraries } from "@/lib/queries";
 import type { PlexLibrary } from "@/lib/types";
 

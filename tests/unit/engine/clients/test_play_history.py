@@ -23,9 +23,9 @@ import pytest
 
 from shortlist.engine.clients.plex_pms import PlexClient
 from tests.log_support import captured_messages
-from tests.unit.play_history_support import FIXTURE, _response, client  # noqa: F401
+from tests.unit.engine.clients.play_history_support import FIXTURE, _response, client  # noqa: F401
 
-SESSIONS = (Path(__file__).resolve().parents[1] / "fixtures" / "pms_active_sessions.xml.txt").read_text()
+SESSIONS = (Path(__file__).resolve().parents[3] / "fixtures" / "pms_active_sessions.xml.txt").read_text()
 
 
 def _log_of(text: str):

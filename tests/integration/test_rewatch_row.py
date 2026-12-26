@@ -507,7 +507,7 @@ class TestPoolAndRecipe:
     def _real_policy(self, engine_ctx, specs):
         from unittest.mock import MagicMock
 
-        from shortlist.engine.row_pools import RowPolicy, rating_key_resolver
+        from shortlist.engine.rows.pools import RowPolicy, rating_key_resolver
 
         return RowPolicy(
             ctx=engine_ctx,
@@ -521,7 +521,7 @@ class TestPoolAndRecipe:
 
     def test_changing_the_cooldown_rebuilds_the_row(self, engine_ctx):
         """It decides which titles the row may hold, so waiting out the cadence would read as broken."""
-        from shortlist.engine.row_cadence import row_recipe
+        from shortlist.engine.rows.cadence import row_recipe
 
         thirty, seven = _row(), _row(rewatch_cooldown_days=7)
         policy = self._real_policy(engine_ctx, [thirty])
@@ -530,7 +530,7 @@ class TestPoolAndRecipe:
 
     def test_the_cooldown_leaves_every_other_rows_recipe_untouched(self, engine_ctx):
         """An unconditional part would mismatch every stored recipe and rebuild the whole server."""
-        from shortlist.engine.row_cadence import row_recipe
+        from shortlist.engine.rows.cadence import row_recipe
 
         plain = replace(_row(), rewatch=False)
         policy = self._real_policy(engine_ctx, [plain])

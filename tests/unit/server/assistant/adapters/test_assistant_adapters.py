@@ -10,14 +10,14 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.engine.models import ArrTarget, RequestConfig
+from shortlist.server.assistant.adapters.maintenance import MaintenanceAdapter, MaintenanceIntent
+from shortlist.server.assistant.adapters.request import RequestAdapter, RequestIntent
+from shortlist.server.assistant.adapters.row import RowAdapter
+from shortlist.server.assistant.adapters.settings import SettingsAdapter, SettingsIntent, validate_assistant_values
+from shortlist.server.assistant.adapters.setup import SetupAdapter, ThemeRowIntent
+from shortlist.server.assistant.adapters.theme import ThemeAdapter, ThemeIntent
 from shortlist.server.assistant.changes import ChangeError, ChangeService
-from shortlist.server.assistant.maintenance_adapter import MaintenanceAdapter, MaintenanceIntent
 from shortlist.server.assistant.monitoring import MonitoringService
-from shortlist.server.assistant.request_adapter import RequestAdapter, RequestIntent
-from shortlist.server.assistant.row_adapter import RowAdapter
-from shortlist.server.assistant.settings_adapter import SettingsAdapter, SettingsIntent, validate_assistant_values
-from shortlist.server.assistant.setup_adapter import SetupAdapter, ThemeRowIntent
-from shortlist.server.assistant.theme_adapter import ThemeAdapter, ThemeIntent
 from shortlist.server.assistant_auth import Capability, GrantContext
 from shortlist.server.db.assistant_models import AssistantChange
 from shortlist.server.db.models import (
@@ -34,13 +34,13 @@ from shortlist.server.db.models import (
     User,
     utcnow,
 )
-from shortlist.server.services.request_actions import apply_request_action_in_session
-from shortlist.server.services.settings_mutations import apply_settings_in_session, prepare_settings_in_session
-from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
-from shortlist.server.services.setup_workflow import SetupReadiness
+from shortlist.server.services.requests.actions import apply_request_action_in_session
+from shortlist.server.services.settings.mutations import apply_settings_in_session, prepare_settings_in_session
+from shortlist.server.services.settings.validation import FETCHED_URL_KEYS
+from shortlist.server.services.setup.workflow import SetupReadiness
 from tests.db_helpers import create_schema, disposing_engine
 from tests.log_support import captured_messages
-from tests.unit.assistant_fixtures import candidate
+from tests.unit.server.assistant.assistant_fixtures import candidate
 
 
 @pytest.mark.parametrize(
@@ -380,7 +380,7 @@ def test_send_plan_freezes_destination_body_and_resource_scope(monkeypatch, app_
         radarr=ArrTarget("http://radarr", "secret", 7, "/movies", "shortlist"),
     )
     state = SimpleNamespace(secrets=None)
-    monkeypatch.setattr("shortlist.server.assistant.request_adapter._request_config", lambda state, session: cfg)
+    monkeypatch.setattr("shortlist.server.assistant.adapters.request._request_config", lambda state, session: cfg)
     adapter = RequestAdapter(state)
     with app_sessions() as session:
         person = User(slug="sarah", username="sarah", nickname="Sarah", plex_account_id=10)
@@ -454,7 +454,7 @@ def test_an_unreadable_plex_is_not_reported_as_unfinished_setup(setup_env, monke
         plex_ownership=True, metadata=True, libraries=False, people=True, wizard_completion=False, plex_read_failed=True
     )
     monkeypatch.setattr(
-        "shortlist.server.assistant.maintenance_adapter.setup_readiness_in_session", lambda *_: readiness
+        "shortlist.server.assistant.adapters.maintenance.setup_readiness_in_session", lambda *_: readiness
     )
 
     with setup_env.sessions() as session, pytest.raises(ChangeError, match="could not read your Plex libraries"):
@@ -469,7 +469,7 @@ def test_a_failed_setup_check_is_logged_by_type_only(setup_env, monkeypatch, ste
     def broken(session, secrets, libraries):
         raise RuntimeError("PRIVATE_DETAIL")
 
-    monkeypatch.setattr(f"shortlist.server.assistant.maintenance_adapter.{target}", broken)
+    monkeypatch.setattr(f"shortlist.server.assistant.adapters.maintenance.{target}", broken)
     with captured_messages() as lines, setup_env.sessions() as session, pytest.raises(ChangeError):
         getattr(MaintenanceAdapter(SimpleNamespace(secrets=None)), step)(session, {"task": "setup.complete"})
 

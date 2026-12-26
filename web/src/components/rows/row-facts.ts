@@ -1,11 +1,11 @@
-import { toInput } from "@/lib/collections";
+import { toInput } from "@/lib/rows/collections";
 import { settingString, plural } from "@/lib/format";
 import { dayTime } from "@/lib/when";
 import { DEFAULT_ROW_SLUG } from "@/lib/constants";
-import { AI_KIND_META, KIND_META } from "@/lib/row-kind-meta";
-import { targetsLibrary } from "@/lib/placement";
-import { maxSeedsSeed } from "@/lib/row-globals";
-import { isAiRow, rowKindOf } from "@/lib/row-kinds";
+import { AI_KIND_META, KIND_META } from "@/lib/rows/row-kind-meta";
+import { targetsLibrary } from "@/lib/rows/placement";
+import { maxSeedsSeed } from "@/lib/rows/row-globals";
+import { isAiRow, rowKindOf } from "@/lib/rows/row-kinds";
 import type { Collection, CollectionInput, PlexLibrary, Settings, User } from "@/lib/types";
 
 type Audience = Pick<CollectionInput, "audience" | "audience_user_ids">;

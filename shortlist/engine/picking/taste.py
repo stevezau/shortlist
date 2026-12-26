@@ -13,9 +13,9 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 
-from shortlist.engine.history import FAVOURITE_RATING, RatingsPolicy, distinct_recent, group_watches
 from shortlist.engine.models import BlockedSeed, MediaType, Seed, WatchedItem, is_blocked, title_with_year
 from shortlist.engine.timestamps import as_utc
+from shortlist.engine.watching.history import FAVOURITE_RATING, RatingsPolicy, distinct_recent, group_watches
 
 _FAVOURITE_PLAYS = 2  # a movie played this often counts as a favourite
 _FAVOURITE_EPISODES = 20  # a show watched this deep counts as a favourite even if unfinished
@@ -219,7 +219,7 @@ def history_mix(
 ) -> HistoryMix:
     """The rendered taste text for the pick prompt, and the favourite and older titles to search for.
 
-    The one place a row (`row_pools.RowPolicy.taste_for`) and the history-mix endpoint turn a history into the wide
+    The one place a row (`rows.pools.RowPolicy.taste_for`) and the history-mix endpoint turn a history into the wide
     profile. A row builds it from its own libraries and media. A title that resolves to no TMDB id is left out of
     the seeds.
 

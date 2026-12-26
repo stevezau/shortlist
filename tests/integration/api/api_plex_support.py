@@ -26,7 +26,7 @@ def fake_collection_plex(
     build_error: Exception | None = None,
     sections_error: Exception | None = None,
 ) -> list[tuple[str, str]]:
-    """Point `run_service.build_context` at a fake PMS that records removals.
+    """Point `runs.service.build_context` at a fake PMS that records removals.
 
     Args:
         collections: `(title, label)` for a collection in library "1", or `(title, label, library key)`.

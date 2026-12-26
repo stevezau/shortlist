@@ -11,7 +11,7 @@ from fastapi import HTTPException
 
 from shortlist.server import auth
 from shortlist.server.rate_limit import SlidingWindow
-from tests.unit.auth_support import _request as gate_request
+from tests.unit.server.auth_support import _request as gate_request
 
 
 def _request(ip: str) -> SimpleNamespace:

@@ -4,16 +4,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { api } from "@/lib/api";
-import { blankInput } from "@/lib/collections";
+import { blankInput } from "@/lib/rows/collections";
 import type { CollectionInput } from "@/lib/types";
 import {
   ROW_TEMPLATE_GROUPS,
   ROW_TEMPLATES,
   findRowTemplate,
   sentenceCaseHighlights,
-} from "@/lib/row-templates";
-import { renderRowEditor } from "@/test/render-row-editor";
-import { CONNECTED } from "@/test/row-source-fixtures";
+} from "@/lib/rows/row-templates";
+import { renderRowEditor } from "@/test/support/render-row-editor";
+import { CONNECTED } from "@/test/support/row-source-fixtures";
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
@@ -134,7 +134,7 @@ describe("ROW_TEMPLATES", () => {
   });
 
   it("puts a real variable in every title, and only ones the engine renders", () => {
-    // `render_row_name` (engine/delivery.py) substitutes EXACTLY these. Anything else survives
+    // `render_row_name` (engine/plex/delivery.py) substitutes EXACTLY these. Anything else survives
     // verbatim onto a Plex shelf — "🌱 New {genre} to try" would ship with the braces showing. The two
     // season placeholders are filled on a seasonal row only, so a template using them must follow seasons.
     const SUPPORTED = ["{user}", "{library_name}", "{top_seed}"];
@@ -342,7 +342,7 @@ describe("RowEditor seeded from a template", () => {
     expect(screen.getByRole("radio", { name: "Watch it again" })).toBeChecked();
     expect(screen.getByLabelText(/Skip titles finished in the last/i)).toBeInTheDocument();
     // watched_pct 1 is still prefilled, but a rewatch row hides its slider: the engine ignores the
-    // ceiling there (row_pools.py `effective_watched_pct … or spec.rewatch`).
+    // ceiling there (rows/pools.py `effective_watched_pct … or spec.rewatch`).
     expect(findRowTemplate("seen-it-already")?.values.watched_pct).toBe(1);
     expect(
       screen.queryByRole("slider", {

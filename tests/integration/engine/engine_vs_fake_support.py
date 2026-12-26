@@ -12,10 +12,10 @@ from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.context import EngineContext
 from shortlist.engine.curator import NullCurator
-from shortlist.engine.history import ShareTokenWatchSource
 from shortlist.engine.models import EngineConfig as _EngineConfig
 from shortlist.engine.models import UserProfile, UserType
 from shortlist.engine.pipeline import run as engine_run
+from shortlist.engine.watching.history import ShareTokenWatchSource
 from tests.conftest import MemorySnapshotStore
 from tests.fakes.fake_plex import (
     FakeHistoryEntry,

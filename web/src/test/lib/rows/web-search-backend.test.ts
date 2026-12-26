@@ -7,7 +7,7 @@ import {
   hasSearxng,
   hasWebSearch,
   sourceBlockedReason,
-} from "@/lib/sources";
+} from "@/lib/rows/sources";
 import type { Settings } from "@/lib/types";
 
 /** Settings carrying only what a case is about — everything else stays unset. */

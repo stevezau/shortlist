@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from shortlist.engine import placeholders
 from shortlist.engine.models import (
     EngineConfig,
     Pick,
     RowSpec,
     UserProfile,
 )
-from shortlist.engine.placeholders import (
+from shortlist.engine.rows import placeholders
+from shortlist.engine.rows.placeholders import (
     fill_season,
     fill_theme,
     names_a_seed,
@@ -23,7 +23,7 @@ def named_seed_pick(picks: list[Pick]) -> Pick | None:
     """The pick a `{top_seed}` title names: the best-matching (lowest `rank`) pick that HAS a seed.
 
     One definition, because two questions must get the same answer: what the title says
-    (`top_seed_of`), and whether the watch it names has since moved (`row_cadence.has_seed_moved`). The move
+    (`top_seed_of`), and whether the watch it names has since moved (`rows.cadence.has_seed_moved`). The move
     check once read pick #1 as it stood while the title skipped unseeded picks, so a row led by an
     unseeded pick never saw its seed move and kept naming the old watch every night (issue #133).
     """
@@ -60,7 +60,7 @@ def seed_source(section_picks: list[Pick], row_picks: list[Pick]) -> list[Pick]:
     """Which picks name a row IN ONE LIBRARY: its own when they carry a seed, else the whole row's.
 
     ONE function because two modules need the identical answer. `delivery._deliver_one` renders the
-    title Plex is given; `rows.run_user` re-renders it to stamp `placement_titles`, which is how the
+    title Plex is given; `rows.personal.run_user` re-renders it to stamp `placement_titles`, which is how the
     promote phase finds the collection it just wrote. Disagree by one character and promote looks up a
     title delivery never created — the row keeps whatever placement it had, or drops to the no-spec
     default. Two copies of a four-value rule (both seeded / this library seedless / row seedless /

@@ -419,7 +419,7 @@ def test_every_job_an_adapter_can_queue_has_a_review_effect_category():
     package = Path(changes_module.__file__).parent
     queued = {
         kind
-        for source in package.glob("*.py")
+        for source in package.rglob("*.py")
         for kind in re.findall(r'EffectIntent\(\s*"([^"]+)"', source.read_text())
     }
 

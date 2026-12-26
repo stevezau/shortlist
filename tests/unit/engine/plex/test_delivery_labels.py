@@ -8,12 +8,12 @@ from unittest.mock import MagicMock
 import pytest
 
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.delivery import _reclaim_orphaned_name, row_marker
 from shortlist.engine.models import LABEL_PREFIX, EngineConfig, MediaType, Pick
-from shortlist.engine.privacy import row_group_labels
+from shortlist.engine.plex.delivery import _reclaim_orphaned_name, row_marker
+from shortlist.engine.plex.privacy import row_group_labels
 from tests.conftest import make_profile
 from tests.plex_doubles import plex_client
-from tests.unit.delivery_support import _section, deliver_rows, picks, plex_mock
+from tests.unit.engine.plex.delivery_support import _section, deliver_rows, picks, plex_mock
 
 
 class TestTheConstantLabel:
@@ -86,7 +86,7 @@ class TestTheConstantLabel:
         the row afterwards, so it would be visible to every shared account, and nothing verifies
         hiding after the fact. Skipping a cosmetic label is the only acceptable answer.
         """
-        from shortlist.engine.delivery import _apply_shortlist_label
+        from shortlist.engine.plex.delivery import _apply_shortlist_label
 
         plex = plex_mock()
         blind = MagicMock()
@@ -99,7 +99,7 @@ class TestTheConstantLabel:
         plex.stored_label.assert_not_called()
 
     def test_it_writes_when_the_owner_label_is_present(self):
-        from shortlist.engine.delivery import _apply_shortlist_label
+        from shortlist.engine.plex.delivery import _apply_shortlist_label
 
         plex = plex_mock()
         collection = MagicMock()
@@ -113,7 +113,7 @@ class TestTheConstantLabel:
     def test_it_does_not_write_again_once_the_label_is_there(self):
         """Steady state must cost nothing. On a PMS answering writes in ~17s, a needless write per
         row per night is the difference between a quiet night and a long one."""
-        from shortlist.engine.delivery import _apply_shortlist_label
+        from shortlist.engine.plex.delivery import _apply_shortlist_label
 
         plex = plex_mock()
         collection = MagicMock()
@@ -173,7 +173,7 @@ class TestTheOwnerPrefixIsLoadBearing:
         Driven through the real function: a row carrying the constant label FIRST must still be
         attributed to sarah. An empty slug has no marker, so a shared-tag row would be left in place.
         """
-        from shortlist.engine.delivery import sweep_broken_rows
+        from shortlist.engine.plex.delivery import sweep_broken_rows
 
         collection = MagicMock()
         collection.title = title
@@ -194,7 +194,7 @@ class TestTheConstantLabelCannotSelectEveryRow:
 
     def test_removal_refuses_the_bare_constant_label(self, engine_config: EngineConfig, movies):
         """The unrecoverable one: this function DELETES."""
-        from shortlist.engine.delivery import remove_row_collections
+        from shortlist.engine.plex.delivery import remove_row_collections
 
         plex = plex_mock(movies)
         plex.find_owned_collections.return_value = [MagicMock(title="✨ Movies Picked for You")]
@@ -212,7 +212,7 @@ class TestTheConstantLabelCannotSelectEveryRow:
         plex.find_owned_collections.assert_called()
 
     def test_poster_reset_refuses_it_too(self, engine_config: EngineConfig, movies):
-        from shortlist.engine.delivery import reset_row_posters
+        from shortlist.engine.plex.delivery import reset_row_posters
 
         plex = plex_mock(movies)
 
@@ -224,7 +224,7 @@ class TestTheConstantLabelCannotSelectEveryRow:
         `startswith("shortlist_")` would reject a legitimate caller. `reset_row_posters` returns `[]` on
         rejection, which reads like "nothing matched", and the old artwork would stay.
         """
-        from shortlist.engine.delivery import reset_row_posters
+        from shortlist.engine.plex.delivery import reset_row_posters
 
         plex = plex_mock(movies)
         plex.find_owned_collections.return_value = []

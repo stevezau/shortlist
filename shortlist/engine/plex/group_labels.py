@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING
 from loguru import logger
 from plexapi.collection import Collection
 
-from shortlist.engine import filter_flush
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.plex_pms import PlexClient, create_or_remove_stray, sentinel_title
 from shortlist.engine.context import EngineContext
@@ -32,7 +31,8 @@ from shortlist.engine.models import (
     is_group_label,
     is_shared_label,
 )
-from shortlist.engine.privacy import (
+from shortlist.engine.plex import filter_flush
+from shortlist.engine.plex.privacy import (
     RESTRICTED_FILTER_FIELDS,
     FilterParseError,
     FilterWriteUnconfirmed,

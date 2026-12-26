@@ -80,13 +80,15 @@ from shortlist.server.db.models import (
 from shortlist.server.db.session import title_contains
 from shortlist.server.notifications import failed_summary, unresolved_run_problem
 from shortlist.server.run_measurements import findings_by_username
-from shortlist.server.services import connection_choices, plex_reachability, privacy_status
 from shortlist.server.services.audit import actor_of, add_audit
-from shortlist.server.services.context_builder import BUILT_FOR, curator_kwargs
-from shortlist.server.services.linked_server import linked_server
-from shortlist.server.services.pick_outcomes import live_pick_ids
+from shortlist.server.services.people import privacy_status
 from shortlist.server.services.redaction import known_identifiers
-from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
+from shortlist.server.services.runs.context_builder import BUILT_FOR, curator_kwargs
+from shortlist.server.services.runs.pick_outcomes import live_pick_ids
+from shortlist.server.services.settings import connection_choices
+from shortlist.server.services.settings.validation import FETCHED_URL_KEYS
+from shortlist.server.services.setup import plex_reachability
+from shortlist.server.services.setup.linked_server import linked_server
 from shortlist.server.settings_store import DEFAULTS, SettingsStore
 
 #: How long a single "turn it on" lasts. Long enough to survive a slow chat exchange across
@@ -273,7 +275,7 @@ def _counts_as_watched(
     change took effect for a person, so it reporting the old rule made it useless for that too.
     """
     from shortlist.engine.models import MediaType
-    from shortlist.engine.row_watched import rewatchable_titles, started_shows, watched_titles
+    from shortlist.engine.rows.watched import rewatchable_titles, started_shows, watched_titles
 
     if media_type == "movie":
         return True  # a watched movie is finished by definition — there is no fraction to apply
@@ -1039,7 +1041,7 @@ def row_schedule(request: Request) -> dict:
             period, period_from = effective_cadence(c, global_days, global_template)
             hold, hold_from = effective_hold(c, global_hold)
             oldest, newest, owners = build_dates.get(c.slug, (None, None, []))
-            # CALENDAR days, the unit `row_cadence.held_for_idle` and `is_refresh_night` both count in.
+            # CALENDAR days, the unit `rows.cadence.held_for_idle` and `is_refresh_night` both count in.
             # `(now - built).days` floors on elapsed 24h periods instead, so a row built later in the
             # UTC day than the moment this is read prints one day younger than the engine believes —
             # a row showing `age 27d` against `hold 28d` reads as "still held" on the night it in
@@ -1668,7 +1670,7 @@ def timeline(request: Request, user: str = "") -> dict:
     }
 
 
-#: Settings `row_cadence.row_recipe` fingerprints, plus the default row's name: a row picks them up on its next
+#: Settings `rows.cadence.row_recipe` fingerprints, plus the default row's name: a row picks them up on its next
 #: run. A change to any other row setting waits for the row's next rebuild.
 _NEXT_RUN_SETTINGS = frozenset(
     {
@@ -1924,7 +1926,7 @@ def connection(request: Request) -> dict:
         # NOT stated as a fault, because it may not be one — and this ran on a real
         # healthy server and flagged two people whose only "problem" was a Sports library never
         # shared with them. An unshared library and a failing one are indistinguishable from here:
-        # `watch_sync` records nothing for a 403 or for a failed read, so neither leaves a trace. The check that
+        # `watching.sync` records nothing for a 403 or for a failed read, so neither leaves a trace. The check that
         # CAN tell them apart is the log — a real failure warns, an unshared library does not — so it points there.
         block.line(f"{len(unread)} person/people have a library we have never read:")
         block.line(f"  {', '.join(unread)}")

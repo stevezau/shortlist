@@ -42,7 +42,7 @@ class TestParsing:
             [
                 LINE.format(level="ERROR", message="privacy sync failed"),
                 "Traceback (most recent call last):",
-                '  File "/app/shortlist/engine/privacy.py", line 276, in sync_user_restrictions',
+                '  File "/app/shortlist/engine/plex/privacy.py", line 276, in sync_user_restrictions',
                 "RuntimeError: plex.tv rejected the share-filter update: HTTP 400",
                 LINE.format(level="INFO", message="next entry"),
             ]

@@ -14,7 +14,7 @@ It lives here, not under `tests/e2e/`, because it drives no browser and no Plex.
 the source still carries the badges it repairs, and the test below builds the image on every run, so a
 changed source fails loudly. Regenerate the committed picture with:
 
-    .venv/bin/python -m tests.unit.test_hero_image
+    .venv/bin/python -m tests.unit.repo.test_hero_image
 
 Its siblings — `two-account.webp` and `social-preview.jpg` — are captured by
 `tests/e2e/test_marketing_assets.py`, which does need a browser.
@@ -27,8 +27,8 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
 
-SOURCE = Path(__file__).resolve().parents[1] / "e2e" / "assets" / "plex-shelf-source.jpg"
-COMMITTED = Path(__file__).resolve().parents[2] / "docs" / "images" / "plex-picked-for-you.jpg"
+SOURCE = Path(__file__).resolve().parents[2] / "e2e" / "assets" / "plex-shelf-source.jpg"
+COMMITTED = Path(__file__).resolve().parents[3] / "docs" / "images" / "plex-picked-for-you.jpg"
 
 #: Geometry of `assets/plex-shelf-source.jpg`, measured off the file rather than guessed: tiles sit
 #: on a 213px pitch from x=18, each poster 174x260 (2:3) starting at y=74. Plex's watched badge is a

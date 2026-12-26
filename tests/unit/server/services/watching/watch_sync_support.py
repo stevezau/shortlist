@@ -11,10 +11,10 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 from shortlist.engine.clients.plex_pms import WatchedRead
-from shortlist.engine.history import ShareTokenWatchSource
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
+from shortlist.engine.watching.history import ShareTokenWatchSource
 from shortlist.server.db.models import User
-from shortlist.server.services.watch_sync import WatchSync
+from shortlist.server.services.watching.sync import WatchSync
 from tests.watch_fixtures import watch_context
 
 SECTIONS = [

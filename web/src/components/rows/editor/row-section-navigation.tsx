@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type MouseEvent } from "react";
 
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import { selectedClass } from "@/lib/selected";
-import { atPageBottom } from "@/lib/use-scroll-spy";
-import { scrollStrip, useScrollStrip } from "@/lib/use-scroll-strip";
+import { atPageBottom } from "@/lib/hooks/use-scroll-spy";
+import { scrollStrip, useScrollStrip } from "@/lib/hooks/use-scroll-strip";
 import { cn } from "@/lib/utils";
 
 export type RowSection = {

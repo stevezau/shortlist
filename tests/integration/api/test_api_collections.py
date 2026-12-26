@@ -11,15 +11,15 @@ from fastapi.testclient import TestClient
 from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.db.models import DEFAULT_SLUG, User
 from shortlist.server.services import jobs
-from tests.integration.api_collections_support import POSTER_KEYS, _plex_jobs
-from tests.integration.api_plex_support import MOVIES, TV, fake_collection_plex
+from tests.integration.api.api_collections_support import POSTER_KEYS, _plex_jobs
+from tests.integration.api.api_plex_support import MOVIES, TV, fake_collection_plex
 from tests.integration.conftest import wait_for_drains
 
 # Response KEY SETS, spelled out — see the same note in test_api_users.py. A Pydantic response model
 # FILTERS the payload, so every model here sets `extra="allow"`; naming every key is what fails if
 # that config is ever stripped, or if a default starts inventing a key the handler never sent.
 
-#: Every key `row_serialize.serialize_row` renders — `GET`, `POST` and `PATCH /api/collections` alike.
+#: Every key `rows.serialize.serialize_row` renders — `GET`, `POST` and `PATCH /api/collections` alike.
 COLLECTION_KEYS = {
     "requests_early_refresh",
     "watchlist_row",
@@ -252,7 +252,7 @@ class TestCollectionsApi:
         assert "shows" in r.json()["detail"]
 
     def test_cleanup_removes_a_shared_rows_collection_by_its_label(self, client: TestClient, monkeypatch):
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         created = client.post("/api/collections", json={"name": "Popular", "build": "shared"})
         cid, slug = created.json()["id"], created.json()["slug"]
@@ -268,7 +268,7 @@ class TestCollectionsApi:
         assert len(deleted) == 1
 
     def test_cleanup_dry_run_reports_without_deleting(self, client: TestClient, monkeypatch):
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         created = client.post("/api/collections", json={"name": "Popular", "build": "shared"})
         cid, slug = created.json()["id"], created.json()["slug"]
@@ -286,7 +286,7 @@ class TestCollectionsApi:
         """The complex branch: pin each user's collection by the exact title the last run delivered,
         under that user's own label — and leave alone a collection under that title belonging to somebody whose
         breakdown has no entry for this row."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
         from shortlist.server.db.models import Run, RunUser
 
         created = client.post("/api/collections", json={"name": "Hidden Gems"})
@@ -338,7 +338,7 @@ class TestCollectionsApi:
 
         Rendering the row's own template covers it: computed from config, so it holds whatever history
         says. NO run is set up here, deliberately."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         created = client.post("/api/collections", json={"name": "Hidden Gems"})
         cid = created.json()["id"]
@@ -358,7 +358,7 @@ class TestCollectionsApi:
         """All of one user's rows share ONE label, so the title is the only thing separating them.
         Rendering a template that matched loosely would delete somebody's other row — the failure that
         matters far more than missing one."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         keep = client.post("/api/collections", json={"name": "Keep Me"})
         drop = client.post("/api/collections", json={"name": "Drop Me"})
@@ -384,7 +384,7 @@ class TestCollectionsApi:
     def _shared_row_with_a_lock_spy(self, client: TestClient, monkeypatch, lock) -> tuple[int, list[str], list[bool]]:
         """A shared row on a fake Plex, with `jobs.plex_writer_lock` pinned to ``lock`` and every Plex read
         recording whether that lock was held at the time."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
         from shortlist.server.services import jobs
 
         created = client.post("/api/collections", json={"name": "Popular", "build": "shared"})
@@ -467,7 +467,7 @@ class TestCollectionsApi:
         Shared build only: delete adds a build-agnostic reconcile STEP; the per-person branch itself
         is covered by test_cleanup_removes_a_per_person_row_for_each_user_in_the_breakdown.
         """
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         created = client.post("/api/collections", json={"name": "Popular", "build": "shared"})
         cid, slug = created.json()["id"], created.json()["slug"]
@@ -483,7 +483,7 @@ class TestCollectionsApi:
     def test_shrinking_a_rows_audience_removes_only_the_dropped_users_collection(self, client: TestClient, monkeypatch):
         """Dropping a user from a subset audience removes THAT user's collection; the kept user's is
         left untouched (only_user_ids scopes the sweep). Adding a user is a create → left for a run."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         u_ids = [u["id"] for u in client.get("/api/users").json()]
         created = client.post(
@@ -516,7 +516,7 @@ class TestCollectionsApi:
         """everyone → subset: the audience state flips from the 'everyone' branch (old = all ids) to a
         subset, so every user NOT in the new subset is dropped and their row removed — the largest
         removal in the matrix, and the one where old_users resolves via 'everyone', not CollectionAudience."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         u_ids = [u["id"] for u in client.get("/api/users").json()]
         assert len(u_ids) >= 2, "fixture must seed at least two users"
@@ -544,7 +544,7 @@ class TestCollectionsApi:
     def test_widening_a_subset_to_everyone_removes_nothing(self, client: TestClient, monkeypatch):
         """subset → everyone: the audience only grew (old ⊆ new), so dropped = ∅ and nothing is removed.
         A newly included user's row is a create, left for the next gated run — never removed here."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         u_ids = [u["id"] for u in client.get("/api/users").json()]
         keep = u_ids[0]
@@ -615,7 +615,7 @@ class TestCollectionsApi:
         and identifies this row's by what the OLD template renders to. It used to read the latest
         completed run's breakdown instead, which meant a row renamed the morning after a DIFFERENT row
         ran silently renamed nothing at all."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         created = client.post("/api/collections", json={"name": "Old Gems"})
         cid = created.json()["id"]
@@ -649,7 +649,7 @@ class TestCollectionsApi:
         silently disarmed every reconcile. Addressing a collection by "the title the latest completed
         run recorded" meant clearing history left nothing able to find it, and so did the far more
         common case: rows have their own crons, so the latest run is routinely scoped to ONE row."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
         from shortlist.server.db.models import Run, RunUser
 
         created = client.post("/api/collections", json={"name": "Old Gems"})
@@ -679,7 +679,7 @@ class TestCollectionsApi:
         """A {library_name} rename renders per library, in the SAME library the collection is in — the
         name comes from the Plex section being walked, so the Movies collection gets the Movies title
         and not some other library's."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         created = client.post("/api/collections", json={"name": "Old Gems"})
         cid = created.json()["id"]
@@ -699,7 +699,7 @@ class TestCollectionsApi:
     def test_renaming_via_a_static_name_template_also_reconciles(self, client: TestClient, monkeypatch):
         """A name_template-only change (name untouched) is a rename too — the effective title is the
         template, so changing it must retitle the collection in place."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         created = client.post("/api/collections", json={"name": "Gems"})
         cid = created.json()["id"]
@@ -722,7 +722,7 @@ class TestCollectionsApi:
         The failure is per-collection, so it must not stop the walk NOR vanish from the audit: a
         swallowed error records "renamed 0 collections", which reads exactly like "nothing needed
         renaming" — the one distinction an operator has to be able to make."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
         from shortlist.server.db.models import Event
 
         created = client.post("/api/collections", json={"name": "Old Gems"})
@@ -745,7 +745,7 @@ class TestCollectionsApi:
     def test_renaming_to_a_dynamic_template_is_left_for_the_next_run(self, client: TestClient, monkeypatch):
         """A {top_seed} template renders to the default title with no picks, so the reconcile skips it
         rather than retitle to the wrong name — the next run's delivery renames the sole-row case."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         created = client.post("/api/collections", json={"name": "Old Gems"})
         cid = created.json()["id"]
@@ -765,7 +765,7 @@ class TestCollectionsApi:
         """The default row resolves each user's title as their own `row_name_tpl` or the global template.
         Renaming the global template must retitle a user on the default, but NOT one who set a personal
         name — the reconcile re-renders the override user from THEIR template, sees no change, skips them."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         # Two users on the default row: one on the global template, one with a personal name override.
         with client.app.state.sessions() as session:
@@ -796,7 +796,7 @@ class TestCollectionsApi:
     def test_changing_a_rows_build_removes_the_old_builds_collections(self, client: TestClient, monkeypatch):
         """Flipping per-person → shared removes the old per-person per-user collections, so both builds
         don't live on Home at once. A removal, so gate-exempt."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         created = client.post("/api/collections", json={"name": "Gems"})  # per_person by default
         cid = created.json()["id"]
@@ -818,7 +818,7 @@ class TestCollectionsApi:
     def test_changing_a_shared_row_to_per_person_removes_the_shared_collection(self, client: TestClient, monkeypatch):
         """The other direction of the flip: shared → per-person removes the OLD shared collection (found
         by its own shared label), so it doesn't linger while the new per-person rows build."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         created = client.post("/api/collections", json={"name": "Popular", "build": "shared"})
         cid, slug = created.json()["id"], created.json()["slug"]
@@ -1302,7 +1302,7 @@ class TestADeletedRowsSlugIsNotHandedToANewRow:
         served, and could push to Plex, the deleted row's artwork."""
         import base64
 
-        from shortlist.server.services import poster_service
+        from shortlist.server.services.rows import poster_service
 
         png = base64.b64decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M8AAAMBAQDJ/pLvAAAAAElFTkSuQmCC"
@@ -1461,7 +1461,7 @@ class TestRowEditsReachPlexDurably:
         """Nothing used to fire here. The next run removes a disabled row only for the users it
         PROCESSES, so anyone paused, disabled or restricted kept it indefinitely — and a row whose
         schedule is blank has no next run at all."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         created = client.post("/api/collections", json={"name": "Hidden Gems"})
         cid = created.json()["id"]
@@ -1477,7 +1477,7 @@ class TestRowEditsReachPlexDurably:
 
     def test_switching_a_row_back_on_removes_nothing(self, client: TestClient, monkeypatch):
         """The reverse must not fire — it would delete the row it is meant to bring back."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         created = client.post("/api/collections", json={"name": "Hidden Gems", "enabled": False})
         cid = created.json()["id"]
@@ -1541,7 +1541,7 @@ class TestNarrowingARowsLibraries:
     """
 
     def _row(self, client: TestClient):
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         created = client.post("/api/collections", json={"name": "Gems", "media": "both"})
         with client.app.state.sessions() as session:
@@ -1682,7 +1682,7 @@ class TestDeletingAPosterImage:
     """
 
     def _reset_spy(self, monkeypatch):
-        from shortlist.server.services import collection_reconcile as rec
+        from shortlist.server.services.rows import collection_reconcile as rec
 
         calls: list[tuple[str, str, str]] = []
 

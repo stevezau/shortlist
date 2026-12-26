@@ -13,21 +13,21 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.engine.models import MediaType, RowLimits
-from shortlist.engine.placeholders import refusal
-from shortlist.engine.themes import ThemePick, ThemeSpec, theme_content_hash
+from shortlist.engine.rows.placeholders import refusal
+from shortlist.engine.themes.themes import ThemePick, ThemeSpec, theme_content_hash
 from shortlist.server.api import themes as themes_api
 from shortlist.server.auth import SESSION_COOKIE, require_owner, session_serializer
 from shortlist.server.db.models import Collection, Event, Theme, ThemeHistory, User
-from shortlist.server.services.theme_author import (
+from shortlist.server.services.themes.theme_author import (
     BUILD_SYSTEM_GUIDANCE,
     BUILD_SYSTEM_MECHANICS,
     ThemeAuthorError,
     ThemeDraft,
     ThemeStats,
 )
-from shortlist.server.services.theme_store import spec_from_row
+from shortlist.server.services.themes.theme_store import spec_from_row
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.api_collections_context_support import build_rows, engine_config
+from tests.integration.api.api_collections_context_support import build_rows, engine_config
 from tests.log_support import captured_messages
 
 SECRET = "sk-never-in-an-event"

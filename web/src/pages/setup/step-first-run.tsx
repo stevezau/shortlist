@@ -11,25 +11,25 @@ import { useEffect, useState } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { RunPrivacyCallout } from "@/components/runs/run-privacy-callout";
-import { hasPrivacyWarning, nameList, privacyWarnings } from "@/lib/run-privacy";
+import { hasPrivacyWarning, nameList, privacyWarnings } from "@/lib/runs/run-privacy";
 import { ErrorState, QueryBoundary } from "@/components/query-boundary";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TitlePoster } from "@/components/title-poster";
-import { runOutcome } from "@/lib/run-outcome";
-import { runHealth } from "@/lib/run-status";
+import { runOutcome } from "@/lib/runs/run-outcome";
+import { runHealth } from "@/lib/runs/run-status";
 import type { RunFinishedEvent } from "@/lib/types";
 import { api } from "@/lib/api";
 import { useRun, useUsers } from "@/lib/queries";
-import { describeCounts, isTerminalStage, RUN_STAGES, STAGE_LABELS } from "@/lib/run-stages";
+import { describeCounts, isTerminalStage, RUN_STAGES, STAGE_LABELS } from "@/lib/runs/run-stages";
 import { TOTAL_STEPS } from "@/lib/wizard";
 import { useSSE } from "@/lib/sse";
 import type { Pick, RunUserStageEvent, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import type { StepProps } from "./step-props";
-import { displayNameLookup, personName } from "@/lib/user-names";
+import { displayNameLookup, personName } from "@/lib/people/user-names";
 import { formatDuration, plural, people } from "@/lib/format";
 
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { daysOffered, emojiProblem, ruleProblem } from "@/lib/season-draft";
+import { daysOffered, emojiProblem, ruleProblem } from "@/lib/seasons/season-draft";
 import type { DateRule } from "@/lib/types";
 
 const fixed = (month: number, day: number): DateRule => ({

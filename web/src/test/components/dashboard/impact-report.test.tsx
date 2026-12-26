@@ -8,7 +8,7 @@ import { ImpactReport } from "@/components/dashboard/impact-report";
 import { weekStarting } from "@/lib/format";
 import type * as ApiModule from "@/lib/api";
 import type { api } from "@/lib/api";
-import { deletedRow, recentWatch, reportPerson, reportRow } from "@/test/report-builders";
+import { deletedRow, recentWatch, reportPerson, reportRow } from "@/test/support/report-builders";
 import type { EffectivenessReport, ReportWindow } from "@/lib/types";
 import { longDateTime } from "@/lib/when";
 

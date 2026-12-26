@@ -25,7 +25,7 @@ import pytest
 
 from scripts import check_migration_freeze as freeze
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = REPO_ROOT / "scripts" / "check_migration_freeze.py"
 VERSIONS_DIR = REPO_ROOT / "shortlist" / "server" / "db" / "alembic" / "versions"
 MANIFEST = VERSIONS_DIR.parent / "frozen_migrations.txt"

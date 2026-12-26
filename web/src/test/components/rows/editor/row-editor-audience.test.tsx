@@ -4,11 +4,11 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
-import { RowEditor } from "@/components/rows/row-editor";
+import { RowEditor } from "@/components/rows/editor/row-editor";
 import type * as ApiModule from "@/lib/api";
-import { toInput } from "@/lib/collections";
-import { fullCollection } from "@/test/collection-builders";
-import { makeUser } from "@/test/user-fixtures";
+import { toInput } from "@/lib/rows/collections";
+import { fullCollection } from "@/test/support/collection-builders";
+import { makeUser } from "@/test/support/user-fixtures";
 
 const updateCollection = vi.hoisted(() => vi.fn());
 

@@ -5,11 +5,11 @@ import { reachedUsers } from "@/components/rows/row-facts";
 import { PeopleBrowser } from "@/components/rows/people-browser";
 import { Switch } from "@/components/ui/switch";
 import { UserAvatar } from "@/components/user-avatar";
-import { accountSummary } from "@/lib/privacy-grid";
+import { accountSummary } from "@/lib/privacy/privacy-grid";
 import type { AccountPrivacy, CollectionInput, PlexLibrary, PrivacyStatus, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { personName } from "@/lib/user-names";
-import { USER_TYPE_LABEL } from "@/lib/user-profile";
+import { personName } from "@/lib/people/user-names";
+import { USER_TYPE_LABEL } from "@/lib/people/user-profile";
 
 type HidesAnswer = { text: string; tone: "ok" | "warn" | "muted"; link?: boolean };
 

@@ -10,8 +10,8 @@ from shortlist.engine.curator.base import (
     taste_summary,
 )
 from shortlist.engine.models import MediaType, Seed, UserProfile, UserType, WatchedItem
-from shortlist.engine.taste import NO_HISTORY_LINE, TastePrompt, recent_taste
-from shortlist.engine.web_guidance import Guidance
+from shortlist.engine.picking.taste import NO_HISTORY_LINE, TastePrompt, recent_taste
+from shortlist.engine.picking.web_guidance import Guidance
 
 TASTE = TastePrompt("What this person has watched. TASTE-MARKER", True)
 RECENT = TastePrompt("Recently watched (most recent first):\n- Pinned (2020)", False)

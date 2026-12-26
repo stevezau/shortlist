@@ -168,7 +168,7 @@ export function RowLiveStrip({
       </div>
       <div className="space-y-2 border-t px-4 py-3 text-sm text-muted-foreground">
         {!collection.enabled && (
-          // Saving `enabled: false` removes its collections there and then (`row_changes.py`, RECONCILE
+          // Saving `enabled: false` removes its collections there and then (`rows/changes.py`, RECONCILE
           // collection.disable), and runs skip a row that is off.
           <p>
             Off. The row is removed from Plex and nothing builds until you turn it on.

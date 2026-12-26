@@ -7,19 +7,19 @@ from unittest.mock import MagicMock
 import pytest
 import requests
 
-from shortlist.engine import delivery
-from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import EngineConfig, RowSpec, plex_sort
+from shortlist.engine.plex import delivery
+from shortlist.engine.plex.delivery import row_marker
 from tests.conftest import make_profile
 from tests.log_support import captured_messages
-from tests.unit.delivery_support import deliver_rows as _deliver_rows
-from tests.unit.delivery_support import picks, plex_mock
+from tests.unit.engine.plex.delivery_support import deliver_rows as _deliver_rows
+from tests.unit.engine.plex.delivery_support import picks, plex_mock
 
 RATING = "audienceRating:desc"
 
 
 def deliver_rows(plex, profile, picks, config, spec, **kw):
-    """Deliver as `rows.py` does: the row's own spec decides the sort Plex is asked for."""
+    """Deliver as `rows/personal.py` does: the row's own spec decides the sort Plex is asked for."""
     return _deliver_rows(plex, profile, picks, config, spec, plex_sort=plex_sort(spec), **kw)
 
 

@@ -10,7 +10,7 @@ import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { nextRowRun } from "@/lib/dashboard-status";
-import { usePrivacyGlance } from "@/lib/privacy-attention";
+import { usePrivacyGlance } from "@/lib/privacy/privacy-attention";
 import {
   useRecentRuns,
   useReport,

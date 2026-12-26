@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from loguru import logger
 
 from shortlist.engine.models import MediaType
-from shortlist.engine.title_match import release_year
+from shortlist.engine.picking.title_match import release_year
 from shortlist.server.assistant.contracts import ToolResult
 from shortlist.server.assistant_auth import Capability, require_authorized
 from shortlist.server.db.adapters import DbCache
@@ -32,7 +32,7 @@ def service_errors(service: str) -> Iterator[None]:
 
 
 async def permitted_libraries(state, principal) -> ToolResult:
-    from shortlist.server.services.connection_choices import read_libraries
+    from shortlist.server.services.settings.connection_choices import read_libraries
 
     require_authorized(principal, [Capability.CONFIG_READ])
     try:

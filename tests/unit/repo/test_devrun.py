@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).parents[2] / "scripts" / "devrun.sh"
+SCRIPT = Path(__file__).parents[3] / "scripts" / "devrun.sh"
 STARTED = "app started"
 
 

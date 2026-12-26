@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).parents[2] / "scripts" / "issue_bot.py"
+SCRIPT = Path(__file__).parents[3] / "scripts" / "issue_bot.py"
 spec = importlib.util.spec_from_file_location("issue_bot_state", SCRIPT)
 issue_bot = importlib.util.module_from_spec(spec)
 # dataclasses looks the module up by name while building Actions.

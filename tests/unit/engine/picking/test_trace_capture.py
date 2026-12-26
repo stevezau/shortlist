@@ -4,11 +4,19 @@ feeds the run-detail "View trace" dialog. These assert what each stage RECORDS, 
 
 from datetime import UTC, datetime
 
-from shortlist.engine import row_pools, row_trace
-from shortlist.engine.candidates import GatherStats, WebSearchRequest, gather_candidates
-from shortlist.engine.history import ratings_policy
 from shortlist.engine.models import Candidate, MediaType, RowSpec, UserRunReport, WatchedItem
-from tests.unit.candidates_support import FakeSnippetSearch, TextCurator, make_result, search_results, seed, web_profile
+from shortlist.engine.picking.candidates import GatherStats, WebSearchRequest, gather_candidates
+from shortlist.engine.rows import pools as row_pools
+from shortlist.engine.rows import trace as row_trace
+from shortlist.engine.watching.history import ratings_policy
+from tests.unit.engine.picking.candidates_support import (
+    FakeSnippetSearch,
+    TextCurator,
+    make_result,
+    search_results,
+    seed,
+    web_profile,
+)
 
 
 def _row_spec(slug: str = "picked") -> RowSpec:
@@ -55,7 +63,7 @@ class TestGatherTraceSources:
         mock_tmdb.suggestions.side_effect = lambda tid, mt: _ranked(
             [{"id": 10, "title": "S", "genre_ids": [], "vote_average": 7.0}]
         )
-        from shortlist.engine.candidates import _TRACE_SEEDS_SAMPLE
+        from shortlist.engine.picking.candidates import _TRACE_SEEDS_SAMPLE
 
         many = [seed(i, f"Seed {i}") for i in range(_TRACE_SEEDS_SAMPLE + 10)]
         stats = GatherStats()

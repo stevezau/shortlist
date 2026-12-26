@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.docs_support import DOCS, _anchors
+from tests.unit.repo.docs_support import DOCS, _anchors
 
 #: `[text](target)`, with an optional `"title"` after the target.
 LINK = re.compile(r"\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")

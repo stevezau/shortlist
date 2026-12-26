@@ -5,9 +5,9 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from shortlist.engine import delivery
 from shortlist.engine.clients.plex_pms import PlexClient, section_kind
 from shortlist.engine.models import CollectionDiff, MediaType, Pick
+from shortlist.engine.plex import delivery
 
 
 def picks(n: int = 2, media_type: MediaType = MediaType.MOVIE, start: int = 1) -> list[Pick]:
@@ -41,7 +41,7 @@ def deliver_rows(
     stored_labels: dict[str, str] | None = None,
     **kwargs,
 ) -> tuple[CollectionDiff, str | None]:
-    """Call `delivery.deliver_rows` with the arguments `rows.py` builds; returns the diff and the stored label.
+    """Call `delivery.deliver_rows` with the arguments `rows/personal.py` builds; returns the diff and the stored label.
 
     A test names only what it is about: the default row, the mock's one library per type, each library
     given the picks of its type under their own ratingKeys.

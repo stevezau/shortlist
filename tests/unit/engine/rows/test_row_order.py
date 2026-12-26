@@ -16,7 +16,7 @@ from __future__ import annotations
 import pytest
 
 from shortlist.engine.models import MediaType, Pick
-from shortlist.engine.row_order import ROW_ORDERS, apply_order
+from shortlist.engine.rows.order import ROW_ORDERS, apply_order
 
 #: tmdb id -> (rating, year). Deliberately decorrelated: the ranking is 1..5, the ratings peak at 2
 #: and the years peak at 1, so "best", "highest rated" and "newest" are three different answers.

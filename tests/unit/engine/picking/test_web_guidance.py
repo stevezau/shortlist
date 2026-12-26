@@ -2,7 +2,7 @@
 
 import pytest
 
-from shortlist.engine.web_guidance import (
+from shortlist.engine.picking.web_guidance import (
     BUILTIN,
     AiInstructions,
     Guidance,

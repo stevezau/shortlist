@@ -1,7 +1,7 @@
 import { ShieldAlert } from "lucide-react";
 import { Link } from "react-router";
 
-import { nameList } from "@/lib/run-privacy";
+import { nameList } from "@/lib/runs/run-privacy";
 import type { RunDetail } from "@/lib/types";
 
 /**

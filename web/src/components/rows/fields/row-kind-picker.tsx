@@ -10,7 +10,7 @@ import {
   type KindMeta,
   type RowFill,
   type RowKind,
-} from "@/lib/row-kinds";
+} from "@/lib/rows/row-kinds";
 import { cn } from "@/lib/utils";
 import { selectedVerticalClass } from "@/lib/selected";
 import type { CollectionInput } from "@/lib/types";

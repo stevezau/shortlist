@@ -7,10 +7,10 @@ neither would send a test down a path its provider never takes.
 
 from types import SimpleNamespace
 
-from shortlist.engine.candidates import WebSearchRequest, gather_candidates
 from shortlist.engine.clients.search import SearchResult, TitleCandidate
 from shortlist.engine.models import MediaType, Seed
-from shortlist.engine.taste import TastePrompt
+from shortlist.engine.picking.candidates import WebSearchRequest, gather_candidates
+from shortlist.engine.picking.taste import TastePrompt
 
 
 def make_result(title: str, text: str = "") -> SearchResult:

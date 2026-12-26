@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from shortlist.engine.models import OwnedRow
 from shortlist.server.db.models import Run
-from shortlist.server.services import connection_choices
+from shortlist.server.services.settings import connection_choices
 
 
 def _roster(monkeypatch, filters_by_user: dict[str, dict[str, str]], ids: dict[str, int] | None = None) -> None:

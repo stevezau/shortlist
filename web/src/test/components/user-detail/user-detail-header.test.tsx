@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { UserDetailHeader } from "@/components/user-detail/user-detail-header";
 import type { User } from "@/lib/types";
-import { makeUser } from "@/test/user-fixtures";
+import { makeUser } from "@/test/support/user-fixtures";
 
 const SARAH: User = makeUser({ id: 4, history_depth: 120 });
 

@@ -8,8 +8,8 @@ from unittest.mock import patch
 import pytest
 
 from shortlist.engine.models import RowOverride
-from tests.unit.candidates_support import NativeCurator
-from tests.unit.taste_support import _history, _policy, _row, make_policy
+from tests.unit.engine.picking.candidates_support import NativeCurator
+from tests.unit.engine.taste_support import _history, _policy, _row, make_policy
 
 
 class TestWhoGetsATasteProfile:
@@ -151,7 +151,7 @@ class TestHistoryMixCounts:
     def test_the_counts_reach_the_gather(self):
         policy = _policy(favourite_count=2, older_count=3, web_search_provider="exa")
         policy.specs = [spec := _row()]
-        with patch("shortlist.engine.row_pools._gather_pool", side_effect=RuntimeError("stop")) as gather:
+        with patch("shortlist.engine.rows.pools._gather_pool", side_effect=RuntimeError("stop")) as gather:
             policy.pools_for(spec)
         kwargs = gather.call_args.kwargs
         web = kwargs["web"]

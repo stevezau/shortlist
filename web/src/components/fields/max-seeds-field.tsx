@@ -1,4 +1,4 @@
-import { NumberField } from "@/components/number-field";
+import { NumberField } from "@/components/fields/number-field";
 import { MAX_MAX_SEEDS, MIN_ROW_MAX_SEEDS } from "@/lib/constants";
 
 

@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from shortlist.engine.models import RowSpec
-from shortlist.engine.row_cadence import row_recipe
-from shortlist.engine.web_guidance import BUILTIN, AiInstructions
-from tests.unit.candidates_support import NativeCurator
-from tests.unit.taste_support import make_policy
+from shortlist.engine.picking.web_guidance import BUILTIN, AiInstructions
+from shortlist.engine.rows.cadence import row_recipe
+from tests.unit.engine.picking.candidates_support import NativeCurator
+from tests.unit.engine.taste_support import make_policy
 
 
 class TestNothingChangesWithoutInstructions:

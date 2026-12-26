@@ -1,4 +1,4 @@
-"""shortlist/server/services/watching_account.py — moving the owner's watching to a second account.
+"""shortlist/server/services/people/watching_account.py — moving the owner's watching to a second account.
 
 The load-bearing behaviour here is the DATE. Plex stamps a scrobble `now` and cannot be told
 otherwise, so a transfer that only wrote `viewed_at` would hand the new account a history where
@@ -20,12 +20,9 @@ import pytest
 
 from shortlist.engine.clients.plex_pms import PlayEvent, WatchedRead
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
-from shortlist.engine.watch_replica import OpKind, WatchState
+from shortlist.engine.watching.replica import OpKind, WatchState
 from shortlist.server.db.models import Delivery, User, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
-from shortlist.server.services.on_server import OnServer
-from shortlist.server.services.watch_cache import WatchCache
-from shortlist.server.services.watch_events import scan_plays
-from shortlist.server.services.watching_account import (
+from shortlist.server.services.people.watching_account import (
     _copy_play_events,
     candidate_home_users,
     stamp_true_dates,
@@ -33,7 +30,17 @@ from shortlist.server.services.watching_account import (
     target_refusal,
     transfer_watch_history,
 )
-from tests.unit.watching_account_support import FakePlex, _factory_for, leaf, replicate, session, undo  # noqa: F401
+from shortlist.server.services.watching.cache import WatchCache
+from shortlist.server.services.watching.events import scan_plays
+from shortlist.server.services.watching.on_server import OnServer
+from tests.unit.server.services.people.watching_account_support import (  # noqa: F401
+    FakePlex,
+    _factory_for,
+    leaf,
+    replicate,
+    session,
+    undo,
+)
 
 OLD = datetime(2024, 3, 1, tzinfo=UTC)
 NEWER = datetime(2026, 1, 1, tzinfo=UTC)
@@ -1308,7 +1315,7 @@ class TestTheSnapshotLandsBeforeTheFirstWrite:
 class TestUndoLeavesNoPhantomWatchesBehind:
     """The undo restored Plex and left Shortlist's own record of the copied watches stamped.
 
-    `watch_cache` exempts rows carrying a `source_viewed_at` from both the full-read replace and the
+    `watching.cache` exempts rows carrying a `source_viewed_at` from both the full-read replace and the
     incremental drop — right while the transfer stands, permanent once it is undone. So the phantom
     watches could never self-heal: Plex says the account has not watched the title, the cache keeps it
     anyway, and the engine's already-watched filter suppresses it for ever, on the one account this

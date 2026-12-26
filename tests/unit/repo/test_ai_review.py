@@ -15,7 +15,7 @@ from typing import ClassVar
 import pytest
 
 from scripts import ai_review
-from tests.unit.git_support import git, init_repo
+from tests.unit.repo.git_support import git, init_repo
 
 OWNER = "stevezau"
 PUSHED = "2026-12-09T10:00:00Z"
@@ -991,7 +991,7 @@ class TestGate:
         head, out, _, event = job
         event.write_text(json.dumps(_event(base="master", head_ref="hotfix/x")))
         monkeypatch.setattr(ai_review, "_label_events", lambda repo, number: [])
-        monkeypatch.setattr(ai_review, "diff_stats", lambda *a: {"shortlist/engine/privacy.py": 1})
+        monkeypatch.setattr(ai_review, "diff_stats", lambda *a: {"shortlist/engine/plex/privacy.py": 1})
 
         assert ai_review.gate(head, out) == 0
         assert "safety-review" in json.loads((out / "reviewers.json").read_text())
@@ -1004,7 +1004,7 @@ class TestGate:
         assert json.loads((out / "reviewers.json").read_text()) == ["code-review"]
 
     @pytest.mark.parametrize(
-        ("path", "expected"), [("shortlist/engine/privacy.py", True), ("shortlist/engine/scoring.py", False)]
+        ("path", "expected"), [("shortlist/engine/plex/privacy.py", True), ("shortlist/engine/scoring.py", False)]
     )
     def test_the_gate_records_whether_safety_review_needs_opus(self, job, monkeypatch, path, expected):
         head, out, _, _ = job

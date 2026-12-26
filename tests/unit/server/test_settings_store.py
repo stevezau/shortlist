@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import Setting
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.settings_store import DEFAULTS, SECRET_KEYS, SettingsStore
 
 

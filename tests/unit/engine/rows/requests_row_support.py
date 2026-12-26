@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 
 from shortlist.engine.models import ArrTarget, SeerrTarget, UserProfile, UserType
 
-FIX = Path(__file__).resolve().parents[1] / "fixtures"
+FIX = Path(__file__).resolve().parents[3] / "fixtures"
 
 
 RADARR = json.loads((FIX / "radarr_request_tags.json").read_text())

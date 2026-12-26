@@ -121,9 +121,9 @@ class TestCacheTtlIsVisibleToTheOwner:
         import re
         from pathlib import Path
 
-        from shortlist.engine.candidates import WEB_SEARCH_CACHE_TTL_S
+        from shortlist.engine.picking.candidates import WEB_SEARCH_CACHE_TTL_S
 
-        tsx = Path(__file__).parents[2] / "web/src/components/settings/connections-section.tsx"
+        tsx = Path(__file__).parents[4] / "web/src/components/settings/connections-section.tsx"
         declared = re.search(r"const WEB_SEARCH_CACHE_DAYS = (\d+);", tsx.read_text())
         assert declared, "the UI no longer declares WEB_SEARCH_CACHE_DAYS — update this test with it"
         assert int(declared.group(1)) == WEB_SEARCH_CACHE_TTL_S // (24 * 3600)

@@ -22,9 +22,9 @@ from shortlist.engine.clients.mdblist import (
 )
 from shortlist.engine.models import MediaType
 from tests.log_support import captured_messages
-from tests.unit.candidates_support import DictCache
+from tests.unit.engine.picking.candidates_support import DictCache
 
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+FIXTURES = Path(__file__).resolve().parents[3] / "fixtures"
 
 
 def _no_answer(client: MdbListClient, tmdb_id: int) -> type[MdbListNoAnswerError]:

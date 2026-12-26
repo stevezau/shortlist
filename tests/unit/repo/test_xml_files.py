@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[3]
 # Untracked output and dependencies. Hidden folders (.git, .venv, scratch worktrees) are skipped too.
 SKIPPED_DIRS = {"node_modules", "dist", "build", "venv", "devconfig", "_site"}
 

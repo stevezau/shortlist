@@ -1,9 +1,9 @@
 import { useId, useRef, useState } from "react";
 
-import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { useTmdbTags } from "@/lib/queries";
-import { MAX_TAGS } from "@/lib/season-draft";
-import { titleNoun, type SeasonRow } from "@/lib/season-verdict";
+import { MAX_TAGS } from "@/lib/seasons/season-draft";
+import { titleNoun, type SeasonRow } from "@/lib/seasons/season-verdict";
 import type { SeasonTag } from "@/lib/types";
 
 import { ChosenItem, SearchResultRow, SeasonSearch } from "./season-search";

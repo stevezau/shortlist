@@ -3,8 +3,8 @@
 from datetime import UTC, datetime, timedelta
 
 from shortlist.engine.models import MediaType
-from shortlist.engine.taste import HistoryMix, build_taste, history_mix
-from tests.unit.taste_support import NOW, TRUSTED, movie, show, titles
+from shortlist.engine.picking.taste import HistoryMix, build_taste, history_mix
+from tests.unit.engine.taste_support import NOW, TRUSTED, movie, show, titles
 
 
 def _build(history, *, older=5, **kw):

@@ -17,11 +17,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.delivery import FREED_NAME_HELPER_KEY
 from shortlist.engine.models import (
     SHARED_SLUG_PREFIX,
     RunReport,
 )
+from shortlist.engine.plex.delivery import FREED_NAME_HELPER_KEY
 from shortlist.server.db.models import (
     Delivery,
     PickRow,
@@ -33,12 +33,12 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE, add_audit
-from shortlist.server.services.delivery_snapshots import (
+from shortlist.server.services.rows.delivery_snapshots import (
     close_snapshots,
     record_delivery_boundaries,
     record_snapshots,
 )
-from shortlist.server.services.plex_reachability import log_failure
+from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.write_audit import (
     add_event,
     audit_converge_failures,

@@ -7,8 +7,8 @@ from datetime import UTC, datetime
 
 from sqlalchemy import event
 
-from shortlist.server.services.watch_cache import WatchCache
-from tests.unit.watch_cache_support import server_with, sync, user_id, watched  # noqa: F401
+from shortlist.server.services.watching.cache import WatchCache
+from tests.unit.server.services.watching.watch_cache_support import server_with, sync, user_id, watched  # noqa: F401
 
 # ruff: noqa: F811 -- a test requests the imported fixtures by name, which reads as a redefinition
 

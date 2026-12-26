@@ -12,7 +12,7 @@ from shortlist.engine.models import (
     MediaType,
     UserProfile,
 )
-from shortlist.engine.row_targets import target_sections
+from shortlist.engine.rows.targets import target_sections
 
 # The real invalidation is the section SIGNATURE (item count + last-updated + Agregarr trailers): the moment the library
 # changes, the key changes and this is bypassed. This TTL is only a backstop for the rare change the

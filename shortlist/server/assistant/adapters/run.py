@@ -29,7 +29,7 @@ from shortlist.server.assistant.snapshots import configuration_dependencies, sna
 from shortlist.server.assistant_auth import Capability, StoredGrantIdentity, require_authorized
 from shortlist.server.db.models import Collection, Run, Server, Theme, User
 from shortlist.server.safe_mode import force_dry_run
-from shortlist.server.services.linked_server import linked_server
+from shortlist.server.services.setup.linked_server import linked_server
 from shortlist.server.settings_store import SettingsStore
 
 
@@ -310,7 +310,7 @@ def get_assistant_run_report(state, principal, run_id: int) -> dict:
         if not set(actor["effective_capabilities"]).issubset(grant.capabilities):
             raise ChangeError("missing_permission", "This token has fewer permissions than the run's original token.")
         results = list(session.scalars(select(RunUser).where(RunUser.run_id == run_id)))
-        from shortlist.server.services.run_outcomes import run_outcome_status, run_usage
+        from shortlist.server.services.runs.outcomes import run_outcome_status, run_usage
 
         usage = run_usage(session, run_id, actor["operation_id"])
         contract = (run.stats or {}).get("assistant_contract") or {}

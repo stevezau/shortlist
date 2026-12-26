@@ -15,7 +15,7 @@ import pytest
 from shortlist.engine.clients import plex_pms
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.models import Candidate, EngineConfig, MediaType, UserProfile, UserType
-from shortlist.engine.row_pools import RowPolicy, _visible_candidates
+from shortlist.engine.rows.pools import RowPolicy, _visible_candidates
 from tests.plex_doubles import plex_client
 
 

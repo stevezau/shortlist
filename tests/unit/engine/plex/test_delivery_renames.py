@@ -11,13 +11,13 @@ import pytest
 from plexapi.exceptions import BadRequest
 
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import LABEL_PREFIX, EngineConfig
-from shortlist.engine.row_titles import render_row_name
+from shortlist.engine.plex.delivery import row_marker
+from shortlist.engine.rows.titles import render_row_name
 from tests.conftest import make_profile
 from tests.log_support import captured_messages
 from tests.plex_doubles import plex_client
-from tests.unit.delivery_support import _section, deliver_rows, picks, plex_mock
+from tests.unit.engine.plex.delivery_support import _section, deliver_rows, picks, plex_mock
 
 
 class TestAConflictingRenameDoesNotTakeThePersonDown:
@@ -72,7 +72,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         return collection
 
     def _rename(self, plex, collection, target, profile, section, spare="spare"):
-        from shortlist.engine.delivery import rename_or_keep
+        from shortlist.engine.plex.delivery import rename_or_keep
 
         outcome: list[str] = []
         text = self._warnings(
@@ -92,7 +92,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         return outcome[0], text
 
     def test_a_rename_plex_accepts_needs_nothing_else(self, movies):
-        from shortlist.engine.delivery import RENAMED
+        from shortlist.engine.plex.delivery import RENAMED
 
         plex = plex_mock()
         profile = make_profile()
@@ -109,7 +109,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         and "a collection already has that title" is untriageable on its own. The ratingKey is what makes
         the squatter findable, because the title carries invisible marker characters.
         """
-        from shortlist.engine.delivery import HELD
+        from shortlist.engine.plex.delivery import HELD
 
         plex = plex_mock()
         profile = make_profile()
@@ -127,7 +127,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_identifying_the_squatter_never_costs_the_row(self, movies):
         """The lookup is diagnostics. A PMS that fails it must not turn a survivable rename into the
         raised exception that once cost a person every row they had."""
-        from shortlist.engine.delivery import KEPT
+        from shortlist.engine.plex.delivery import KEPT
 
         plex = plex_mock()
         profile = make_profile()
@@ -141,7 +141,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
 
     def test_a_name_only_a_twin_in_another_library_has_asks_for_a_rebuild(self, movies):
         """A helper there would share the twin's tag row, and renaming the helper would rename the twin."""
-        from shortlist.engine.delivery import REBUILD
+        from shortlist.engine.plex.delivery import REBUILD
 
         plex = plex_mock()
         profile = make_profile()
@@ -155,7 +155,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
 
     def test_an_orphaned_name_is_freed_and_the_same_row_takes_it(self, movies):
         """The production shape: nothing on the server has the name, a deleted collection's tag row does."""
-        from shortlist.engine.delivery import RENAMED
+        from shortlist.engine.plex.delivery import RENAMED
 
         plex = plex_mock()
         profile = make_profile()
@@ -232,7 +232,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         assert names[0] != names[1]
 
     def test_the_helper_is_deleted_even_when_the_row_is_refused_again(self, movies):
-        from shortlist.engine.delivery import KEPT
+        from shortlist.engine.plex.delivery import KEPT
 
         plex = plex_mock()
         profile = make_profile()
@@ -250,7 +250,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_a_helper_whose_own_rename_failed_is_still_deleted(self, movies):
         """Created by this very call, so it is ours whatever its title says: a failed rename left it on the
         row's unmarked shared name with no label, which `delete_owned_collection` cannot prove ours."""
-        from shortlist.engine.delivery import rename_or_keep
+        from shortlist.engine.plex.delivery import rename_or_keep
 
         real = plex_client()
         plex = plex_mock()
@@ -276,7 +276,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         helper.delete.assert_called_once()
 
     def test_a_helper_that_was_never_created_is_not_deleted(self, movies):
-        from shortlist.engine.delivery import KEPT
+        from shortlist.engine.plex.delivery import KEPT
 
         plex = plex_mock()
         profile = make_profile()
@@ -289,7 +289,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         plex.delete_owned_collection.assert_not_called()
 
     def test_an_empty_row_keeps_its_name_rather_than_creating_an_empty_helper(self, movies):
-        from shortlist.engine.delivery import KEPT
+        from shortlist.engine.plex.delivery import KEPT
 
         plex = plex_mock()
         profile = make_profile()
@@ -416,8 +416,8 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
         return plex, [movies, shows], deleted
 
     def _remove(self, plex, sections, a: dict, others: list[dict], delivered_keys: dict[str, int] | None = None):
-        from shortlist.engine.delivery import remove_row
         from shortlist.engine.models import CollectionDiff, RowSpec
+        from shortlist.engine.plex.delivery import remove_row
 
         spec = RowSpec(**a)
         return remove_row(
@@ -527,7 +527,7 @@ class TestARunNeverRemovesACollectionAnotherRowRecords:
 
     def _remove_a(self, ledger: dict[tuple[str, str, str], int], worn: list[int], written: list[dict] | None = None):
         from shortlist.engine.models import RowSpec, UserRunReport
-        from shortlist.engine.row_delivery import remove_row_and_forget
+        from shortlist.engine.rows.delivery import remove_row_and_forget
 
         movies = _section("Movies", "movie", "1")
         plex = plex_mock(movies)
@@ -577,7 +577,7 @@ class TestRowsCanShareALibrary:
         ],
     )
     def test_the_matrix(self, a, b, expected):
-        from shortlist.engine.row_targets import rows_can_share_a_library
+        from shortlist.engine.rows.targets import rows_can_share_a_library
 
         assert rows_can_share_a_library(*a, *b) is expected
         assert rows_can_share_a_library(*b, *a) is expected, "the answer cannot depend on argument order"
@@ -589,7 +589,7 @@ class TestRowsCanShareALibrary:
         from hypothesis import strategies as st
 
         from shortlist.engine.models import RowSpec
-        from shortlist.engine.row_targets import rows_can_share_a_library, target_sections
+        from shortlist.engine.rows.targets import rows_can_share_a_library, target_sections
 
         keys = st.lists(st.sampled_from(["1", "2", "3", "4"]), unique=True, max_size=4)
         media = st.sampled_from(["movie", "show", "both"])
@@ -622,7 +622,7 @@ class TestOnDemandReconcilesNeverMatchAnotherRowsTitle:
         return plex, a, b
 
     def test_a_removal_never_matches_a_title_another_row_builds_under(self, engine_config: EngineConfig):
-        from shortlist.engine.delivery import remove_row_collections
+        from shortlist.engine.plex.delivery import remove_row_collections
 
         plex, a, _b = self._plex()
 
@@ -640,7 +640,7 @@ class TestOnDemandReconcilesNeverMatchAnotherRowsTitle:
     def test_a_ledger_key_still_removes_a_collection_whose_title_is_claimed(self, engine_config: EngineConfig):
         """Callers hand this only UNAMBIGUOUS keys — a ratingKey two rows both hold is dropped upstream
         (`pipeline.identity_map`, `collection_reconcile._ledger_keys`) — so a key here is this row's."""
-        from shortlist.engine.delivery import remove_row_collections
+        from shortlist.engine.plex.delivery import remove_row_collections
 
         plex, a, b = self._plex()
 
@@ -658,7 +658,7 @@ class TestOnDemandReconcilesNeverMatchAnotherRowsTitle:
         assert {id(c) for c in deleted} == {id(a), id(b)}
 
     def test_a_poster_reset_never_matches_a_title_another_row_builds_under(self, engine_config: EngineConfig):
-        from shortlist.engine.delivery import reset_row_posters
+        from shortlist.engine.plex.delivery import reset_row_posters
 
         plex, a, _b = self._plex()
 
@@ -684,8 +684,8 @@ class TestRetiringASharedRowsPersonalCopies:
     MARK = row_marker(100)
 
     def _remove(self, spec, by_section: dict[str, list], *, ledger=None, other_rows=()) -> list[int]:
-        from shortlist.engine.delivery import remove_row
         from shortlist.engine.models import CollectionDiff, RowSpec
+        from shortlist.engine.plex.delivery import remove_row
 
         client = plex_client()
         client._section_collections = lambda section: by_section[section.key]

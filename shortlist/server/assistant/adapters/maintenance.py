@@ -22,9 +22,9 @@ from shortlist.server.assistant.contracts import StrictModel
 from shortlist.server.assistant.snapshots import people_snapshot, settings_revision, snapshot, table_snapshot
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.db.models import Collection, Server, User
-from shortlist.server.services import title_clashes
 from shortlist.server.services.convergence import cache_invalidate_step, reconcile_step
-from shortlist.server.services.setup_workflow import (
+from shortlist.server.services.rows import title_clashes
+from shortlist.server.services.setup.workflow import (
     PLEX_READ_FAILED,
     SetupNotReady,
     complete_setup_in_session,

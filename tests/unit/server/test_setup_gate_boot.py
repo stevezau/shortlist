@@ -31,7 +31,8 @@ from shortlist.server.main import (
     _recover_from_previous_process,
 )
 from shortlist.server.rate_limit import SlidingWindow
-from shortlist.server.services import jobs, server_link
+from shortlist.server.services import jobs
+from shortlist.server.services.setup import server_link
 from shortlist.server.settings_store import SettingsStore
 from tests.log_support import captured_messages
 from tests.shared_app import app_for

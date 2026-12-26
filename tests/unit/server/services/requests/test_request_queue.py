@@ -20,10 +20,10 @@ from shortlist.engine.models import (
     RequestReport,
     SeerrTarget,
 )
-from shortlist.engine.request_holds import held_by
-from shortlist.engine.requests import Refusal, SendSetup, _auto_eligible
+from shortlist.engine.requests.holds import held_by
+from shortlist.engine.requests.missing import Refusal, SendSetup, _auto_eligible
 from shortlist.server.db.models import RequestCandidate
-from shortlist.server.services.run_persistence import persist_request_queue
+from shortlist.server.services.runs.persistence import persist_request_queue
 
 
 def _report(

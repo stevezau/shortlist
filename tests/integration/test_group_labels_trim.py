@@ -13,15 +13,16 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from shortlist.engine import filter_flush, group_labels, pipeline
+from shortlist.engine import pipeline
 from shortlist.engine.clients.plex_pms import SENTINEL_TITLE_PREFIX, PlexClient
 from shortlist.engine.clients.plextv import FilterWriteRefused, PlexTvClient
 from shortlist.engine.context import EngineContext, MemoryFlushDebt
-from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import FLUSH_GAP_S, FilterWritten, RowSwept, RunReport, TrimChanged
 from shortlist.engine.pipeline import _exclude_first_rows, _trim_phase
 from shortlist.engine.pipeline import run as engine_run
-from shortlist.engine.privacy import PAIR_CODE, enforced_excludes, group_excludes, row_group_labels
+from shortlist.engine.plex import filter_flush, group_labels
+from shortlist.engine.plex.delivery import row_marker
+from shortlist.engine.plex.privacy import PAIR_CODE, enforced_excludes, group_excludes, row_group_labels
 from tests.fakes.fake_plex import (
     FakeCollection,
 )

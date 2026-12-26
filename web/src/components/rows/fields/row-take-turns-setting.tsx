@@ -1,6 +1,6 @@
-import { SeedWindowField } from "@/components/seed-window-field";
+import { SeedWindowField } from "@/components/fields/seed-window-field";
 import { Button } from "@/components/ui/button";
-import type { RowSettingKey } from "@/lib/row-kinds";
+import type { RowSettingKey } from "@/lib/rows/row-kinds";
 import type { CollectionInput } from "@/lib/types";
 
 /** Why "Take turns" is shown but disabled on a Because you watched blend. */

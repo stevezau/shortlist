@@ -8,8 +8,8 @@ from types import SimpleNamespace
 from shortlist.server.api.users import _erase_person
 from shortlist.server.db.models import Collection, Theme, ThemeHistory, User
 from shortlist.server.services import jobs
-from shortlist.server.services.row_mutations import delete_row_in_session
-from shortlist.server.services.theme_store import THEMES_REMEMBERED
+from shortlist.server.services.rows.mutations import delete_row_in_session
+from shortlist.server.services.themes.theme_store import THEMES_REMEMBERED
 
 _EPOCH = datetime(2026, 1, 1)
 

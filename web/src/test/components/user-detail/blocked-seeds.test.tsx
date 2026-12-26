@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BlockedSeedsList } from "@/components/user-detail/blocked-seeds";
 import type * as ApiModule from "@/lib/api";
 import type { WatchItem } from "@/lib/types";
-import { makeUser } from "@/test/user-fixtures";
+import { makeUser } from "@/test/support/user-fixtures";
 
 const { getUserHistory, blockSeed, unblockSeed, searchTitles } = vi.hoisted(
   () => ({

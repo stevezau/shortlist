@@ -23,7 +23,7 @@ from shortlist.server.db.models import (
     User,
 )
 from shortlist.server.db.session import make_engine
-from shortlist.server.services.watch_events import RowMembership
+from shortlist.server.services.watching.events import RowMembership
 from tests.db_helpers import disposing_engine, insert_legacy
 from tests.migration_helpers import alembic_config, upgrade_to
 

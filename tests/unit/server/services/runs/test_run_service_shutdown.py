@@ -11,8 +11,8 @@ import pytest
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.services import jobs
-from shortlist.server.services.run_service import RunService
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.runs.service import RunService
+from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 
 

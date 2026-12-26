@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { describeCron } from "@/lib/cron";
 import { runStatusLabel, sharedRows, timeAgo, timeUntil, plural } from "@/lib/format";
 import { latestRunChain, nextRowRun } from "@/lib/dashboard-status";
-import { cannotHide, exposureSentence, privacyGlance, rowsNotHidden } from "@/lib/privacy-attention";
+import { cannotHide, exposureSentence, privacyGlance, rowsNotHidden } from "@/lib/privacy/privacy-attention";
 import type {
   AccountPrivacy,
   EffectivenessReport,

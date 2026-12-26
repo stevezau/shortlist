@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { nextRunWords, titlesChangeWords } from "@/lib/row-schedule-words";
+import { nextRunWords, titlesChangeWords } from "@/lib/rows/row-schedule-words";
 
 describe("nextRunWords", () => {
   it("says a row with no schedule runs only when asked", () => {

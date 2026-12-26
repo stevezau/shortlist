@@ -10,19 +10,19 @@ from sqlalchemy import select
 
 from shortlist.engine.curator.openai import DEFAULT_MODEL as OPENAI_DEFAULT_MODEL
 from shortlist.engine.provider_calls import ProviderCall
-from shortlist.server.assistant.changes import ChangeError, ChangeService
-from shortlist.server.assistant.run_adapter import (
+from shortlist.server.assistant.adapters.run import (
     ConfiguredRunAdapter,
     ConfiguredRunIntent,
     validate_execution_in_session,
 )
+from shortlist.server.assistant.changes import ChangeError, ChangeService
 from shortlist.server.assistant.run_spend import RunSpendGuard
 from shortlist.server.assistant_auth import Capability, StoredGrantIdentity
 from shortlist.server.assistant_auth.models import AssistantGrant
 from shortlist.server.assistant_auth.policy import AuthorizationDenied, basic_role_capabilities
 from shortlist.server.assistant_auth.repository import require_current_grant_in_session
 from shortlist.server.db.models import Collection, Run, Server
-from shortlist.server.services.poster_service import OPENAI_IMAGE_MODEL
+from shortlist.server.services.rows.poster_service import OPENAI_IMAGE_MODEL
 from shortlist.server.settings_store import SettingsStore
 from tests.conftest import make_profile
 
@@ -146,7 +146,7 @@ def test_configured_image_and_acquisition_follow_saved_descriptors_and_per_run_c
     from dataclasses import replace
 
     from shortlist.engine.models import MediaType, MissingTitle, RequestOutcome
-    from shortlist.engine.request_config import resolve_request_config
+    from shortlist.engine.requests.config import resolve_request_config
     from shortlist.server.db.assistant_models import AssistantRequestDispatch, AssistantRunCall
 
     receipt, guard = _configured_run(run_env, dry_run=False, images=True, acquisitions=True)

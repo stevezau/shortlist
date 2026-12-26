@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { TitlePoster } from "@/components/title-poster";
 import { coarseHitArea } from "@/lib/hit-area";
-import { pickExplanation } from "@/lib/pick-provenance";
+import { pickExplanation } from "@/lib/runs/pick-provenance";
 import type { Pick } from "@/lib/types";
 import { cn } from "@/lib/utils";
 

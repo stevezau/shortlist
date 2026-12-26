@@ -12,14 +12,14 @@ shape the SPA already reads, one forgotten field is one broken screen.
 ever add schema documentation, and the cost of forgetting a field is a slightly thinner OpenAPI
 schema rather than missing data.
 
-Never declare a response model on a bare ``BaseModel``. `tests/unit/test_response_models.py` fails
+Never declare a response model on a bare ``BaseModel``. `tests/unit/server/test_response_models.py` fails
 if one appears, because this is not a rule to rely on remembering.
 
 Request models are the opposite case and must NOT inherit this — rejecting an unknown field on the
 way IN is how a typo in a client becomes a 422 instead of a silently ignored setting. A plain
 ``BaseModel`` does not do that either (Pydantic ignores unknown fields by default), so a request body
 inherits :class:`StrictRequestModel`. The few that ignore extras on purpose are named, each with its reason,
-in `LENIENT_BODIES` in `tests/unit/test_response_models.py`, which fails on any other.
+in `LENIENT_BODIES` in `tests/unit/server/test_response_models.py`, which fails on any other.
 """
 
 from __future__ import annotations

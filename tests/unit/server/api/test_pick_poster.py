@@ -27,7 +27,7 @@ from shortlist.server.db.models import Server
 from shortlist.server.settings_store import SettingsStore
 from tests.shared_app import app_for
 
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+FIXTURES = Path(__file__).resolve().parents[3] / "fixtures"
 
 OWNER_ID = 555000001
 

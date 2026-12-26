@@ -5,15 +5,15 @@ import {
   watchedBadgeLabel,
 } from "@/lib/constants";
 import { THEME, THEME_EMOJI } from "@/lib/placeholders";
-import { hasLibrary, placementLabel } from "@/lib/placement";
-import { PICK_ORDER_LABELS, SORTED_BY_LABELS, visibleSettings } from "@/lib/row-kinds";
+import { hasLibrary, placementLabel } from "@/lib/rows/placement";
+import { PICK_ORDER_LABELS, SORTED_BY_LABELS, visibleSettings } from "@/lib/rows/row-kinds";
 import {
   GENERATED_OVER_TIME_DEFAULTS,
   generatedRowInputDefaults,
-} from "@/lib/row-templates.generated";
-import { withoutWebSearchWhenSeasonal } from "@/lib/seasonal-sources";
-import { showDaysSummary } from "@/lib/show-days";
-import { SOURCES, sourceBlockedReason, sourceShortLabel, effectiveSources } from "@/lib/sources";
+} from "@/lib/rows/row-templates.generated";
+import { withoutWebSearchWhenSeasonal } from "@/lib/seasons/seasonal-sources";
+import { showDaysSummary } from "@/lib/rows/show-days";
+import { SOURCES, sourceBlockedReason, sourceShortLabel, effectiveSources } from "@/lib/rows/sources";
 import type {
   Collection,
   CollectionInput,
@@ -21,7 +21,7 @@ import type {
   Settings,
   User,
 } from "@/lib/types";
-import { personName } from "@/lib/user-names";
+import { personName } from "@/lib/people/user-names";
 
 /** A fresh row definition with sensible defaults, for the "Add a row" editor. */
 export function blankInput(): CollectionInput {
@@ -327,7 +327,7 @@ export function rowOverrides(
 
   // The instructions only reach AI web search, so a row that doesn't use it has nothing to badge.
   // Before settings load the global set is unknown, so a row with no sources of its own keeps the badge.
-  // An AI row is filled from its theme (`row_settings.effective_row_sources`), so it never searches the web.
+  // An AI row is filled from its theme (`rows.settings.effective_row_sources`), so it never searches the web.
   const isAiRow = collection.theme_id != null;
   const usesAiWebSearch =
     !isAiRow &&

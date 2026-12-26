@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { jobDuration, jobStatusLabel, jobStatusTone } from "@/lib/job-status";
+import { jobDuration, jobStatusLabel, jobStatusTone } from "@/lib/jobs/job-status";
 import type { Job } from "@/lib/types";
 
 function job(patch: Partial<Job> & { id: number }): Job {

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 from shortlist.engine.models import MediaType
-from shortlist.server.services.theme_author import author_theme
+from shortlist.server.services.themes.theme_author import author_theme
 
 BRIEF = "mind-bending films with a twist ending"
 

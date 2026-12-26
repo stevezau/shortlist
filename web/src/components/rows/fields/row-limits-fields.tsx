@@ -1,6 +1,6 @@
 import { useId } from "react";
 
-import { NumberInput } from "@/components/number-input";
+import { NumberInput } from "@/components/fields/number-input";
 import { Label } from "@/components/ui/label";
 import type { CollectionInput } from "@/lib/types";
 import { MAX_RUNTIME_MINUTES, MAX_TITLE_YEAR, MIN_TITLE_YEAR } from "@/lib/constants";

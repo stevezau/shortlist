@@ -7,9 +7,9 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from shortlist.server.assistant.review_wording import review_lines
-from shortlist.server.services.secrets import SecretBox
-from shortlist.server.services.settings_mutations import plan_settings_in_session
-from shortlist.server.services.settings_validation import audit_change
+from shortlist.server.services.settings.mutations import plan_settings_in_session
+from shortlist.server.services.settings.secrets import SecretBox
+from shortlist.server.services.settings.validation import audit_change
 from shortlist.server.settings_store import SettingsStore
 
 

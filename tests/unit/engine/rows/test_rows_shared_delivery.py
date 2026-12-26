@@ -8,9 +8,9 @@ import pytest
 import requests
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import shared_rows
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import RowSpec
+from shortlist.engine.rows import shared as shared_rows
 from tests.conftest import make_profile, plextv_user
 
 

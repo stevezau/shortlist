@@ -5,11 +5,11 @@ import { NavLink } from "react-router";
 
 import { api } from "@/lib/api";
 import { queryKeys, useUsers } from "@/lib/queries";
-import { runOutcome } from "@/lib/run-outcome";
-import { describeStage } from "@/lib/run-stages";
+import { runOutcome } from "@/lib/runs/run-outcome";
+import { describeStage } from "@/lib/runs/run-stages";
 import { useSSE } from "@/lib/sse";
 import type { Run } from "@/lib/types";
-import { personName } from "@/lib/user-names";
+import { personName } from "@/lib/people/user-names";
 import { cn } from "@/lib/utils";
 
 interface Activity {

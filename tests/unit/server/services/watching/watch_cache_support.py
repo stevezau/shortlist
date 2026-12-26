@@ -10,7 +10,7 @@ import pytest
 from shortlist.engine.clients.plex_pms import WatchedRead
 from shortlist.engine.models import MediaType, WatchedItem
 from shortlist.server.db.models import User
-from shortlist.server.services.on_server import OnServer
+from shortlist.server.services.watching.on_server import OnServer
 
 SECTION = "1"
 

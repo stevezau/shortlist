@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.integration.api_collections_context_support import row_spec
+from tests.integration.api.api_collections_context_support import row_spec
 
 REFUSAL = (
     "Plex can only sort by rating, release date or shuffle. Pick one of those orders, or let Shortlist sort the row."

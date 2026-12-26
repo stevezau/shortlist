@@ -8,8 +8,8 @@ from datetime import UTC, datetime
 from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import Collection, Theme, ThemeHistory, User
-from shortlist.server.services.theme_rotation import audience_users, queue_next, rotating_users
-from shortlist.server.services.theme_store import reject_person_title_clash
+from shortlist.server.services.themes.theme_rotation import audience_users, queue_next, rotating_users
+from shortlist.server.services.themes.theme_store import reject_person_title_clash
 
 
 @dataclass(frozen=True)

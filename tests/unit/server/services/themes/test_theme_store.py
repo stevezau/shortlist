@@ -6,10 +6,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from shortlist.engine.themes import theme_content_hash
+from shortlist.engine.themes.themes import theme_content_hash
 from shortlist.server.db.models import Collection, Theme
-from shortlist.server.services import theme_store, title_clashes
-from shortlist.server.services.theme_models import ThemeIn, ThemeSaveIn
+from shortlist.server.services.rows import title_clashes
+from shortlist.server.services.themes import theme_store
+from shortlist.server.services.themes.theme_models import ThemeIn, ThemeSaveIn
 
 
 def body(name: str = "Twist endings", *, tokens: int = 0, collection_id: int | None = None) -> ThemeSaveIn:

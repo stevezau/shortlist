@@ -3,7 +3,7 @@
  * shows. One example per Plex-write scope, each built from the `message` its emitter
  * actually writes — the emitting function is named beside every example, so
  * when an emitter changes shape the example that has to change with it is easy to find.
- * `tests/unit/test_describe_change_scopes.py` checks every server scope has a sentence.
+ * `tests/unit/server/services/test_describe_change_scopes.py` checks every server scope has a sentence.
  */
 import { describe, expect, it } from "vitest";
 
@@ -30,7 +30,7 @@ const EXAMPLES: {
 }[] = [
   {
     scope: "run.user",
-    source: "run_persistence.py:_persist_user_report",
+    source: "runs/persistence.py:_persist_user_report",
     event: event("run.user", {
       run_id: 12,
       dry_run: false,
@@ -57,7 +57,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.shared",
-    source: "run_persistence.py:_emit_shared_row_event",
+    source: "runs/persistence.py:_emit_shared_row_event",
     event: event("run.shared", {
       run_id: 12,
       dry_run: false,
@@ -225,7 +225,7 @@ const EXAMPLES: {
     // Queued titles that were already requested or already in the library wait nowhere, and an event
     // from before `waiting` existed cannot say either way: neither may claim anything is waiting.
     scope: "run.requests",
-    source: "run_persistence.py (nothing waiting, and an older event with no `waiting`)",
+    source: "runs/persistence.py (nothing waiting, and an older event with no `waiting`)",
     event: event("run.requests", { run_id: 12, dry_run: false, considered: 12, queued: 32, waiting: 0, sent: 0, outcomes: [] }),
     who: "Requests",
     what: "12 titles considered",
@@ -233,7 +233,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.requests",
-    source: "run_persistence.py (an event recorded before `waiting` existed)",
+    source: "runs/persistence.py (an event recorded before `waiting` existed)",
     event: event("run.requests", { run_id: 12, dry_run: false, considered: 12, queued: 32, sent: 0, outcomes: [] }),
     who: "Requests",
     what: "12 titles considered",
@@ -241,7 +241,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.requests",
-    source: "run_persistence.py:_emit_request_events",
+    source: "runs/persistence.py:_emit_request_events",
     event: event("run.requests", {
       run_id: 12,
       dry_run: false,
@@ -261,7 +261,7 @@ const EXAMPLES: {
   },
   {
     scope: "run.requests",
-    source: "run_persistence.py:_emit_request_events (adds the app never got or refused)",
+    source: "runs/persistence.py:_emit_request_events (adds the app never got or refused)",
     event: event("run.requests", {
       run_id: 12,
       dry_run: false,
@@ -293,7 +293,7 @@ const EXAMPLES: {
   },
   {
     scope: "collection.build",
-    source: "collection_reconcile.py:run_reconcile via row_changes.py:plan_row_changes",
+    source: "collection_reconcile.py:run_reconcile via rows/changes.py:plan_row_changes",
     event: event(
       "collection.build",
       { slug: "movie-night", removed: ["sarah's Movie night", "mike's Movie night"], dry_run: false, error: null },
@@ -305,7 +305,7 @@ const EXAMPLES: {
   },
   {
     scope: "collection.audience",
-    source: "collection_reconcile.py:run_reconcile via row_changes.py:plan_row_changes",
+    source: "collection_reconcile.py:run_reconcile via rows/changes.py:plan_row_changes",
     event: event(
       "collection.audience",
       { slug: "movie-night", removed: ["Movie night"], dry_run: true, error: null },
@@ -317,7 +317,7 @@ const EXAMPLES: {
   },
   {
     scope: "collection.disable",
-    source: "collection_reconcile.py:run_reconcile via row_changes.py:plan_row_changes",
+    source: "collection_reconcile.py:run_reconcile via rows/changes.py:plan_row_changes",
     event: event("collection.disable", { slug: "movie-night", removed: [], dry_run: false, error: null }, "warning"),
     who: "movie-night",
     what: "Switched off",
@@ -325,7 +325,7 @@ const EXAMPLES: {
   },
   {
     scope: "collection.libraries",
-    source: "collection_reconcile.py:run_reconcile via row_changes.py:plan_row_changes",
+    source: "collection_reconcile.py:run_reconcile via rows/changes.py:plan_row_changes",
     event: event(
       "collection.libraries",
       { slug: "movie-night", removed: ["TV Shows Movie night"], dry_run: false, error: null },
@@ -357,7 +357,7 @@ const EXAMPLES: {
   },
   {
     scope: "collection.rename",
-    source: "collection_reconcile.py:run_row_rename_from_plex via row_changes.py:plan_row_changes",
+    source: "collection_reconcile.py:run_row_rename_from_plex via rows/changes.py:plan_row_changes",
     event: event("collection.rename", {
       slug: "movie-night",
       new_template: "Friday films",
@@ -372,7 +372,7 @@ const EXAMPLES: {
   },
   {
     scope: "settings.rename",
-    source: "collection_reconcile.py:run_row_rename_from_plex via settings_mutations.py:prepare_settings_in_session",
+    source: "collection_reconcile.py:run_row_rename_from_plex via settings/mutations.py:prepare_settings_in_session",
     event: event("settings.rename", {
       slug: "picked",
       new_template: "{library_name} for You",

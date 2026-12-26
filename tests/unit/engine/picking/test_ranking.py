@@ -5,7 +5,7 @@ from typing import ClassVar
 import pytest
 
 from shortlist.engine.models import Candidate, MediaType, Seed
-from shortlist.engine.ranking import (
+from shortlist.engine.picking.ranking import (
     OLDER_BOOST_MAX,
     OLDER_BOOST_YEARS,
     RECENCY_HALF_LIFE_YEARS,

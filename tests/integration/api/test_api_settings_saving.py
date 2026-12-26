@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.api_plex_support import stand_in_plex_client
+from tests.integration.api.api_plex_support import stand_in_plex_client
 
 
 @pytest.fixture

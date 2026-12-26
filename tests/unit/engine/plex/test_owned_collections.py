@@ -5,10 +5,10 @@ our title marker makes a collection ours, anything else is skipped, one entry ea
 """
 
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.marker import row_marker
 from shortlist.engine.models import owner_labels
+from shortlist.engine.plex.marker import row_marker
 from tests.plex_doubles import plex_client
-from tests.unit.plex_fakes import FakeColl
+from tests.unit.engine.plex.plex_fakes import FakeColl
 
 
 class FakeSection:

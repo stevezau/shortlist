@@ -9,7 +9,7 @@ import {
   othersCount,
   ownerName,
   placementSummary,
-} from "@/lib/placement";
+} from "@/lib/rows/placement";
 import { Switch } from "@/components/ui/switch";
 import { WatchingAccountLink } from "@/components/watching-account-link";
 import type { Placement, User } from "@/lib/types";

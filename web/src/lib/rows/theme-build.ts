@@ -1,5 +1,5 @@
 import { apiErrorMessage } from "@/lib/api";
-import { themeGuidance, useThemePreview, useThemePrompts } from "@/lib/themes";
+import { themeGuidance, useThemePreview, useThemePrompts } from "@/lib/rows/themes";
 import type { CollectionInput, ThemeSaveInput } from "@/lib/types";
 
 /** The API's limit on a brief or a change to a list (`PreviewIn`). */

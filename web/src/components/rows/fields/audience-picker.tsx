@@ -1,7 +1,7 @@
 import { ChevronDown } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { Segmented } from "@/components/segmented";
+import { Segmented } from "@/components/fields/segmented";
 import { people } from "@/lib/format";
 import type { CollectionInput, User } from "@/lib/types";
 import { cn } from "@/lib/utils";

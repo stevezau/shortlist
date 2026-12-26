@@ -23,8 +23,8 @@ from shortlist.engine.curator.base import (
     web_system_prompt,
 )
 from shortlist.engine.models import MediaType, Seed, UserProfile, UserType
-from shortlist.engine.taste import TastePrompt
-from shortlist.engine.web_guidance import BUILTIN, AiInstructions, Guidance, render_owner_text, resolve_guidance
+from shortlist.engine.picking.taste import TastePrompt
+from shortlist.engine.picking.web_guidance import BUILTIN, AiInstructions, Guidance, render_owner_text, resolve_guidance
 
 
 def _seeds() -> list[Seed]:

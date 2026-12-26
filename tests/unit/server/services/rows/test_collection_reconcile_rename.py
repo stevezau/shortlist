@@ -6,8 +6,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.delivery import row_marker
-from shortlist.server.services import collection_reconcile as rec
+from shortlist.engine.plex.delivery import row_marker
+from shortlist.server.services.rows import collection_reconcile as rec
 
 
 def _state(app_sessions, plex: MagicMock) -> SimpleNamespace:

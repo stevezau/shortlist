@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { RecentRuns } from "@/components/user-detail/recent-runs";
 import type * as ApiModule from "@/lib/api";
 import type { UserRunSummary } from "@/lib/types";
-import { renderWithProviders } from "@/test/render-app";
+import { renderWithProviders } from "@/test/support/render-app";
 
 const { getUserRuns, getUserRunsSummary } = vi.hoisted(() => ({
   getUserRuns: vi.fn(),

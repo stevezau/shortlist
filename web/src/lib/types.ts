@@ -4,7 +4,7 @@
  * `.claude/rules/frontend.md`: request/response types are GENERATED, never hand-written. "Generated"
  * below derives every request body AND every declared response from `api-schema.d.ts` (built by
  * `pnpm -C web gen:api` from `openapi.snapshot.json`, itself guarded against drift by
- * `tests/unit/test_openapi_snapshot.py`). That includes the SSE event payloads (`RunFinishedEvent`,
+ * `tests/unit/server/test_openapi_snapshot.py`). That includes the SSE event payloads (`RunFinishedEvent`,
  * `UninstallProgressEvent`, `SyncProgressEvent`, `SyncFinishedEvent`) and the
  * `/api/setup` shapes (`ProbeResult`, `ProbeCheck`, `PlexServer`), even though
  * `text/event-stream` itself has no OpenAPI content type.
@@ -1004,7 +1004,7 @@ export interface TraceSelection {
   watchlist?: TraceWatchlistTitle[];
 }
 
-/** One saved title a watchlist row considered (`engine/watchlist_row.py`). */
+/** One saved title a watchlist row considered (`engine/rows/watchlist.py`). */
 export interface TraceWatchlistTitle {
   tmdb_id: number;
   media_type: "movie" | "show";
@@ -1013,7 +1013,7 @@ export interface TraceWatchlistTitle {
   result: string;
 }
 
-/** One request a Your requests row considered (`engine/requests_row.py`). */
+/** One request a Your requests row considered (`engine/rows/requested.py`). */
 export interface TraceRequest {
   tmdb_id: number;
   media_type: "movie" | "show";

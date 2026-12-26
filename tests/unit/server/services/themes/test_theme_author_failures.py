@@ -6,10 +6,10 @@ import pytest
 from fastapi import HTTPException
 
 from shortlist.engine.models import MediaType, RowLimits
-from shortlist.engine.themes import ThemePick, ThemeSpec
-from shortlist.server.services.theme_author import ThemeAuthorError
-from shortlist.server.services.theme_models import ThemeIn, refuse_unusable, spec_view
-from tests.unit.theme_author_support import _answer, _Curator, _run, _Tmdb
+from shortlist.engine.themes.themes import ThemePick, ThemeSpec
+from shortlist.server.services.themes.theme_author import ThemeAuthorError
+from shortlist.server.services.themes.theme_models import ThemeIn, refuse_unusable, spec_view
+from tests.unit.server.services.themes.theme_author_support import _answer, _Curator, _run, _Tmdb
 
 
 class _RecordingCurator(_Curator):

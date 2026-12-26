@@ -21,10 +21,10 @@
 import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 
-import { ArrFilingFields } from "@/components/arr-filing-fields";
-import { GlobalDefaultToggle } from "@/components/rows/global-default-row";
-import { NumberInput } from "@/components/number-input";
-import { ShowSeasonsControl } from "@/components/show-seasons-control";
+import { ArrFilingFields } from "@/components/fields/arr-filing-fields";
+import { GlobalDefaultToggle } from "@/components/rows/fields/global-default-row";
+import { NumberInput } from "@/components/fields/number-input";
+import { ShowSeasonsControl } from "@/components/fields/show-seasons-control";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -47,8 +47,8 @@ import {
   requestSonarrMonitorGlobal,
   requestYearGlobal,
   requestYearSeed,
-} from "@/lib/row-globals";
-import type { RowLanguageMode } from "@/lib/request-language";
+} from "@/lib/rows/row-globals";
+import type { RowLanguageMode } from "@/lib/requests/request-language";
 import {
   asLanguageMode,
   COMMON_LANGUAGES,
@@ -56,13 +56,13 @@ import {
   LANGUAGE_MODE_LABELS,
   LANGUAGE_MODES,
   languageName,
-} from "@/lib/request-language";
-import type { RowSonarrMonitor } from "@/lib/sonarr-monitor";
-import { asSeasonCount } from "@/lib/sonarr-monitor";
+} from "@/lib/requests/request-language";
+import type { RowSonarrMonitor } from "@/lib/requests/sonarr-monitor";
+import { asSeasonCount } from "@/lib/requests/sonarr-monitor";
 import type { PlexLibrary, Settings } from "@/lib/types";
 import { MAX_REQUESTS_PER_RUN } from "@/lib/constants";
 
-// The server's bounds on a row's request fields (`row_editing.py`). Where it sets no ceiling, the
+// The server's bounds on a row's request fields (`rows/editing.py`). Where it sets no ceiling, the
 // server-wide setting's own.
 const MAX_RATING = 10;
 const MAX_DEMAND = 1000;

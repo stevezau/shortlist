@@ -7,7 +7,7 @@ import { HistoryMixView } from "@/components/user-detail/history-mix-view";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import { useUsers } from "@/lib/queries";
-import { makeUser } from "@/test/user-fixtures";
+import { makeUser } from "@/test/support/user-fixtures";
 
 const { blockSeed, mixRead, server } = vi.hoisted(() => ({
   blockSeed: vi.fn(),

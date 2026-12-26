@@ -7,7 +7,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 from shortlist.engine.models import Candidate, MediaType, RequestOverrides, RowSpec
-from shortlist.engine.row_demand import record_demand, requestable_in_enabled_libraries
+from shortlist.engine.rows.demand import record_demand, requestable_in_enabled_libraries
 
 MOVIES = SimpleNamespace(type="movie", key="1", title="Movies")
 KIDS = SimpleNamespace(type="movie", key=2, title="Kids Movies")

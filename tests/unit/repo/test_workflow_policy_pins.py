@@ -8,7 +8,7 @@ import pytest
 import yaml
 from packaging.requirements import Requirement
 
-ROOT = Path(__file__).parents[2]
+ROOT = Path(__file__).parents[3]
 WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
 # `uses: owner/repo@sha # v1.2.3`; a second comment (a zizmor note) may follow the release.
 PINNED_USE = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+@[0-9a-f]{40})\s+#\s*(v[\w.]+)", re.MULTILINE)

@@ -3,14 +3,14 @@
 import pytest
 from sqlalchemy import select
 
-from shortlist.server.assistant import request_adapter
-from shortlist.server.assistant.request_adapter import dispatch_assistant_requests
+from shortlist.server.assistant.adapters import request as request_adapter
+from shortlist.server.assistant.adapters.request import dispatch_assistant_requests
 from shortlist.server.db.assistant_models import AssistantOperation, AssistantRequestDispatch
 from shortlist.server.db.models import Collection, Event, Job, RequestCandidate, Server
-from shortlist.server.services.request_actions import recently_refused_requests
+from shortlist.server.services.requests.actions import recently_refused_requests
 from shortlist.server.settings_store import SettingsStore
-from tests.unit.assistant_fixtures import candidate
-from tests.unit.requests_support import FakeArr, FakeTmdb, request_outcome
+from tests.unit.engine.requests.requests_support import FakeArr, FakeTmdb, request_outcome
+from tests.unit.server.assistant.assistant_fixtures import candidate
 
 
 def prepare_send(env):
@@ -124,7 +124,7 @@ def test_dispatch_rechecks_identity_scope_and_frozen_credentials_before_io(reque
             )
         session.commit()
     calls = []
-    monkeypatch.setattr("shortlist.server.assistant.request_adapter._send_once", lambda *args: calls.append(args))
+    monkeypatch.setattr("shortlist.server.assistant.adapters.request._send_once", lambda *args: calls.append(args))
     dispatch(env, job_id, payload)
     assert calls == []
     with env.state.sessions() as session:
@@ -145,7 +145,7 @@ def test_unknown_external_outcome_is_not_replayed_or_replanned(request_env, monk
         assert cfg.radarr.api_key == "private-request-key"
         raise TimeoutError("vendor may have accepted the request")
 
-    monkeypatch.setattr("shortlist.server.assistant.request_adapter._send_once", uncertain)
+    monkeypatch.setattr("shortlist.server.assistant.adapters.request._send_once", uncertain)
     dispatch(env, job_id, payload)
     dispatch(env, job_id, payload)
     assert len(calls) == 1
@@ -163,7 +163,7 @@ def test_archiving_and_recreating_candidate_cannot_bypass_unknown_claim(request_
     def uncertain(*args):
         raise TimeoutError("unknown acceptance")
 
-    monkeypatch.setattr("shortlist.server.assistant.request_adapter._send_once", uncertain)
+    monkeypatch.setattr("shortlist.server.assistant.adapters.request._send_once", uncertain)
     dispatch(env, job_id, payload)
     with env.state.sessions() as session:
         old = session.get(RequestCandidate, 1)
@@ -183,7 +183,7 @@ def test_disabling_assistant_stops_reserved_outbound_work(request_env, monkeypat
     _plan, _receipt, job_id, payload = apply_send(env)
     env.state.assistant_auth = None
     monkeypatch.setattr(
-        "shortlist.server.assistant.request_adapter._send_once", lambda *args: pytest.fail("disabled send")
+        "shortlist.server.assistant.adapters.request._send_once", lambda *args: pytest.fail("disabled send")
     )
     dispatch(env, job_id, payload)
     with env.state.sessions() as session:
@@ -193,7 +193,7 @@ def test_disabling_assistant_stops_reserved_outbound_work(request_env, monkeypat
 def _send_to_fake_radarr(env, monkeypatch, candidate_ids, **radarr):
     """Apply and dispatch a send with the engine's real send path, stubbing only Radarr and TMDB."""
     fake = FakeArr(**radarr)
-    monkeypatch.setattr("shortlist.engine.requests.RadarrClient", lambda *args, **kwargs: fake)
+    monkeypatch.setattr("shortlist.engine.requests.missing.RadarrClient", lambda *args, **kwargs: fake)
     monkeypatch.setattr("shortlist.engine.clients.tmdb.TmdbClient", lambda *args, **kwargs: FakeTmdb())
     with env.state.sessions() as session:
         for candidate_id in candidate_ids[1:]:

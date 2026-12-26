@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from shortlist.server.db.models import Setting
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 
 _WRONG_SHAPES = ["plaintext-token", ["plaintext-token"], 5, {"wrong": "shape"}]

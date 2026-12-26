@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
-import { AiHandEdit } from "@/components/rows/ai-hand-edit";
+import { AiHandEdit } from "@/components/rows/ai/ai-hand-edit";
 import type * as ApiModule from "@/lib/api";
 import type { CollectionInput, Theme } from "@/lib/types";
 

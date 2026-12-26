@@ -5,7 +5,7 @@ individual titles, but the underlying want ("don't let Westerns / sports / adult
 be better served at a category level, and shipping a UI on our reading of it risked committing to
 the wrong shape. Asked him how he'd want it to work instead.
 
-Dropped rather than left in place because `tests/unit/test_migration_initial.py` holds the migration
+Dropped rather than left in place because `tests/unit/server/db/test_migration_initial.py` holds the migration
 tree and the ORM models in lockstep — an orphan table would fail that guard.
 
 0031 CREATED this table and is deliberately left intact: it is already applied on instances running

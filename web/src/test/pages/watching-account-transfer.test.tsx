@@ -14,8 +14,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import type { TransferResult, WatchSnapshot } from "@/lib/types";
-import { renderWithProviders } from "@/test/render-app";
-import { makeUser } from "@/test/user-fixtures";
+import { renderWithProviders } from "@/test/support/render-app";
+import { makeUser } from "@/test/support/user-fixtures";
 import { TransferSteps } from "@/pages/watching-account";
 
 const {

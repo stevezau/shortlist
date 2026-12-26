@@ -3,9 +3,9 @@ import { Card } from "@/components/ui/card";
 import { useAccountExposure } from "@/components/user-detail/use-account-exposure";
 import { plural } from "@/lib/format";
 import type { User } from "@/lib/types";
-import { personName } from "@/lib/user-names";
-import { profileName } from "@/lib/user-profile";
-import { profileBlocksRows } from "@/lib/user-state";
+import { personName } from "@/lib/people/user-names";
+import { profileName } from "@/lib/people/user-profile";
+import { profileBlocksRows } from "@/lib/people/user-state";
 
 export const PLEX_USERS_URL = "https://app.plex.tv/desktop/#!/settings/users";
 

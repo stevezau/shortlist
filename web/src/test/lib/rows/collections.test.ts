@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { blankInput, hasUnsavedChanges, rowOverrides, toInput } from "@/lib/collections";
+import { blankInput, hasUnsavedChanges, rowOverrides, toInput } from "@/lib/rows/collections";
 import type { Collection, CollectionInput, PlexLibrary } from "@/lib/types";
-import { fullCollection } from "@/test/collection-builders";
+import { fullCollection } from "@/test/support/collection-builders";
 
 const LIBRARIES: PlexLibrary[] = [
   { key: "1", title: "Movies", type: "movie" },

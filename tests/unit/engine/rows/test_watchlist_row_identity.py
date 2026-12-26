@@ -5,7 +5,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 from shortlist.engine.models import SeerrTarget, UserProfile, UserType
-from shortlist.engine.watchlist_row import collect_watchlists
+from shortlist.engine.rows.watchlist import collect_watchlists
 
 TARGET = SeerrTarget(url="http://overseerr.test", api_key="k")
 

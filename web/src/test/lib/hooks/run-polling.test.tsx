@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { useRun, useRunsPaged } from "@/lib/queries";
-import { testClient } from "@/test/render-app";
+import { testClient } from "@/test/support/render-app";
 
 const { getRun, getRuns } = vi.hoisted(() => ({
   getRun: vi.fn(),

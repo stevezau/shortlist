@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import snapshot from "../../openapi.snapshot.json";
-import { ACTION_CHUNK, skippedLines } from "@/lib/request-batches";
+import snapshot from "../../../../openapi.snapshot.json";
+import { ACTION_CHUNK, skippedLines } from "@/lib/requests/request-batches";
 
 describe("ACTION_CHUNK", () => {
   it("equals the most ids the server takes in one inbox action", () => {

@@ -3,7 +3,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { LibraryPicker } from "@/components/rows/library-picker";
+import { LibraryPicker } from "@/components/rows/fields/library-picker";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 

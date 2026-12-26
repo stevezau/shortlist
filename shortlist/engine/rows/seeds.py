@@ -11,9 +11,9 @@ from functools import cached_property
 from statistics import median
 
 from shortlist.engine.clients.plex_pms import section_kind
-from shortlist.engine.history import RatingsPolicy, derive_seeds, ratings_policy
 from shortlist.engine.models import EngineConfig, MediaType, RowSpec, UserProfile, WatchedItem
-from shortlist.engine.row_settings import (
+from shortlist.engine.picking.taste import HistoryMix, history_mix, recent_taste
+from shortlist.engine.rows.settings import (
     effective_favourite_count,
     effective_max_seeds,
     effective_older_count,
@@ -23,8 +23,8 @@ from shortlist.engine.row_settings import (
     seed_cycle_offset,
     wide_taste_applies,
 )
-from shortlist.engine.row_watched import history_in_libraries
-from shortlist.engine.taste import HistoryMix, history_mix, recent_taste
+from shortlist.engine.rows.watched import history_in_libraries
+from shortlist.engine.watching.history import RatingsPolicy, derive_seeds, ratings_policy
 
 
 @dataclass(kw_only=True)

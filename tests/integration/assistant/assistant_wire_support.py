@@ -27,7 +27,7 @@ from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES, GrantC
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Collection, CollectionAudience, Theme, User
 from shortlist.server.main import create_app
-from shortlist.server.services.watch_stream import WatchStream
+from shortlist.server.services.watching.stream import WatchStream
 from shortlist.server.settings_store import SettingsStore
 from tests.assistant_grants import find_grant_for_client, replace_grant_authority
 from tests.fakes.fake_plex import (
@@ -210,7 +210,7 @@ def loopback_app(tmp_path: Path, monkeypatch) -> Iterator[tuple[FastAPI, str, Fa
     Yields:
         The app, its base URL, and the state behind the fake Plex and TMDB.
     """
-    assert Path(shortlist.__file__).resolve().is_relative_to(Path(__file__).resolve().parents[2])
+    assert Path(shortlist.__file__).resolve().is_relative_to(Path(__file__).resolve().parents[3])
     servers: list[UvicornThread] = []
     # Bound now and handed to the app's server: the port is in the app's environment before the app exists, and a
     # port that was only looked up could be taken by another worker in between.
@@ -262,7 +262,7 @@ def _wire_app(
         "shortlist.engine.curator.anthropic",
         "shortlist.engine.curator.google",
         "shortlist.engine.curator.openai",
-        "shortlist.server.services.poster_service",
+        "shortlist.server.services.rows.poster_service",
     ):
         monkeypatch.setattr(f"{module}.provider_call", record_provider_call)
 

@@ -7,8 +7,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from shortlist.server.assistant.contracts import ToolResult
 from shortlist.server.assistant.tools import _guard
-from shortlist.server.services.row_editing import EXPLORE_DEFAULTS, validate_explore, validate_pairing
-from shortlist.server.services.rule_error import RuleError
+from shortlist.server.services.rows.editing import EXPLORE_DEFAULTS, validate_explore, validate_pairing
+from shortlist.server.services.rows.rule_error import RuleError
 from tests.log_support import captured_messages
 
 

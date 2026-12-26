@@ -1,6 +1,6 @@
 """Users API: list with badges, enable/prefs, sync from plex.tv.
 
-The roster reconciliation itself lives in ``services/user_sync.py`` — it has no HTTP in it and the
+The roster reconciliation itself lives in ``services/people/user_sync.py`` — it has no HTTP in it and the
 nightly job is its other caller, so it is not this layer's to own.
 """
 
@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE, MediaType
-from shortlist.engine.title_match import release_year
+from shortlist.engine.picking.title_match import release_year
 from shortlist.server.api.offload import MAX_SEARCH_CHARS, SearchText, off_loop, service_error_detail, tmdb_or_503
 from shortlist.server.api.serializers import UserOut, UserPickOut, pick_dict, user_dict
 from shortlist.server.auth import require_owner
@@ -48,11 +48,11 @@ from shortlist.server.run_measurements import newest_measurement, privacy_findin
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs, report_service
 from shortlist.server.services.audit import actor_of, add_audit
-from shortlist.server.services.connection_choices import AppNotConfigured, configured_seerr_connection
-from shortlist.server.services.context_builder import ON_SERVER
-from shortlist.server.services.history_mix import NotFoundError, row_history_mix
-from shortlist.server.services.theme_store import delete_themes, themes_only_in
-from shortlist.server.services.user_models import BlockSeedBody, UserPatch, UserPrefs
+from shortlist.server.services.people.user_models import BlockSeedBody, UserPatch, UserPrefs
+from shortlist.server.services.runs.context_builder import ON_SERVER
+from shortlist.server.services.settings.connection_choices import AppNotConfigured, configured_seerr_connection
+from shortlist.server.services.themes.theme_store import delete_themes, themes_only_in
+from shortlist.server.services.watching.history_mix import NotFoundError, row_history_mix
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/users", tags=["users"], dependencies=[Depends(require_owner)])
@@ -349,7 +349,7 @@ async def set_all_users_enabled(
     their own rows rebuild on the next run. Best effort and audited.
     """
     from shortlist.server.services.convergence import queue_convergence_in_session
-    from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
+    from shortlist.server.services.people.person_changes import apply_person_in_session, prepare_person_in_session
 
     state = request.app.state
 
@@ -434,7 +434,7 @@ async def patch_user(
     user_id: int, patch: UserPatch, request: Request, auth: Annotated[dict, Depends(require_owner)]
 ) -> dict:
     from shortlist.server.services.convergence import queue_convergence_in_session
-    from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
+    from shortlist.server.services.people.person_changes import apply_person_in_session, prepare_person_in_session
 
     state = request.app.state
     identity = None
@@ -462,7 +462,7 @@ def _change_blocked_seeds(
     request: Request, auth: dict, user_id: int, change: Callable[[list[dict]], list[dict]]
 ) -> dict:
     """Apply ``change`` to a person's blocked titles through the same locked, audited write as their PATCH."""
-    from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
+    from shortlist.server.services.people.person_changes import apply_person_in_session, prepare_person_in_session
 
     with request.app.state.sessions() as session:
         session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # `prefs` is read, changed and written back

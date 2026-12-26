@@ -10,7 +10,7 @@ from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.assistant.people_seasons import PeopleAdapter, PeopleIntent
 from shortlist.server.db.models import Collection, CollectionAudience, CollectionUserOverride, Setting, User
-from shortlist.server.services.person_row_overrides import (
+from shortlist.server.services.people.person_row_overrides import (
     RowOverridePatch,
     apply_person_row_override_in_session,
     prepare_person_row_override_in_session,

@@ -17,8 +17,8 @@ from shortlist.server.db.models import Setting
 from shortlist.server.main import create_app
 from shortlist.server.settings_store import REDACTED_PLACEHOLDER, SettingsStore
 from tests.conftest import plextv_user
-from tests.integration.api_events_support import assert_declared
-from tests.integration.api_plex_support import stand_in_plex_client
+from tests.integration.api.api_events_support import assert_declared
+from tests.integration.api.api_plex_support import stand_in_plex_client
 
 _HUB_IDS = iter(range(500, 999))
 
@@ -503,7 +503,7 @@ class TestSystemResponseShapes:
     def test_libraries_lists_the_delivery_targets(self, client: TestClient, monkeypatch):
         from types import SimpleNamespace
 
-        from shortlist.server.services.connection_choices import INTERACTIVE_TIMEOUT_S
+        from shortlist.server.services.settings.connection_choices import INTERACTIVE_TIMEOUT_S
 
         _connect_plex(client)
         built = stand_in_plex_client(monkeypatch, SimpleNamespace(key=1, title="Movies", type="movie"))
@@ -525,7 +525,7 @@ class TestSystemResponseShapes:
         """
         from types import SimpleNamespace
 
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         _connect_plex(client)
         section = SimpleNamespace(
@@ -608,7 +608,7 @@ class TestSystemResponseShapes:
         page wanting a library list queued behind it. The list changes when someone adds a library."""
         from types import SimpleNamespace
 
-        from shortlist.server.services.connection_choices import INTERACTIVE_TIMEOUT_S
+        from shortlist.server.services.settings.connection_choices import INTERACTIVE_TIMEOUT_S
 
         _connect_plex(client)
         reads = {"n": 0}
@@ -719,7 +719,7 @@ class TestSystemResponseShapes:
         """
         from types import SimpleNamespace
 
-        import shortlist.server.services.connection_choices as choices_module
+        import shortlist.server.services.settings.connection_choices as choices_module
 
         _connect_plex(client)
 
@@ -866,7 +866,7 @@ class TestSseEventPayloadsAreDocumented:
 
         from shortlist.server.api.schemas_events import UninstallProgressEvent
         from shortlist.server.db.models import RestrictionSnapshotRow, User
-        from shortlist.server.services import uninstall
+        from shortlist.server.services.setup import uninstall
 
         with client.app.state.sessions() as session:
             user = session.query(User).first()

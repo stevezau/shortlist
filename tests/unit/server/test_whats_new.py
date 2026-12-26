@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from shortlist.server import whats_new
 from shortlist.server.settings_store import SettingsStore
 
-RELEASES_FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "github_releases.json"
+RELEASES_FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "github_releases.json"
 
 
 def _recorded_releases() -> list[dict]:

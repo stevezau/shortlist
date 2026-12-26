@@ -243,7 +243,7 @@ def _systemic_problem(count: int) -> str:
         f"  files say today and silently bless any real edit hiding among them. Run the check on\n"
         f"  CI's interpreter (3.12) first — if it passes there, the manifest is fine and this\n"
         f"  script needs to absorb the new AST shape\n"
-        f"  (tests/unit/test_migration_freeze.py::TestTheFingerprintSurvivesAPythonUpgrade)."
+        f"  (tests/unit/repo/test_migration_freeze.py::TestTheFingerprintSurvivesAPythonUpgrade)."
     )
 
 

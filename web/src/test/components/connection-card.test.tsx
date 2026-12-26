@@ -10,7 +10,7 @@ import {
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import type { Settings } from "@/lib/types";
-import { testClient } from "@/test/render-app";
+import { testClient } from "@/test/support/render-app";
 
 const { putSettings, resetSettings, testConnection, getCuratorModels } = vi.hoisted(() => ({
   putSettings: vi.fn((values: Settings) => Promise.resolve(values)),

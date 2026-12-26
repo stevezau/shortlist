@@ -10,7 +10,7 @@ import pytest
 
 from shortlist.server import version_check
 
-RELEASES_FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "github_releases.json"
+RELEASES_FIXTURE = Path(__file__).resolve().parents[2] / "fixtures" / "github_releases.json"
 
 
 @pytest.fixture(autouse=True)
@@ -151,7 +151,7 @@ class TestVersionInfo:
         facts were in the image the whole time as OCI labels, which nothing inside a container can
         read. Runtime and build have to be asserted together or they drift apart again silently.
         """
-        root = Path(__file__).resolve().parents[2]
+        root = Path(__file__).resolve().parents[3]
         dockerfile = (root / "Dockerfile").read_text()
         workflow = (root / ".github" / "workflows" / "ci.yml").read_text()
         for var in ("GIT_SHA", "GIT_BRANCH"):

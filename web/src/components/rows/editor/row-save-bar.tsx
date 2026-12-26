@@ -1,4 +1,4 @@
-import { changesSummary, type DraftChange } from "@/components/rows/row-draft-diff";
+import { changesSummary, type DraftChange } from "@/components/rows/editor/row-draft-diff";
 import { Button } from "@/components/ui/button";
 import { plural } from "@/lib/format";
 

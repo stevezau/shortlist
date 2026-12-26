@@ -1,5 +1,5 @@
 import { plural, runStatusLabel } from "@/lib/format";
-import { hasPrivacyWarning, privacyWarnings } from "@/lib/run-privacy";
+import { hasPrivacyWarning, privacyWarnings } from "@/lib/runs/run-privacy";
 import type { Run, RunsSummary } from "@/lib/types";
 
 export type RunHealth = { tone: "ok" | "warn" | "error" | "neutral"; label: string; warnings: number };

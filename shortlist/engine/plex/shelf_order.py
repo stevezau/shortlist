@@ -14,7 +14,7 @@ from shortlist.engine.models import (
     ShelfChanged,
     ShelfRecord,
 )
-from shortlist.engine.row_targets import target_sections
+from shortlist.engine.rows.targets import target_sections
 
 
 def live_delivered_keys(ctx: EngineContext, report: RunReport) -> dict[tuple[str, str, str], int]:

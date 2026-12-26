@@ -10,14 +10,14 @@ from hypothesis import strategies as st
 
 from shortlist.engine.clients.plex_pms import LibraryTitle
 from shortlist.engine.models import MediaType, RowLimits
-from shortlist.engine.seasons import CollectionRef
-from shortlist.engine.themes import (
+from shortlist.engine.themes.seasons import CollectionRef
+from shortlist.engine.themes.themes import (
     ThemePick,
     load_theme,
     theme_as_season,
     theme_content_hash,
 )
-from tests.unit.themes_support import TAG, theme_spec
+from tests.unit.engine.themes.themes_support import TAG, theme_spec
 
 
 class _Tmdb:

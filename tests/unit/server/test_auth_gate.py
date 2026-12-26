@@ -24,7 +24,7 @@ from shortlist.server.auth import (
     require_owner,
     require_setup_access,
 )
-from tests.unit.auth_support import _request
+from tests.unit.server.auth_support import _request
 
 
 class TestRequireOwnerIsAlwaysOwnerOnly:

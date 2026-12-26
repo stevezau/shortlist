@@ -10,7 +10,6 @@ from dataclasses import replace
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import row_marker, strip_marker
 from shortlist.engine.models import (
     RowOverride,
     RowSpec,
@@ -20,14 +19,15 @@ from shortlist.engine.models import (
     WrittenDetails,
 )
 from shortlist.engine.pipeline import run as engine_run
+from shortlist.engine.plex.delivery import row_marker, strip_marker
 from tests.fakes.fake_plex import (
     FakeCollection,
     collection_tag,
     tag_name,
 )
-from tests.integration.engine_vs_fake_support import EngineConfig, clients, engine_ctx, roster
-from tests.integration.engine_vs_fake_support import _fake_servers as _fake_servers
-from tests.integration.engine_vs_fake_support import fakes as fakes
+from tests.integration.engine.engine_vs_fake_support import EngineConfig, clients, engine_ctx, roster
+from tests.integration.engine.engine_vs_fake_support import _fake_servers as _fake_servers
+from tests.integration.engine.engine_vs_fake_support import fakes as fakes
 
 
 def _renaming_ctx(state, pms_url, rows, ledger=None) -> EngineContext:

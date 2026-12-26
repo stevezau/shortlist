@@ -19,7 +19,7 @@ from loguru import logger
 from shortlist.engine.clients.plextv import FilterWriteRefused, PlexTvUser
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import LABEL_PREFIX, FilterWritten, RunReport, UserProfile, VerificationCleared
-from shortlist.engine.privacy import (
+from shortlist.engine.plex.privacy import (
     RESTRICTED_FILTER_FIELDS,
     FilterParseError,
     enforced_excludes,

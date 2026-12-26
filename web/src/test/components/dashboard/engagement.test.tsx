@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { NeedsALook, WHY_GAVE_UP } from "@/components/dashboard/engagement";
 import type { EffectivenessReport } from "@/lib/types";
-import { effectivenessReport, reportCoverage, reportOverall, reportRow } from "@/test/report-builders";
+import { effectivenessReport, reportCoverage, reportOverall, reportRow } from "@/test/support/report-builders";
 
 import reportService from "../../../shortlist/server/services/report_service.py?raw";
 

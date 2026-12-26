@@ -10,9 +10,9 @@ from hypothesis import strategies as st
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from shortlist.server.assistant.adapters.row import RowAdapter
 from shortlist.server.assistant.changes import ChangeService
 from shortlist.server.assistant.discovery import DiscoveryService
-from shortlist.server.assistant.row_adapter import RowAdapter
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
 from shortlist.server.db.models import (
@@ -24,9 +24,9 @@ from shortlist.server.db.models import (
     Server,
     User,
 )
-from shortlist.server.services.row_models import CollectionIn
-from shortlist.server.services.row_mutations import create_row_in_session, delete_row_in_session
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.rows.models import CollectionIn
+from shortlist.server.services.rows.mutations import create_row_in_session, delete_row_in_session
+from shortlist.server.services.settings.secrets import SecretBox
 from tests.db_helpers import app_memory_sessions, create_schema, disposing_engine
 
 
@@ -172,7 +172,7 @@ def test_retained_delivery_snapshot_reserves_the_deleted_row_slug(row_identity_w
 @settings(max_examples=12)
 @given(suffix=st.text(alphabet="abcdefghijklmnopqrstuvwxyz0123456789_-\".'", min_size=1, max_size=15))
 def test_personal_history_reservation_matches_exact_slug_keys(suffix):
-    from shortlist.server.services.row_editing import unique_slug
+    from shortlist.server.services.rows.editing import unique_slug
 
     with app_memory_sessions() as sessions:
         slug = f"history_{suffix}"

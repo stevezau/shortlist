@@ -5,7 +5,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
-import { RequestHoldsField } from "@/components/request-holds-field";
+import { RequestHoldsField } from "@/components/fields/request-holds-field";
 import {
   exceptionCount,
   MAX_HOLD_TAGS,
@@ -14,7 +14,7 @@ import {
   writeHoldTags,
   writeHolds,
   type HoldDraft,
-} from "@/lib/request-holds";
+} from "@/lib/requests/request-holds";
 import type { HoldPreview, HoldPreviewInput } from "@/lib/types";
 
 const { previewHolds, getTmdbTags, getTmdbCompanies } = vi.hoisted(() => ({

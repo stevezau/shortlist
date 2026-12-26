@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { githubIssueSnippet } from "@/lib/github";
 import type { RunDetail, RunUserResult } from "@/lib/types";
-import { makeRun, makeRunUser } from "@/test/run-fixtures";
+import { makeRun, makeRunUser } from "@/test/support/run-fixtures";
 
 /** A scheduled run in which one person failed. */
 const failedRun = (patch: Partial<RunDetail> = {}) =>

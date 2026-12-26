@@ -5,12 +5,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from shortlist.engine.candidates import GatherStats, WebSearchRequest, gather_candidates
 from shortlist.engine.clients.search import SearchResult
 from shortlist.engine.curator.base import build_web_pick_prompt, build_web_prompt, build_web_rag_prompt
 from shortlist.engine.models import MediaType
-from shortlist.engine.ranking import WEB_ONLY_SCALE
-from tests.unit.candidates_support import (
+from shortlist.engine.picking.candidates import GatherStats, WebSearchRequest, gather_candidates
+from shortlist.engine.picking.ranking import WEB_ONLY_SCALE
+from tests.unit.engine.picking.candidates_support import (
     TASTE,
     DictCache,
     FakeExtractingSearch,
@@ -242,7 +242,7 @@ def test_rag_does_not_credit_a_title_only_named_in_snippet_body_text(mock_tmdb):
 
 
 def test_rag_does_not_credit_from_a_snippet_the_model_was_not_shown(mock_tmdb, monkeypatch):
-    monkeypatch.setattr("shortlist.engine.candidates._WEB_SEARCH_RAG_CAP", 1)
+    monkeypatch.setattr("shortlist.engine.picking.candidates._WEB_SEARCH_RAG_CAP", 1)
     search = _snippets_by_watch(
         {"R1": ("Nothing to see in R1", "Body."), "F1": ("Try Dark Waters after F1", "Body.")},
     )
@@ -337,7 +337,7 @@ def test_the_because_prompt_asks_for_every_title():
 
 
 def _credit(because, *titles):
-    from shortlist.engine.candidates import _credit_by_because
+    from shortlist.engine.picking.candidates import _credit_by_because
 
     recs = [{"title": "X", "because": because}]
     _credit_by_because(recs, [seed(i, t) for i, t in enumerate(titles, 1)])

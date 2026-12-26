@@ -24,9 +24,9 @@ from shortlist.server.db.models import (
     WatchEvent,
     WatchSession,
 )
-from shortlist.server.services.pick_outcomes import reconcile_from_events
-from shortlist.server.services.watch_events import RowMembership, event_credits, ingest_play_history, shared_credits
-from shortlist.server.services.watch_stream import WatchStream
+from shortlist.server.services.runs.pick_outcomes import reconcile_from_events
+from shortlist.server.services.watching.events import RowMembership, event_credits, ingest_play_history, shared_credits
+from shortlist.server.services.watching.stream import WatchStream
 from shortlist.server.settings_store import SettingsStore
 
 OWNER_SESSION = """<MediaContainer size="1">

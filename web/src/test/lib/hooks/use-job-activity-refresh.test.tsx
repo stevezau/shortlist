@@ -3,7 +3,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useJobActivity } from "@/lib/job-activity";
+import { useJobActivity } from "@/lib/jobs/job-activity";
 import { queryKeys } from "@/lib/queries";
 import type { Job } from "@/lib/types";
 

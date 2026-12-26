@@ -16,7 +16,7 @@ import pytest
 
 from scripts import build_feed
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[3]
 FEED = REPO / "docs" / "feed.xml"
 CHANGELOG = REPO / "CHANGELOG.md"
 ATOM = "{http://www.w3.org/2005/Atom}"

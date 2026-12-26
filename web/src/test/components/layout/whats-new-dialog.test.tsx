@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WhatsNewDialog } from "@/components/layout/whats-new-dialog";
 import { queryKeys } from "@/lib/queries";
 import type { WhatsNew } from "@/lib/types";
-import { renderWithProviders } from "@/test/render-app";
+import { renderWithProviders } from "@/test/support/render-app";
 
 const { getWhatsNew, markWhatsNewSeen } = vi.hoisted(() => ({
   getWhatsNew: vi.fn(),

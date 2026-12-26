@@ -8,8 +8,8 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from shortlist.server.services.secrets import SecretBox
-from shortlist.server.services.settings_mutations import prepare_settings_in_session
+from shortlist.server.services.settings.mutations import prepare_settings_in_session
+from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 
 

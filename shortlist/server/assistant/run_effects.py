@@ -2,7 +2,6 @@
 
 from dataclasses import asdict
 
-from shortlist.engine.candidates import EXTERNAL_SEARCH_MODES
 from shortlist.engine.clients.search import (
     DEFAULT_EXA_SEARCH_TYPE,
     EXA_DESTINATION,
@@ -10,12 +9,13 @@ from shortlist.engine.clients.search import (
     KEENABLE_DESTINATION,
 )
 from shortlist.engine.curator import provider_configured
+from shortlist.engine.picking.candidates import EXTERNAL_SEARCH_MODES
 from shortlist.engine.provider_calls import ProviderCall
-from shortlist.engine.request_config import resolve_request_config
-from shortlist.engine.row_settings import effective_row_sources
+from shortlist.engine.requests.config import resolve_request_config
+from shortlist.engine.rows.settings import effective_row_sources
 from shortlist.server.assistant.policy import ChangeError
 from shortlist.server.assistant_auth.destinations import provider_destination
-from shortlist.server.services.request_actions import service_destination, target_snapshot
+from shortlist.server.services.requests.actions import service_destination, target_snapshot
 from shortlist.server.settings_store import DEFAULTS
 
 
@@ -78,7 +78,7 @@ def paid_effect_contract(config, store, *, config_hash):
                 managed_search = True
             append(kind, provider, provider_destination(store), model)
     if images:
-        from shortlist.server.services.poster_service import image_model
+        from shortlist.server.services.rows.poster_service import image_model
 
         if provider not in {"openai", "google"}:
             raise ChangeError("invalid_selection", "The configured provider cannot generate bounded AI posters.")

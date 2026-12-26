@@ -7,7 +7,7 @@ the normal weekly re-check (7 days). A walk that only clears the first starves a
 from __future__ import annotations
 
 from shortlist.engine.clients.mdblist import RATING_CACHE_TTL_S
-from shortlist.engine.requests import _REJECT_RECHECK_TTL_S, _lookup_budget, _walk_limit
+from shortlist.engine.requests.missing import _REJECT_RECHECK_TTL_S, _lookup_budget, _walk_limit
 
 
 def test_it_leaves_room_for_a_whole_run_of_new_ground():

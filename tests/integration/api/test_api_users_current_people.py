@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import PickRow, Run, RunUser, User
-from shortlist.server.services.user_sync import PlexNotConnected
+from shortlist.server.services.people.user_sync import PlexNotConnected
 from tests.integration.conftest import post_user_sync
 
 
@@ -95,7 +95,7 @@ class TestFailedSync:
         async def refuse(_state):
             raise RuntimeError("plex.tv said no")
 
-        monkeypatch.setattr("shortlist.server.services.user_sync.sync_users_from_state", refuse)
+        monkeypatch.setattr("shortlist.server.services.people.user_sync.sync_users_from_state", refuse)
 
         r = post_user_sync(client)
 
@@ -109,7 +109,7 @@ class TestFailedSync:
         async def not_connected(_state):
             raise PlexNotConnected("Plex is not connected yet")
 
-        monkeypatch.setattr("shortlist.server.services.user_sync.sync_users_from_state", not_connected)
+        monkeypatch.setattr("shortlist.server.services.people.user_sync.sync_users_from_state", not_connected)
 
         r = post_user_sync(client)
 

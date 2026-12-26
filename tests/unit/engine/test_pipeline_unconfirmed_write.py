@@ -8,9 +8,9 @@ import httpx
 import pytest
 
 from shortlist.engine import pipeline as pipeline_mod
-from shortlist.engine import privacy
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import OwnedRow, RunReport
+from shortlist.engine.plex import privacy
 from tests.conftest import make_profile, plextv_user
 
 

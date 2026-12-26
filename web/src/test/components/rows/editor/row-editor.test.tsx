@@ -8,13 +8,13 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
-import { overrideName } from "@/test/override-name";
-import { toInput } from "@/lib/collections";
+import { overrideName } from "@/test/support/override-name";
+import { toInput } from "@/lib/rows/collections";
 import type { Collection, User } from "@/lib/types";
-import { fullCollection } from "@/test/collection-builders";
-import { renderRowEditor } from "@/test/render-row-editor";
-import { BUILTINS } from "@/test/season-fixtures";
-import { makeUser } from "@/test/user-fixtures";
+import { fullCollection } from "@/test/support/collection-builders";
+import { renderRowEditor } from "@/test/support/render-row-editor";
+import { BUILTINS } from "@/test/support/season-fixtures";
+import { makeUser } from "@/test/support/user-fixtures";
 
 const { createCollection, updateCollection, putSettings, settingsData, settingsPending, startRun, scheduleData, privacyData, effectivenessData, librariesData } = vi.hoisted(() => ({
   librariesData: { current: [] as unknown[] },

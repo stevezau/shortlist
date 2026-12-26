@@ -113,7 +113,7 @@ class TestReply:
         [
             "See https://shortlistapp.dev/guides/requests/ and https://github.com/stevezau/shortlist/issues/12.",
             "It's under Settings → Requests (https://shortlistapp.dev/guides/requests/#approval-inbox).",
-            "The save skips it: `shortlist/server/services/row_mutations.py:201` never writes `seed_window`.",
+            "The save skips it: `shortlist/server/services/rows/mutations.py:201` never writes `seed_window`.",
             "Update your Docker image and run it again, e.g. to v1.16.1.",
             "Install the latest version and pull the new image.",
             "Overseerr, Jellyseerr and Seerr all work. Then pick Settings → Requests.",

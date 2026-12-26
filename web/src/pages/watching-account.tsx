@@ -12,9 +12,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError } from "@/lib/api";
-import { rowsOnTheSharedShelf } from "@/lib/collections";
+import { rowsOnTheSharedShelf } from "@/lib/rows/collections";
 import { plural } from "@/lib/format";
-import { encode, hasHome } from "@/lib/placement";
+import { encode, hasHome } from "@/lib/rows/placement";
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import {
   queryKeys,
@@ -25,9 +25,9 @@ import {
   useWatchSnapshots,
 } from "@/lib/queries";
 import type { Collection, TransferResult } from "@/lib/types";
-import { useRetireOwnerNotices } from "@/lib/use-retire-owner-notices";
-import { type UndoFailure, useUndoSnapshot } from "@/lib/use-undo-snapshot";
-import { personName } from "@/lib/user-names";
+import { useRetireOwnerNotices } from "@/lib/hooks/use-retire-owner-notices";
+import { type UndoFailure, useUndoSnapshot } from "@/lib/hooks/use-undo-snapshot";
+import { personName } from "@/lib/people/user-names";
 
 /** The titles a write would un-tick. The server sends only the first of them, so the rest are counted. */
 function RemovalsList({ titles, total }: { titles: string[]; total: number }) {

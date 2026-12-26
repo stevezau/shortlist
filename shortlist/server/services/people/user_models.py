@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import Field, field_validator
 
-from shortlist.engine.placeholders import refusal
+from shortlist.engine.rows.placeholders import refusal
 from shortlist.server.schema_base import StrictRequestModel
 
 

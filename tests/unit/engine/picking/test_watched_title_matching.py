@@ -5,18 +5,18 @@ from types import SimpleNamespace
 
 import pytest
 
-from shortlist.engine.candidates import (
+from shortlist.engine.clients.search import TitleCandidate
+from shortlist.engine.curator.base import _title_lines, taste_summary
+from shortlist.engine.models import MediaType, Seed, WatchedItem
+from shortlist.engine.picking.candidates import (
     GatherStats,
     WebSearchRequest,
     _drop_watched_proposals,
     _watched_titles,
     gather_candidates,
 )
-from shortlist.engine.clients.search import TitleCandidate
-from shortlist.engine.curator.base import _title_lines, taste_summary
-from shortlist.engine.models import MediaType, Seed, WatchedItem
-from shortlist.engine.title_match import TitleSet, split_title, title_words
-from tests.unit.candidates_support import (
+from shortlist.engine.picking.title_match import TitleSet, split_title, title_words
+from tests.unit.engine.picking.candidates_support import (
     DictCache,
     FakeExtractingSearch,
     TextCurator,

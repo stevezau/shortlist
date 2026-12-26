@@ -6,10 +6,10 @@ from dataclasses import replace
 
 import pytest
 
-from shortlist.engine.watch_replica import ItemState, OpKind, WatchState
+from shortlist.engine.watching.replica import ItemState, OpKind, WatchState
 from shortlist.server.db.models import Server, User
 from shortlist.server.db.session import make_session_factory
-from shortlist.server.services.watching_account import transfer_watch_history, undo_transfer
+from shortlist.server.services.people.watching_account import transfer_watch_history, undo_transfer
 
 
 @pytest.fixture

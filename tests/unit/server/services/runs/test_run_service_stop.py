@@ -11,12 +11,12 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy.orm import sessionmaker
 
-import shortlist.server.services.run_service as run_service_mod
+import shortlist.server.services.runs.service as run_service_mod
 from shortlist.engine.models import EngineConfig, RunReport, UserRunReport
 from shortlist.server.db.models import Collection, Run, RunUser, User
 from shortlist.server.services import jobs
-from shortlist.server.services.run_service import RunService, missed_by_restart
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.runs.service import RunService, missed_by_restart
+from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 
 

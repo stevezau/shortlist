@@ -18,7 +18,7 @@ import pytest
 
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
 from shortlist.server.db.models import Collection, Delivery, PickRow, User
-from shortlist.server.services.pick_outcomes import live_pick_ids, reconcile_watched
+from shortlist.server.services.runs.pick_outcomes import live_pick_ids, reconcile_watched
 from tests.watch_fixtures import personal_delivery
 
 NOW = datetime(2026, 8, 16, 12, 0, tzinfo=UTC)

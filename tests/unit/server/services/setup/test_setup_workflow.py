@@ -9,14 +9,14 @@ from types import SimpleNamespace
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from shortlist.server.assistant.adapters.maintenance import MaintenanceAdapter
 from shortlist.server.assistant.changes import ChangeService
-from shortlist.server.assistant.maintenance_adapter import MaintenanceAdapter
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
 from shortlist.server.db.models import Server, User
-from shortlist.server.services.secrets import SecretBox
-from shortlist.server.services.setup_workflow import read_setup_libraries, setup_readiness_in_session
+from shortlist.server.services.settings.secrets import SecretBox
+from shortlist.server.services.setup.workflow import read_setup_libraries, setup_readiness_in_session
 from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import create_schema, disposing_engine
 
@@ -52,7 +52,7 @@ def test_setup_completion_reads_plex_without_holding_the_write_lock(tmp_path, mo
                 reads.append(True)
                 return [SimpleNamespace(key="1", type="movie")]
 
-        monkeypatch.setattr("shortlist.server.services.setup_workflow.PlexClient", Plex)
+        monkeypatch.setattr("shortlist.server.services.setup.workflow.PlexClient", Plex)
         principal = AssistantAuthRepository(
             sessions, CredentialHasher(b"setup-lock-key-00000000000000000")
         ).create_grant(
@@ -80,7 +80,7 @@ def test_a_server_changed_since_the_libraries_were_read_is_not_vouched_for(tmp_p
         secrets = SecretBox(tmp_path)
         _linked(sessions, secrets)
         monkeypatch.setattr(
-            "shortlist.server.services.setup_workflow.PlexClient",
+            "shortlist.server.services.setup.workflow.PlexClient",
             lambda *_: SimpleNamespace(sections=lambda: ["movies"]),
         )
         with sessions() as session:

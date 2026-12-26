@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import User
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.context_builder import ON_SERVER
+from shortlist.server.services.runs.context_builder import ON_SERVER
 
 
 def merged_prefs(stored: dict, sent: BaseModel) -> dict:

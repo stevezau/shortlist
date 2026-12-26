@@ -13,8 +13,8 @@ import { RunPrivacyCallout } from "@/components/runs/run-privacy-callout";
 import type * as ApiModule from "@/lib/api";
 import { RunDetailPage } from "@/pages/run-detail";
 import type { RunDetail, RunUserResult } from "@/lib/types";
-import { renderWithProviders } from "@/test/render-app";
-import { makeRun, makeRunUser } from "@/test/run-fixtures";
+import { renderWithProviders } from "@/test/support/render-app";
+import { makeRun, makeRunUser } from "@/test/support/run-fixtures";
 
 const { getRun, getUsers, getRunLog, listCollections } = vi.hoisted(() => ({
   listCollections: vi.fn(),

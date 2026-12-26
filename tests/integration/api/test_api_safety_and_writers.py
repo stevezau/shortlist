@@ -11,12 +11,12 @@ from fastapi.testclient import TestClient
 
 from shortlist.server.api import settings as settings_api
 from shortlist.server.db.models import Collection, CollectionUserOverride, Job, RequestCandidate, Theme, User
-from shortlist.server.services import collection_reconcile as rec
 from shortlist.server.services import jobs
-from shortlist.server.services.connection_choices import CuratorModelChoices
-from shortlist.server.services.context_builder import ContextBuilder
+from shortlist.server.services.rows import collection_reconcile as rec
+from shortlist.server.services.runs.context_builder import ContextBuilder
+from shortlist.server.services.settings.connection_choices import CuratorModelChoices
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.api_collections_support import (  # noqa: F401
+from tests.integration.api.api_collections_support import (  # noqa: F401
     ai_row,
     author,
     explore,
@@ -24,7 +24,7 @@ from tests.integration.api_collections_support import (  # noqa: F401
     make_theme,
     plain_row,
 )
-from tests.integration.api_writers_support import _requests_to, _wanted
+from tests.integration.api.api_writers_support import _requests_to, _wanted
 from tests.integration.requests_support import FakeTmdb
 
 _LOCAL = "http://192.168.1.50:1234"

@@ -16,7 +16,7 @@ from shortlist.server import auth
 from shortlist.server.api import sso
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, SESSION_RENEW_AFTER_S, session_serializer
 from shortlist.server.db.models import Server, Setting
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 from tests.fakes.fake_oidc import CLIENT_ID, CLIENT_SECRET, FakeOidc
 from tests.integration.conftest import OWNER_ID, link_server

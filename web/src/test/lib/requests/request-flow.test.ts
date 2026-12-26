@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   autoSendBarsMatchGuardrails,
   describeRequestFlow,
-} from "@/lib/request-flow";
+} from "@/lib/requests/request-flow";
 
 const seerr = (over: Partial<Parameters<typeof describeRequestFlow>[0]> = {}) =>
   describeRequestFlow({

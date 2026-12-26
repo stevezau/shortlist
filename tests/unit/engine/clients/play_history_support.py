@@ -9,7 +9,7 @@ import pytest
 
 from shortlist.engine.clients.plex_pms import PlexClient
 
-FIXTURE = (Path(__file__).resolve().parents[1] / "fixtures" / "pms_play_history.xml.txt").read_text()
+FIXTURE = (Path(__file__).resolve().parents[3] / "fixtures" / "pms_play_history.xml.txt").read_text()
 
 
 @pytest.fixture

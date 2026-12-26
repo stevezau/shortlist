@@ -22,7 +22,7 @@ from shortlist.engine.models import RunReport, UserRunReport
 from shortlist.server.db.models import Job, RequestCandidate, Run, User
 from shortlist.server.services import job_catalog, jobs, notify
 from shortlist.server.settings_store import PRIVATE_KEYS, SECRET_KEYS, SettingsStore
-from tests.unit.notify_support import WEBHOOK, configure
+from tests.unit.server.services.notify_support import WEBHOOK, configure
 
 ALL_EVENTS = list(notify.EVENTS)
 
@@ -135,7 +135,7 @@ class TestRunEvents:
         self, seeded_sessions, secrets, people, run_error, event, bell_id
     ):
         from shortlist.server import notifications
-        from shortlist.server.services.run_persistence import persist_report
+        from shortlist.server.services.runs.persistence import persist_report
 
         configure(seeded_sessions, secrets, events=ALL_EVENTS)
         with seeded_sessions() as session:

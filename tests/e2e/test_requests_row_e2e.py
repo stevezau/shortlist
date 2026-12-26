@@ -14,7 +14,7 @@ from dataclasses import dataclass
 import pytest
 from playwright.sync_api import Page, expect
 
-from shortlist.engine.delivery import strip_marker
+from shortlist.engine.plex.delivery import strip_marker
 from tests.e2e.conftest import ShortlistApp
 from tests.fakes.fake_arr import (
     ARR_API_KEY,

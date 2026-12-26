@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { userState } from "@/lib/user-state";
-import { makeUser } from "@/test/user-fixtures";
+import { userState } from "@/lib/people/user-state";
+import { makeUser } from "@/test/support/user-fixtures";
 
 
 describe("userState", () => {

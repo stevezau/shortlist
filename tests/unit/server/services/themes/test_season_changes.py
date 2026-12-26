@@ -6,7 +6,7 @@ import pytest
 from fastapi import HTTPException
 
 from shortlist.server.db.models import Collection, SeasonDef
-from shortlist.server.services.season_changes import prepare_season_in_session
+from shortlist.server.services.themes.season_changes import prepare_season_in_session
 
 
 def test_deleting_an_unreadable_season_a_row_follows_alone_is_refused_with_advice(sessions):

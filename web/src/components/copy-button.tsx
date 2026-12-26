@@ -1,7 +1,7 @@
 import { Check, Copy, TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { useCopy } from "@/lib/use-copy";
+import { useCopy } from "@/lib/hooks/use-copy";
 
 /** Every copy-to-clipboard button: it flips to a check for a moment, or to an error, because a silent
  *  clipboard failure leaves someone pasting whatever they copied last. A function for `text` is only

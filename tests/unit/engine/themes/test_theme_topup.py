@@ -9,10 +9,10 @@ import pytest
 from sqlalchemy import select
 
 from shortlist.engine.models import MediaType, RowLimits
-from shortlist.engine.themes import ThemePick, ThemeSpec
+from shortlist.engine.themes.themes import ThemePick, ThemeSpec
 from shortlist.server.db.models import Collection, Event, PickRow, Run, Theme, ThemeHistory, User
-from shortlist.server.services.theme_author import ThemeAuthorError, ThemeDraft, ThemeStats
-from shortlist.server.services.theme_rotation import TOP_UP_CHANGE, AuthoringTools, top_up_themes
+from shortlist.server.services.themes.theme_author import ThemeAuthorError, ThemeDraft, ThemeStats
+from shortlist.server.services.themes.theme_rotation import TOP_UP_CHANGE, AuthoringTools, top_up_themes
 
 NOW = datetime(2026, 10, 10, 1, 30, tzinfo=UTC)
 
@@ -78,7 +78,7 @@ def _tools(unavailable: str = "", plex=None) -> AuthoringTools:
 
 @pytest.fixture(autouse=True)
 def _library_index(monkeypatch):
-    from shortlist.server.services import theme_rotation
+    from shortlist.server.services.themes import theme_rotation
 
     monkeypatch.setattr(theme_rotation, "library_index", lambda plex, sessions, **kw: {})
 
@@ -507,7 +507,7 @@ class TestTheSpendIsOnlyUsedByAnAnswer:
 
     def test_a_reply_that_reports_no_tokens_still_counts_as_answered(self, sessions, monkeypatch):
         """Local models report no usage: the draft coming back is then the only sign the AI replied."""
-        from shortlist.server.services import theme_rotation
+        from shortlist.server.services.themes import theme_rotation
 
         _, theme_id, (uid,) = seed(sessions)
         ran(sessions, uid, [1, 500])

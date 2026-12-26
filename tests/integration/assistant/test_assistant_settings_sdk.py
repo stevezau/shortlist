@@ -13,7 +13,12 @@ from shortlist.server.catalogs.settings import get_settings_catalog
 from shortlist.server.db.assistant_models import AssistantChange
 from shortlist.server.db.models import Setting
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.assistant_wire_support import _apply, _approve_owner_change, _wait_for_operation, _wire_app
+from tests.integration.assistant.assistant_wire_support import (
+    _apply,
+    _approve_owner_change,
+    _wait_for_operation,
+    _wire_app,
+)
 
 SETTING_VALUES = {
     "plex.orphan_confirm_delay_s": 0.1,
@@ -216,7 +221,7 @@ def test_sdk_browser_only_settings_and_mixed_invalid_changes_cannot_persist(tmp_
 
 def test_sdk_configuration_staleness_and_resource_denial_preserve_the_saved_values(tmp_path, monkeypatch):
     from shortlist.server.assistant_auth import Capability
-    from tests.integration.assistant_wire_support import replace_wire_authority
+    from tests.integration.assistant.assistant_wire_support import replace_wire_authority
 
     with _wire_app(tmp_path, monkeypatch) as (wire, app, _state):
         stale = wire.exercise([("shortlist_plan_configuration", {"values": {"row.size": 20}})])[

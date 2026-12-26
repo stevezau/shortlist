@@ -18,9 +18,8 @@ from shortlist.engine.models import (
 )
 from shortlist.server.db.models import Delivery, Event, RequestCandidate, Run, User
 from shortlist.server.services import write_audit
-from shortlist.server.services.context_builder import ContextBuilder
-from shortlist.server.services.pick_outcomes import reconcile_watched
-from shortlist.server.services.run_persistence import (
+from shortlist.server.services.runs.context_builder import ContextBuilder
+from shortlist.server.services.runs.persistence import (
     _cost_blob,
     _finalize_run,
     _persist_user_report,
@@ -28,6 +27,7 @@ from shortlist.server.services.run_persistence import (
     persist_report,
     persist_request_queue,
 )
+from shortlist.server.services.runs.pick_outcomes import reconcile_watched
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.write_audit import WriteRecorder
 from tests.watch_fixtures import live_row, personal_delivery
@@ -524,7 +524,7 @@ class TestTheZeroRequestedEventSaysWhetherItWasReachable:
         from types import SimpleNamespace
         from unittest.mock import patch
 
-        from shortlist.server.services import run_persistence as rp
+        from shortlist.server.services.runs import persistence as rp
 
         seen: list[tuple] = []
         requests = RequestReport(wanted=650, pool_size=0, demand_floor=demand_floor)
@@ -562,7 +562,7 @@ class TestRunLevelFailuresAreRecorded:
     def _emit(emitter: str, **report_fields) -> list[tuple[str, str, dict]]:
         from unittest.mock import patch
 
-        from shortlist.server.services import run_persistence as rp
+        from shortlist.server.services.runs import persistence as rp
 
         seen: list[tuple] = []
         report = RunReport(started_at=datetime.now(UTC), **report_fields)
@@ -581,7 +581,7 @@ class TestRunLevelFailuresAreRecorded:
         ]
 
     def test_the_run_stats_say_why_beside_the_settings_warnings(self):
-        from shortlist.server.services.run_persistence import _requests_warnings
+        from shortlist.server.services.runs.persistence import _requests_warnings
 
         report = RequestReport(warnings=["Sonarr not configured"], error="RuntimeError: no client")
 
@@ -615,7 +615,7 @@ class TestTheRequestsEventIsWrittenWheneverThePassDidAnything:
         from types import SimpleNamespace
         from unittest.mock import patch
 
-        from shortlist.server.services import run_persistence as rp
+        from shortlist.server.services.runs import persistence as rp
 
         seen: list[tuple] = []
         report = SimpleNamespace(requests=requests, dry_run=False, users=[], mdblist_rate_limited=False)

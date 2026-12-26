@@ -14,4 +14,6 @@ paths:
 - 4-space indentation, max 120 char lines (per project ruff config)
 - Logging: `from loguru import logger` (never stdlib `logging`)
 - Imports ordered: stdlib -> third-party -> local, absolute (`from shortlist...`)
+- Put a new module in the folder for its area (`engine/rows/`, `services/runs/`), named without repeating the folder:
+  `rows/pools.py`, not `row_pools.py`. Its tests go in the same folder under `tests/unit/`
 - `shortlist/engine/` must not import from `shortlist/server/` — the engine is a pure library

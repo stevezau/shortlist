@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from shortlist.engine.delivery import row_marker
+from shortlist.engine.plex.delivery import row_marker
 from shortlist.server.assistant.choices import permitted_choices
 from shortlist.server.assistant.reads import permitted_libraries, search_titles
 from shortlist.server.assistant.tools import ChoicesInput
@@ -20,7 +20,7 @@ from shortlist.server.assistant_auth import (
     Capability,
     GrantContext,
 )
-from shortlist.server.services.connection_choices import read_curator_models
+from shortlist.server.services.settings.connection_choices import read_curator_models
 from shortlist.server.settings_store import SettingsStore
 
 
@@ -407,12 +407,12 @@ def test_curator_models_are_listed_with_no_database_session_open(client, monkeyp
     ("target", "call", "message"),
     [
         (
-            "shortlist.server.services.connection_choices.read_libraries",
+            "shortlist.server.services.settings.connection_choices.read_libraries",
             lambda state: asyncio.run(permitted_libraries(state, _principal())),
             "The configured Plex service could not be read",
         ),
         (
-            "shortlist.server.services.run_service.RunService.build_tmdb_only",
+            "shortlist.server.services.runs.service.RunService.build_tmdb_only",
             lambda state: search_titles(state, query="Film", media="movie", year=None, limit=5),
             "The configured TMDB service could not be read",
         ),
@@ -438,7 +438,7 @@ def test_libraries_without_a_connected_plex_say_so(client, monkeypatch):
     def not_connected(state):
         raise HTTPException(status_code=409, detail="Plex isn't connected yet")
 
-    monkeypatch.setattr("shortlist.server.services.connection_choices.read_libraries", not_connected)
+    monkeypatch.setattr("shortlist.server.services.settings.connection_choices.read_libraries", not_connected)
 
     with pytest.raises(ValueError, match="Connect Plex in the owner browser first"):
         asyncio.run(permitted_libraries(client.app.state, _principal()))

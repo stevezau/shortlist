@@ -13,10 +13,10 @@ from typing import ClassVar
 
 import pytest
 
-from shortlist.engine import seasons
 from shortlist.engine.clients.plex_pms import LibraryTitle
 from shortlist.engine.models import MediaType
-from shortlist.engine.row_settings import row_shown_today
+from shortlist.engine.rows.settings import row_shown_today
+from shortlist.engine.themes import seasons
 from tests.log_support import captured_messages
 
 ALL = ["halloween", "christmas", "valentines"]

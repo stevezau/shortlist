@@ -8,10 +8,10 @@ from datetime import date, datetime
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.server.services import context_builder
+from shortlist.server.services.runs import context_builder
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.api_collections_context_support import row_spec
-from tests.integration.api_collections_support import _plex_jobs
+from tests.integration.api.api_collections_context_support import row_spec
+from tests.integration.api.api_collections_support import _plex_jobs
 
 
 def stored_setting(client: TestClient, key: str):
@@ -167,7 +167,7 @@ class TestSeasonalRowsApi:
         assert stored_setting(client, "row.name_template") != "{season} picks"
 
     def test_the_rename_endpoint_accepts_a_season_name_on_a_seasonal_row(self, client: TestClient, monkeypatch):
-        from shortlist.server.services import collection_reconcile
+        from shortlist.server.services.rows import collection_reconcile
 
         monkeypatch.setattr(collection_reconcile, "reconcile_row_rename_iter", lambda state, **kw: iter(()))
         cid = client.post("/api/collections", json={"name": "Seasonal", "seasons": ["christmas"]}).json()["id"]

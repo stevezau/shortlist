@@ -48,9 +48,9 @@ from shortlist.engine.models import (
     SeerrTarget,
     TitleKey,
 )
-from shortlist.engine.request_alloc import allocate
-from shortlist.engine.request_holds import held_detail, hold_reason
-from shortlist.engine.show_seasons import tmdb_request_seasons, tmdb_season_airing
+from shortlist.engine.requests.alloc import allocate
+from shortlist.engine.requests.holds import held_detail, hold_reason
+from shortlist.engine.requests.show_seasons import tmdb_request_seasons, tmdb_season_airing
 
 AcquisitionGuard = Callable[
     [str, MissingTitle, RequestConfig], AbstractContextManager[Callable[[RequestOutcome], None] | None]
@@ -301,7 +301,7 @@ def other_language_bar(cfg: RequestConfig) -> float:
       the ``8.8`` the settings screen shows for the same server.
 
     ``floor(x * 10 + 0.5) / 10`` rather than the obvious ``round(x, 1)``, because this rule has a
-    second implementation — ``otherLanguageBar`` in ``web/src/lib/request-language.ts`` — and the two
+    second implementation — ``otherLanguageBar`` in ``web/src/lib/requests/request-language.ts`` — and the two
     have to agree on every input. They did not: Python's ``round`` is banker's rounding applied to the
     true binary value, while JavaScript's ``Math.round`` scales first and rounds half UP, so the pair
     disagreed by 0.1 on 42 of the 1001 two-decimal floors between 0 and 10 (``7.15`` → 8.6 against
@@ -428,7 +428,7 @@ def _auto_eligible(
     can never be sent (see :func:`_shows_without_tvdb`), and a show on the *seerr route set to a mode it
     cannot take. ``refused`` are titles a send was refused for lately with a `STANDING_REFUSALS` status,
     keyed like ``already_handled``; each is held while the row would still send it the same way.
-    ``holds`` are the titles the owner's genre/tag filter keeps out of auto-send (see :mod:`request_holds`),
+    ``holds`` are the titles the owner's genre/tag filter keeps out of auto-send (see :mod:`requests.holds`),
     each with what matched.
     """
     eligible: list[MissingTitle] = []
@@ -1306,7 +1306,7 @@ STANDING_REFUSALS = ("skipped_unsupported", "skipped_no_seasons", "skipped_not_f
 class SendSetup:
     """How one title is sent: the app, the server and the choices a refusal depends on.
 
-    The server's claim snapshot takes these values from here (`request_actions.target_snapshot`), and a
+    The server's claim snapshot takes these values from here (`requests.actions.target_snapshot`), and a
     refused send is compared through it. None means the value does not apply or was not recorded.
     """
 

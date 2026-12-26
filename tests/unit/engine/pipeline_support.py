@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-import shortlist.engine.picker as picker_mod
+import shortlist.engine.picking.picker as picker_mod
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.clients.plextv import FilterWriteRefused
 from shortlist.engine.context import EngineContext
@@ -23,8 +23,8 @@ from shortlist.engine.models import (
     UserRunReport,
     UserType,
 )
-from shortlist.engine.requests_row import RequestedTitle, RequestLedger
-from shortlist.engine.row_pools import RowPolicy, rating_key_resolver
+from shortlist.engine.rows.pools import RowPolicy, rating_key_resolver
+from shortlist.engine.rows.requested import RequestedTitle, RequestLedger
 
 
 def _ranked(items: list[dict], affinity: float = 1.0) -> list[tuple[dict, float]]:

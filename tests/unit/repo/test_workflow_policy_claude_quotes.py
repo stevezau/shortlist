@@ -2,7 +2,7 @@
 
 import pytest
 
-from tests.unit.workflow_policy_support import READ_ONLY, _mode_outputs, _run_fork_step
+from tests.unit.repo.workflow_policy_support import READ_ONLY, _mode_outputs, _run_fork_step
 
 # What GitHub's "Quote reply" writes: the quoted lines, a blank line, then the reply, with CRLF line ends.
 QUOTED_GO = [

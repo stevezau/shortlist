@@ -23,7 +23,7 @@ from hypothesis import strategies as st
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plex_shelf import ShelfWriteError
 from tests.plex_doubles import placement, plex_client
-from tests.unit.plex_fakes import FakeColl
+from tests.unit.engine.plex.plex_fakes import FakeColl
 
 
 class FakeHub:
@@ -141,7 +141,7 @@ def test_the_guard_against_the_real_manage_endpoint_capture():
 
     from shortlist.engine.clients.plex_shelf import can_anchor, is_collection_hub, is_promoted
 
-    fixture = Path(__file__).resolve().parents[1] / "fixtures" / "pms_managed_hubs.xml.txt"
+    fixture = Path(__file__).resolve().parents[3] / "fixtures" / "pms_managed_hubs.xml.txt"
     hubs = [
         SimpleNamespace(
             identifier=el.get("identifier"),
@@ -195,7 +195,7 @@ def test_is_collection_hub_accepts_every_identifier_shape_a_real_pms_has_produce
 
     from shortlist.engine.clients.plex_shelf import is_collection_hub
 
-    fixtures = Path(__file__).resolve().parents[1] / "fixtures"
+    fixtures = Path(__file__).resolve().parents[3] / "fixtures"
     recorded = {
         ident
         for name in ("pms_hubs_home.json", "pms_hubs_shared_account.json")
@@ -453,7 +453,7 @@ class TestPlaceRows:
         arrive only because plexapi silently re-reads each collection, and a read that SUCCEEDS
         carrying no label is indistinguishable from a genuinely unlabelled row. Ordering only ever
         changes a POSITION, so the invisible title marker alone is sufficient proof of ownership."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         titled = "Picked Sarah" + row_marker(555000100)
         kometa = FakeHub("Kometa Genre", 90)
@@ -611,7 +611,7 @@ class TestRenamedRow:
         import json
         from pathlib import Path
 
-        fixture = Path(__file__).resolve().parents[1] / "fixtures" / "pms_managed_hub_renamed_collection.json"
+        fixture = Path(__file__).resolve().parents[3] / "fixtures" / "pms_managed_hub_renamed_collection.json"
         return json.loads(fixture.read_text(encoding="utf-8"))
 
     def test_a_renamed_row_already_in_place_is_left_alone_when_the_manage_title_is_stale(self):
@@ -1066,7 +1066,7 @@ class TestRetryAudit:
 
         from shortlist.engine.models import EngineConfig
         from shortlist.engine.pipeline import RunReport
-        from shortlist.engine.shelf_order import _apply_placement
+        from shortlist.engine.plex.shelf_order import _apply_placement
 
         # The real shape: `place_rows` names the anchors it refused, so the audit can report each one
         # by name AND still report the hubs the pass moved before it stopped.
@@ -1235,7 +1235,7 @@ class TestRowChainsOnTheShelf:
         from datetime import UTC, datetime
 
         from shortlist.engine.models import HubAnchor, RowSpec, RunReport
-        from shortlist.engine.shelf_order import _shelf_sequence
+        from shortlist.engine.plex.shelf_order import _shelf_sequence
 
         specs = [
             RowSpec(
@@ -1347,7 +1347,7 @@ class TestOneBadAnchorDoesNotBlockTheLibrary:
 
         from shortlist.engine.models import EngineConfig
         from shortlist.engine.pipeline import RunReport
-        from shortlist.engine.shelf_order import _apply_placement
+        from shortlist.engine.plex.shelf_order import _apply_placement
 
         result = placement(
             anchor="Kometa Picks",

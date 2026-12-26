@@ -77,7 +77,7 @@ describe("every API URL goes through apiUrl()", () => {
 
   // `import.meta.glob` rather than node:fs — the web tsconfig ships no @types/node, so reading the
   // tree through Vite keeps this typed and keeps `tsc -b` (which CI runs) green.
-  const sources = import.meta.glob("../**/*.{ts,tsx}", {
+  const sources = import.meta.glob("../../**/*.{ts,tsx}", {
     query: "?raw",
     import: "default",
     eager: true,
@@ -92,11 +92,11 @@ describe("every API URL goes through apiUrl()", () => {
 
   it("has no hand-built /api URL outside lib/api.ts", () => {
     // A glob that stops matching returns nothing, and nothing has no offenders.
-    expect(Object.keys(sources)).toContain("../lib/api.ts");
+    expect(Object.keys(sources)).toContain("../../lib/api.ts");
 
     const offenders = Object.entries(sources)
       // `lib/api.ts` is where the prefix is applied; the tests describe URLs rather than use them.
-      .filter(([file]) => file !== "../lib/api.ts" && !file.startsWith("../test/"))
+      .filter(([file]) => file !== "../../lib/api.ts" && file.startsWith("../../"))
       .filter(([, source]) => OFFENDERS.some((pattern) => pattern.test(source)))
       .map(([file]) => file);
 

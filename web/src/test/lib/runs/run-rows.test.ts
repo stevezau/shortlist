@@ -7,9 +7,9 @@ import {
   resolveRowName,
   rowSummary,
   rowTimeMs,
-} from "@/lib/run-rows";
+} from "@/lib/runs/run-rows";
 import type { RunDetail, RunUserResult } from "@/lib/types";
-import { makeRun, makeRunUser } from "@/test/run-fixtures";
+import { makeRun, makeRunUser } from "@/test/support/run-fixtures";
 
 /** The engine blobs have many required fields; these tests only care about the few keys the
  *  grouping reads, so they are cast rather than filled in with noise. */

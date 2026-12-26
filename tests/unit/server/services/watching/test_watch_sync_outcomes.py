@@ -15,13 +15,13 @@ from sqlalchemy import text
 from shortlist.engine.clients.plex_pms import PlayEvent
 from shortlist.server.api.schemas_events import SyncFinishedEvent, SyncProgressEvent
 from shortlist.server.db.models import Setting, User, WatchedTitle, WatchEvent
-from shortlist.server.services import watch_cache
 from shortlist.server.services.sse import EventBus
-from shortlist.server.services.watch_sync import WatchSync, WatchSyncCounts
+from shortlist.server.services.watching import cache as watch_cache
+from shortlist.server.services.watching.sync import WatchSync, WatchSyncCounts
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.api_events_support import assert_declared
+from tests.integration.api.api_events_support import assert_declared
 from tests.log_support import captured_messages
-from tests.unit.watch_sync_support import FakePms, _ctx, _history_of, _people, _sync
+from tests.unit.server.services.watching.watch_sync_support import FakePms, _ctx, _history_of, _people, _sync
 
 
 def _refresh(sessions, profile, pms: FakePms):

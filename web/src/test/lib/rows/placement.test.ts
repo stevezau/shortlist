@@ -9,9 +9,9 @@ import {
   placementColumns,
   placementLabel,
   placementSummary,
-} from "@/lib/placement";
+} from "@/lib/rows/placement";
 import type { User } from "@/lib/types";
-import { makeUser } from "@/test/user-fixtures";
+import { makeUser } from "@/test/support/user-fixtures";
 
 describe("placementLabel — every value of the enum", () => {
   it("names all four, including the one that was missing", () => {

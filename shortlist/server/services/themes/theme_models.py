@@ -12,11 +12,11 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from shortlist.engine.models import MAX_TITLE_YEAR, MIN_TITLE_YEAR, RowLimits, TitleKey
-from shortlist.engine.picker import THEME_REASON_MAX_CHARS
-from shortlist.engine.themes import GENRE_IDS_BY_NAME, ThemeSpec, theme_content_hash
+from shortlist.engine.picking.picker import THEME_REASON_MAX_CHARS
+from shortlist.engine.themes.themes import GENRE_IDS_BY_NAME, ThemeSpec, theme_content_hash
 from shortlist.server.db.models import Theme
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
-from shortlist.server.services.year_range import refuse_reversed_years
+from shortlist.server.services.themes.year_range import refuse_reversed_years
 
 # What a stored theme may hold. The AI author cuts its proposal to the same limits, so it can always be saved.
 NAME_MAX = 60

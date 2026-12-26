@@ -21,8 +21,8 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from shortlist.engine import privacy
-from shortlist.engine.privacy import (
+from shortlist.engine.plex import privacy
+from shortlist.engine.plex.privacy import (
     AmbiguousFilterError,
     FilterParseError,
     merge_label_excludes,
@@ -33,13 +33,13 @@ from shortlist.engine.privacy import (
 )
 from tests.conftest import make_profile, plextv_user
 from tests.strategies import filter_string
-from tests.unit.privacy_support import (
+from tests.unit.engine.plex.privacy_support import (
     MODELS,
     read_conditions,
     visible_and_binds_tighter,
 )
 
-FIXTURE = Path(__file__).parent.parent / "fixtures" / "pms_share_filter_boolean_semantics.json"
+FIXTURE = Path(__file__).parent.parent.parent.parent / "fixtures" / "pms_share_filter_boolean_semantics.json"
 PREFIX = "shortlist"
 OURS = ("shortlist_a", "shortlist_b", "shortlist_c")
 

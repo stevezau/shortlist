@@ -15,7 +15,6 @@ import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.clients.arr import ArrError
 from shortlist.engine.clients.seerr import PartialRead, SeerrError
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
     ArrTarget,
     EngineConfig,
@@ -27,7 +26,8 @@ from shortlist.engine.models import (
     UserProfile,
     UserType,
 )
-from shortlist.engine.requests_row import (
+from shortlist.engine.plex.delivery import row_marker
+from shortlist.engine.rows.requested import (
     RequestedTitle,
     RequestLedger,
     TagMatch,
@@ -39,8 +39,8 @@ from shortlist.engine.requests_row import (
 )
 from tests.conftest import MemorySnapshotStore, fake_media_item, make_profile, make_watched, plextv_user
 from tests.log_support import captured_logs
-from tests.unit.ledger_rows_support import ledger_person, ledger_policy, library_section
-from tests.unit.requests_row_support import ARR, FIX, RADARR, _radarr
+from tests.unit.engine.rows.ledger_rows_support import ledger_person, ledger_policy, library_section
+from tests.unit.engine.rows.requests_row_support import ARR, FIX, RADARR, _radarr
 
 REQS = json.loads((FIX / "overseerr_requests_page.json").read_text())
 SONARR = json.loads((FIX / "sonarr_request_tags.json").read_text())

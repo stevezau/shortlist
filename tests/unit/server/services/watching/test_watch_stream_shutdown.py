@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from shortlist.server.services.watch_stream import WatchStream
+from shortlist.server.services.watching.stream import WatchStream
 
 pytestmark = pytest.mark.real_migrations
 

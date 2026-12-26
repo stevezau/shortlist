@@ -19,7 +19,7 @@ import httpx
 import pytest
 from fastapi import FastAPI, Request
 
-from shortlist.engine.delivery import row_marker
+from shortlist.engine.plex.delivery import row_marker
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.policy import basic_role_capabilities
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
@@ -37,10 +37,10 @@ from shortlist.server.db.models import (
     Theme,
     User,
 )
-from shortlist.server.services.watch_stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY
+from shortlist.server.services.watching.stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
 from tests.fakes.fake_plex import FakeCollection, make_fake_plex
-from tests.integration.assistant_wire_support import (
+from tests.integration.assistant.assistant_wire_support import (
     REGISTERED_TOOLS,
     McpWire,
     _apply,
@@ -112,9 +112,11 @@ def test_wire_app_closes_its_socket_when_create_app_raises(tmp_path, monkeypatch
             super().__init__(*args, **kwargs)
             bound.append(self)
 
-    monkeypatch.setattr("tests.integration.assistant_wire_support.socket", SimpleNamespace(socket=RecordingSocket))
     monkeypatch.setattr(
-        "tests.integration.assistant_wire_support.create_app",
+        "tests.integration.assistant.assistant_wire_support.socket", SimpleNamespace(socket=RecordingSocket)
+    )
+    monkeypatch.setattr(
+        "tests.integration.assistant.assistant_wire_support.create_app",
         lambda **_: (_ for _ in ()).throw(RuntimeError("boot failed")),
     )
 
@@ -1400,7 +1402,7 @@ def test_mcp_sdk_seasonal_run_reports_zero_picks_and_delivers_only_qualifying_ti
     from tests.fakes.fake_tmdb import FAKE_TMDB_TAGS, FakeTmdbTag
 
     monkeypatch.setattr(
-        "shortlist.server.services.context_builder.local_now", lambda: datetime(2026, 10, 15, tzinfo=UTC)
+        "shortlist.server.services.runs.context_builder.local_now", lambda: datetime(2026, 10, 15, tzinfo=UTC)
     )
     if qualifying_metadata:
         # Explicit external-data scenario: the fake metadata service lists Se7en under Halloween.
@@ -1419,7 +1421,7 @@ def test_mcp_sdk_seasonal_run_reports_zero_picks_and_delivers_only_qualifying_ti
 
         return fake
 
-    monkeypatch.setattr("tests.integration.assistant_wire_support.make_fake_plex", plex_with_poster_boundary)
+    monkeypatch.setattr("tests.integration.assistant.assistant_wire_support.make_fake_plex", plex_with_poster_boundary)
     with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, state), wire.persistent():
         with httpx.Client(base_url=state.pms_url) as external:
             for account in (201, 202):
@@ -1613,7 +1615,7 @@ def test_mcp_sdk_library_snapshot_drift_rejects_stale_cleanup_and_reuses_verifie
             reader_calls.append((args, kwargs))
             return PlexClient(*args, **kwargs)
 
-        monkeypatch.setattr("shortlist.server.assistant.row_adapter.PlexClient", fresh_reader)
+        monkeypatch.setattr("shortlist.server.assistant.adapters.row.PlexClient", fresh_reader)
         intent = {"action": "update", "row_id": 10, "values": {"media": "movie", "library_keys": ["1"]}}
         plan = wire.exercise([("shortlist_plan_row", intent)])["shortlist_plan_row"]["data"]
         assert len(reader_calls) == 1

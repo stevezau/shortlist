@@ -7,10 +7,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from shortlist.engine import candidates as candidates_mod
-from shortlist.engine.candidates import GatherStats, WebSearchRequest, gather_candidates
 from shortlist.engine.models import Candidate, MediaType, Seed
-from tests.unit.candidates_support import (
+from shortlist.engine.picking import candidates as candidates_mod
+from shortlist.engine.picking.candidates import GatherStats, WebSearchRequest, gather_candidates
+from tests.unit.engine.picking.candidates_support import (
     DictCache,
     FakeCurator,
     FakeExtractingSearch,

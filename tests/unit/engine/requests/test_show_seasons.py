@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from shortlist.engine.show_seasons import (
+from shortlist.engine.requests.show_seasons import (
     describe_seasons,
     pick_season_numbers,
     tmdb_request_seasons,

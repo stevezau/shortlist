@@ -3,8 +3,8 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
-import { Segmented } from "@/components/segmented";
-import { AudiencePicker } from "@/components/rows/audience-picker";
+import { Segmented } from "@/components/fields/segmented";
+import { AudiencePicker } from "@/components/rows/fields/audience-picker";
 import { PeopleBrowser } from "@/components/rows/people-browser";
 import { RowName } from "@/components/rows/row-name";
 import { RowPlexCard } from "@/components/rows/row-plex-card";
@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { blankInput, OVER_TIME_DEFAULTS } from "@/lib/collections";
+import { blankInput, OVER_TIME_DEFAULTS } from "@/lib/rows/collections";
 import { ROW_NAME_MAX } from "@/lib/constants";
 import { describeCron } from "@/lib/cron";
 import { people, sampleLibraryName } from "@/lib/format";
@@ -30,19 +30,19 @@ import {
   CONNECTIONS_SETTINGS,
   NO_REQUEST_SOURCE,
   noRequestSource,
-} from "@/lib/row-kinds";
+} from "@/lib/rows/row-kinds";
 import {
   ALL_TEMPLATES,
   findRowTemplate,
   GALLERY_GROUPS,
   ROW_TEMPLATES,
   type RowTemplate,
-} from "@/lib/row-templates";
+} from "@/lib/rows/row-templates";
 import { selectedClass } from "@/lib/selected";
-import type { NewRowAnswers } from "@/components/rows/row-editor";
+import type { NewRowAnswers } from "@/components/rows/editor/row-editor";
 import type { CollectionInput, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { personName } from "@/lib/user-names";
+import { personName } from "@/lib/people/user-names";
 import { coarseHitArea } from "@/lib/hit-area";
 
 /** The templates of one kind, in the gallery's order. */

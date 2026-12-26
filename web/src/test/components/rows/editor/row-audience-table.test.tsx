@@ -4,9 +4,9 @@ import { useState } from "react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 
-import { AudiencePicker } from "@/components/rows/audience-picker";
-import { RowAudienceTable } from "@/components/rows/row-audience-table";
-import { makeUser } from "@/test/user-fixtures";
+import { AudiencePicker } from "@/components/rows/fields/audience-picker";
+import { RowAudienceTable } from "@/components/rows/editor/row-audience-table";
+import { makeUser } from "@/test/support/user-fixtures";
 import type { AccountPrivacy, CollectionInput, PrivacyStatus, User } from "@/lib/types";
 
 const users: User[] = Array.from({ length: 35 }, (_, index) => makeUser({

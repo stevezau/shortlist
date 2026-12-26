@@ -18,7 +18,7 @@ def ledger_person(n: int, **kw) -> UserProfile:
 
 
 def ledger_policy(section_index, *, watched_movies=(), watched_shows=None, visible=None, trailers=frozenset()):
-    """A `RowPolicy` for ``ledger_person(1)``, as far as `engine/ledger_rows.py` reads one."""
+    """A `RowPolicy` for ``ledger_person(1)``, as far as `engine/rows/ledger.py` reads one."""
     policy = MagicMock()
     policy.user = ledger_person(1)
     policy.ctx.section_index = section_index

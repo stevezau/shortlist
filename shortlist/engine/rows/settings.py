@@ -5,13 +5,13 @@ from __future__ import annotations
 import zlib
 from datetime import date, datetime
 
-from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.models import (
     EngineConfig,
     RowSpec,
     UserProfile,
 )
-from shortlist.engine.placeholders import names_a_seed
+from shortlist.engine.rows.placeholders import names_a_seed
+from shortlist.engine.themes import seasons as seasons_mod
 
 
 def effective_row_sources(spec: RowSpec, default_sources: list[str]) -> tuple[str, ...]:

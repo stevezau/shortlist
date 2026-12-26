@@ -12,10 +12,10 @@ from fastapi.testclient import TestClient
 from shortlist.engine.models import RowLimits
 from shortlist.server.api import collections as collections_api
 from shortlist.server.db.models import Collection, CollectionAudience, Event, Theme, ThemeHistory
-from shortlist.server.services import theme_rotation
-from shortlist.server.services.theme_author import ThemeAuthorError
+from shortlist.server.services.themes import theme_rotation
+from shortlist.server.services.themes.theme_author import ThemeAuthorError
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.api_collections_support import (  # noqa: F401
+from tests.integration.api.api_collections_support import (  # noqa: F401
     add_people,
     ai_row,
     author,

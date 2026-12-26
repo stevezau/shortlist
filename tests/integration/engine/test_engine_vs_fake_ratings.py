@@ -14,9 +14,9 @@ from tests.fakes.fake_plex import (
     movie_title,
     show_title,
 )
-from tests.integration.engine_vs_fake_support import EngineConfig, _watch, clients, engine_ctx, roster
-from tests.integration.engine_vs_fake_support import _fake_servers as _fake_servers
-from tests.integration.engine_vs_fake_support import fakes as fakes
+from tests.integration.engine.engine_vs_fake_support import EngineConfig, _watch, clients, engine_ctx, roster
+from tests.integration.engine.engine_vs_fake_support import _fake_servers as _fake_servers
+from tests.integration.engine.engine_vs_fake_support import fakes as fakes
 
 
 def _rating_ctx(state, pms_url, *, dislike_threshold):

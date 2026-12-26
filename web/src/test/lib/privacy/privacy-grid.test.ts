@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { accountHasProblem, accountSummary, gridCell, rowColumnName } from "@/lib/privacy-grid";
+import { accountHasProblem, accountSummary, gridCell, rowColumnName } from "@/lib/privacy/privacy-grid";
 import type { AccountPrivacy, PrivacyStatus } from "@/lib/types";
 
 function account(overrides: Partial<AccountPrivacy> = {}): AccountPrivacy {

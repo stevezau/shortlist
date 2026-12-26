@@ -22,7 +22,7 @@ from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.seerr import SeerrError
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.server.coded_error import PLEX_NOT_CONNECTED, TMDB_KEY_MISSING, CodedError
-from shortlist.server.services.setup_messages import NO_PLEX, NO_TMDB
+from shortlist.server.services.setup.messages import NO_PLEX, NO_TMDB
 from shortlist.server.settings_store import UnreadableSecret
 
 #: A title, tag or company search shorter than this answers nothing: one letter matches half of TMDB.

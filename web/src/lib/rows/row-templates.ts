@@ -1,8 +1,8 @@
-import { AI_KIND_META, KIND_META, ROW_KINDS, type RowKind } from "@/lib/row-kind-meta";
+import { AI_KIND_META, KIND_META, ROW_KINDS, type RowKind } from "@/lib/rows/row-kind-meta";
 import {
   GENERATED_AI_TEMPLATES,
   GENERATED_ROW_TEMPLATES,
-} from "@/lib/row-templates.generated";
+} from "@/lib/rows/row-templates.generated";
 import type { CollectionInput } from "@/lib/types";
 
 /** A template's kind: a row kind, or "ai" (#138), which the kind picker never offers. */
@@ -60,7 +60,7 @@ export function findRowTemplate(id: string): RowTemplate | undefined {
 }
 
 /** Names a highlight may start with that keep their capital mid-sentence: the apps, and every season
- *  the engine ships (`shortlist/engine/seasons.py`), matched on the first word. */
+ *  the engine ships (`shortlist/engine/themes/seasons.py`), matched on the first word. */
 const PROPER_NOUNS = new Set([
   "Overseerr",
   "Radarr",

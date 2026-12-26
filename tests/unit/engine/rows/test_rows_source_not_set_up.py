@@ -5,10 +5,10 @@ from dataclasses import replace
 import pytest
 
 from shortlist.engine import pipeline as pipeline_mod
-from shortlist.engine.candidates import GatherStats, gather_candidates
 from shortlist.engine.models import MediaType, Pick, RowSpec
+from shortlist.engine.picking.candidates import GatherStats, gather_candidates
 from tests.conftest import make_profile, plextv_user
-from tests.unit.candidates_support import seed
+from tests.unit.engine.picking.candidates_support import seed
 
 
 def test_an_unusable_source_is_listed_with_what_it_is_missing(mock_tmdb):

@@ -21,11 +21,11 @@ from urllib.parse import unquote
 
 from sqlalchemy.orm import Session
 
-from shortlist.engine import privacy
 from shortlist.engine.models import LABEL_PREFIX, is_shared_label
+from shortlist.engine.plex import privacy
 from shortlist.server.db.models import User
-from shortlist.server.services import connection_choices
 from shortlist.server.services.redaction import describe_failure, known_identifiers
+from shortlist.server.services.settings import connection_choices
 from shortlist.server.settings_store import SettingsStore
 
 #: The label prefix every Shortlist PER-PERSON exclusion carries, lowercased. Plex title-cases new

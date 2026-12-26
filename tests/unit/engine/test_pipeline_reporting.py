@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import run_inputs, seasons, shelf_order
+from shortlist.engine import run_inputs
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
     EngineConfig,
@@ -22,10 +22,12 @@ from shortlist.engine.models import (
     RowSpec,
     RunReport,
 )
-from shortlist.engine.themes import ThemeSpec
+from shortlist.engine.plex import shelf_order
+from shortlist.engine.themes import seasons
+from shortlist.engine.themes.themes import ThemeSpec
 from tests.conftest import make_profile, plextv_user
 from tests.log_support import captured_messages
-from tests.unit import hub_enforcement_support as hub_checks
+from tests.unit.engine.plex import hub_enforcement_support as hub_checks
 
 TOKEN = "tOkEn1234567890abcdXYZ"
 LEAKY = f"HTTP 500 for http://pms.local:32400/library/all?X-Plex-Token={TOKEN}"
@@ -252,7 +254,7 @@ class TestAnEnforcementCheckThatCouldNotLookSaysSo:
 
 class TestOrderingLogsNameTheRowLegibly:
     def test_a_failed_ordering_names_the_account_instead_of_the_invisible_marker(self):
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         plex = MagicMock()
         plex.order_collection.side_effect = RuntimeError("timed out")
@@ -265,7 +267,7 @@ class TestOrderingLogsNameTheRowLegibly:
         assert any("Picked for You [acct 100]" in line for line in lines)
 
     def test_a_dry_run_promotion_names_the_account(self, ctx: EngineContext):
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         ctx.config.dry_run = True
         collection = MagicMock(ratingKey=1)

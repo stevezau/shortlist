@@ -12,7 +12,7 @@ from sqlalchemy import event
 
 from shortlist.server.api.setup import LinkRequest
 from shortlist.server.db.models import Server
-from shortlist.server.services.server_link import save_link
+from shortlist.server.services.setup.server_link import save_link
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.conftest import OWNER_ID, store_plex_token
 

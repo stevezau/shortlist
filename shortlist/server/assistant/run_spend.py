@@ -8,21 +8,21 @@ from threading import Event
 from sqlalchemy import func, select
 
 from shortlist.engine.provider_calls import ProviderCall
+from shortlist.server.assistant.adapters.run import config_fingerprint, validate_execution_in_session
 from shortlist.server.assistant.policy import ChangeError
-from shortlist.server.assistant.run_adapter import config_fingerprint, validate_execution_in_session
 from shortlist.server.db.assistant_models import (
     AssistantOperation,
     AssistantRequestDispatch,
     AssistantRunCall,
 )
 from shortlist.server.db.models import Run
-from shortlist.server.services.request_actions import (
+from shortlist.server.services.requests.actions import (
     abandon_claim,
     claim_acquisition,
     finish_request_dispatch,
     target_snapshot,
 )
-from shortlist.server.services.run_outcomes import run_usage
+from shortlist.server.services.runs.outcomes import run_usage
 
 
 class RunSpendGuard:

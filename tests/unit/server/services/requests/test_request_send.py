@@ -4,8 +4,8 @@ import pytest
 
 from shortlist.engine.clients.arr import RadarrClient
 from shortlist.engine.models import RequestConfig
-from shortlist.server.services import request_send
-from tests.unit.requests_support import RADARR
+from shortlist.server.services.requests import send as request_send
+from tests.unit.engine.requests.requests_support import RADARR
 
 ENTRY = {
     "candidate_id": 7,

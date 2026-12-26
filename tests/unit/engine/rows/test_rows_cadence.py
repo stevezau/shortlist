@@ -1,12 +1,12 @@
-"""When a row rebuilds: the refresh cadence, the idle hold and what a reuse night may redeliver (``row_cadence``)."""
+"""When a row rebuilds: the refresh cadence, the idle hold and what a reuse night may redeliver (``rows.cadence``)."""
 
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar
 
 from shortlist.engine.models import EngineConfig, MediaType, Pick, RowSpec
-from shortlist.engine.row_cadence import held_for_idle, is_refresh_night, reusable_prior
-from shortlist.engine.row_settings import effective_idle_hold_days
-from tests.unit.rows_support import make_pick
+from shortlist.engine.rows.cadence import held_for_idle, is_refresh_night, reusable_prior
+from shortlist.engine.rows.settings import effective_idle_hold_days
+from tests.unit.engine.rows.rows_support import make_pick
 
 
 class TestReusablePrior:

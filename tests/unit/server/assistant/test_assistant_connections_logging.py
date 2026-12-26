@@ -4,7 +4,7 @@
 
 from shortlist.server.db.models import Setting
 from tests.log_support import captured_messages
-from tests.unit.assistant_connections_support import connections, principal  # noqa: F401
+from tests.unit.server.assistant.assistant_connections_support import connections, principal  # noqa: F401
 
 
 def test_a_failed_service_check_logs_the_service_and_error_type_only(connections, principal, monkeypatch):

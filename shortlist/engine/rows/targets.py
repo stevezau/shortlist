@@ -11,12 +11,12 @@ from shortlist.engine.models import (
     RowSpec,
     UserProfile,
 )
-from shortlist.engine.placeholders import (
+from shortlist.engine.rows.placeholders import (
     fill_theme,
     season_renderings,
     uses_season,
 )
-from shortlist.engine.row_titles import raw_row_template, render_row_name
+from shortlist.engine.rows.titles import raw_row_template, render_row_name
 
 
 def _allowed_media(media: str) -> set[MediaType]:

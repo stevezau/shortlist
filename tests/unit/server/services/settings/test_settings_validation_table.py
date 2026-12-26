@@ -8,8 +8,8 @@ import pytest
 from fastapi import HTTPException
 
 from shortlist.engine.models import MAX_REFRESH_DAYS, MAX_ROW_SIZE, MIN_ROW_SIZE
-from shortlist.engine.web_guidance import MAX_INSTRUCTIONS_CHARS
-from shortlist.server.services.settings_validation import VALIDATORS, validate_values
+from shortlist.engine.picking.web_guidance import MAX_INSTRUCTIONS_CHARS
+from shortlist.server.services.settings.validation import VALIDATORS, validate_values
 
 _NOT_BOOL = ["false", 1, None]
 _SHARE = ([0.0, 1.0], [-0.01, 1.01])

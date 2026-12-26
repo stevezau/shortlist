@@ -9,11 +9,12 @@ from types import SimpleNamespace
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import row_pools, shared_rows
-from shortlist.engine import rows as rows_mod
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import RowSpec, UserRunReport
-from shortlist.engine.requests_row import RequestLedger
+from shortlist.engine.rows import personal as rows_mod
+from shortlist.engine.rows import pools as row_pools
+from shortlist.engine.rows import shared as shared_rows
+from shortlist.engine.rows.requested import RequestLedger
 from tests.conftest import make_profile, make_watched, plextv_user
 from tests.log_support import captured_messages
 

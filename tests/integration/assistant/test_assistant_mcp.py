@@ -15,7 +15,7 @@ from shortlist.server.db.models import Server
 from shortlist.server.main import create_app
 from tests.assistant_grants import find_grant_for_client
 from tests.assistant_oauth import issue_pair, pkce_challenge
-from tests.integration.assistant_wire_support import assert_refusal
+from tests.integration.assistant.assistant_wire_support import assert_refusal
 from tests.shared_app import app_for
 from tests.uvicorn_thread import UvicornThread
 

@@ -16,8 +16,8 @@ from fastapi.testclient import TestClient
 from shortlist.server.auth import SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Job, Server, User
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.api_events_support import assert_declared
-from tests.integration.api_plex_support import mock_plextv_reads
+from tests.integration.api.api_events_support import assert_declared
+from tests.integration.api.api_plex_support import mock_plextv_reads
 from tests.integration.conftest import OWNER_ID, OWNER_JSON, sync_users
 
 # Response KEY SETS, spelled out. These endpoints declare Pydantic response models, and such a model
@@ -76,7 +76,7 @@ PICK_KEYS = {
 @pytest.fixture
 def remove_users_rows(monkeypatch):
     """Stands in for the row takedown, which would reach Plex. Autospecced, so a changed signature fails."""
-    from shortlist.server.services import user_sync
+    from shortlist.server.services.people import user_sync
 
     spy = create_autospec(user_sync.remove_users_rows)
     monkeypatch.setattr(user_sync, "remove_users_rows", spy)
@@ -91,7 +91,7 @@ def _removed(spy) -> list[list[str]]:
 @pytest.fixture
 def rename_after_nickname(monkeypatch):
     """Stands in for the Plex title reconcile, autospecced for the same reason."""
-    from shortlist.server.services import user_sync
+    from shortlist.server.services.people import user_sync
 
     spy = create_autospec(user_sync.rename_after_nickname)
     monkeypatch.setattr(user_sync, "rename_after_nickname", spy)
@@ -370,8 +370,8 @@ class TestUsersApi:
         rendering the new name on both sides would match nothing and silently do nothing."""
         from unittest.mock import MagicMock
 
-        from shortlist.engine.delivery import row_marker
         from shortlist.engine.models import EngineConfig
+        from shortlist.engine.plex.delivery import row_marker
 
         target = next(u for u in client.get("/api/users").json() if u["username"] == "sarah")
         with client.app.state.sessions() as session:
@@ -542,8 +542,8 @@ class TestUsersApi:
         """
         from unittest.mock import MagicMock
 
-        from shortlist.engine.delivery import row_marker
         from shortlist.engine.models import EngineConfig
+        from shortlist.engine.plex.delivery import row_marker
 
         target = next(u for u in client.get("/api/users").json() if u["username"] == "mike")
         client.patch(f"/api/users/{target['id']}", json={"enabled": True})  # ensure the transition is off->on->off
@@ -705,7 +705,7 @@ class TestUserSync:
             SettingsStore(session, client.app.state.secrets).set("plex.token", "owner-token")
             session.commit()
 
-        users_xml = (Path(__file__).parent.parent / "fixtures" / "plextv_users.xml.txt").read_text()
+        users_xml = (Path(__file__).parent.parent.parent / "fixtures" / "plextv_users.xml.txt").read_text()
         with respx.mock:
             yield mock_plextv_reads(users_xml)
 
@@ -719,7 +719,7 @@ class TestUserSync:
         collections already on Plex still carry the old one. Without this reconcile a multi-row user
         keeps the stale copy alongside the new one forever: `remove_row` matches by rendered title,
         so no sweep ever collects it."""
-        from shortlist.server.services import user_sync
+        from shortlist.server.services.people import user_sync
 
         monkeypatch.setattr(
             user_sync.TautulliClient, "friendly_names", lambda self: {555000100: "Sazza"}, raising=False
@@ -807,7 +807,7 @@ class TestUserSync:
     def test_a_sync_that_adds_nobody_writes_no_filters(self, client: TestClient, plextv, monkeypatch):
         """Filter writes are throttled plex.tv traffic across every account — a routine no-change
         sync must not trigger a server-wide pass."""
-        from shortlist.server.services import user_sync
+        from shortlist.server.services.people import user_sync
 
         calls: list = []
 
@@ -921,7 +921,7 @@ class TestUserSync:
         """
         import xml.etree.ElementTree as ET
 
-        tree = ET.fromstring((Path(__file__).parent.parent / "fixtures" / "plextv_users.xml.txt").read_text())
+        tree = ET.fromstring((Path(__file__).parent.parent.parent / "fixtures" / "plextv_users.xml.txt").read_text())
         for user in list(tree):
             if user.get("title") in usernames or user.get("username") in usernames:
                 tree.remove(user)
@@ -989,7 +989,7 @@ class TestUserSync:
 
         plextv.roster.mock(
             return_value=httpx.Response(
-                200, text=(Path(__file__).parent.parent / "fixtures" / "plextv_users.xml.txt").read_text()
+                200, text=(Path(__file__).parent.parent.parent / "fixtures" / "plextv_users.xml.txt").read_text()
             )
         )
         sync_users(client)
@@ -1097,7 +1097,7 @@ class TestUserSync:
 
         plextv.roster.mock(
             return_value=httpx.Response(
-                200, text=(Path(__file__).parent.parent / "fixtures" / "plextv_users.xml.txt").read_text()
+                200, text=(Path(__file__).parent.parent.parent / "fixtures" / "plextv_users.xml.txt").read_text()
             )
         )
         sync_users(client)

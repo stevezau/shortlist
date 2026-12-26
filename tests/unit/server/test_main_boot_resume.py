@@ -16,7 +16,7 @@ from starlette.testclient import TestClient
 
 from shortlist.server.db.models import Collection, Run, Server, User
 from shortlist.server.services import jobs
-from shortlist.server.services.run_service import RunService
+from shortlist.server.services.runs.service import RunService
 from tests.shared_app import app_for
 
 

@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router";
 
-import { NumberPresets } from "@/components/number-presets";
-import { Segmented } from "@/components/segmented";
+import { NumberPresets } from "@/components/fields/number-presets";
+import { Segmented } from "@/components/fields/segmented";
 import { CleanupAuditCard } from "@/components/settings/cleanup-audit-card";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import { PauseAllRow } from "@/components/settings/pause-all-row";

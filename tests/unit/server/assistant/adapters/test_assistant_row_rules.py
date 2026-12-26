@@ -6,7 +6,7 @@ import pytest
 from fastapi import HTTPException
 
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Theme
-from shortlist.server.services.row_mutations import update_row_in_session
+from shortlist.server.services.rows.mutations import update_row_in_session
 from shortlist.server.settings_store import SettingsStore
 
 

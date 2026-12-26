@@ -28,7 +28,7 @@ def probe_read_only_connection(service: str, get: Callable[[str], object]) -> st
     """
     if service == "plex":
         from shortlist.engine.clients.plex_pms import PlexClient
-        from shortlist.server.services.plex_reachability import explained
+        from shortlist.server.services.setup.plex_reachability import explained
 
         url = get("plex.url")
         with explained(url):
@@ -95,7 +95,7 @@ def _probe_exa(store: SettingsStore | DetachedSettings) -> str:
 
 def _saved_curator(store: SettingsStore | DetachedSettings):
     from shortlist.engine.curator import make_curator
-    from shortlist.server.services.context_builder import curator_kwargs
+    from shortlist.server.services.runs.context_builder import curator_kwargs
 
     return make_curator(store.get("curator.provider"), **curator_kwargs(store.get))
 

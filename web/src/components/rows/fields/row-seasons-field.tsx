@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { ErrorState } from "@/components/query-boundary";
-import { NumberInput } from "@/components/number-input";
+import { NumberInput } from "@/components/fields/number-input";
 import { SeasonEditorDialog, type SeasonEditorTarget } from "@/components/rows/seasons/season-editor-dialog";
 import { SeasonListItem } from "@/components/rows/seasons/season-list-item";
 import { SeasonPresets } from "@/components/rows/seasons/season-presets";
@@ -10,9 +10,9 @@ import { SeasonYearStrip } from "@/components/rows/seasons/season-year-strip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { queryKeys, useCreateSeason, useSeasons } from "@/lib/queries";
 import { usesSeason } from "@/lib/placeholders";
-import { MAX_AFTER_DAYS, MAX_LEAD_DAYS, draftFrom, seasonBody } from "@/lib/season-draft";
-import { titleNoun, type SeasonRow } from "@/lib/season-verdict";
-import { isNightly, seasonStatusLine } from "@/lib/seasons";
+import { MAX_AFTER_DAYS, MAX_LEAD_DAYS, draftFrom, seasonBody } from "@/lib/seasons/season-draft";
+import { titleNoun, type SeasonRow } from "@/lib/seasons/season-verdict";
+import { isNightly, seasonStatusLine } from "@/lib/seasons/seasons";
 import type { Season, SeasonStatus } from "@/lib/types";
 
 type SeasonsValue = {

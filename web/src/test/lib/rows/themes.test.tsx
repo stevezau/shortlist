@@ -11,9 +11,9 @@ import {
   themeGuidance,
   toSaveBody,
   useThemePreview,
-} from "@/lib/themes";
+} from "@/lib/rows/themes";
 import type { Theme, ThemePreview, ThemePreviewInput } from "@/lib/types";
-import { themeStats } from "@/test/theme-fixtures";
+import { themeStats } from "@/test/support/theme-fixtures";
 
 const { previewTheme } = vi.hoisted(() => ({ previewTheme: vi.fn() }));
 

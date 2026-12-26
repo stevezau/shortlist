@@ -4,7 +4,7 @@ Rules for `shortlist/engine/` that the root `AGENTS.md` does not cover.
 
 ## Purity
 
-- Nothing here imports `shortlist.server`. Entry points take config dataclasses (`request_config.py`,
+- Nothing here imports `shortlist.server`. Entry points take config dataclasses (`requests/config.py`,
   `models.py`) and client instances, and return report objects. No DB, no FastAPI, no settings store.
 - Anything the engine needs from the server arrives as an argument or a store protocol. If you want to import
   server code, pass the thing in instead.
@@ -20,7 +20,8 @@ Rules for `shortlist/engine/` that the root `AGENTS.md` does not cover.
 
 ## Privacy and writes
 
-- Write ordering, share-filter merging and ownership live in `pipeline.py`, `privacy.py` and `delivery.py`.
+- Write ordering, share-filter merging and ownership live in `pipeline.py`, `plex/privacy.py` and
+  `plex/delivery.py`.
   Read `.claude/rules/plex-safety.md` before editing any of them, and use the `privacy-change` skill.
 - Every write path takes `dry_run`. Check that a new one does.
 

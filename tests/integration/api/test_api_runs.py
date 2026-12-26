@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import User
-from tests.integration.api_runs_support import add_run, pick_row, wait_for_run
+from tests.integration.api.api_runs_support import add_run, pick_row, wait_for_run
 
 # The exact key set each response carries, spelled out. Every response model allows extra keys
 # (server/schema_base.py), so these prove that each required key is present and that no undeclared one was
@@ -661,7 +661,7 @@ class TestRunsApi:
         had nothing to show. Its picks ride on the person's trace, and only a dry run reads them there."""
         from shortlist.engine.models import MediaType, Pick, UserRunReport
         from shortlist.server.db.models import PickRow
-        from shortlist.server.services.run_persistence import _persist_user_report
+        from shortlist.server.services.runs.persistence import _persist_user_report
 
         report = UserRunReport(
             username="sarah",
@@ -1053,7 +1053,7 @@ class TestClosedSetFieldsMatchWhatTheCodeWrites:
     @pytest.mark.parametrize("status", ["pending", "sent", "rejected"])
     def test_every_request_status_survives_the_trace_overlay(self, client: TestClient, status: str):
         """The three `request_candidates.status` values, written by `api/requests.py` (rejected,
-        pending, sent) and `run_persistence` (pending, sent)."""
+        pending, sent) and `runs.persistence` (pending, sent)."""
         from shortlist.server.db.models import RequestCandidate, RunUser
 
         with client.app.state.sessions() as session:

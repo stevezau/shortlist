@@ -10,7 +10,7 @@ import pytest
 
 from shortlist.engine.curator.null import NullCurator
 from shortlist.server.api import settings as settings_api
-from shortlist.server.services.connection_checks import (
+from shortlist.server.services.settings.connection_checks import (
     OWNER_ONLY_PROBES,
     READ_ONLY_PROBES,
     TESTABLE_SERVICES,

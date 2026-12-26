@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from shortlist.server.db.models import Collection, User
 from shortlist.server.settings_store import SettingsStore
 
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 
 
 def _connect_overseerr(client: TestClient) -> None:
@@ -196,7 +196,7 @@ class TestRowSourcesSetupCheck:
         def boom(*_a: object, **_k: object) -> None:
             raise RuntimeError("refused http://seerr/api?apikey=SUPERSECRETKEY123")
 
-        monkeypatch.setattr("shortlist.server.services.request_send.collect_requests", boom)
+        monkeypatch.setattr("shortlist.server.services.requests.send.collect_requests", boom)
         r = client.get("/api/requests/row-sources")
 
         assert r.status_code == 200, r.text

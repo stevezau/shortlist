@@ -4,12 +4,12 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ExploreSection } from "@/components/rows/explore-section";
+import { ExploreSection } from "@/components/rows/ai/explore-section";
 import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
-import { blankInput } from "@/lib/collections";
+import { blankInput } from "@/lib/rows/collections";
 import type { Collection, CollectionInput, ThemePreview, ThemeRotation } from "@/lib/types";
-import { fullCollection } from "@/test/collection-builders";
+import { fullCollection } from "@/test/support/collection-builders";
 
 const api = vi.hoisted(() => ({
   getThemeRotation: vi.fn(),

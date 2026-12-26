@@ -6,9 +6,9 @@ from typing import Literal
 
 from pydantic import ConfigDict, Field
 
-from shortlist.engine.seasons import MAX_AFTER_DAYS, MAX_LEAD_DAYS
+from shortlist.engine.themes.seasons import MAX_AFTER_DAYS, MAX_LEAD_DAYS
 from shortlist.server.schema_base import PassthroughModel
-from shortlist.server.services.theme_models import CollectionIO, TagIO
+from shortlist.server.services.themes.theme_models import CollectionIO, TagIO
 
 
 # Request and response share these, so they pass undeclared keys through (`schema_base.PassthroughModel`); the

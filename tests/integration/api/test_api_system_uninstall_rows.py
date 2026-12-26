@@ -10,7 +10,7 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.engine.delivery import row_marker
+from shortlist.engine.plex.delivery import row_marker
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Collection, Event, RestrictionSnapshotRow, Server, User
 from shortlist.server.settings_store import UNINSTALLED_AT_KEY, SettingsStore

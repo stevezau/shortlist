@@ -8,12 +8,21 @@ from dataclasses import replace
 import httpx
 import pytest
 
-from shortlist.engine import requests as requests_mod
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.arr import RadarrClient
 from shortlist.engine.models import ArrTarget, MediaType, MissingTitle
-from shortlist.server.services.request_actions import AutomaticRequestGuard, recently_refused_requests
-from tests.unit.requests_support import RADARR, SONARR, FakeArr, FakeMdbList, FakeTmdb, _cand, _cfg, _request_missing
+from shortlist.engine.requests import missing as requests_mod
+from shortlist.server.services.requests.actions import AutomaticRequestGuard, recently_refused_requests
+from tests.unit.engine.requests.requests_support import (
+    RADARR,
+    SONARR,
+    FakeArr,
+    FakeMdbList,
+    FakeTmdb,
+    _cand,
+    _cfg,
+    _request_missing,
+)
 
 
 def _movies(*ids: int) -> dict:

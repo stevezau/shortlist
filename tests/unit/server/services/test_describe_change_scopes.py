@@ -12,7 +12,7 @@ from pathlib import Path
 
 from shortlist.server.services.audit import PLEX_WRITE_SCOPES
 
-DESCRIBE_CHANGE_TS = Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "describe-change.ts"
+DESCRIBE_CHANGE_TS = Path(__file__).resolve().parents[4] / "web" / "src" / "lib" / "describe-change.ts"
 
 
 #: Errors that write nothing to Plex, so only the Errors tab (same `describeChange`) lists them.

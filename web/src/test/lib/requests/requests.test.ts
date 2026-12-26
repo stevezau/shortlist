@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { REDACTED } from "@/lib/constants";
-import { readLanguages, requestReadiness } from "@/lib/requests";
+import { readLanguages, requestReadiness } from "@/lib/requests/requests";
 import type { Settings } from "@/lib/types";
 
 function settings(overrides: Record<string, unknown>): Settings {

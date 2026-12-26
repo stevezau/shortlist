@@ -11,8 +11,8 @@ from sqlalchemy import create_engine, event
 
 from shortlist.server.db.models import Server
 from shortlist.server.db.session import install_connection_pragmas, make_session_factory
-from shortlist.server.services import server_link
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.settings.secrets import SecretBox
+from shortlist.server.services.setup import server_link
 from tests.db_helpers import create_schema, disposing_engine
 
 

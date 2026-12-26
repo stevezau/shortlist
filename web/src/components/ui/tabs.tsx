@@ -1,5 +1,5 @@
 import type { HTMLAttributes, ReactNode } from "react";
-import { scrollStrip, useScrollStrip } from "@/lib/use-scroll-strip";
+import { scrollStrip, useScrollStrip } from "@/lib/hooks/use-scroll-strip";
 import { cn } from "@/lib/utils";
 
 /** A single keyboard stop for related views. `id` also connects the active TabPanel. */

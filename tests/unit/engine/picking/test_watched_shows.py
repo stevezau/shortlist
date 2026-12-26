@@ -11,8 +11,8 @@ from unittest.mock import MagicMock
 import pytest
 
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
-from shortlist.engine.row_pools import RowPolicy
-from shortlist.engine.row_watched import _engaged_floor, watched_titles
+from shortlist.engine.rows.pools import RowPolicy
+from shortlist.engine.rows.watched import _engaged_floor, watched_titles
 
 
 class TestWatchedShowFilter:

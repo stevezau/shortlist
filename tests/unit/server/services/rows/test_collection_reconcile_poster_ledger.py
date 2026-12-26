@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 from shortlist.server.db.models import Collection, Delivery, User
-from shortlist.server.services import collection_reconcile as rec
+from shortlist.server.services.rows import collection_reconcile as rec
 
 
 def _collection(title: str) -> MagicMock:

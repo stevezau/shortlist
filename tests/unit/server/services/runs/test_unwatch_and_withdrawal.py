@@ -22,10 +22,10 @@ from shortlist.server.db.models import (
     SharedRowWatch,
     User,
 )
-from shortlist.server.services.pick_outcomes import reconcile_watched
 from shortlist.server.services.report_service import (
     resolve_outcomes,
 )
+from shortlist.server.services.runs.pick_outcomes import reconcile_watched
 from tests.log_support import captured_messages
 from tests.watch_fixtures import personal_delivery, shared_delivery, watch_session
 
@@ -285,7 +285,7 @@ class TestSettledHistoryIsNeverErased:
     up their movies folder — silently, on the weekly pass."""
 
     def test_a_settled_credit_survives_a_title_leaving_the_library(self, world):
-        from shortlist.server.services.pick_outcomes import UNWATCH_WITHDRAW_DAYS
+        from shortlist.server.services.runs.pick_outcomes import UNWATCH_WITHDRAW_DAYS
 
         a_credited_pick(
             world,
@@ -303,7 +303,7 @@ class TestSettledHistoryIsNeverErased:
     def test_a_recent_credit_is_still_withdrawn(self, world):
         """The case this exists for: Plex flags something watched wrongly and the person corrects it,
         which happens within days."""
-        from shortlist.server.services.pick_outcomes import UNWATCH_WITHDRAW_DAYS
+        from shortlist.server.services.runs.pick_outcomes import UNWATCH_WITHDRAW_DAYS
 
         a_credited_pick(
             world,
@@ -403,7 +403,7 @@ class TestTheMonotonicPercentageGuard:
     personal row or a shared one."""
 
     def test_a_later_shorter_session_does_not_lower_a_personal_percentage(self, world):
-        from shortlist.server.services.pick_outcomes import reconcile_from_events
+        from shortlist.server.services.runs.pick_outcomes import reconcile_from_events
 
         a_credited_pick(world, tmdb=550, title="Fight Club", rating_key=9001, max_percent=62)
         # A brief re-open today: 5%.
@@ -415,7 +415,7 @@ class TestTheMonotonicPercentageGuard:
             assert s.query(PickRow).filter_by(tmdb_id=550).one().max_percent == 62
 
     def test_a_later_shorter_session_does_not_lower_a_shared_percentage(self, world):
-        from shortlist.server.services.pick_outcomes import reconcile_from_events
+        from shortlist.server.services.runs.pick_outcomes import reconcile_from_events
 
         a_pick_so_the_rating_key_resolves(world)
         with world() as s:

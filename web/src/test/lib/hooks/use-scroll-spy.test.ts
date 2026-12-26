@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useScrollSpy } from "@/lib/use-scroll-spy";
+import { useScrollSpy } from "@/lib/hooks/use-scroll-spy";
 
 /** A section whose top sits at `top` px from the top of the window. */
 function section(id: string, top: number, parent: HTMLElement = document.body): void {

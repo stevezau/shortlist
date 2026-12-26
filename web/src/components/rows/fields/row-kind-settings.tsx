@@ -3,14 +3,14 @@ import type { ReactNode } from "react";
 import { useId, useState } from "react";
 import { Link } from "react-router";
 
-import { NumberInput } from "@/components/number-input";
-import { BasedOnField } from "@/components/rows/row-based-on-field";
-import { ColdStartFields } from "@/components/rows/row-cold-start-field";
-import { RowFillPicker } from "@/components/rows/row-kind-picker";
-import { RowMaxSeedsSetting } from "@/components/rows/row-max-seeds-setting";
-import { MinWatchersField } from "@/components/rows/row-min-watchers-field";
-import { RowSeasonsField } from "@/components/rows/row-seasons-field";
-import { TakeTurnsSetting } from "@/components/rows/row-take-turns-setting";
+import { NumberInput } from "@/components/fields/number-input";
+import { BasedOnField } from "@/components/rows/fields/row-based-on-field";
+import { ColdStartFields } from "@/components/rows/fields/row-cold-start-field";
+import { RowFillPicker } from "@/components/rows/fields/row-kind-picker";
+import { RowMaxSeedsSetting } from "@/components/rows/fields/row-max-seeds-setting";
+import { MinWatchersField } from "@/components/rows/fields/row-min-watchers-field";
+import { RowSeasonsField } from "@/components/rows/fields/row-seasons-field";
+import { TakeTurnsSetting } from "@/components/rows/fields/row-take-turns-setting";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -43,7 +43,7 @@ import {
   type RowKindChoice,
   type RowKindContext,
   type RowSettingKey,
-} from "@/lib/row-kinds";
+} from "@/lib/rows/row-kinds";
 import type {
   CollectionInput,
   RowSources,

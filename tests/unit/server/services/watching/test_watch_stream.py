@@ -16,9 +16,9 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
 
-import shortlist.server.services.watch_stream as watch_stream
+import shortlist.server.services.watching.stream as watch_stream
 from shortlist.server.db.models import Job, WatchSession
-from shortlist.server.services.watch_stream import MIN_START_SECONDS, WatchStream, _Live
+from shortlist.server.services.watching.stream import MIN_START_SECONDS, WatchStream, _Live
 
 
 @pytest.fixture
@@ -597,7 +597,7 @@ class TestTheOwnerIsToldWhenTrackingIsOffline:
         """A container recreate takes seconds and a Plex restart a minute or two. Alerting on those
         would train the owner to ignore the bell."""
         from shortlist.server.notifications import _playback_listener_down
-        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
+        from shortlist.server.services.watching.stream import STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
 
         with sessions() as s:
@@ -608,7 +608,7 @@ class TestTheOwnerIsToldWhenTrackingIsOffline:
 
     def test_a_long_outage_raises_a_warning_that_cannot_be_dismissed(self, sessions):
         from shortlist.server.notifications import _playback_listener_down
-        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
+        from shortlist.server.services.watching.stream import STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
 
         with sessions() as s:
@@ -632,7 +632,7 @@ class TestTheOwnerIsToldWhenTrackingIsOffline:
 
     def test_connecting_clears_the_outage(self, sessions):
         from shortlist.server.notifications import _playback_listener_down
-        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
+        from shortlist.server.services.watching.stream import STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
 
         with sessions() as s:
@@ -653,7 +653,7 @@ class TestTheOwnerIsToldWhenTrackingIsOffline:
     def test_the_outage_is_dated_from_its_START_not_the_latest_retry(self, sessions):
         """The retry loop fires every few seconds. Re-stamping on each one would reset the age and the
         alert could never cross its threshold, however long the outage ran."""
-        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
+        from shortlist.server.services.watching.stream import STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
 
         stream = WatchStream(sessions, lambda **_: None)
@@ -732,7 +732,7 @@ class TestTheReconnectLoopActuallyRecordsTheOutage:
         asyncio.run(stream.run())
 
     def test_a_context_failure_on_a_configured_server_is_recorded(self, sessions):
-        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
+        from shortlist.server.services.watching.stream import STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
 
         self._configured(sessions)
@@ -746,7 +746,7 @@ class TestTheReconnectLoopActuallyRecordsTheOutage:
             assert SettingsStore(s).get(STREAM_DOWN_SINCE_KEY), "the loop must record what it could not do"
 
     def test_a_context_failure_before_setup_is_not_recorded(self, sessions):
-        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
+        from shortlist.server.services.watching.stream import STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
 
         def not_set_up(**_):
@@ -794,7 +794,7 @@ class TestAFlappingSocketStillRaisesTheAlarm:
     never run out, and a server flapping all night looked perfectly healthy."""
 
     def test_repeated_connect_then_immediate_drop_keeps_the_original_outage(self, sessions):
-        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
+        from shortlist.server.services.watching.stream import STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
 
         stream = WatchStream(sessions, lambda **_: None)
@@ -810,7 +810,7 @@ class TestAFlappingSocketStillRaisesTheAlarm:
             assert SettingsStore(s).get(STREAM_DOWN_SINCE_KEY) == began, "a flap is not a recovery"
 
     def test_a_connection_that_survives_is_a_real_recovery(self, sessions):
-        from shortlist.server.services.watch_stream import STABLE_AFTER_S, STREAM_DOWN_SINCE_KEY
+        from shortlist.server.services.watching.stream import STABLE_AFTER_S, STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
 
         stream = WatchStream(sessions, lambda **_: None)
@@ -850,7 +850,7 @@ class TestTheAlertSaysHowLongInPlainEnglish:
 
     def test_the_alert_body_carries_it(self, sessions):
         from shortlist.server.notifications import _playback_listener_down
-        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
+        from shortlist.server.services.watching.stream import STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
 
         with sessions() as s:
@@ -865,7 +865,7 @@ class TestTheAlertSurvivesBadStoredValues:
 
     def test_a_garbage_timestamp_raises_nothing(self, sessions):
         from shortlist.server.notifications import _playback_listener_down
-        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
+        from shortlist.server.services.watching.stream import STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
 
         with sessions() as s:
@@ -878,7 +878,7 @@ class TestTheAlertSurvivesBadStoredValues:
         """Every timestamp in this database is UTC; one written without a tzinfo must not be compared
         as though it were local, which on a +10 server would read six hours as sixteen."""
         from shortlist.server.notifications import _playback_listener_down
-        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
+        from shortlist.server.services.watching.stream import STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
 
         naive = (datetime.now(UTC) - timedelta(hours=2)).replace(tzinfo=None)
@@ -890,7 +890,7 @@ class TestTheAlertSurvivesBadStoredValues:
 
     def test_the_threshold_boundary(self, sessions):
         from shortlist.server.notifications import _playback_listener_down
-        from shortlist.server.services.watch_stream import STREAM_DOWN_ALERT_MINUTES, STREAM_DOWN_SINCE_KEY
+        from shortlist.server.services.watching.stream import STREAM_DOWN_ALERT_MINUTES, STREAM_DOWN_SINCE_KEY
         from shortlist.server.settings_store import SettingsStore
 
         for minutes, fires in ((STREAM_DOWN_ALERT_MINUTES - 1, False), (STREAM_DOWN_ALERT_MINUTES + 1, True)):
@@ -908,7 +908,7 @@ class TestTheDiagnosticBreadcrumb:
         """`watch.stream_connected_at` answers "when did this last work" from the settings table once
         the log has rotated past the answer. It is the only record of that, so it is kept — and a key
         that is written but never asserted is a key that can be deleted without anything noticing."""
-        from shortlist.server.services.watch_stream import STREAM_CONNECTED_KEY
+        from shortlist.server.services.watching.stream import STREAM_CONNECTED_KEY
         from shortlist.server.settings_store import SettingsStore
 
         asyncio.run(WatchStream(sessions, lambda **_: None)._mark_connected())

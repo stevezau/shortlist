@@ -1,6 +1,6 @@
 import { Star } from "lucide-react";
 
-import { ratingVerdict, type RatingContext, type RatingVerdict } from "@/lib/rating-verdict";
+import { ratingVerdict, type RatingContext, type RatingVerdict } from "@/lib/requests/rating-verdict";
 
 const IGNORED_TITLE: Record<
   NonNullable<RatingVerdict["ignoredReason"]>,

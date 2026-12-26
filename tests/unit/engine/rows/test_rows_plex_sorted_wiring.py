@@ -1,4 +1,4 @@
-"""rows.py hands delivery what a Plex-sorted row needs: the sort, and the keys of the person's other rows."""
+"""rows/personal.py hands delivery what a Plex-sorted row needs: the sort, and the keys of the person's other rows."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from types import SimpleNamespace
 
 import pytest
 
-from shortlist.engine import row_delivery, row_picking, shared_rows
 from shortlist.engine.models import (
     EngineConfig,
     MediaType,
@@ -19,6 +18,9 @@ from shortlist.engine.models import (
     WatchedItem,
     plex_sort,
 )
+from shortlist.engine.rows import delivery as row_delivery
+from shortlist.engine.rows import picking as row_picking
+from shortlist.engine.rows import shared as shared_rows
 from tests.conftest import make_profile
 
 NOW = datetime(2026, 12, 13, tzinfo=UTC)

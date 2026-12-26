@@ -6,7 +6,7 @@ import threading
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from shortlist.server.services import library_index
+from shortlist.server.services.themes import library_index
 
 
 class _LockedCache:

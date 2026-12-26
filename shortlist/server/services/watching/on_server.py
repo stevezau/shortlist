@@ -10,8 +10,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.models import MediaType
 from shortlist.server.db.adapters import DbCache
-from shortlist.server.services.library_index import LibraryReader, section_index
-from shortlist.server.services.plex_reachability import log_failure
+from shortlist.server.services.setup.plex_reachability import log_failure
+from shortlist.server.services.themes.library_index import LibraryReader, section_index
 
 if TYPE_CHECKING:
     from plexapi.library import LibrarySection

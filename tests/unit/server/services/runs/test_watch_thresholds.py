@@ -22,12 +22,12 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import MagicMock
 
-from shortlist.server.services import watch_stream
-from shortlist.server.services.pick_outcomes import FINISHED_PERCENT, HIT_WINDOW_DAYS, UNWATCH_WITHDRAW_DAYS
 from shortlist.server.services.report_service import BOUNCE_PERCENT
 from shortlist.server.services.retention import WATCH_RETENTION_MONTHS
-from shortlist.server.services.watch_events import BACKFILL_DAYS
-from shortlist.server.services.watch_stream import (
+from shortlist.server.services.runs.pick_outcomes import FINISHED_PERCENT, HIT_WINDOW_DAYS, UNWATCH_WITHDRAW_DAYS
+from shortlist.server.services.watching import stream as watch_stream
+from shortlist.server.services.watching.events import BACKFILL_DAYS
+from shortlist.server.services.watching.stream import (
     FLUSH_EVERY,
     MIN_START_SECONDS,
     OVERSHOOT_TOLERANCE,

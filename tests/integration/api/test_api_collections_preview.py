@@ -6,9 +6,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import DEFAULT_SLUG, User
-from tests.integration.api_collections_context_support import engine_config, row_spec
-from tests.integration.api_collections_support import _plex_jobs
-from tests.integration.api_plex_support import MOVIES, TV, fake_collection_plex
+from tests.integration.api.api_collections_context_support import engine_config, row_spec
+from tests.integration.api.api_collections_support import _plex_jobs
+from tests.integration.api.api_plex_support import MOVIES, TV, fake_collection_plex
 
 
 class TestDryRunPreview:
@@ -23,7 +23,7 @@ class TestDryRunPreview:
     """
 
     def _row(self, client: TestClient, **body):
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         created = client.post("/api/collections", json={"name": "Gems", "media": "both", **body})
         with client.app.state.sessions() as session:
@@ -104,7 +104,7 @@ class TestDryRunPreview:
 
     def _subset_row_of_two(self, client: TestClient, monkeypatch):
         """A per-person row shared with both fixture users, over a fake PMS holding both copies."""
-        from shortlist.engine.delivery import row_marker
+        from shortlist.engine.plex.delivery import row_marker
 
         with client.app.state.sessions() as session:
             keep, drop = session.query(User).order_by(User.id).all()[:2]
@@ -167,7 +167,7 @@ class TestDryRunPreview:
 
         # The preview reports DISPLAY titles; the fake records what Plex was asked to delete, which
         # still carries the invisible ownership marker.
-        from shortlist.engine.delivery import strip_marker
+        from shortlist.engine.plex.delivery import strip_marker
 
         assert plan["only_user_ids"] == [drop_id]
         assert sorted(plan["collections"]) == sorted(strip_marker(title) for title, _section in deleted), (
@@ -564,7 +564,7 @@ class TestAiInstructions:
     """A row's instructions for AI web search (#138), kept in the formerly dead `Collection.prompt` column."""
 
     def test_ai_instructions_round_trip_and_reach_the_spec(self, client: TestClient):
-        from shortlist.engine.web_guidance import AiInstructions
+        from shortlist.engine.picking.web_guidance import AiInstructions
 
         body = {"name": "Guided Row", "ai_instructions": {"mode": "add", "text": " No kids films. "}}
         created = client.post("/api/collections", json=body)

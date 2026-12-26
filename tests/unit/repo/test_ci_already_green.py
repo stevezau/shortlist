@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.ci_already_green_support import NEEDS_JQ, THIS_RUN, _check, _fake_gh, _run, _runs
+from tests.unit.repo.ci_already_green_support import NEEDS_JQ, THIS_RUN, _check, _fake_gh, _run, _runs
 
 pytestmark = NEEDS_JQ
 

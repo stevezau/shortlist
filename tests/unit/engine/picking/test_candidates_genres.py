@@ -4,11 +4,11 @@ import math
 
 import pytest
 
-from shortlist.engine import candidates as candidates_mod
 from shortlist.engine.breaker import TRIP_AFTER
-from shortlist.engine.candidates import gather_candidates, mark_shared_genres, stamp_genre_penalties
 from shortlist.engine.models import Candidate, MediaType, Seed
-from shortlist.engine.picker import reason_for
+from shortlist.engine.picking import candidates as candidates_mod
+from shortlist.engine.picking.candidates import gather_candidates, mark_shared_genres, stamp_genre_penalties
+from shortlist.engine.picking.picker import reason_for
 
 _MOVIE_GENRES = {1: "Comedy", 2: "Romance", 3: "Science Fiction", 4: "Adventure", 5: "Horror", 6: "Drama"}
 

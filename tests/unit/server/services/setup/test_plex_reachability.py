@@ -8,8 +8,8 @@ import httpx
 import pytest
 import requests
 
-from shortlist.server.services import plex_reachability
-from shortlist.server.services.plex_reachability import (
+from shortlist.server.services.setup import plex_reachability
+from shortlist.server.services.setup.plex_reachability import (
     PlexUnreachable,
     address_kind,
     error_text,
@@ -239,7 +239,7 @@ class TestErrorText:
 
 def test_a_swallowed_failure_is_logged_with_its_masked_message_and_where_it_was_raised():
 
-    from shortlist.server.services.plex_reachability import log_failure
+    from shortlist.server.services.setup.plex_reachability import log_failure
 
     with captured_messages("DEBUG", format="{level} {message}") as lines:
         try:
@@ -254,7 +254,7 @@ def test_a_swallowed_failure_is_logged_with_its_masked_message_and_where_it_was_
 
 def test_a_provider_failure_is_logged_without_its_message():
     """An AI SDK's message can carry a fragment of the key in a shape no redaction pattern knows."""
-    from shortlist.server.services.plex_reachability import log_failure
+    from shortlist.server.services.setup.plex_reachability import log_failure
 
     with captured_messages("DEBUG") as lines:
         try:

@@ -8,7 +8,7 @@ import pytest
 import respx
 
 spec = importlib.util.spec_from_file_location(
-    "fetch_demo_posters", Path(__file__).parents[2] / "scripts" / "fetch_demo_posters.py"
+    "fetch_demo_posters", Path(__file__).parents[3] / "scripts" / "fetch_demo_posters.py"
 )
 posters = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(posters)

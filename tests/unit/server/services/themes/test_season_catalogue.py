@@ -1,13 +1,13 @@
-"""shortlist/server/services/season_catalogue.py: the built-ins plus the owner's own seasons (issue #137)."""
+"""shortlist/server/services/themes/season_catalogue.py: the built-ins plus the owner's own seasons (issue #137)."""
 
 from __future__ import annotations
 
 import pytest
 
 from shortlist.engine.models import MediaType
-from shortlist.engine.seasons import CollectionRef, DateRule, season_content_hash
+from shortlist.engine.themes.seasons import CollectionRef, DateRule, season_content_hash
 from shortlist.server.db.models import SeasonDef
-from shortlist.server.services.season_catalogue import load_catalogue, make_slug, season_from_row
+from shortlist.server.services.themes.season_catalogue import load_catalogue, make_slug, season_from_row
 from tests.log_support import captured_messages
 
 

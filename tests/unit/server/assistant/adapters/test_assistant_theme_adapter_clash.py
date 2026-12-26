@@ -3,9 +3,9 @@
 import pytest
 from sqlalchemy.orm import sessionmaker
 
-from shortlist.server.assistant.theme_adapter import ThemeAdapter
+from shortlist.server.assistant.adapters.theme import ThemeAdapter
 from shortlist.server.db.models import Theme
-from shortlist.server.services import theme_store
+from shortlist.server.services.themes import theme_store
 
 
 @pytest.mark.parametrize("step", ["prepare", "apply"])

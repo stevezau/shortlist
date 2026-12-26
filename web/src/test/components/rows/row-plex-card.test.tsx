@@ -2,10 +2,10 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { RowPlexCard } from "@/components/rows/row-plex-card";
-import { blankInput } from "@/lib/collections";
+import { blankInput } from "@/lib/rows/collections";
 import type { CollectionInput } from "@/lib/types";
 
-import { HALLOWEEN } from "./season-fixtures";
+import { HALLOWEEN } from "@/test/support/season-fixtures";
 
 function input(patch: Partial<CollectionInput> = {}): CollectionInput {
   return { ...blankInput(), name: "Hidden Gems", ...patch };

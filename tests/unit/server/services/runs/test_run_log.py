@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.db.models import Run
-from shortlist.server.services.run_log import RunLogBuffer
+from shortlist.server.services.runs.log import RunLogBuffer
 
 #: More lines than the live tail holds.
 LINES = 2100

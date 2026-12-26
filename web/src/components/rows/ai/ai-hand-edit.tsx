@@ -1,16 +1,16 @@
 import { useId } from "react";
 import { Link } from "react-router";
 
-import { NumberInput } from "@/components/number-input";
+import { NumberInput } from "@/components/fields/number-input";
 import { ChosenItem } from "@/components/rows/seasons/season-search";
 import { SeasonPicksPicker } from "@/components/rows/seasons/season-picks-picker";
 import { SeasonTagPicker } from "@/components/rows/seasons/season-tag-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { TMDB_MOVIE_GENRES } from "@/lib/season-draft";
-import { CONNECTIONS_SETTINGS } from "@/lib/row-kinds";
-import { selectsNothing, themeMedia, type PendingTheme } from "@/lib/themes";
+import { TMDB_MOVIE_GENRES } from "@/lib/seasons/season-draft";
+import { CONNECTIONS_SETTINGS } from "@/lib/rows/row-kinds";
+import { selectsNothing, themeMedia, type PendingTheme } from "@/lib/rows/themes";
 import type { CollectionInput, Theme, ThemeRules } from "@/lib/types";
 
 /** The API's limits on a theme's name and emoji (`ThemeIn`). */

@@ -2,9 +2,9 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { SeasonYearStrip } from "@/components/rows/seasons/season-year-strip";
-import { seasonDate } from "@/lib/seasons";
+import { seasonDate } from "@/lib/seasons/seasons";
 
-import { CHRISTMAS, FEBRUARY_SPOTLIGHT, HALLOWEEN, THANKSGIVING } from "./season-fixtures";
+import { CHRISTMAS, FEBRUARY_SPOTLIGHT, HALLOWEEN, THANKSGIVING } from "@/test/support/season-fixtures";
 
 describe("SeasonYearStrip", () => {
   it("says which seasons overlap, on which days, and which one wins", () => {

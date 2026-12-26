@@ -11,9 +11,9 @@ from dataclasses import fields
 import pytest
 
 from shortlist.engine.models import ArrTarget, RequestConfig, RequestOverrides
-from shortlist.engine.request_config import resolve_request_config
+from shortlist.engine.requests.config import resolve_request_config
 from shortlist.server.db.models import Collection
-from shortlist.server.services.context_builder import row_request_overrides
+from shortlist.server.services.runs.context_builder import row_request_overrides
 
 RADARR = ArrTarget(url="http://radarr.test", api_key="rk", quality_profile_id=1, root_folder="/movies")
 SONARR = ArrTarget(url="http://sonarr.test", api_key="sk", quality_profile_id=2, root_folder="/tv")
@@ -194,28 +194,28 @@ class TestLanguageOverrides:
     def test_a_row_that_raises_its_own_floor_carries_the_derived_bar_up_with_it(self):
         """The point of inheriting `min_rating_other` as None rather than as a number: the bar is
         derived from THIS row's resolved floor, so a stricter row is stricter in both places."""
-        from shortlist.engine.requests import other_language_bar
+        from shortlist.engine.requests.missing import other_language_bar
 
         base = RequestConfig(min_rating=7.0, language_mode="prefer")  # min_rating_other unset -> derive
         assert other_language_bar(resolve_request_config(base, RequestOverrides())) == 8.5
         assert other_language_bar(resolve_request_config(base, RequestOverrides(min_rating=8.0))) == 9.5
 
     def test_a_row_may_set_an_explicit_bar_over_the_derived_one(self):
-        from shortlist.engine.requests import other_language_bar
+        from shortlist.engine.requests.missing import other_language_bar
 
         base = RequestConfig(min_rating=7.0, language_mode="prefer")
         assert other_language_bar(resolve_request_config(base, RequestOverrides(min_rating_other=9.5))) == 9.5
 
     def test_a_row_zero_bar_survives_resolution(self):
         """0.0 is falsy and is a real choice (a bar nothing can fail). It must not be read as unset."""
-        from shortlist.engine.requests import other_language_bar
+        from shortlist.engine.requests.missing import other_language_bar
 
         base = RequestConfig(min_rating=7.0, language_mode="prefer")
         assert other_language_bar(resolve_request_config(base, RequestOverrides(min_rating_other=0.0))) == 0.0
 
 
 # A value for every per-row setting that differs from both `_cfg()` and the stored column's default.
-# `skip_library_keys` is left out of the resolve test: it has no global, and `row_demand.record_demand` applies it.
+# `skip_library_keys` is left out of the resolve test: it has no global, and `rows.demand.record_demand` applies it.
 ROW_VALUES = {
     "min_rating": 9.1,
     "min_votes": 321,

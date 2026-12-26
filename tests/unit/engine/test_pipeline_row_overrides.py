@@ -6,19 +6,19 @@ from datetime import date, timedelta
 from unittest.mock import MagicMock
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import row_seeds
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
     MediaType,
     PosterSpec,
     RowOverride,
     RowSpec,
 )
-from shortlist.engine.row_titles import render_row_name
+from shortlist.engine.plex.delivery import row_marker
+from shortlist.engine.rows import seeds as row_seeds
+from shortlist.engine.rows.titles import render_row_name
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
-from tests.unit.candidates_support import FakeCurator, search_results
-from tests.unit.pipeline_support import (
+from tests.unit.engine.picking.candidates_support import FakeCurator, search_results
+from tests.unit.engine.pipeline_support import (
     _policy,
     _ranked,
     _serve_libraries,
@@ -27,8 +27,8 @@ from tests.unit.pipeline_support import (
     radarr_requests,
     spy_build_picks,
 )
-from tests.unit.requests_support import FakeArr
-from tests.unit.row_overrides_support import RowCtxHelpers
+from tests.unit.engine.requests.requests_support import FakeArr
+from tests.unit.engine.row_overrides_support import RowCtxHelpers
 
 
 class TestPerRowOverrides:
@@ -70,7 +70,7 @@ class TestPerRowOverrides:
         # recent_count caps how many recent watches the llm_web source searches. A per-user override
         # must reach the gather as its resolved recent_count — beating the row's own value AND the
         # global default. (That the gather then slices seeds[:recent_count] is test_candidates' job.)
-        from shortlist.engine import candidates as candidates_mod
+        from shortlist.engine.picking import candidates as candidates_mod
 
         seen: list[int] = []
         real_gather = candidates_mod.gather_candidates
@@ -1487,7 +1487,7 @@ class TestAutoUserTag:
         """The join nothing else covers: the switch is read at one end of the run and the tag is sent
         at the other, and every test either side of this stops at `MissingTitle.tags`. Runs the REAL
         request pass so a break anywhere in between shows up here."""
-        from shortlist.engine import requests as requests_mod
+        from shortlist.engine.requests import missing as requests_mod
 
         radarr = FakeArr()
         monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: radarr)
@@ -1525,13 +1525,13 @@ class TestEffectiveRowSources:
         return RowSpec(slug="r", name_template="", size=10, candidate_sources=sources or [])
 
     def test_llm_web_is_kept_for_a_row(self):
-        from shortlist.engine.row_settings import effective_row_sources
+        from shortlist.engine.rows.settings import effective_row_sources
 
         srcs = effective_row_sources(self._spec(), ["tmdb_similar", "llm_web", "trakt"])
         assert set(srcs) == {"tmdb_similar", "llm_web", "trakt"}
 
     def test_a_rows_own_sources_win_over_the_default(self):
-        from shortlist.engine.row_settings import effective_row_sources
+        from shortlist.engine.rows.settings import effective_row_sources
 
         srcs = effective_row_sources(self._spec(sources=["tmdb_discover"]), ["tmdb_similar", "llm_web"])
         assert srcs == ("tmdb_discover",)
@@ -1581,7 +1581,7 @@ class TestASettingsChangeRebuildsTheRow(RowCtxHelpers):
     def test_a_frozen_row_still_redelivers_unchanged_when_nothing_changed(self, ctx, mock_plextv):
         """The control. Same settings, frozen row — the cadence must still do its job."""
         self._ctx(ctx, recency=0.0)
-        from shortlist.engine.row_cadence import row_recipe
+        from shortlist.engine.rows.cadence import row_recipe
 
         policy = _policy(ctx, make_profile("sarah", account_id=100), specs=ctx.config.rows)
         same = row_recipe(policy, ctx.config.rows[0])

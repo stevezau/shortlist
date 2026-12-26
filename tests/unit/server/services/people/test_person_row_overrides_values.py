@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, CollectionUserOverride, User
-from shortlist.server.services.person_row_overrides import read_person_row_override_in_session
+from shortlist.server.services.people.person_row_overrides import read_person_row_override_in_session
 from shortlist.server.settings_store import SettingsStore
 
 

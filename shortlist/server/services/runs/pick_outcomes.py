@@ -17,10 +17,10 @@ from shortlist.server.db.models import (
     SharedRowWatch,
     User,
 )
-from shortlist.server.services.delivery_snapshots import (
+from shortlist.server.services.rows.delivery_snapshots import (
     current_pick_ids,
 )
-from shortlist.server.services.watch_events import (
+from shortlist.server.services.watching.events import (
     RowMembership,
     attribution_floor,
     delivery_snapshots,

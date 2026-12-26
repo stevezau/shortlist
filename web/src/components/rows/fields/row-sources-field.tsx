@@ -3,10 +3,10 @@ import { useId, useState } from "react";
 import { Link } from "react-router";
 
 import { ErrorState } from "@/components/query-boundary";
-import { Segmented } from "@/components/segmented";
+import { Segmented } from "@/components/fields/segmented";
 import { Switch } from "@/components/ui/switch";
 import { useSettings } from "@/lib/queries";
-import { globalSources, SOURCES, sourceBlockedReason } from "@/lib/sources";
+import { globalSources, SOURCES, sourceBlockedReason } from "@/lib/rows/sources";
 import type { Settings } from "@/lib/types";
 
 export const GLOBAL_SOURCES_HREF = "/settings/defaults#sources";

@@ -16,7 +16,7 @@ import {
   privacyNeedsAttention,
   rowsNotHidden,
   rowsNotTheirs,
-} from "@/lib/privacy-attention";
+} from "@/lib/privacy/privacy-attention";
 import type { AccountPrivacy, PrivacyStatus } from "@/lib/types";
 
 function account(state: AccountPrivacy["state"]): AccountPrivacy {

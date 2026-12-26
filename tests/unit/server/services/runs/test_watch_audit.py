@@ -25,10 +25,11 @@ from shortlist.server.db.models import (
     WatchEvent,
     WatchSession,
 )
-from shortlist.server.services import report_service, watch_events
-from shortlist.server.services.pick_outcomes import FINISHED_PERCENT, reconcile_watched
+from shortlist.server.services import report_service
 from shortlist.server.services.report_service import BOUNCE_PERCENT, resolve_outcomes
-from shortlist.server.services.watch_events import (
+from shortlist.server.services.runs.pick_outcomes import FINISHED_PERCENT, reconcile_watched
+from shortlist.server.services.watching import events as watch_events
+from shortlist.server.services.watching.events import (
     RowMembership,
     _session_starts,
     attribution_floor,
@@ -957,7 +958,7 @@ class TestAFilmPlayedToTheEndIsFinished:
     counts the stamp) and a person's titles (which read the outcome) cannot disagree."""
 
     def test_a_full_watch_is_finished_not_abandoned(self, world):
-        from shortlist.server.services.pick_outcomes import reconcile_from_events
+        from shortlist.server.services.runs.pick_outcomes import reconcile_from_events
 
         pick(world, 2, 510, rating_key=10, created=NOW - timedelta(days=1))
         session_row(world, 10, started=NOW - timedelta(hours=3), offset=6_000_000, duration=6_000_000)
@@ -972,7 +973,7 @@ class TestAFilmPlayedToTheEndIsFinished:
 
     def test_stopping_just_short_is_still_a_drop(self, world):
         """Plex's own watched bar is around 90%, so below it we have no basis to claim a finish."""
-        from shortlist.server.services.pick_outcomes import FINISHED_PERCENT, reconcile_from_events
+        from shortlist.server.services.runs.pick_outcomes import FINISHED_PERCENT, reconcile_from_events
 
         pick(world, 2, 511, rating_key=11, created=NOW - timedelta(days=1))
         short = int(6_000_000 * (FINISHED_PERCENT - 5) / 100)
@@ -988,8 +989,8 @@ class TestAFilmPlayedToTheEndIsFinished:
     def test_the_headline_and_the_detail_agree(self, world):
         """Decided once and stored, so the Finished tile (which counts the stamp) and a person's titles
         (which read the outcome) cannot say different things about the same watch."""
-        from shortlist.server.services.pick_outcomes import reconcile_from_events
         from shortlist.server.services.report_service import effectiveness
+        from shortlist.server.services.runs.pick_outcomes import reconcile_from_events
 
         pick(world, 2, 510, rating_key=10, created=NOW - timedelta(days=1))
         session_row(world, 10, started=NOW - timedelta(hours=3), offset=6_000_000, duration=6_000_000)

@@ -9,13 +9,13 @@ from unittest.mock import MagicMock
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import row_pools
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import strip_marker
 from shortlist.engine.models import MediaType, RowSpec, UserRunReport
+from shortlist.engine.plex.delivery import strip_marker
+from shortlist.engine.rows import pools as row_pools
 from tests.conftest import make_profile, make_watched, plextv_user
-from tests.unit.candidates_support import FakeCurator, search_results
-from tests.unit.pipeline_support import _ranked
+from tests.unit.engine.picking.candidates_support import FakeCurator, search_results
+from tests.unit.engine.pipeline_support import _ranked
 
 NEW_SHOW, SILICON_VALLEY, ANIME_WATCH = 900, 800, 700
 

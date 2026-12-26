@@ -1,7 +1,7 @@
-import { AiModePicker, AiTextFields, PROMPT_CLASS } from "@/components/rows/ai-text-fields";
+import { AiModePicker, AiTextFields, PROMPT_CLASS } from "@/components/rows/ai/ai-text-fields";
 import { QueryBoundary } from "@/components/query-boundary";
 import { Skeleton } from "@/components/ui/skeleton";
-import { buildPrompt, themeGuidance, useThemePrompts } from "@/lib/themes";
+import { buildPrompt, themeGuidance, useThemePrompts } from "@/lib/rows/themes";
 import type { AiInstructions, CollectionInput, ThemePrompts } from "@/lib/types";
 
 function LoadingPrompt() {

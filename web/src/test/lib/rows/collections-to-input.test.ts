@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { blankInput, toInput } from "@/lib/collections";
+import { blankInput, toInput } from "@/lib/rows/collections";
 import type { Collection, CollectionInput } from "@/lib/types";
-import { fullCollection } from "@/test/collection-builders";
+import { fullCollection } from "@/test/support/collection-builders";
 
 /**
  * The editor, the on/off switch and the unsaved-changes check all send or compare `toInput(row)`, so a

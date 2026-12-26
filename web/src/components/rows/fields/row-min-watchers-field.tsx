@@ -1,5 +1,5 @@
 import { rowReach } from "@/components/rows/row-facts";
-import { NumberInput } from "@/components/number-input";
+import { NumberInput } from "@/components/fields/number-input";
 import { Label } from "@/components/ui/label";
 import type { CollectionInput, User } from "@/lib/types";
 

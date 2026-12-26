@@ -1,5 +1,5 @@
 import { Badge } from "@/components/ui/badge";
-import { profileName, restrictedTitle } from "@/lib/user-profile";
+import { profileName, restrictedTitle } from "@/lib/people/user-profile";
 import type { User } from "@/lib/types";
 
 /**

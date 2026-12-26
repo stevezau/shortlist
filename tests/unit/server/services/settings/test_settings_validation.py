@@ -6,11 +6,11 @@ import pytest
 from cryptography.fernet import Fernet
 from fastapi import HTTPException
 
-from shortlist.engine.candidates import EXTERNAL_SEARCH_MODES
 from shortlist.engine.clients.mdblist import KNOWN_SOURCES as RATING_SOURCES
-from shortlist.server.services.secrets import SecretBox
-from shortlist.server.services.settings_mutations import apply_settings_in_session, prepare_settings_in_session
-from shortlist.server.services.settings_validation import VALIDATORS, validate_values
+from shortlist.engine.picking.candidates import EXTERNAL_SEARCH_MODES
+from shortlist.server.services.settings.mutations import apply_settings_in_session, prepare_settings_in_session
+from shortlist.server.services.settings.secrets import SecretBox
+from shortlist.server.services.settings.validation import VALIDATORS, validate_values
 from shortlist.server.settings_store import DEFAULTS, KNOWN_KEYS, SECRET_KEYS, SettingsStore
 
 #: A value no setting may hold: a list holding an object is neither a scalar, a list of ids or names, nor a map.

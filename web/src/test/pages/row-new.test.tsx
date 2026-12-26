@@ -6,11 +6,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
-import { findRowTemplate } from "@/lib/row-templates";
+import { findRowTemplate } from "@/lib/rows/row-templates";
 import type { RowSources } from "@/lib/types";
 import { RowEditPage } from "@/pages/row-edit";
 import { RowNewPage } from "@/pages/row-new";
-import { CONNECTED } from "@/test/row-source-fixtures";
+import { CONNECTED } from "@/test/support/row-source-fixtures";
 
 const { getUsers, createCollection, getRequestRowSources } = vi.hoisted(() => ({
   getUsers: vi.fn(),

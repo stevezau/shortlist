@@ -11,9 +11,7 @@ from loguru import logger
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
-import shortlist.server.services.context_builder as context_builder
-from shortlist.engine import seasons as seasons_mod
-from shortlist.engine.candidates import KNOWN_SOURCES
+import shortlist.server.services.runs.context_builder as context_builder
 from shortlist.engine.models import (
     COLD_STARTS,
     LANGUAGE_MODES,
@@ -26,10 +24,12 @@ from shortlist.engine.models import (
     is_language_code,
     normalise_languages,
 )
-from shortlist.engine.placeholders import refusal
-from shortlist.engine.row_targets import target_sections
-from shortlist.engine.themes import ThemeSpec
-from shortlist.engine.web_guidance import INSTRUCTION_MODES
+from shortlist.engine.picking.candidates import KNOWN_SOURCES
+from shortlist.engine.picking.web_guidance import INSTRUCTION_MODES
+from shortlist.engine.rows.placeholders import refusal
+from shortlist.engine.rows.targets import target_sections
+from shortlist.engine.themes import seasons as seasons_mod
+from shortlist.engine.themes.themes import ThemeSpec
 from shortlist.server.db.models import (
     DEFAULT_SLUG,
     Collection,
@@ -45,12 +45,12 @@ from shortlist.server.db.models import (
     User,
 )
 from shortlist.server.scheduler import crontab_trigger
-from shortlist.server.services import title_clashes
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.row_changes import (
+from shortlist.server.services.rows import title_clashes
+from shortlist.server.services.rows.changes import (
     RowChange,
 )
-from shortlist.server.services.row_models import (
+from shortlist.server.services.rows.models import (
     AUDIENCES,
     BUILDS,
     MEDIA,
@@ -60,10 +60,10 @@ from shortlist.server.services.row_models import (
     AiInstructionsIn,
     CollectionIn,
 )
-from shortlist.server.services.rule_error import RuleError
-from shortlist.server.services.season_catalogue import load_catalogue
-from shortlist.server.services.secrets import SecretBox
-from shortlist.server.services.year_range import refuse_reversed_years
+from shortlist.server.services.rows.rule_error import RuleError
+from shortlist.server.services.settings.secrets import SecretBox
+from shortlist.server.services.themes.season_catalogue import load_catalogue
+from shortlist.server.services.themes.year_range import refuse_reversed_years
 from shortlist.server.settings_store import SettingsStore
 
 # Slugs reserved by the engine: `shared` prefixes every shared collection's label, and `probe` is

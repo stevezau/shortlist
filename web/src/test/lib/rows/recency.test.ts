@@ -9,7 +9,7 @@ import {
   recencyEras,
   recencyWeight,
 } from "@/lib/constants";
-import { recencyGlobal, recencySeed } from "@/lib/row-globals";
+import { recencyGlobal, recencySeed } from "@/lib/rows/row-globals";
 
 /** Every case states the year, because the point of the feature is that nothing is hardcoded to a
  *  year — a test that read the clock would pass in 2026 and start lying in 2027. */
@@ -37,7 +37,7 @@ describe("recencyWeight", () => {
   });
 
   /**
-   * The parity guard. This mirrors `recency_factor` in shortlist/engine/ranking.py — the strip
+   * The parity guard. This mirrors `recency_factor` in shortlist/engine/picking/ranking.py — the strip
    * under the slider advertises a trade-off, and if the two curves drift the UI describes ranking
    * the engine is not doing. These are the engine's own numbers at 8-year half-life, full strength.
    */

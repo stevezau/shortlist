@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { GroupedPicks } from "@/components/user-detail/grouped-picks";
-import { userPick } from "@/test/user-detail-fixtures";
+import { userPick } from "@/test/support/user-detail-fixtures";
 
 describe("GroupedPicks", () => {
   it("keeps rank order across seeds and gives each poster its own reason", () => {

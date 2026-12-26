@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.unit.scratch_support import _SAMPLE, _assert_exit, _run_pytest
+from tests.unit.repo.scratch_support import _SAMPLE, _assert_exit, _run_pytest
 
 pytestmark = pytest.mark.real_migrations
 

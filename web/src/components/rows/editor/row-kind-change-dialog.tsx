@@ -19,7 +19,7 @@ import {
   renameProblem,
   type KindChange,
   type KindChangeRename,
-} from "@/lib/row-kinds";
+} from "@/lib/rows/row-kinds";
 
 /**
  * "Change this row to X?" — shown before a SAVED row switches kind.

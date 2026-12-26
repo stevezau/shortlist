@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-FIXTURE = Path(__file__).parent.parent / "fixtures" / "pms_hubs_shared_account.json"
+FIXTURE = Path(__file__).parent.parent.parent.parent / "fixtures" / "pms_hubs_shared_account.json"
 
 
 #: ratingKeys of the rows in the recording, by whose they are.

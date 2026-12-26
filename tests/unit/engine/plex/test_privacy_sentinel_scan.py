@@ -100,7 +100,7 @@ def test_a_check_carrying_a_foreign_label_is_not_ours():
 
 
 def test_the_sentinel_title_carries_no_person_row_marker():
-    from shortlist.engine.marker import has_marker
+    from shortlist.engine.plex.marker import has_marker
 
     assert not has_marker(f"{SENTINEL_TITLE_PREFIX}abc")
 

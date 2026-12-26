@@ -10,22 +10,22 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import indexes
 from shortlist.engine.clients.plex_shelf import ShelfWriteError
 from shortlist.engine.clients.tmdb import NullCache
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
     MediaType,
     RowSpec,
 )
 from shortlist.engine.pipeline import _promote_phase
-from shortlist.engine.row_titles import render_row_name, resolve_row_template
+from shortlist.engine.plex import indexes
+from shortlist.engine.plex.delivery import row_marker
+from shortlist.engine.rows.titles import render_row_name, resolve_row_template
 from tests.conftest import make_profile, make_watched, plextv_user
 from tests.log_support import captured_messages
 from tests.plex_doubles import placement
-from tests.unit.candidates_support import DictCache
-from tests.unit.pipeline_support import _ranked, placement_ctx, run_report, sarah_run_report, shared_sarah
+from tests.unit.engine.picking.candidates_support import DictCache
+from tests.unit.engine.pipeline_support import _ranked, placement_ctx, run_report, sarah_run_report, shared_sarah
 
 
 class TestPlacement:
@@ -566,7 +566,7 @@ class TestLibraryScoping:
         """A muted row whose stale copy lives in a de-targeted library is still removed — cleanup scans
         EVERY library, not the run's (targeting-scoped) delivery_sections."""
         from shortlist.engine.models import CollectionDiff, RowOverride, UserRunReport
-        from shortlist.engine.row_delivery import remove_muted_and_retired
+        from shortlist.engine.rows.delivery import remove_muted_and_retired
 
         movies = MagicMock(type="movie", key="1", title="Movies")
         old_lib = MagicMock(type="movie", key="2", title="4K Movies")  # row no longer targets this
@@ -591,7 +591,7 @@ class TestLibraryScoping:
 
     def test_a_removal_that_fails_part_way_still_marks_what_it_deleted(self, ctx: EngineContext):
         from shortlist.engine.models import CollectionDiff, RowOverride, UserRunReport
-        from shortlist.engine.row_delivery import remove_muted_and_retired
+        from shortlist.engine.rows.delivery import remove_muted_and_retired
 
         movies = MagicMock(type="movie", key="1", title="Movies")
         second = MagicMock(type="movie", key="2", title="4K Movies")
@@ -749,7 +749,7 @@ class TestShelfSequenceIsTotal:
 
         from shortlist.engine.clients.plex_shelf import ANCHOR_KINDS, TOP
         from shortlist.engine.models import HubAnchor
-        from shortlist.engine.shelf_order import _shelf_sequence
+        from shortlist.engine.plex.shelf_order import _shelf_sequence
 
         specs, keys = [], {}
         for n, (slug, kind, target) in enumerate(rows):
@@ -784,7 +784,7 @@ class TestShelfOrderFailureIsAudited:
     def test_each_record_is_announced_before_the_next_library_is_ordered(self):
         from types import SimpleNamespace
 
-        from shortlist.engine.shelf_order import order_phase
+        from shortlist.engine.plex.shelf_order import order_phase
 
         seen: list = []
 
@@ -812,7 +812,7 @@ class TestShelfOrderFailureIsAudited:
         """
         from types import SimpleNamespace
 
-        from shortlist.engine.shelf_order import _apply_placement
+        from shortlist.engine.plex.shelf_order import _apply_placement
 
         ctx = placement_ctx(lambda *a, **k: (_ for _ in ()).throw(RuntimeError("plex 500")))
         report = run_report()
@@ -832,7 +832,7 @@ class TestShelfOrderFailureIsAudited:
     def test_the_failure_record_carries_the_move_count_or_says_it_is_unknown(self, error, moves):
         from types import SimpleNamespace
 
-        from shortlist.engine.shelf_order import _apply_placement
+        from shortlist.engine.plex.shelf_order import _apply_placement
 
         def fail(*args, **kwargs):
             raise error from RuntimeError("boom")
@@ -855,7 +855,7 @@ class TestShelfOrderFailureIsAudited:
         """
         from types import SimpleNamespace
 
-        from shortlist.engine.shelf_order import _apply_placement
+        from shortlist.engine.plex.shelf_order import _apply_placement
 
         result = placement(anchor="top", moved=[], repositioned=3, skipped=False, verified=True)
         ctx = placement_ctx(lambda *a, **k: result)
@@ -871,7 +871,7 @@ class TestShelfOrderFailureIsAudited:
         production failure this whole change exists to fix. It was unaudited for the same reason."""
         from types import SimpleNamespace
 
-        from shortlist.engine.shelf_order import _apply_placement
+        from shortlist.engine.plex.shelf_order import _apply_placement
 
         result = placement(anchor="top", moved=[], repositioned=9, skipped=False, verified=False)
         ctx = placement_ctx(lambda *a, **k: result)
@@ -887,7 +887,7 @@ class TestShelfOrderFailureIsAudited:
         a nightly "we changed nothing" and the contention detector counts its own noise."""
         from types import SimpleNamespace
 
-        from shortlist.engine.shelf_order import _apply_placement
+        from shortlist.engine.plex.shelf_order import _apply_placement
 
         result = placement(anchor="top", moved=[], repositioned=0, skipped=True, reason="already in place")
         ctx = placement_ctx(lambda *a, **k: result)
@@ -912,7 +912,7 @@ class TestShelfSequence:
 
     def _seq(self, specs, keys):
 
-        from shortlist.engine.shelf_order import _shelf_sequence
+        from shortlist.engine.plex.shelf_order import _shelf_sequence
 
         report = run_report()
         return _shelf_sequence(specs, "1", keys, "Movies", {s.slug: s.slug for s in specs}, report), report
@@ -1209,7 +1209,7 @@ class TestAFailedOrderingNeverLogsTheToken:
     def test_a_hub_ordering_failure_is_logged_and_recorded_redacted(self):
         from types import SimpleNamespace
 
-        from shortlist.engine.shelf_order import _apply_placement
+        from shortlist.engine.plex.shelf_order import _apply_placement
 
         def boom(*args, **kwargs):
             raise RuntimeError(self.LEAKY)

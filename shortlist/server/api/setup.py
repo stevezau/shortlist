@@ -28,14 +28,14 @@ from shortlist.server.auth import (
 )
 from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
-from shortlist.server.services.plex_reachability import (
+from shortlist.server.services.setup.plex_reachability import (
     address_kind,
     explain_unreachable,
     failure_reason,
 )
-from shortlist.server.services.server_link import LinkRefusal, LinkRefused, link_chosen_server
-from shortlist.server.services.setup_probe import run_capability_probe
-from shortlist.server.services.setup_workflow import complete_setup_in_session, read_setup_libraries
+from shortlist.server.services.setup.probe import run_capability_probe
+from shortlist.server.services.setup.server_link import LinkRefusal, LinkRefused, link_chosen_server
+from shortlist.server.services.setup.workflow import complete_setup_in_session, read_setup_libraries
 from shortlist.server.settings_store import SettingsStore
 
 # On the router, so a route added here is never open by omission.

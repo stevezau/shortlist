@@ -11,15 +11,15 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql import ColumnElement
 
 from shortlist.engine.models import MediaType, RowLimits, TitleKey, dedupe_slug, slugify
-from shortlist.engine.placeholders import uses_theme
-from shortlist.engine.seasons import CollectionRef
-from shortlist.engine.themes import ThemePick, ThemeSpec, theme_content_hash
+from shortlist.engine.rows.placeholders import uses_theme
+from shortlist.engine.themes.seasons import CollectionRef
+from shortlist.engine.themes.themes import ThemePick, ThemeSpec, theme_content_hash
 from shortlist.server.db.models import Collection, Theme, ThemeHistory, User
 from shortlist.server.services.audit import add_audit
 
 if TYPE_CHECKING:
-    from shortlist.server.services.theme_author import ThemeDiff
-    from shortlist.server.services.theme_models import ThemeSaveIn
+    from shortlist.server.services.themes.theme_author import ThemeDiff
+    from shortlist.server.services.themes.theme_models import ThemeSaveIn
 
 __all__ = [
     "PAUSED",
@@ -219,8 +219,8 @@ def reject_title_clashes(session: Session, secrets, theme: Theme) -> None:
 
     The theme is already flushed with its new name, so every row on it is checked as it would now be titled.
     """
-    # Imported here: `row_editing` imports this module.
-    from shortlist.server.services.row_editing import reject_duplicate_name
+    # Imported here: `rows.editing` imports this module.
+    from shortlist.server.services.rows.editing import reject_duplicate_name
 
     spec = spec_from_row(theme)
     for row in session.query(Collection).filter(Collection.theme_id == theme.id):
@@ -255,7 +255,7 @@ def reject_person_title_clash(session: Session, secrets, collection: Collection,
     """Raise `TitleClash` when ``theme`` would title ``collection`` for this person what another of their rows
     already wears in a library the two share. ``theme`` is a `ThemeSpec` or a stored `Theme`."""
     # Imported here: `title_clashes` imports this module.
-    from shortlist.server.services import title_clashes
+    from shortlist.server.services.rows import title_clashes
 
     person = session.get(User, user_id)
     if person is None:
@@ -321,7 +321,7 @@ def save_theme(
         add_row_tokens(session, collection, body.tokens)
     if before is not None and diff is None:
         # An in-place rewrite always says what it changed.
-        from shortlist.server.services.theme_author import diff_themes
+        from shortlist.server.services.themes.theme_author import diff_themes
 
         diff = diff_themes(
             before, spec_from_row(row), {**before_titles, **pick_titles(row)}, {t["id"]: t["name"] for t in row.tags}

@@ -15,7 +15,7 @@ the SHOW's, and a show-key scrobble marks every episode. On one real account 342
 partial, so that is the common case, not an edge. The cache cannot do better: it is built from
 `?unwatched=0`, which is show-level and completions-only, and knows how MANY episodes were watched but
 never which. So the source of truth is a live per-EPISODE read of the source account, and
-`shortlist.engine.watch_replica` turns two states into an ordered write plan.
+`shortlist.engine.watching.replica` turns two states into an ordered write plan.
 
 **It mirrors.** State the source lacks is removed, which is what makes the result a replica and what
 repairs an account a show-level scrobble spoiled. That makes this the one path in Shortlist that can delete
@@ -43,7 +43,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.models import MediaType, UserType
-from shortlist.engine.watch_replica import (
+from shortlist.engine.watching.replica import (
     ItemState,
     OpKind,
     WatchState,
@@ -54,8 +54,8 @@ from shortlist.engine.watch_replica import (
 )
 from shortlist.server.db.models import Delivery, User, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.watch_cache import COPY_CLOCK_SKEW
-from shortlist.server.services.watch_identity import (
+from shortlist.server.services.watching.cache import COPY_CLOCK_SKEW
+from shortlist.server.services.watching.identity import (
     LOCAL_OWNER_ACCOUNT_ID,
     canonical_account_id,
     verified_owner_account_id,

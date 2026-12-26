@@ -1,8 +1,8 @@
 import { useId, useRef, useState } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
-import { NumberInput } from "@/components/number-input";
-import { DiffCard } from "@/components/rows/ai-diff-card";
+import { NumberInput } from "@/components/fields/number-input";
+import { DiffCard } from "@/components/rows/ai/ai-diff-card";
 import { QueryBoundary } from "@/components/query-boundary";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,8 +17,8 @@ import {
   useSetUpNext,
   useThemeCapabilities,
   useThemeRotation,
-} from "@/lib/themes";
-import { MAX_BRIEF, THEME_BUILD_FAILED, useThemeBuild } from "@/lib/theme-build";
+} from "@/lib/rows/themes";
+import { MAX_BRIEF, THEME_BUILD_FAILED, useThemeBuild } from "@/lib/rows/theme-build";
 import type { Collection, CollectionInput, RotationTarget, ThemePreview, ThemeRef } from "@/lib/types";
 
 /** The API's limits on how long a theme lasts (`theme_days`) and on an Explore brief. */

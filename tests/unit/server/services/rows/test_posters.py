@@ -12,12 +12,12 @@ from unittest.mock import MagicMock
 import pytest
 from PIL import Image
 
-from shortlist.engine import row_delivery
-from shortlist.engine.delivery import apply_poster
 from shortlist.engine.models import LABEL_PREFIX, PosterSpec, RowSpec, UserProfile, UserType
-from shortlist.engine.row_posters import render_poster_text, season_poster
+from shortlist.engine.plex.delivery import apply_poster
+from shortlist.engine.rows import delivery as row_delivery
+from shortlist.engine.rows.posters import render_poster_text, season_poster
 from shortlist.server.db.models import PosterAsset, utcnow
-from shortlist.server.services.poster_service import (
+from shortlist.server.services.rows.poster_service import (
     PosterStudio,
     ai_image_prompt,
     clear_assets,
@@ -34,7 +34,7 @@ from shortlist.server.services.poster_service import (
     store_upload,
 )
 from tests.conftest import make_profile
-from tests.unit.delivery_support import _labelling_plex_mock, _section, picks
+from tests.unit.engine.plex.delivery_support import _labelling_plex_mock, _section, picks
 
 
 def _profile(name: str = "Alex") -> UserProfile:
@@ -51,7 +51,7 @@ class TestBuildPosterSpec:
     def _spec(self, poster: dict, session=None):
         from types import SimpleNamespace
 
-        from shortlist.server.services.context_builder import ContextBuilder
+        from shortlist.server.services.runs.context_builder import ContextBuilder
 
         return ContextBuilder._build_poster(session, SimpleNamespace(id=1, poster=poster))
 
@@ -285,7 +285,7 @@ class TestPosterStudio:
     no provider."""
 
     def test_text_engine_caches_and_serves(self, sessions, monkeypatch):
-        import shortlist.server.services.poster_service as svc
+        import shortlist.server.services.rows.poster_service as svc
 
         renders = MagicMock(side_effect=[b"TEXTIMG"])
         monkeypatch.setattr(svc, "render_text_poster", renders)
@@ -297,7 +297,7 @@ class TestPosterStudio:
             assert load_generated(session, poster_seed("text", "Hi", "", "")) == b"TEXTIMG"
 
     def test_a_different_style_is_its_own_cache_entry(self, sessions, monkeypatch):
-        import shortlist.server.services.poster_service as svc
+        import shortlist.server.services.rows.poster_service as svc
 
         renders = MagicMock(side_effect=[b"NEON", b"NOIR"])
         monkeypatch.setattr(svc, "render_text_poster", renders)
@@ -312,7 +312,7 @@ class TestPosterStudio:
         assert renders.call_count == 2
 
     def test_the_ai_engine_never_gets_the_text_engines_image(self, sessions, monkeypatch):
-        import shortlist.server.services.poster_service as svc
+        import shortlist.server.services.rows.poster_service as svc
 
         monkeypatch.setattr(svc, "render_text_poster", MagicMock(return_value=b"TEXTIMG"))
         ai = MagicMock()
@@ -343,7 +343,7 @@ class TestProviderArtists:
         import base64
         import sys
 
-        from shortlist.server.services.poster_service import OPENAI_IMAGE_MODEL, _OpenAIArtist
+        from shortlist.server.services.rows.poster_service import OPENAI_IMAGE_MODEL, _OpenAIArtist
 
         fake_openai = MagicMock()
         client = fake_openai.OpenAI.return_value
@@ -365,7 +365,7 @@ class TestProviderArtists:
     def test_openai_artist_returns_none_when_no_data(self, monkeypatch):
         import sys
 
-        from shortlist.server.services.poster_service import _OpenAIArtist
+        from shortlist.server.services.rows.poster_service import _OpenAIArtist
 
         fake_openai = MagicMock()
         fake_openai.OpenAI.return_value.images.generate.return_value = MagicMock(data=[])
@@ -377,7 +377,7 @@ class TestPosterReset:
     """Reverting a row to Plex default — must scope to OUR labels and hand thumb control back to Plex."""
 
     def test_reset_row_posters_targets_only_matching_titles(self, engine_config):
-        from shortlist.engine.delivery import reset_row_posters
+        from shortlist.engine.plex.delivery import reset_row_posters
 
         plex = MagicMock()
         section = MagicMock()
@@ -394,14 +394,14 @@ class TestPosterReset:
         assert reset == ["Movies"]
 
     def test_reset_row_posters_refuses_a_foreign_label(self, engine_config):
-        from shortlist.engine.delivery import reset_row_posters
+        from shortlist.engine.plex.delivery import reset_row_posters
 
         plex = MagicMock()
         assert reset_row_posters(plex, failed=[], label="kometa_movies", displays=None, dry_run=False) == []
         plex.sections.assert_not_called()  # never even scans under a non-Shortlist label
 
     def test_reset_row_posters_dry_run_reports_without_writing(self, engine_config):
-        from shortlist.engine.delivery import reset_row_posters
+        from shortlist.engine.plex.delivery import reset_row_posters
 
         plex = MagicMock()
         section = MagicMock()
@@ -415,7 +415,7 @@ class TestPosterReset:
         assert reset == ["Movies"]
 
     def test_a_collection_plex_will_not_reset_does_not_stop_the_rest(self):
-        from shortlist.engine.delivery import reset_row_posters
+        from shortlist.engine.plex.delivery import reset_row_posters
 
         section = MagicMock()
         section.title = "Movies"
@@ -453,7 +453,7 @@ class TestPosterReset:
 
 class TestRenderTextPoster:
     def test_produces_a_portrait_png(self):
-        from shortlist.server.services.poster_service import render_text_poster
+        from shortlist.server.services.rows.poster_service import render_text_poster
 
         image = render_text_poster("Weekend Picks", "Hand-picked for you", "vibrant")
         assert image is not None and image[:8] == b"\x89PNG\r\n\x1a\n"
@@ -462,14 +462,14 @@ class TestRenderTextPoster:
             assert img.size == (1000, 1500)  # 2:3 portrait
 
     def test_same_text_is_deterministic(self):
-        from shortlist.server.services.poster_service import render_text_poster
+        from shortlist.server.services.rows.poster_service import render_text_poster
 
         assert render_text_poster("A", "B", "c") == render_text_poster("A", "B", "c")
 
 
 class TestNormalizeUpload:
     def test_an_image_with_too_many_pixels_is_refused_before_it_is_decoded(self, monkeypatch):
-        import shortlist.server.services.poster_service as svc
+        import shortlist.server.services.rows.poster_service as svc
 
         buf = io.BytesIO()
         Image.new("RGB", (20, 30), "navy").save(buf, format="PNG")
@@ -486,7 +486,7 @@ class TestNormalizeUpload:
 
     def test_converts_and_downscales_with_pillow(self):
 
-        from shortlist.server.services.poster_service import normalize_upload
+        from shortlist.server.services.rows.poster_service import normalize_upload
 
         buf = io.BytesIO()
         Image.new("RGB", (1600, 2400), "navy").save(buf, format="PNG")
@@ -497,7 +497,7 @@ class TestNormalizeUpload:
 
     def test_applies_the_cameras_rotation_tag_before_dropping_it(self):
 
-        from shortlist.server.services.poster_service import normalize_upload
+        from shortlist.server.services.rows.poster_service import normalize_upload
 
         photo = Image.new("RGB", (400, 300), "navy")
         exif = photo.getexif()
@@ -513,7 +513,7 @@ class TestNormalizeUpload:
     @pytest.mark.parametrize("mode", ["RGBA", "LA", "P"])
     def test_transparent_areas_become_black_whatever_colour_hides_under_them(self, mode: str):
 
-        from shortlist.server.services.poster_service import normalize_upload
+        from shortlist.server.services.rows.poster_service import normalize_upload
 
         clear = Image.new("RGBA", (20, 30), (255, 255, 255, 0))
         buf = io.BytesIO()
@@ -525,7 +525,7 @@ class TestNormalizeUpload:
             assert max(out.getpixel((10, 15))) < 10
 
     def test_rejects_non_image_with_pillow(self):
-        from shortlist.server.services.poster_service import normalize_upload
+        from shortlist.server.services.rows.poster_service import normalize_upload
 
         with pytest.raises(ValueError):
             normalize_upload(b"this is not an image")
@@ -604,7 +604,7 @@ class TestPostersAreDrawnOutsideTheWriteLock:
 
     def test_a_dry_run_draws_nothing(self):
         from shortlist.engine.models import EngineConfig, PosterSpec, RowSpec
-        from shortlist.engine.row_posters import draw_posters
+        from shortlist.engine.rows.posters import draw_posters
 
         movies = _section("Movies", "movie", 1)
         artist = MagicMock()
@@ -626,7 +626,7 @@ class TestPostersAreDrawnOutsideTheWriteLock:
     def test_people_drawing_the_same_poster_at_once_pay_for_one_image(self, app_sessions):
         import threading
 
-        from shortlist.server.services.poster_service import PosterStudio
+        from shortlist.server.services.rows.poster_service import PosterStudio
 
         drawing, release = threading.Event(), threading.Event()
 
@@ -661,7 +661,7 @@ class TestOpenAIImageRetries:
         import sys
 
         from shortlist.engine.provider_calls import PROVIDER_MAX_RETRIES
-        from shortlist.server.services.poster_service import _OpenAIArtist
+        from shortlist.server.services.rows.poster_service import _OpenAIArtist
 
         fake_openai = MagicMock()
         fake_openai.OpenAI.return_value.images.generate.return_value = MagicMock(data=[])
@@ -687,7 +687,7 @@ class TestCachedPosterRetention:
             return {bytes(image).decode() for (image,) in session.query(PosterAsset.image)}
 
     def _studio_with_one_of_each(self, sessions, monkeypatch) -> PosterStudio:
-        import shortlist.server.services.poster_service as svc
+        import shortlist.server.services.rows.poster_service as svc
 
         monkeypatch.setattr(svc, "render_text_poster", lambda *args: b"TEXT")
         artist = MagicMock()

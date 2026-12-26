@@ -6,7 +6,7 @@ import {
   seasonWindows,
   yearFraction,
   type DateSpan,
-} from "@/lib/seasons";
+} from "@/lib/seasons/seasons";
 import type { Season } from "@/lib/types";
 
 /** Theme colours only, cycled; each lane's label is what names it. */

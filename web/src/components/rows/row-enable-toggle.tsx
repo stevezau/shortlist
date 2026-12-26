@@ -11,7 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
-import { toInput } from "@/lib/collections";
+import { toInput } from "@/lib/rows/collections";
 import { useSaveCollection } from "@/lib/queries";
 import type { Collection } from "@/lib/types";
 
@@ -107,7 +107,7 @@ export function RowEnableToggle({
       )}
 
       {/* A confirmation, because the toggle reaches past this screen: saving it removes the row's
-          collections from Plex for everyone who had it, there and then (`row_changes.py`,
+          collections from Plex for everyone who had it, there and then (`rows/changes.py`,
           RECONCILE collection.disable). */}
       <Dialog open={confirmDisable} onOpenChange={setConfirmDisable}>
         <DialogContent>

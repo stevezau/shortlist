@@ -8,9 +8,9 @@ import { ApiError } from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
 import type { AccountPrivacy, Collection, PrivacyStatus, RowSources, User, UserPatch } from "@/lib/types";
 import { UsersPage } from "@/pages/users";
-import { fullCollection } from "@/test/collection-builders";
-import { renderWithProviders, testClient } from "@/test/render-app";
-import { makeUser } from "@/test/user-fixtures";
+import { fullCollection } from "@/test/support/collection-builders";
+import { renderWithProviders, testClient } from "@/test/support/render-app";
+import { makeUser } from "@/test/support/user-fixtures";
 
 const { toastSuccess, toastError, toastDismiss } = vi.hoisted(() => ({
   toastSuccess: vi.fn(),

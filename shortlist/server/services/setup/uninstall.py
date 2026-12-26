@@ -16,9 +16,7 @@ from functools import partial
 from loguru import logger
 from starlette.datastructures import State
 
-from shortlist.engine import filter_flush
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.marker import has_marker, marker_account
 from shortlist.engine.models import (
     LABEL_PREFIX,
     FilterSnapshot,
@@ -28,7 +26,9 @@ from shortlist.engine.models import (
     is_shared_label,
     owner_labels,
 )
-from shortlist.engine.privacy import (
+from shortlist.engine.plex import filter_flush
+from shortlist.engine.plex.marker import has_marker, marker_account
+from shortlist.engine.plex.privacy import (
     RESTRICTED_FILTER_FIELDS,
     PartlyRestoredError,
     RestoreVerificationError,

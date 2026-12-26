@@ -9,8 +9,8 @@ import httpx
 import pytest
 
 from shortlist.engine.clients.plextv import DiscoverState
-from shortlist.engine.discover_watched import DiscoverWatched, read_discover_watched
 from shortlist.engine.models import MediaType
+from shortlist.engine.watching.discover_watched import DiscoverWatched, read_discover_watched
 from tests.log_support import captured_messages
 
 MOVIES = SimpleNamespace(key="1", type="movie")

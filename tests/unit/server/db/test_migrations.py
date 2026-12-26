@@ -739,7 +739,7 @@ class TestRecencyDefaultAppliesToEveryInstall:
     def _value(self, config_dir: Path) -> tuple[bool, object]:
         """(has_row, effective value) — a stored row would mean something is pinning this again."""
         from shortlist.server.db.session import make_session_factory
-        from shortlist.server.services.secrets import SecretBox
+        from shortlist.server.services.settings.secrets import SecretBox
         from shortlist.server.settings_store import SettingsStore
 
         with disposing_engine(make_engine(config_dir)) as engine:
@@ -786,7 +786,7 @@ class TestDroppingTheAutoWebSearchBackend:
     @staticmethod
     def _provider(config_dir: Path):
         from shortlist.server.db.session import make_session_factory
-        from shortlist.server.services.secrets import SecretBox
+        from shortlist.server.services.settings.secrets import SecretBox
         from shortlist.server.settings_store import SettingsStore
 
         with disposing_engine(make_engine(config_dir)) as engine:
@@ -812,7 +812,7 @@ class TestDroppingTheAutoWebSearchBackend:
         is a SECRET_KEY, so production stores a Fernet token, never plaintext. The migration only
         tests it for non-emptiness, and this is what proves that holds against the real shape rather
         than a friendlier one (0032 was a no-op on every real database for exactly this reason)."""
-        from shortlist.server.services.secrets import SecretBox
+        from shortlist.server.services.settings.secrets import SecretBox
 
         upgrade_to(alembic_config(tmp_path), "0062")
         write_setting(tmp_path, "llm_web.search_provider", "auto")
@@ -911,7 +911,7 @@ class TestFreshnessBecomesADayCount:
     @staticmethod
     def _days(config_dir: Path):
         from shortlist.server.db.session import make_session_factory
-        from shortlist.server.services.secrets import SecretBox
+        from shortlist.server.services.settings.secrets import SecretBox
         from shortlist.server.settings_store import SettingsStore
 
         with disposing_engine(make_engine(config_dir)) as engine:

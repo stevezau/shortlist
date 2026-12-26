@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
 
-import { OverridesList } from "@/components/rows/overrides-list";
+import { OverridesList } from "@/components/rows/editor/overrides-list";
 
 describe("OverridesList", () => {
   it("links to the settings section that holds the defaults it lists", () => {

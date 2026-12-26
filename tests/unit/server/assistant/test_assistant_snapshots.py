@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from shortlist.server.assistant.row_adapter import RowAdapter
-from shortlist.server.assistant.run_adapter import ConfiguredRunAdapter
+from shortlist.server.assistant.adapters.row import RowAdapter
+from shortlist.server.assistant.adapters.run import ConfiguredRunAdapter
 from shortlist.server.assistant.snapshots import CONFIGURATION_KEYS, settings_revision
 from shortlist.server.db.models import Theme
 from shortlist.server.settings_store import PRIVATE_KEYS, SettingsStore

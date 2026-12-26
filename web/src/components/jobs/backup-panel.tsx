@@ -3,11 +3,11 @@ import { useState } from "react";
 
 import { Link } from "react-router";
 
-import { CronPicker } from "@/components/cron-picker";
+import { CronPicker } from "@/components/fields/cron-picker";
 import { MutationAlert } from "@/components/mutation-alert";
 import { ErrorState } from "@/components/query-boundary";
 import { SaveStatus } from "@/components/save-status";
-import { Segmented } from "@/components/segmented";
+import { Segmented } from "@/components/fields/segmented";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";

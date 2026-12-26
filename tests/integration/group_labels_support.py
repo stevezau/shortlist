@@ -8,13 +8,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from shortlist.engine import group_labels
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.context import EngineContext, MemoryFlushDebt
-from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import FLUSH_GAP_S, EngineConfig, RunReport, UserProfile, UserType
-from shortlist.engine.privacy import group_excludes, row_group_labels, row_groups_of
+from shortlist.engine.plex import group_labels
+from shortlist.engine.plex.delivery import row_marker
+from shortlist.engine.plex.privacy import group_excludes, row_group_labels, row_groups_of
 from tests.conftest import MemorySnapshotStore
 from tests.fakes.fake_plex import (
     FakeCollection,

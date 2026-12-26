@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-SNAPSHOT = Path(__file__).resolve().parents[2] / "web" / "openapi.snapshot.json"
+SNAPSHOT = Path(__file__).resolve().parents[3] / "web" / "openapi.snapshot.json"
 
 
 @pytest.fixture

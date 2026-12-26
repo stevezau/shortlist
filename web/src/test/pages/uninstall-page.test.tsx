@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { UninstallPage } from "@/pages/uninstall";
-import { FakeEventSource } from "@/test/fake-event-source";
+import { FakeEventSource } from "@/test/support/fake-event-source";
 
 const { uninstall } = vi.hoisted(() => ({ uninstall: vi.fn() }));
 

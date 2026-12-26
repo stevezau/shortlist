@@ -9,8 +9,8 @@ import pytest
 from sqlalchemy import select
 
 from shortlist.engine.models import MediaType, RowLimits, UserProfile
-from shortlist.engine.themes import ThemeSpec
-from shortlist.engine.web_guidance import AiInstructions
+from shortlist.engine.picking.web_guidance import AiInstructions
+from shortlist.engine.themes.themes import ThemeSpec
 from shortlist.server.db.models import (
     Collection,
     CollectionAudience,
@@ -21,9 +21,9 @@ from shortlist.server.db.models import (
     ThemeHistory,
     User,
 )
-from shortlist.server.services import theme_rotation
-from shortlist.server.services.theme_author import ThemeAuthorError, ThemeDraft, ThemeStats
-from shortlist.server.services.theme_rotation import (
+from shortlist.server.services.themes import theme_rotation
+from shortlist.server.services.themes.theme_author import ThemeAuthorError, ThemeDraft, ThemeStats
+from shortlist.server.services.themes.theme_rotation import (
     NEXT_LEAD_DAYS,
     RotationOutcome,
     recent_theme_names,
@@ -518,7 +518,7 @@ class TestHelpers:
         assert theme_guidance(instructions) == expected_start
 
     def test_add_guidance_follows_the_default_wording(self):
-        from shortlist.server.services.theme_author import BUILD_SYSTEM_GUIDANCE
+        from shortlist.server.services.themes.theme_author import BUILD_SYSTEM_GUIDANCE
 
         assert theme_guidance(AiInstructions(mode="add", text="More")) == f"{BUILD_SYSTEM_GUIDANCE.strip()} More"
 

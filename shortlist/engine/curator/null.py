@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from shortlist.engine.models import UserProfile
-from shortlist.engine.taste import TastePrompt
-from shortlist.engine.web_guidance import Guidance
+from shortlist.engine.picking.taste import TastePrompt
+from shortlist.engine.picking.web_guidance import Guidance
 
 
 class NullCurator:

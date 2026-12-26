@@ -10,7 +10,7 @@ import { HeaderPopover } from "@/components/layout/header-popover";
 import { OwnerNote } from "@/components/owner-note";
 import { PageHeader } from "@/components/page-header";
 import { QueryBoundary, EmptyState } from "@/components/query-boundary";
-import { Segmented } from "@/components/segmented";
+import { Segmented } from "@/components/fields/segmented";
 import { UserAvatar } from "@/components/user-avatar";
 import {
   ColdStartBadge,
@@ -39,14 +39,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { SYNC_QUEUED_REASON } from "@/lib/user-sync";
+import { SYNC_QUEUED_REASON } from "@/lib/people/user-sync";
 import { api, apiErrorMessage } from "@/lib/api";
-import { noRequestSource } from "@/lib/row-kinds";
-import { exposureSentence, nobodyChecked, rowsNotHidden } from "@/lib/privacy-attention";
-import { accountHasProblem, accountSummary } from "@/lib/privacy-grid";
-import { PRIVACY_STATES } from "@/lib/privacy-states";
-import { profileName, restrictedTitle, USER_TYPE_LABEL } from "@/lib/user-profile";
-import { profileBlocksRows, userState, type UserState } from "@/lib/user-state";
+import { noRequestSource } from "@/lib/rows/row-kinds";
+import { exposureSentence, nobodyChecked, rowsNotHidden } from "@/lib/privacy/privacy-attention";
+import { accountHasProblem, accountSummary } from "@/lib/privacy/privacy-grid";
+import { PRIVACY_STATES } from "@/lib/privacy/privacy-states";
+import { profileName, restrictedTitle, USER_TYPE_LABEL } from "@/lib/people/user-profile";
+import { profileBlocksRows, userState, type UserState } from "@/lib/people/user-state";
 import type { AccountPrivacy, Collection, PrivacyStatus, RowSources, User } from "@/lib/types";
 import { formatDate, plural, timeAgo, people } from "@/lib/format";
 import { dayTime } from "@/lib/when";
@@ -61,7 +61,7 @@ import {
   usePatchUser,
   useUsers,
 } from "@/lib/queries";
-import { personName } from "@/lib/user-names";
+import { personName } from "@/lib/people/user-names";
 
 type PrivacyQuery = { data?: PrivacyStatus; isPending: boolean; isError: boolean; error: unknown };
 

@@ -1,5 +1,5 @@
 """The row rules the web app's two doors (PATCH and `/rename`) share with the assistant's edit
-(tests/unit/test_assistant_row_rules.py holds the same cases)."""
+(tests/unit/server/assistant/adapters/test_assistant_row_rules.py holds the same cases)."""
 
 from __future__ import annotations
 

@@ -25,13 +25,13 @@ from loguru import logger
 from shortlist.engine.clients.arr import ArrError, RadarrClient, SonarrClient, sanitize_tag
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.seerr import SEERR_MEDIA_TYPE, SeerrClient, SeerrError, int_or_none
-from shortlist.engine.ledger_rows import is_watched, ledger_picks, record_selection, section_lookup
 from shortlist.engine.models import MediaType, Pick, RequestSources, RowSpec, TitleKey, UserProfile
+from shortlist.engine.rows.ledger import is_watched, ledger_picks, record_selection, section_lookup
 from shortlist.engine.timestamps import parse_iso_utc
 
 if TYPE_CHECKING:
-    # rows.py imports this module and row_pools; a type-only import keeps this module off that chain.
-    from shortlist.engine.row_pools import RowPolicy
+    # rows/personal.py imports this module and row_pools; a type-only import keeps this module off that chain.
+    from shortlist.engine.rows.pools import RowPolicy
 
 # The name may be empty: Seerr's MediaRequestSubscriber.sanitizeDisplayName strips every character outside
 # [a-z0-9-], so an account whose name has no Latin letters is tagged just `12-`.

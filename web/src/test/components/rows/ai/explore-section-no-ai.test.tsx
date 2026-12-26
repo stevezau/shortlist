@@ -2,10 +2,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
-import { ExploreSection } from "@/components/rows/explore-section";
+import { ExploreSection } from "@/components/rows/ai/explore-section";
 import type * as ApiModule from "@/lib/api";
-import { blankInput } from "@/lib/collections";
-import { fullCollection } from "@/test/collection-builders";
+import { blankInput } from "@/lib/rows/collections";
+import { fullCollection } from "@/test/support/collection-builders";
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();

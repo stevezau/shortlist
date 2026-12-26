@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { blankInput, toInput } from "@/lib/collections";
+import { blankInput, toInput } from "@/lib/rows/collections";
 import { SEASON, SEASON_EMOJI, TOP_SEED } from "@/lib/placeholders";
 import {
   applyRowKind,
@@ -32,9 +32,9 @@ import {
   type RowKindChoice,
   type RowKindContext,
   type RowSettingKey,
-} from "@/lib/row-kinds";
+} from "@/lib/rows/row-kinds";
 import type { CollectionInput } from "@/lib/types";
-import { BYW_NAME, CTX, FIXTURES as SAVED_ROWS } from "@/test/row-kind-fixtures";
+import { BYW_NAME, CTX, FIXTURES as SAVED_ROWS } from "@/test/support/row-kind-fixtures";
 
 const DEFAULT_CTX: RowKindContext = { ...CTX, isDefault: true };
 
@@ -240,7 +240,7 @@ describe("kindDisabledReason", () => {
   it("refuses only the kinds a {top_seed} name can't have on a default row whose Settings name follows one watch", () => {
     // Its name lives in Settings, so no switch made here can take the {top_seed} out of it. Picked for
     // You would read straight back as Because you watched, and a shared row has no watch to fill it
-    // with; Watch it again is named after a watch by the engine too (`row_cadence.title_names_a_watch`).
+    // with; Watch it again is named after a watch by the engine too (`rows.cadence.title_names_a_watch`).
     const seedCtx = { ...DEFAULT_CTX, defaultRowName: BYW_NAME };
     for (const kind of ["picked", "popular", "requests", "watchlist"] as const) {
       expect(kindDisabledReason(kind, defaultRow, seedCtx), kind).toBe(SEED_NAME_IN_SETTINGS);
@@ -1145,7 +1145,7 @@ describe("describeKindChange", () => {
       ] as const)("requires a new name on the way to %s, proposing that kind's template name", (fill, name) => {
         const from = seasonal(row({ ...named(SEASON_NAME), ...(fill === "picked" ? { rewatch: true } : {}) }));
         // {top_seed} would make Picked for You read back as Because you watched, and a shared row has no
-        // watch to fill it with (`shared_rows._shared_row`), so those two refuse it as well.
+        // watch to fill it with (`rows.shared._shared_row`), so those two refuse it as well.
         expect(describeKindChange(from, { kind: fill, fill }, CTX).rename).toEqual({
           required: true,
           proposed: name,
@@ -1216,7 +1216,7 @@ describe("describeKindChange", () => {
     });
 
     it("keeps a {top_seed} row's name on the way to Watch it again, which the engine names after a watch too", () => {
-      // `row_cadence.title_names_a_watch` reads the name whatever the fill, so the row still follows a watch and
+      // `rows.cadence.title_names_a_watch` reads the name whatever the fill, so the row still follows a watch and
       // rebuilds nightly, and the dialog says so.
       for (const choice of [
         { kind: "again", fill: "again" },

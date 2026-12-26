@@ -29,14 +29,14 @@ from shortlist.engine.clients.search import (
     extracts_titles,
 )
 
-_KEENABLE = json.loads((Path(__file__).parents[1] / "fixtures" / "keenable_search.json").read_text())
+_KEENABLE = json.loads((Path(__file__).parents[3] / "fixtures" / "keenable_search.json").read_text())
 _KEENABLE_HOURLY_CAP = json.loads(
-    (Path(__file__).parents[1] / "fixtures" / "keenable_rate_limit_hourly.json").read_text()
+    (Path(__file__).parents[3] / "fixtures" / "keenable_rate_limit_hourly.json").read_text()
 )
-_FIXTURE = json.loads((Path(__file__).parents[1] / "fixtures" / "searxng_search.json").read_text())
+_FIXTURE = json.loads((Path(__file__).parents[3] / "fixtures" / "searxng_search.json").read_text())
 # A real Exa `deep-lite` response with `outputSchema` attached, recorded 2026-09-02. Verbatim except
 # the `grounding` array, trimmed from 93 near-identical entries to 3 (40KB of the 59KB).
-_EXA_STRUCTURED = json.loads((Path(__file__).parents[1] / "fixtures" / "exa_search_structured.json").read_text())
+_EXA_STRUCTURED = json.loads((Path(__file__).parents[3] / "fixtures" / "exa_search_structured.json").read_text())
 
 _RESULTS = {
     "results": [

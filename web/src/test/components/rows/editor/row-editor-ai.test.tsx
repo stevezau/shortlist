@@ -4,11 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
-import { findRowTemplate } from "@/lib/row-templates";
+import { findRowTemplate } from "@/lib/rows/row-templates";
 import type { Collection, User } from "@/lib/types";
-import { renderRowEditor } from "@/test/render-row-editor";
-import { BUILTINS } from "@/test/season-fixtures";
-import { fullCollection } from "@/test/collection-builders";
+import { renderRowEditor } from "@/test/support/render-row-editor";
+import { BUILTINS } from "@/test/support/season-fixtures";
+import { fullCollection } from "@/test/support/collection-builders";
 
 const api = vi.hoisted(() => ({
   createCollection: vi.fn(),

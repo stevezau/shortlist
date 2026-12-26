@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from shortlist.engine.models import OwnedRow
 from shortlist.server.db.models import RestrictionSnapshotRow, Run, User
-from shortlist.server.services import connection_choices
+from shortlist.server.services.settings import connection_choices
 from tests.integration.conftest import OWNER_ID
 from tests.integration.privacy_status_support import _finished_run, _roster, _rows_on_plex
 
@@ -501,7 +501,7 @@ class TestEnforcement:
         combination this guards is unreachable through the endpoint and a request-level test would
         pass without the guard existing."""
         from shortlist.server.api.privacy import _summary
-        from shortlist.server.services.privacy_status import SharingStatus
+        from shortlist.server.services.people.privacy_status import SharingStatus
 
         clean = SharingStatus(read_at="now")
         exposure = {
@@ -796,7 +796,7 @@ class TestGroupLabels:
     def test_a_person_hidden_only_by_group_labels_is_not_missing(self, client: TestClient, monkeypatch):
         """A trimmed account holds 7 group excludes and no person label. Their rows are hidden, so the page must
         not call them missing, and the 7 group excludes are ours, not "other conditions"."""
-        from shortlist.engine.privacy import group_excludes, row_group_labels
+        from shortlist.engine.plex.privacy import group_excludes, row_group_labels
 
         _seed_users(
             client,
@@ -817,7 +817,7 @@ class TestGroupLabels:
         assert sarah["other_conditions"] == []
 
     def test_a_partially_coded_person_is_missing_until_their_label_is_back(self, client: TestClient, monkeypatch):
-        from shortlist.engine.privacy import group_excludes, row_group_labels
+        from shortlist.engine.plex.privacy import group_excludes, row_group_labels
 
         _seed_users(
             client,
@@ -839,7 +839,7 @@ class TestGroupLabels:
         assert (after["state"], after["missing"]) == ("hiding", [])
 
     def test_group_excludes_in_one_field_do_not_vouch_for_the_other(self, client: TestClient, monkeypatch):
-        from shortlist.engine.privacy import group_excludes, row_group_labels
+        from shortlist.engine.plex.privacy import group_excludes, row_group_labels
 
         _seed_users(
             client,
@@ -861,7 +861,7 @@ class TestGroupLabels:
     def test_group_excludes_the_server_never_verified_are_not_credited(self, client: TestClient, monkeypatch):
         """The writer keeps the person label until the server verified the account's code, so the status must not
         call the person hidden on the strength of excludes the writer would not credit."""
-        from shortlist.engine.privacy import group_excludes, row_group_labels
+        from shortlist.engine.plex.privacy import group_excludes, row_group_labels
 
         _seed_users(
             client,
@@ -879,7 +879,7 @@ class TestGroupLabels:
         assert sarah["missing"] == ["shortlist_mike"]
 
     def test_a_verification_of_another_code_is_not_credited(self, client: TestClient, monkeypatch):
-        from shortlist.engine.privacy import group_excludes, row_group_labels
+        from shortlist.engine.plex.privacy import group_excludes, row_group_labels
 
         _seed_users(
             client,

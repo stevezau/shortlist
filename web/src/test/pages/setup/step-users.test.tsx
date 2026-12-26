@@ -9,7 +9,7 @@ import type * as ApiModule from "@/lib/api";
 import type { User } from "@/lib/types";
 import type { StepProps } from "@/pages/setup/step-props";
 import { StepUsers } from "@/pages/setup/step-users";
-import { makeUser } from "@/test/user-fixtures";
+import { makeUser } from "@/test/support/user-fixtures";
 
 const { getUsers, syncUsers, patchUser, setAllUsersEnabled, listHomeUsers } = vi.hoisted(
   () => ({

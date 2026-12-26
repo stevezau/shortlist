@@ -6,7 +6,6 @@ from typing import Literal
 
 from pydantic import Field, field_validator
 
-from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.models import (
     COLD_STARTS,
     LANGUAGE_MODES,
@@ -30,9 +29,10 @@ from shortlist.engine.models import (
     SORTED_BY_SHORTLIST,
     SORTERS,
 )
-from shortlist.engine.placeholders import refusal
-from shortlist.engine.row_order import ROW_ORDERS
-from shortlist.engine.web_guidance import INSTRUCTION_MODES, MAX_INSTRUCTIONS_CHARS
+from shortlist.engine.picking.web_guidance import INSTRUCTION_MODES, MAX_INSTRUCTIONS_CHARS
+from shortlist.engine.rows.order import ROW_ORDERS
+from shortlist.engine.rows.placeholders import refusal
+from shortlist.engine.themes import seasons as seasons_mod
 from shortlist.server.schema_base import StrictRequestModel
 
 BUILDS = {"per_person", "shared"}
@@ -65,7 +65,7 @@ def closed_set(values: frozenset[str] | set[str], default: str, description: str
     But a schema that says only `str` is a schema that lies by omission: the SPA's types are
     generated from it, so every one of these closed sets arrived in TypeScript as a bare `string`
     and the UI had to re-declare the union by hand to get any checking at all.
-    Sorted so the emitted schema is stable — `tests/unit/test_openapi_snapshot.py` compares it
+    Sorted so the emitted schema is stable — `tests/unit/server/test_openapi_snapshot.py` compares it
     byte-for-byte, and a set's iteration order is not something to hang that on.
     """
     return Field(default=default, description=description, json_schema_extra={"enum": sorted(values)})

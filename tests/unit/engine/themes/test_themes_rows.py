@@ -12,7 +12,6 @@ import pytest
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine import run_inputs
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
     EngineConfig,
     MediaType,
@@ -23,13 +22,14 @@ from shortlist.engine.models import (
     Seed,
     TitleKey,
 )
-from shortlist.engine.picker import sanitise_ai_reason, theme_reason
-from shortlist.engine.placeholders import needs_a_run, uses_theme
-from shortlist.engine.row_cadence import row_recipe
-from shortlist.engine.row_pools import RowPolicy, rating_key_resolver
-from shortlist.engine.row_settings import effective_row_sources, rows_as_seen_by
-from shortlist.engine.seasons import CollectionRef
-from shortlist.engine.themes import ThemePick, ThemeSpec, load_theme, theme_content_hash
+from shortlist.engine.picking.picker import sanitise_ai_reason, theme_reason
+from shortlist.engine.plex.delivery import row_marker
+from shortlist.engine.rows.cadence import row_recipe
+from shortlist.engine.rows.placeholders import needs_a_run, uses_theme
+from shortlist.engine.rows.pools import RowPolicy, rating_key_resolver
+from shortlist.engine.rows.settings import effective_row_sources, rows_as_seen_by
+from shortlist.engine.themes.seasons import CollectionRef
+from shortlist.engine.themes.themes import ThemePick, ThemeSpec, load_theme, theme_content_hash
 from tests.conftest import (
     MemorySnapshotStore,
     fake_media_item,
@@ -39,7 +39,7 @@ from tests.conftest import (
     plextv_user,
 )
 from tests.log_support import captured_messages
-from tests.unit.themes_support import TAG, theme_row, theme_spec
+from tests.unit.engine.themes.themes_support import TAG, theme_row, theme_spec
 
 
 @pytest.fixture
@@ -447,7 +447,7 @@ class TestOtherRowsClaimAThemedTitle:
         return FakePlex(), deleted
 
     def test_the_themed_row_claims_its_filled_title(self):
-        from shortlist.engine.row_targets import titles_other_rows_build
+        from shortlist.engine.rows.targets import titles_other_rows_build
 
         movies = SimpleNamespace(key="1", title="Movies", type="movie")
         ai = theme_row(theme_spec(emoji=None, name="Twist endings"), name_template="{theme}", media="both")
@@ -455,8 +455,8 @@ class TestOtherRowsClaimAThemedTitle:
         assert claimed == {("1", "Twist endings")}
 
     def test_removing_a_muted_plain_row_leaves_the_same_titled_ai_row(self):
-        from shortlist.engine.delivery import remove_row
         from shortlist.engine.models import CollectionDiff
+        from shortlist.engine.plex.delivery import remove_row
 
         movies = SimpleNamespace(key="1", title="Movies", type="movie")
         tv = SimpleNamespace(key="2", title="TV Shows", type="show")
@@ -484,8 +484,8 @@ class TestOtherRowsClaimAThemedTitle:
         assert deleted == []
 
     def test_retiring_a_shared_row_leaves_the_same_titled_ai_row(self):
-        from shortlist.engine.delivery import remove_row
         from shortlist.engine.models import CollectionDiff
+        from shortlist.engine.plex.delivery import remove_row
 
         movies = SimpleNamespace(key="1", title="Movies", type="movie")
         tv = SimpleNamespace(key="2", title="TV Shows", type="show")
@@ -687,7 +687,7 @@ class TestOverTimeControls:
         assert history.calls
         user_slug, row_slug, since = history.calls[0]
         assert (user_slug, row_slug) == ("sarah", "ai-twists")
-        # The engine counts days on the UTC date (rows.py, `today=`), so the test must too: a local
+        # The engine counts days on the UTC date (rows/personal.py, `today=`), so the test must too: a local
         # date.today() is a day ahead in Sydney every morning and failed only there, never in CI.
         assert (datetime.now(UTC).date() - since).days == 14
 
@@ -938,8 +938,8 @@ class TestContextBuilderWiring:
 
     @pytest.fixture
     def builder(self, sessions, tmp_path):
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.secrets import SecretBox
+        from shortlist.server.services.runs.context_builder import ContextBuilder
+        from shortlist.server.services.settings.secrets import SecretBox
         from shortlist.server.services.sse import EventBus
 
         return ContextBuilder(sessions, SecretBox(tmp_path), EventBus())
@@ -984,7 +984,7 @@ class TestContextBuilderWiring:
 
     @staticmethod
     def specs(builder, sessions):
-        from shortlist.server.services.season_catalogue import load_catalogue
+        from shortlist.server.services.themes.season_catalogue import load_catalogue
         from shortlist.server.settings_store import SettingsStore
 
         with sessions() as session:
@@ -1027,7 +1027,7 @@ class TestContextBuilderWiring:
         assert [slug for slug, _ in spec.person_themes] == ["ann"]
 
     def test_an_up_next_theme_is_not_used_until_it_is_promoted(self, builder, sessions):
-        from shortlist.server.services.theme_rotation import promote_next
+        from shortlist.server.services.themes.theme_rotation import promote_next
 
         row_id, users = self.seed(sessions)
         self.own_theme(sessions, row_id, users["ann"], "Scary")
@@ -1060,8 +1060,8 @@ class TestContextBuilderWiring:
 
     @pytest.mark.parametrize("site", ["build", "build_plex_only"])
     def test_both_engine_contexts_carry_the_pick_history(self, builder, sessions, monkeypatch, site):
-        from shortlist.server.services import context_builder as cb
-        from shortlist.server.services.pick_history import DbPickHistory
+        from shortlist.server.services.runs import context_builder as cb
+        from shortlist.server.services.runs.pick_history import DbPickHistory
         from shortlist.server.settings_store import SettingsStore
 
         with sessions() as s:
@@ -1088,7 +1088,7 @@ class TestSiblingTitleClaims:
     """An explore row wears a different title for each person, so the title it claims is that person's (#121, #138)."""
 
     def test_a_sibling_claims_the_title_of_the_persons_own_theme(self):
-        from shortlist.engine.row_targets import titles_other_rows_build
+        from shortlist.engine.rows.targets import titles_other_rows_build
 
         section = SimpleNamespace(key="1", title="Movies", type="movie")
         mine = theme_spec(slug="mine", name="Cosy nights", emoji="")
@@ -1117,7 +1117,7 @@ def _run_recording_removals(
             kwargs["removed_in"].append(section_key)
         return kwargs["removed_in"]  # `remove_row` hands back the list it was given
 
-    with patch("shortlist.engine.row_delivery.remove_row", side_effect=removes_that_copy) as removal:
+    with patch("shortlist.engine.rows.delivery.remove_row", side_effect=removes_that_copy) as removal:
         report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
     return report, removal
 
@@ -1200,7 +1200,7 @@ class TestAnAiRowLeavesLibrariesItsThemeDropped:
         for slug in ("sarah", "mike"):
             both.delivered_keys[(slug, spec.slug, "2")] = 555
 
-        with patch("shortlist.engine.row_delivery.remove_row", return_value=["2"]) as removal:
+        with patch("shortlist.engine.rows.delivery.remove_row", return_value=["2"]) as removal:
             pipeline_mod.run(both, _people())
 
         tv_removals = [c for c in removal.call_args_list if c.kwargs["sections"][0].key == "2"]

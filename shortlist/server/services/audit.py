@@ -76,7 +76,7 @@ RESTRICTION_RESTORED_SCOPE = "privacy.restriction_restored"
 
 #: Every audit scope that records a write to Plex or plex.tv — what `GET /api/events/log?plex_writes=true`
 #: returns for the Activity page's "Changes on Plex". Literals rather than imports from their writers:
-#: most are inline strings at the write site, and `tests/unit/test_plex_write_scopes.py` fails if any
+#: most are inline strings at the write site, and `tests/unit/server/services/test_plex_write_scopes.py` fails if any
 #: of these stops being written anywhere in `shortlist/`.
 #:
 #: The `collection.*`, `settings.rename` and `user.nickname` entries are the scopes callers pass into

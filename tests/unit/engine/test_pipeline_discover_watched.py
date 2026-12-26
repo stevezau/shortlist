@@ -7,8 +7,8 @@ from unittest.mock import MagicMock
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine.discover_watched import DiscoverWatched
 from shortlist.engine.models import UserType
+from shortlist.engine.watching.discover_watched import DiscoverWatched
 from tests.conftest import make_profile, plextv_user
 
 

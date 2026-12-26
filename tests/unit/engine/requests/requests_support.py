@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from shortlist.engine import requests as requests_mod
 from shortlist.engine.clients.arr import ArrError
 from shortlist.engine.clients.mdblist import MdbListRateLimitError, MdbListUnavailableError
 from shortlist.engine.models import (
@@ -14,6 +13,7 @@ from shortlist.engine.models import (
     RequestOutcome,
     RequestStatus,
 )
+from shortlist.engine.requests import missing as requests_mod
 
 RADARR = ArrTarget(url="http://radarr.test", api_key="rk", quality_profile_id=1, root_folder="/movies")
 SONARR = ArrTarget(url="http://sonarr.test", api_key="sk", quality_profile_id=1, root_folder="/tv")

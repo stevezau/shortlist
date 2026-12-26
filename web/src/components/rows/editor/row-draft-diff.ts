@@ -1,7 +1,7 @@
-import { hasUnsavedChanges, toInput } from "@/lib/collections";
+import { hasUnsavedChanges, toInput } from "@/lib/rows/collections";
 import { describeCron } from "@/lib/cron";
-import { FIELD_SETTING, PICK_ORDER_LABELS, SETTING_LABELS, SORTED_BY_LABELS } from "@/lib/row-kinds";
-import { showDaysSummary } from "@/lib/show-days";
+import { FIELD_SETTING, PICK_ORDER_LABELS, SETTING_LABELS, SORTED_BY_LABELS } from "@/lib/rows/row-kinds";
+import { showDaysSummary } from "@/lib/rows/show-days";
 import type { Collection, CollectionInput } from "@/lib/types";
 
 /** One line of the save bar: the setting, and old → new when the value says something in a few words. */

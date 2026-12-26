@@ -18,7 +18,7 @@ from shortlist.engine.models import (
     VerificationCleared,
 )
 from shortlist.server.db.models import Event, Run, User
-from shortlist.server.services import run_persistence
+from shortlist.server.services.runs import persistence as run_persistence
 from shortlist.server.services.write_audit import WriteRecorder
 
 

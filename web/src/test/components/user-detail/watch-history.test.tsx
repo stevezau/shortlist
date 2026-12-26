@@ -6,8 +6,8 @@ import { WatchHistory } from "@/components/user-detail/watch-history";
 import type * as ApiModule from "@/lib/api";
 import type { User, WatchedFilters, WatchedPage, WatchedTitle } from "@/lib/types";
 import { watchDepth } from "@/lib/watch-depth";
-import { renderWithProviders } from "@/test/render-app";
-import { makeUser } from "@/test/user-fixtures";
+import { renderWithProviders } from "@/test/support/render-app";
+import { makeUser } from "@/test/support/user-fixtures";
 
 const { getUserWatched, blockSeed } = vi.hoisted(() => ({
   blockSeed: vi.fn(),

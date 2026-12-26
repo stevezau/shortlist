@@ -17,12 +17,12 @@ import {
   type HoldCompany,
   type HoldDraft,
   type HoldMedia,
-} from "@/lib/request-holds";
+} from "@/lib/requests/request-holds";
 import { joinList, plural } from "@/lib/format";
-import { TMDB_MOVIE_GENRES } from "@/lib/season-draft";
+import { TMDB_MOVIE_GENRES } from "@/lib/seasons/season-draft";
 import { selectedClass, unselectedClass } from "@/lib/selected";
 import type { HoldPreviewInput, SeasonTag } from "@/lib/types";
-import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { cn } from "@/lib/utils";
 
 /** What differs between the two panels: TMDB's genre list, the words, and the suggested tags. */

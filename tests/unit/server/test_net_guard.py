@@ -13,7 +13,7 @@ from contextlib import closing, contextmanager
 import pytest
 
 from shortlist.server.net_guard import BlockedUrl, check_url, is_plain_http_url
-from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
+from shortlist.server.services.settings.validation import FETCHED_URL_KEYS
 
 
 class TestUrlsSelfHostersNeed:
@@ -184,7 +184,7 @@ class TestTheGuardsAreWired:
         """While the instance is unclaimed, any signed-in Plex account that owns a server can aim this fetch, so a
         caller who is not yet the owner reaches it."""
         from shortlist.server.net_guard import BlockedUrl
-        from shortlist.server.services.setup_probe import run_capability_probe
+        from shortlist.server.services.setup.probe import run_capability_probe
 
         with pytest.raises(BlockedUrl, match="metadata"):
             run_capability_probe("http://169.254.169.254", "tok", "cid")

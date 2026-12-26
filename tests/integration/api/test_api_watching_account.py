@@ -13,12 +13,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from shortlist.server.db.models import User, WatchedTitle, utcnow
-from shortlist.server.services.watching_account import TransferReport
+from shortlist.server.services.people.watching_account import TransferReport
 
 # Patched where the JOB HANDLER looks them up, not where the endpoint used to. The endpoint now
 # queues the work and returns the job's stored report, so the service is reached through jobs.py.
-TRANSFER = "shortlist.server.services.watching_account.transfer_watch_history"
-UNDO = "shortlist.server.services.watching_account.undo_transfer"
+TRANSFER = "shortlist.server.services.people.watching_account.transfer_watch_history"
+UNDO = "shortlist.server.services.people.watching_account.undo_transfer"
 
 
 def _plex_ctx(*, dry_run: bool = False) -> MagicMock:
@@ -350,7 +350,7 @@ class TestItNoLongerDependsOnAWarmCache:
     """
 
     def test_an_owner_with_an_empty_cache_still_has_something_to_replicate(self, client):
-        from shortlist.engine.watch_replica import ItemState, WatchState
+        from shortlist.engine.watching.replica import ItemState, WatchState
 
         app = client.app
         with app.state.sessions() as session:
@@ -686,7 +686,7 @@ class TestTheSourceCanBeAnAccountOtherThanTheOwner:
 
         with (
             patch.object(client.app.state.run_service, "build_context", return_value=_plex_ctx()),
-            patch("shortlist.engine.history.ShareTokenWatchSource.server_token_for", return_value=None),
+            patch("shortlist.engine.watching.history.ShareTokenWatchSource.server_token_for", return_value=None),
         ):
             r = client.post(
                 "/api/watching-account/transfer",

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError, ERROR_CODE } from "@/lib/api";
-import { needsSetup } from "@/lib/season-draft";
+import { needsSetup } from "@/lib/seasons/season-draft";
 
 describe("needsSetup", () => {
   it.each([ERROR_CODE.tmdbKeyMissing, ERROR_CODE.plexNotConnected])(

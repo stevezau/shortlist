@@ -13,7 +13,7 @@ from starlette.testclient import TestClient
 
 from shortlist.server.db.models import User
 from shortlist.server.db.session import make_engine
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.services.sse import EventBus, close_on_stop_signals
 from tests.db_helpers import disposing_engine
 from tests.shared_app import app_for

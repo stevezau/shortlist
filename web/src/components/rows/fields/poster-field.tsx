@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { TemplateVarsHint } from "@/components/rows/template-vars-hint";
-import { Segmented } from "@/components/segmented";
+import { Segmented } from "@/components/fields/segmented";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

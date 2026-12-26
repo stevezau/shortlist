@@ -13,9 +13,9 @@ import {
   requestResultLabel,
   shortlistBreakdown,
   webMechanism,
-} from "@/lib/trace";
+} from "@/lib/runs/trace";
 import type { Pick, RunUserTraceResponse, TraceFate } from "@/lib/types";
-import type { LibraryView } from "@/lib/trace";
+import type { LibraryView } from "@/lib/runs/trace";
 
 function trace(
   patch: Partial<RunUserTraceResponse> = {},

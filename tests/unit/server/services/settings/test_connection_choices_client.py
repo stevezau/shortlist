@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from shortlist.server.services import connection_choices
+from shortlist.server.services.settings import connection_choices
 
 
 def _store(values: dict) -> MagicMock:

@@ -25,7 +25,7 @@ import {
   hasSearxng,
   NATIVE_WEB_SEARCH_PROVIDERS,
   SEARCH_BACKENDS,
-} from "@/lib/sources";
+} from "@/lib/rows/sources";
 import type { Run, Settings, TestableService } from "@/lib/types";
 
 /** The AI providers this backend can actually use, with a reason on any it can't.
@@ -231,7 +231,7 @@ function searchSummary(settings: Settings): string {
 }
 
 /** How long a web search is reused before it is paid for again — the copy half of
- *  `WEB_SEARCH_CACHE_TTL_S` in shortlist/engine/candidates.py. Kept in step by
+ *  `WEB_SEARCH_CACHE_TTL_S` in shortlist/engine/picking/candidates.py. Kept in step by
  *  `test_cache_prune.py::test_cache_ttl_matches_the_ui`, which reads this file. */
 const WEB_SEARCH_CACHE_DAYS = 7;
 
@@ -245,7 +245,7 @@ function searchFootnote(
   settings: Settings,
   lastSearches: number | undefined,
 ): string | undefined {
-  // Only where an external backend is actually set up. `run_persistence` always writes
+  // Only where an external backend is actually set up. `runs.persistence` always writes
   // `exa_searches`, so without this a native-only (Claude) server reads "Last run: 0 web searches"
   // while its provider searched all night, and a server that removed its backend keeps showing the
   // count from before.
@@ -253,7 +253,7 @@ function searchFootnote(
   // The cache is why this number is far lower than "people x titles" and why it swings run to run,
   // so state it here rather than leaving the count looking broken. It is also the only place the
   // owner is told their picks can lag a new release by up to a week.
-  // Mirrors WEB_SEARCH_CACHE_TTL_S (shortlist/engine/candidates.py); test_cache_ttl_matches_the_ui
+  // Mirrors WEB_SEARCH_CACHE_TTL_S (shortlist/engine/picking/candidates.py); test_cache_ttl_matches_the_ui
   // fails if the two drift apart.
   return `Last run: ${lastSearches.toLocaleString()} web search${lastSearches === 1 ? "" : "es"} · results cached for ${WEB_SEARCH_CACHE_DAYS} days`;
 }

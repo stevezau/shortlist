@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from shortlist.server.db.models import User
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.report_service import HIT_WINDOW_DAYS
-from tests.integration.api_runs_support import add_run, pick_row
+from tests.integration.api.api_runs_support import add_run, pick_row
 
 REPORT_KEYS = {
     "window",

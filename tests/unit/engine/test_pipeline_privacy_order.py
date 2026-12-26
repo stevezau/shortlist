@@ -14,11 +14,9 @@ from unittest.mock import call as plex_call
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import filter_flush, row_delivery
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import FilterWriteRefused
 from shortlist.engine.context import EngineContext, MemoryFlushDebt
-from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
     OrphanDeleted,
     OwnedRow,
@@ -27,7 +25,10 @@ from shortlist.engine.models import (
     SharedRowChanged,
     UserType,
 )
-from shortlist.engine.privacy import PAIR_CODE, group_excludes, row_group_labels
+from shortlist.engine.plex import filter_flush
+from shortlist.engine.plex.delivery import row_marker
+from shortlist.engine.plex.privacy import PAIR_CODE, group_excludes, row_group_labels
+from shortlist.engine.rows import delivery as row_delivery
 from tests.conftest import make_profile, plextv_user
 from tests.log_support import captured_messages
 from tests.plex_doubles import placement
@@ -649,7 +650,7 @@ class TestCollectionOrderPhase:
         """The agregarr/Kometa coexistence toggle: with manage_shelf_order=False the order phase must
         never touch the Recommended shelf, even when anchors are configured."""
         from shortlist.engine.models import HubAnchor, RunReport
-        from shortlist.engine.shelf_order import order_phase
+        from shortlist.engine.plex.shelf_order import order_phase
 
         anchors = {"1": HubAnchor(anchor_title="Recently Added Movies")}
         ctx.config.rows = [RowSpec(slug="gems", name_template="Gems", size=5, media="movie", hub_anchors=anchors)]
@@ -841,7 +842,7 @@ class TestConverge:
         assert report.converged == []
 
     def test_a_switched_off_shared_row_is_retired(self, ctx: EngineContext):
-        """`retired_rows` only covers PER-PERSON rows (rows.py filters `not s.shared`), so switching a
+        """`retired_rows` only covers PER-PERSON rows (rows/personal.py filters `not s.shared`), so switching a
         shared row off left its collection claiming Friends' Home and the Recommended shelf for ever.
         Non-owners stop seeing it — their filter excludes any label the config no longer declares
         shared — but the OWNER has no filter, so it sat on their server unchanged."""

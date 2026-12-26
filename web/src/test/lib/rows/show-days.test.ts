@@ -4,7 +4,7 @@ import {
   DAY_CHIPS,
   showDaysSummary,
   showDaysSentence,
-} from "@/lib/show-days";
+} from "@/lib/rows/show-days";
 
 describe("showDaysSummary", () => {
   it("says Every day when no days are picked", () => {

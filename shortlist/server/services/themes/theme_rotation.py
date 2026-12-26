@@ -27,8 +27,8 @@ from sqlalchemy.orm import Session
 from shortlist.engine.breaker import Breaker
 from shortlist.engine.curator import provider_configured
 from shortlist.engine.models import MediaType, TitleKey, UserProfile
+from shortlist.engine.picking.web_guidance import AiInstructions
 from shortlist.engine.timestamps import as_utc
-from shortlist.engine.web_guidance import AiInstructions
 from shortlist.server.db.models import (
     Collection,
     CollectionAudience,
@@ -41,18 +41,18 @@ from shortlist.server.db.models import (
     User,
 )
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.context_builder import BUILT_FOR, curator_kwargs
-from shortlist.server.services.library_index import library_index
-from shortlist.server.services.plex_reachability import log_failure
-from shortlist.server.services.setup_messages import NO_PLEX, NO_TMDB
-from shortlist.server.services.theme_author import (
+from shortlist.server.services.runs.context_builder import BUILT_FOR, curator_kwargs
+from shortlist.server.services.setup.messages import NO_PLEX, NO_TMDB
+from shortlist.server.services.setup.plex_reachability import log_failure
+from shortlist.server.services.themes.library_index import library_index
+from shortlist.server.services.themes.theme_author import (
     BUILD_SYSTEM_GUIDANCE,
     NO_AI_PROVIDER,
     ThemeAuthorError,
     ThemeDraft,
     author_theme,
 )
-from shortlist.server.services.theme_models import (
+from shortlist.server.services.themes.theme_models import (
     PICKS_MAX,
     TagNames,
     ThemeIn,
@@ -61,7 +61,7 @@ from shortlist.server.services.theme_models import (
     row_view,
     spec_view,
 )
-from shortlist.server.services.theme_store import (
+from shortlist.server.services.themes.theme_store import (
     THEMES_REMEMBERED,
     RowPaused,
     ThemeStoreError,

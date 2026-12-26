@@ -1,8 +1,8 @@
 import { useState } from "react";
 
-import { NumberField } from "@/components/number-field";
-import { Segmented } from "@/components/segmented";
-import { MIX_MAX, MIX_PRESETS, mixName, presetFor } from "@/lib/history-mix";
+import { NumberField } from "@/components/fields/number-field";
+import { Segmented } from "@/components/fields/segmented";
+import { MIX_MAX, MIX_PRESETS, mixName, presetFor } from "@/lib/rows/history-mix";
 
 export const HISTORY_MIX_LABEL = "History for AI web search";
 export const HISTORY_MIX_HELP =

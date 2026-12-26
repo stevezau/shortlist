@@ -29,10 +29,11 @@ from shortlist.server.db.models import (
     User,
     WatchSession,
 )
-from shortlist.server.services import pick_outcomes, report_service
-from shortlist.server.services.pick_outcomes import FINISHED_PERCENT, reconcile_watched
+from shortlist.server.services import report_service
 from shortlist.server.services.report_service import resolve_outcomes
-from shortlist.server.services.watch_events import RowMembership, played, shared_credits, tmdb_by_rating_key
+from shortlist.server.services.runs import pick_outcomes
+from shortlist.server.services.runs.pick_outcomes import FINISHED_PERCENT, reconcile_watched
+from shortlist.server.services.watching.events import RowMembership, played, shared_credits, tmdb_by_rating_key
 from tests.conftest import freeze_clock
 from tests.watch_fixtures import live_row, personal_delivery, shared_delivery, watch_session
 
@@ -494,7 +495,7 @@ class TestTheExpensiveMapsAreBuiltOnce:
         """`tmdb_by_rating_key` is a DISTINCT over the largest table in the schema — 158,737 pick rows
         on a real server — and `scan_plays` walks the whole event log. Both were being rebuilt up to
         five times per pass, seven passes a day, for byte-identical results."""
-        from shortlist.server.services import watch_events
+        from shortlist.server.services.watching import events as watch_events
 
         calls = {"map": 0, "scan": 0}
         real_map, real_scan = watch_events.tmdb_by_rating_key, watch_events.scan_plays
@@ -1083,7 +1084,7 @@ class TestTheWriterAndTheReaderAgree:
     def test_a_written_pick_is_readable_as_a_credit_key(self, world):
         from shortlist.engine.models import MediaType as MT
         from shortlist.engine.models import Pick
-        from shortlist.server.services.run_persistence import _pick_dicts
+        from shortlist.server.services.runs.persistence import _pick_dicts
 
         written = _pick_dicts(
             SimpleNamespace(
@@ -1111,7 +1112,7 @@ class TestStoppingPlaybackCreditsImmediately:
     the nightly sync. Before this, `watch_sessions` held the fact and nothing acted on it for hours."""
 
     def test_the_event_only_pass_credits_a_partial_watch(self, world):
-        from shortlist.server.services.pick_outcomes import reconcile_from_events
+        from shortlist.server.services.runs.pick_outcomes import reconcile_from_events
 
         a_personal_pick(world, title="Fight Club")
         watch_session(world, 99, started=NOW - timedelta(hours=2), offset=1_800_000)
@@ -1126,7 +1127,7 @@ class TestStoppingPlaybackCreditsImmediately:
     def test_it_reads_nothing_from_plex_and_needs_no_profiles(self, world):
         """That is the entire point: it answers from records we already hold, so it can run the moment
         someone presses stop instead of waiting for a pass that re-reads every user's watched set."""
-        from shortlist.server.services.pick_outcomes import reconcile_from_events
+        from shortlist.server.services.runs.pick_outcomes import reconcile_from_events
 
         a_pick_so_the_rating_key_resolves(world)
         watch_session(world, 99, started=NOW - timedelta(hours=2), offset=1_800_000)
@@ -1140,7 +1141,7 @@ class TestStoppingPlaybackCreditsImmediately:
         """`history_depth` means "how many titles this person has watched", answered by the Plex read
         this function skips. Writing it from an empty history is how every user came to read
         "0 titles watched"."""
-        from shortlist.server.services.pick_outcomes import reconcile_from_events
+        from shortlist.server.services.runs.pick_outcomes import reconcile_from_events
 
         with world() as s:
             s.query(User).filter_by(id=1).one().prefs = {"history_depth": 412}
@@ -1198,7 +1199,7 @@ class TestStoppingPlaybackCreditsImmediately:
             assert s.query(User).filter_by(id=1).one().prefs["history_depth"] == 0
 
     def test_running_it_twice_changes_nothing_the_second_time(self, world):
-        from shortlist.server.services.pick_outcomes import reconcile_from_events
+        from shortlist.server.services.runs.pick_outcomes import reconcile_from_events
 
         a_pick_so_the_rating_key_resolves(world)
         watch_session(world, 99, started=NOW - timedelta(hours=2), offset=1_800_000)
@@ -1329,7 +1330,7 @@ class TestTwoPassesCreditingAtOnce:
             s.commit()
 
     def test_losing_the_insert_race_does_not_raise(self, world):
-        from shortlist.server.services.pick_outcomes import _apply_shared, _Outcome
+        from shortlist.server.services.runs.pick_outcomes import _apply_shared, _Outcome
 
         self._row_already_committed(world)
         with world() as s:
@@ -1343,7 +1344,7 @@ class TestTwoPassesCreditingAtOnce:
     def test_the_surviving_row_still_gets_this_passes_progress(self, world):
         """Losing the race must not lose the write — the other pass's row is the same row, so this
         pass carries on into the update path against it."""
-        from shortlist.server.services.pick_outcomes import _apply_shared, _Outcome
+        from shortlist.server.services.runs.pick_outcomes import _apply_shared, _Outcome
 
         self._row_already_committed(world)
         with world() as s:
