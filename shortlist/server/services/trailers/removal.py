@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from datetime import UTC, datetime, timedelta
 
 from loguru import logger
@@ -27,7 +28,11 @@ _NOTICE_WAIT_S = 60.0
 
 
 def made_in(record: TrailerFile, folders: Folders) -> bool:
-    return (record.root, record.plex_root) == (folders.local, folders.plex)
+    return record.root == folders.local and _same_plex_folder(record, folders)
+
+
+def _same_plex_folder(record: TrailerFile, folders: Folders) -> bool:
+    return files.plex_dir(record.plex_root) == files.plex_dir(folders.plex)
 
 
 def _on_file(state: State) -> tuple[dict[MediaType, Folders], list[TrailerFile]]:
@@ -43,7 +48,7 @@ def leave_old_places(state: State, ctx: EngineContext, outcome: Outcome) -> None
     folders, records = _on_file(state)
     with state.sessions() as session:
         saved = trailer_state.read(session)
-        leaving = set(saved.get("leaving") or [])
+        leaving = saved.get("leaving") or {}
         if not outcome.dry_run:
             session.query(TrailerPick).filter(TrailerPick.media.not_in(saved.get("libraries") or {})).delete()
             session.commit()
@@ -53,7 +58,7 @@ def leave_old_places(state: State, ctx: EngineContext, outcome: Outcome) -> None
         staying = record.section_key not in leaving
         if staying and made_in(record, named):
             continue
-        if staying and record.plex_root == named.plex and files.holds_clip(named.local, media, record.folder):
+        if staying and _same_plex_folder(record, named) and files.holds_clip(named.local, media, record.folder):
             # The same folder, mounted into Shortlist at another path.
             if not outcome.dry_run:
                 with state.sessions() as session:
@@ -72,24 +77,25 @@ def let_go(state: State, ctx: EngineContext, outcome: Outcome) -> None:
     if outcome.dry_run:
         return
     with state.sessions() as session:
-        leaving = set(trailer_state.read(session).get("leaving") or [])
-    leaving -= {record.section_key for record in _on_file(state)[1]}
+        leaving = dict(trailer_state.read(session).get("leaving") or {})
+        recorded = {folder for (folder,) in session.query(TrailerFile.folder)}
+    for record in _on_file(state)[1]:
+        leaving.pop(record.section_key, None)
     if not leaving:
         return
     sections = {str(section.key): section for section in ctx.plex.sections()}
-    for key in sorted(leaving):
+    for key, clip_folders in sorted(leaving.items()):
         section = sections.get(key)
         try:
-            if section is not None and not _emptied(ctx, section):
-                outcome.problems.append(
-                    f"'{section.title}' still lists deleted trailers. If this stays, empty its trash in Plex"
-                )
-                continue
+            problem = _clips_left(ctx, section, clip_folders, recorded) if section is not None else ""
         except Exception as e:
             logger.warning("trailers: library {} could not be read, so it is kept back ({})", key, describe_error(e))
             continue
+        if problem:
+            outcome.problems.append(problem)
+            continue
         with state.sessions() as session:
-            still = [other for other in trailer_state.read(session).get("leaving") or [] if other != key]
+            still = {k: v for k, v in (trailer_state.read(session).get("leaving") or {}).items() if k != key}
             trailer_state.update_in_transaction(session, leaving=still)
             rows = session.query(Collection).filter(Collection.enabled, Collection.trailer_row).all()
             for row in rows if section is not None else []:
@@ -99,15 +105,28 @@ def let_go(state: State, ctx: EngineContext, outcome: Outcome) -> None:
         logger.info("trailers: library {} is an ordinary library again", key)
 
 
-def _emptied(ctx: EngineContext, section) -> bool:
-    """Whether Plex lists none of our clips in a library, given a moment to notice the ones just deleted."""
+def _clips_left(ctx: EngineContext, section, clip_folders: list[str], recorded: set[str]) -> str:
+    """What the owner should do about clips Plex still lists in a library, or "" when there are none.
+
+    Plex gets a moment to notice the clips just deleted. One without a record, from a restored backup for example,
+    is never deleted by Shortlist, so it is not waited for.
+    """
     media = section_kind(section)
     deadline = ctx.clock() + _NOTICE_WAIT_S
-    while any(files.is_ours(media, item.file) for item in ctx.plex.library_files(section.key, media)):
+    while True:
+        ours = [
+            files.folder_of(media, item.file)
+            for item in ctx.plex.library_files(section.key, media)
+            if files.is_ours(media, item.file) and any(files.is_below(item.file, folder) for folder in clip_folders)
+        ]
+        if not recorded.intersection(ours):
+            break
         if ctx.clock() >= deadline:
-            return False
+            return f"'{section.title}' still lists deleted trailers. If this stays, empty its trash in Plex"
         ctx.sleep(2.0)
-    return True
+    if ours:
+        return f"'{section.title}' holds trailers Shortlist has no record of. Delete '{ours[0]}' from its folder"
+    return ""
 
 
 def remove_idle(
@@ -130,10 +149,21 @@ def remove_idle(
             _take_away(state, ctx, record, outcome)
 
 
-def remove_all(state: State, ctx: EngineContext) -> Outcome:
-    """Delete every clip Shortlist wrote, for an uninstall. The trailer libraries themselves stay."""
-    outcome = Outcome(dry_run=ctx.config.dry_run)
+def remove_all(
+    state: State, ctx: EngineContext, outcome: Outcome | None = None, stop: threading.Event | None = None
+) -> Outcome:
+    """Delete every clip Shortlist wrote, for an uninstall. The trailer libraries themselves stay.
+
+    Args:
+        state: The app state.
+        ctx: The connected server.
+        outcome: Filled in as it goes, for a caller that may stop waiting.
+        stop: No clip is started once this is set.
+    """
+    outcome = outcome or Outcome(dry_run=ctx.config.dry_run)
     for record in _on_file(state)[1]:
+        if stop is not None and stop.is_set():
+            break
         _take_away(state, ctx, record, outcome)
     return outcome
 

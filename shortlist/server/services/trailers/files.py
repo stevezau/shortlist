@@ -58,8 +58,22 @@ def plex_dir(path: str) -> str:
 
 
 def is_ours(media: MediaType, file: str) -> bool:
-    """Whether a file Plex lists has the shape of a stand-in, in whichever folder of the library it is."""
+    """Whether a file Plex lists has the shape of a stand-in, in whichever folder of the library it is.
+
+    Another tool's trailers can have it too, so this never decides what may be deleted.
+    """
     return bool((_MOVIE_FILE if media is MediaType.MOVIE else _SHOW_FILE).search(file))
+
+
+def folder_of(media: MediaType, file: str) -> str:
+    """The title folder of a stand-in Plex lists, as `folder_name` made it."""
+    return file.split("/")[-2 if media is MediaType.MOVIE else -3]
+
+
+def is_below(path: str, folder: str) -> bool:
+    """Whether Plex's ``path`` is ``folder`` or inside it."""
+    base, path = plex_dir(folder), plex_dir(path)
+    return path == base or path.startswith(base + "/")
 
 
 def folder_problem(root: str) -> str:

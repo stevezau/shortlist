@@ -3,30 +3,19 @@
 from __future__ import annotations
 
 import re
-import sqlite3
 from pathlib import Path
 
 import pytest
 from playwright.sync_api import Page, expect
 
 from tests.e2e.conftest import ShortlistApp
+from tests.e2e.e2e_support import add_missing_pick
 from tests.fakes.fake_plex import FakePlexState
 
 pytestmark = pytest.mark.e2e
 
 LOAD = 20_000
 RUN = 90_000
-
-
-def _missing(app: ShortlistApp, username: str, tmdb_id: int, title: str) -> None:
-    """Something a run found for this person that no library has."""
-    user_id = app.users_by_name()[username]["id"]
-    with sqlite3.connect(app.config_dir / "shortlist.db", timeout=30) as db:
-        db.execute(
-            "INSERT INTO missing_picks (user_id, tmdb_id, media, title, year, rating, votes, score, genres, seen_at) "
-            "VALUES (?, ?, 'movie', ?, 2024, 8.1, 5000, 1.0, '[]', datetime('now'))",
-            (user_id, tmdb_id, title),
-        )
 
 
 @pytest.fixture
@@ -42,7 +31,7 @@ def test_a_trailer_row_is_set_up_checked_prepared_and_built_for_one_person_only(
     page: Page, app: ShortlistApp, reset_fake_plex: FakePlexState, trailer_library: Path
 ):
     app.put_settings({"requests.enabled": True, "requests.watchlist_mode": "wait"})
-    _missing(app, "sarah", 990001, "Far Away")
+    add_missing_pick(app, "sarah", 990001, "Far Away")
 
     # 1. The settings: the folders, then the check that sets the empty folder up.
     page.goto("/settings/requests")

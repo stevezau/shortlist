@@ -27,6 +27,7 @@ from shortlist.engine.threads import map_in_context
 from shortlist.server.api.offload import MIN_SEARCH_CHARS, off_loop, tmdb_or_503
 from shortlist.server.auth import BrowserOwnerDep, require_owner
 from shortlist.server.db.models import Collection, PickOffer, RequestCandidate, User, WatchlistTitle, iso_utc
+from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.db.session import title_contains
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
@@ -228,7 +229,7 @@ def _watchlisted() -> Select:
     return (
         select(WatchlistTitle)
         .join(User, User.id == WatchlistTitle.user_id)
-        .where(WatchlistTitle.gone_at.is_(None), User.enabled, User.departed_at.is_(None), User.removed_at.is_(None))
+        .where(WatchlistTitle.gone_at.is_(None), *BUILT_FOR)
     )
 
 
@@ -442,9 +443,7 @@ def watchlist_status(request: Request) -> WatchlistsOut:
         store = SettingsStore(session, state.secrets)
         saved = store.get(WATCHLIST_STATE_KEY) or {}
         unread = saved.get("people") or {}
-        users = session.query(User).filter(
-            User.id.in_([int(k) for k in unread]), User.enabled, User.departed_at.is_(None), User.removed_at.is_(None)
-        )
+        users = session.query(User).filter(User.id.in_([int(k) for k in unread]), *BUILT_FOR)
         people = [
             UnreadWatchlistOut(user_id=u.id, name=u.display_name or u.username, why=unread[str(u.id)]) for u in users
         ]

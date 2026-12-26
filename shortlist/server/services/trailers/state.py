@@ -57,4 +57,19 @@ def library_keys(session: Session) -> frozenset[str]:
     holding = session.execute(
         select(TrailerFile.section_key).where(TrailerFile.state.in_(TRAILER_ON_DISK)).distinct()
     ).scalars()
-    return frozenset(map(str, [*accepted.values(), *(saved.get("leaving") or []), *holding])) - {""}
+    return frozenset(map(str, [*accepted.values(), *(saved.get("leaving") or {}), *holding])) - {""}
+
+
+def leaving_but(session: Session, staying: set[str]) -> dict[str, list[str]]:
+    """Every library known to hold stand-ins except ``staying``, each with the folders our clips were in there."""
+    saved = read(session)
+    accepted_in = saved.get("folders") or {}
+    leaving = {
+        key: {*(saved.get("leaving") or {}).get(key, []), *([accepted_in[key]] if key in accepted_in else [])}
+        for key in library_keys(session) | {str(key) for key in (saved.get("libraries") or {}).values()}
+        if key not in staying
+    }
+    for key, folder in session.query(TrailerFile.section_key, TrailerFile.plex_root).distinct():
+        if key in leaving and folder:
+            leaving[key].add(folder)
+    return {key: sorted(folders) for key, folders in leaving.items()}

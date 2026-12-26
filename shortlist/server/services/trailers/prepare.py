@@ -92,14 +92,17 @@ def check(state: State, ctx: EngineContext, *, by_owner: bool) -> dict[MediaType
     accepted = {media.value: result.section_key for media, result in results.items() if result.ok}
     if not dry:
         with state.sessions() as session:
-            before = trailer_state.library_keys(session)
-            saved = trailer_state.read(session).get("libraries") or {}
+            before = trailer_state.read(session)
+            saved = before.get("libraries") or {}
             named = {media.value for media, wanted in folders.items() if wanted.set}
             refused = {media.value for media, result in results.items() if result.holds_others}
             kept = {media: key for media, key in saved.items() if media in named - refused}
             libraries = {**kept, **accepted}
-            leaving = sorted(before - set(libraries.values()))
-            trailer_state.update_in_transaction(session, libraries=libraries, leaving=leaving)
+            staying = set(libraries.values())
+            leaving = trailer_state.leaving_but(session, staying)
+            passed = {result.section_key: folders[media].plex for media, result in results.items() if result.ok}
+            in_folder = {k: v for k, v in {**(before.get("folders") or {}), **passed}.items() if k in staying}
+            trailer_state.update_in_transaction(session, libraries=libraries, leaving=leaving, folders=in_folder)
             session.commit()
     with state.sessions() as session:
         keys = trailer_state.library_keys(session) | frozenset(accepted.values())
@@ -119,11 +122,11 @@ def run_prepare(state: State) -> dict:
         chosen = session.query(TrailerPick).count()
         connected = bool(store.get("plex.token"))
         paused = bool(store.get("paused_all"))
-        marked = trailer_state.library_keys(session)
+        known = trailer_state.leaving_but(session, set())
     if not (rows or held or chosen):
-        if marked and connected and not paused:
-            _let_every_library_go(state, marked)
-        return {"detail": "No trailer row, so nothing was prepared", "quiet": True}
+        problems = _let_every_library_go(state, known) if known and connected and not paused else []
+        detail = ". ".join(["No trailer row, so nothing was prepared", *problems])
+        return {"detail": detail, "quiet": not problems}
     if not connected:
         return {"detail": "Skipped. Plex is not connected yet", "quiet": True}
     if paused:
@@ -135,7 +138,7 @@ def run_prepare(state: State) -> dict:
     ready = {media for media, result in results.items() if result.ok}
     for media, result in results.items():
         if not result.ok:
-            outcome.problems.append(f"{'Films' if media is MediaType.MOVIE else 'TV shows'}: {result.problem}")
+            outcome.problems.append(f"{_plural(media)}: {result.problem}")
     if not results:
         outcome.problems.append("Set the trailer folders under Settings, Requests")
 
@@ -175,15 +178,22 @@ def run_prepare(state: State) -> dict:
     return {"detail": outcome.detail(), "quiet": not (outcome.added or outcome.removed or outcome.problems)}
 
 
-def _let_every_library_go(state: State, marked: frozenset[str]) -> None:
-    """Without a row, clip or chosen title no pass checks the libraries, so films added to one must count as held."""
+def _plural(media: MediaType) -> str:
+    return "Films" if media is MediaType.MOVIE else "TV shows"
+
+
+def _let_every_library_go(state: State, known: dict[str, list[str]]) -> list[str]:
+    """Without a row, clip or chosen title no pass checks the libraries, so films added to one must count as held.
+
+    Returns what the owner should know."""
     ctx = state.run_service.build_context(dry_run=False, plex_only=True)
-    if ctx.config.dry_run:
-        return
-    with state.sessions() as session:
-        trailer_state.update_in_transaction(session, libraries={}, leaving=sorted(marked))
-        session.commit()
-    let_go(state, ctx, Outcome(dry_run=False))
+    outcome = Outcome(dry_run=ctx.config.dry_run)
+    if not outcome.dry_run:
+        with state.sessions() as session:
+            trailer_state.update_in_transaction(session, libraries={}, leaving=known)
+            session.commit()
+        let_go(state, ctx, outcome)
+    return outcome.problems
 
 
 def _keys_to_look_up(session: Session) -> set[Key]:
@@ -234,9 +244,9 @@ def _make(
                 if in_a_row >= _GIVE_UP_AFTER:
                     waiting = f"{in_a_row} in a row failed"
                 elif ctx.clock() >= stop_at:
-                    waiting = "Plex is slow to list new files"
+                    waiting = f"the {_MAKE_FOR_S / 60:.0f} minute limit was reached"
                 if waiting:
-                    outcome.problems.append(f"{waiting}, so the rest wait until the next preparation")
+                    outcome.problems.append(f"{_plural(media)}: {waiting}, so the rest wait until the next preparation")
                     break
                 if record is None:
                     record = TrailerFile(tmdb_id=key[1], media=key[0])

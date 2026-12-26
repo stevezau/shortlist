@@ -163,7 +163,7 @@ export function TrailersSection({ settings }: { settings: Settings }) {
           )}
           {check.isError && <MutationAlert error={check.error} fallback="Couldn’t check the folders." />}
           {prepare.isError && <MutationAlert error={prepare.error} fallback="Couldn’t start preparing." />}
-          {status.data?.safe_mode && <p className="text-sm text-warning">Safe mode is on, so no trailer is written.</p>}
+          {status.data?.safe_mode && <p className="text-sm text-warning">Safe mode is on, so no trailer is added or removed.</p>}
           {check.data?.checks.length === 0 && (
             <p role="status" className="text-sm text-muted-foreground">
               Fill in both folders for films or for TV first.

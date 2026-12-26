@@ -63,11 +63,6 @@ class Result:
         return not problem
 
 
-def _within(path: str, base: str) -> bool:
-    base, path = files.plex_dir(base), files.plex_dir(path)
-    return path == base or path.startswith(base + "/")
-
-
 def check_media(
     plex: PlexClient,
     media: MediaType,
@@ -104,7 +99,7 @@ def check_media(
         found = [
             section
             for section in plex.sections()
-            if section_kind(section) is media and any(_within(folders.plex, path) for path in section.locations)
+            if section_kind(section) is media and any(files.is_below(folders.plex, path) for path in section.locations)
         ]
     except Exception as e:
         logger.warning("trailers: Plex's libraries could not be read ({})", describe_error(e))

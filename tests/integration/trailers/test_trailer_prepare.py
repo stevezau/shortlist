@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -21,6 +22,7 @@ from shortlist.server.db.models import (
     WatchlistTitle,
 )
 from shortlist.server.db.session import make_engine, run_migrations
+from shortlist.server.services import jobs
 from shortlist.server.services.trailers import check, choose, files, prepare, removal
 from shortlist.server.services.trailers import ledger as trailer_ledger
 from shortlist.server.services.trailers import state as trailer_state
@@ -616,27 +618,37 @@ def test_real_films_in_a_working_trailer_library_empty_it_and_hand_it_back(app):
         assert {pick.media for pick in session.query(TrailerPick)} == {"show"}
     # No run looks in that library for a trailer row again, so what is there is removed on its own.
     [removal_job] = _queued_removals(app)
-    assert removal_job["slug"] == "trailers" and removal_job["in_sections"] == [str(FILMS)]
+    assert removal_job["slug"] == "trailers"
+    assert jobs._removals_still_owed(app.state, removal_job) == [(None, {str(FILMS)})]  # everyone's, there only
+
+
+def _film_library_lists(app, monkeypatch, listed: list[str]) -> None:
+    """Have Plex list these files in the film trailer library, whatever is on disk."""
+    context = app.context
+
+    def with_listed(**_kwargs):
+        ctx = context()
+        read = ctx.plex.library_files
+        ctx.plex.library_files = lambda key, media: (
+            [LibraryFile(file, None, n, ((1, n),)) for n, file in enumerate(listed, 900)]
+            if str(key) == str(FILMS)
+            else read(key, media)
+        )
+        return ctx
+
+    monkeypatch.setattr(app.state.run_service, "build_context", with_listed)
+
+
+def _clear_film_folders(app) -> None:
+    app.set("trailers.movie_path", "")
+    app.set("trailers.movie_plex_path", "")
 
 
 def test_a_library_plex_still_lists_deleted_clips_in_is_kept_back_until_they_go(app, monkeypatch):
     app.prepare()
-    app.set("trailers.movie_path", "")
-    app.set("trailers.movie_plex_path", "")
-    lingering = dict(app.server.sections[FILMS].items)
-    context = app.context
-
-    def with_lingering():
-        ctx = context()
-        listed = ctx.plex.library_files
-        ctx.plex.library_files = lambda key, media: (
-            [LibraryFile(m.file, None, k, ((1, k),)) for k, m in lingering.items()]
-            if str(key) == str(FILMS)
-            else listed(key, media)
-        )
-        return ctx
-
-    monkeypatch.setattr(app.state.run_service, "build_context", lambda **_kwargs: with_lingering())
+    _clear_film_folders(app)
+    listed = [item.file for item in app.server.sections[FILMS].items.values()]
+    _film_library_lists(app, monkeypatch, listed)
 
     result = app.prepare()
 
@@ -645,12 +657,80 @@ def test_a_library_plex_still_lists_deleted_clips_in_is_kept_back_until_they_go(
         assert str(FILMS) in trailer_state.library_keys(session)
     assert _queued_removals(app) == []
 
-    lingering.clear()
+    listed.clear()
     app.prepare()
 
     with app.state.sessions() as session:
         assert trailer_state.library_keys(session) == {str(TV)}
     assert [job["in_sections"] for job in _queued_removals(app)] == [[str(FILMS)]]
+
+
+def test_the_owner_hears_of_a_library_kept_back_after_the_last_row_is_gone(app, monkeypatch):
+    app.prepare()
+    with app.state.sessions() as session:
+        session.query(Collection).delete()
+        session.query(TrailerFile).update({"state": "gone"})
+        session.query(TrailerPick).delete()
+        session.commit()
+
+    result = app.prepare()  # the fake server still lists both clips, as Plex does until its trash is emptied
+
+    assert "'Trailers' still lists deleted trailers" in result["detail"] and not result["quiet"]
+    with app.state.sessions() as session:
+        assert trailer_state.library_keys(session) == {str(FILMS), str(TV)}
+
+
+def test_another_tools_trailers_do_not_keep_a_library_back(app, monkeypatch):
+    app.prepare()
+    _clear_film_folders(app)
+    name = "Old Film {tmdb-9} {edition-Trailer}"
+    _film_library_lists(app, monkeypatch, [f"/data/other/{name}/{name}.mp4"])
+
+    app.prepare()
+
+    with app.state.sessions() as session:
+        assert trailer_state.library_keys(session) == {str(TV)}
+
+
+def test_a_clip_with_no_record_is_named_to_the_owner_and_not_waited_for(app):
+    app.prepare()
+    _clear_film_folders(app)
+    with app.state.sessions() as session:
+        session.query(TrailerFile).filter_by(tmdb_id=FILM).delete()  # a database restored from before the clip
+        session.commit()
+    waited = []
+    context = app.context
+    app.state.run_service.build_context = lambda **_kwargs: _with_sleep(context(), waited)
+
+    result = app.prepare()
+
+    assert "holds trailers Shortlist has no record of. Delete 'Far Away (2024) {tmdb-555001}" in result["detail"]
+    assert waited == [] and "Far Away (2024) {tmdb-555001} {edition-Trailer}.mp4" in app.clips()
+
+
+def test_an_uninstall_told_to_stop_starts_no_clip(app):
+    app.prepare()
+    stop = threading.Event()
+    stop.set()
+
+    assert removal.remove_all(app.state, app.context(), stop=stop).removed == []
+    assert len(app.clips()) == 2
+
+
+def _with_sleep(ctx, waited: list):
+    ctx.sleep = waited.append
+    return ctx
+
+
+def test_a_slash_at_the_end_of_a_folder_setting_remakes_nothing(app):
+    app.prepare()
+    app.server.writes.clear()
+    app.set("trailers.movie_path", f"{app.films}/")
+    app.set("trailers.movie_plex_path", "/data/trailers/")
+
+    app.prepare()
+
+    assert app.server.writes == [] and len(app.clips()) == 2
 
 
 def test_moving_the_folder_inside_one_library_is_no_reason_to_refuse_it(app):

@@ -555,7 +555,7 @@ GET  /api/trailers
 POST /api/trailers/check
 ```
 
-- `GET /api/trailers` -> `{watchlist_on, rows, films, shows, no_access, safe_mode, last}`. `last` is `{at, added, removed, problems}` from the last preparation, or null.
+- `GET /api/trailers` -> `{watchlist_on, rows, films, shows, no_access, safe_mode, preparing, last}`. `preparing` is true while a preparation is waiting or running. `last` is `{at, added, removed, problems}` from the last preparation, or null.
 - `POST /api/trailers/check` -> `{checks: [{media, ok, steps: [{label, ok, message}], notes}], safe_mode}`. It writes nothing to Plex, and marks an empty folder as a trailer folder.
 
 ## Events and notifications

@@ -123,6 +123,21 @@ describe("Settings, Requests, Trailers", () => {
     expect(screen.getByRole("button", { name: "Prepare trailers now" })).toBeEnabled();
   });
 
+  it("keeps following a preparation after one failed read", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      getTrailerStatus.mockResolvedValueOnce(status({ preparing: true })).mockRejectedValueOnce(new Error("offline"));
+      show();
+      expect(await screen.findByRole("button", { name: "Preparing…" })).toBeDisabled();
+      await act(() => vi.advanceTimersByTimeAsync(3500)); // the read that fails
+      expect(getTrailerStatus).toHaveBeenCalledTimes(2);
+      await act(() => vi.advanceTimersByTimeAsync(15_500));
+      expect(await screen.findByRole("button", { name: "Prepare trailers now" })).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reads nothing while another tab is showing", () => {
     show(undefined, "/settings/defaults");
     expect(getTrailerStatus).not.toHaveBeenCalled();

@@ -64,7 +64,7 @@ There is a template for each of the [row kinds](#row-kinds), plus:
   list in the editor.
 
 <figure class="shot">
-  <img src="{{ '/images/templates.webp' | relative_url }}" width="1200" height="1376" loading="lazy"
+  <img src="{{ '/images/templates.webp' | relative_url }}" width="1200" height="1400" loading="lazy"
        alt="The Add a row page: the row kinds to pick from, starting templates, the name each person sees, and a preview of the row on Plex.">
   <figcaption><strong>Rows → Add a row</strong>: the kinds, the templates and the preview.</figcaption>
 </figure>
@@ -86,6 +86,12 @@ One row for the people watching together, hidden from everyone else.
 Every film is one that none of them has seen and all of them can watch. If Shortlist cannot read what someone has watched, it says who and adds no films. After the last evening, Shortlist removes the row from Plex at about 06:00. You can change when it ends, or end it early, on the row's page.
 
 The page names accounts that may see the row anyway: ones whose [sharing you leave alone](people-and-sharing.md), and a Plex Older Kid profile. As the owner you can always find it in the library.
+
+<figure class="shot">
+  <img src="{{ '/images/movie-night.webp' | relative_url }}" width="1440" height="860" loading="lazy"
+       alt="The Movie night page: two people picked, a box for the mood, when the row ends, and twelve films neither of them has seen.">
+  <figcaption><strong>Movie night together</strong>: the people, the mood, the end and the films.</figcaption>
+</figure>
 
 The **Movie night** starting point is different: it gives each person their own films every week.
 
@@ -114,8 +120,8 @@ In the editor, choose **Per person** or **Shared**, then **Change row type**.
 - **From your watchlist**: what's on their own Plex watchlist and is now in your library, in watchlist
   order. Each title leaves once they've watched it. It rebuilds on every run. Overseerr covers people whose
   list Plex doesn't show you. See [From your watchlist rows](requests.md#from-your-watchlist-rows).
-- **Trailers to ask for**: films and shows your libraries don't have. See
-  [Trailer rows](requests.md#trailer-rows).
+- **Trailers to ask for**: films and shows your libraries don't have. Start from its template: you can't
+  change a row to or from this kind. See [Trailer rows](requests.md#trailer-rows).
 - **Seasonal**: appears only around the holidays you pick. See [Seasonal rows](rows/seasonal.md).
 - **Popular on this server**: what many people here are watching. Everyone sees the same row.
 

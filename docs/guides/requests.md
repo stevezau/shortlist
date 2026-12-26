@@ -397,6 +397,12 @@ preparation has moved the trailers. Playing a clip doesn't count as watching the
 Keep real films and shows out of the trailer libraries. If Shortlist finds one, it takes its clips out of that
 library, removes the row there, and treats it as an ordinary library.
 
+<figure class="shot">
+  <img src="{{ '/images/trailers.webp' | relative_url }}" width="1136" height="702" loading="lazy"
+       alt="The Trailers settings: a folder for films and one for TV, each as Shortlist and as Plex sees it, with every check passed.">
+  <figcaption><strong>Settings → Requests → Trailers</strong> after a <strong>Check</strong>.</figcaption>
+</figure>
+
 ## Email people what's missing
 
 Shortlist can email someone a few films and shows your server doesn't have. Each has an **Add to Watchlist** button that opens its page on watch.plex.tv. Adding it is what asks for it, so [**Send Watchlist titles**](#titles-from-plex-watchlists) must be on first. It is off until you set it up.
@@ -405,6 +411,12 @@ Shortlist can email someone a few films and shows your server doesn't have. Each
 2. Choose when it goes, who gets it and how many titles it holds.
 3. Save, then press **Send a test to me**. It goes to your own Plex account's address.
 4. Turn on **Send the email**. If you chose **Choose people**, switch each person on from their page under **Users**.
+
+<figure class="shot">
+  <img src="{{ '/images/email.webp' | relative_url }}" width="1440" height="1099" loading="lazy"
+       alt="The Email settings: the mail server, when it goes and who gets it, beside a preview of one person's email with three titles.">
+  <figcaption><strong>Settings → Email</strong>, with a preview for one person.</figcaption>
+</figure>
 
 What to know:
 

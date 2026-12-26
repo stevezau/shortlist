@@ -660,6 +660,9 @@ Every film is one that none of them has seen and all of them can watch. If Short
 
 The page names accounts that may see the row anyway: ones whose [sharing you leave alone](https://shortlistapp.dev/guides/people-and-sharing/), and a Plex Older Kid profile. As the owner you can always find it in the library.
 
+The Movie night page: two people picked, a box for the mood, when the row ends, and twelve films neither of them has seen.
+Movie night together: the people, the mood, the end and the films.
+
 The **Movie night** starting point is different: it gives each person their own films every week.
 
 ## Editing a row
@@ -687,8 +690,8 @@ In the editor, choose **Per person** or **Shared**, then **Change row type**.
 - **From your watchlist**: what's on their own Plex watchlist and is now in your library, in watchlist
   order. Each title leaves once they've watched it. It rebuilds on every run. Overseerr covers people whose
   list Plex doesn't show you. See [From your watchlist rows](https://shortlistapp.dev/guides/requests/#from-your-watchlist-rows).
-- **Trailers to ask for**: films and shows your libraries don't have. See
-  [Trailer rows](https://shortlistapp.dev/guides/requests/#trailer-rows).
+- **Trailers to ask for**: films and shows your libraries don't have. Start from its template: you can't
+  change a row to or from this kind. See [Trailer rows](https://shortlistapp.dev/guides/requests/#trailer-rows).
 - **Seasonal**: appears only around the holidays you pick. See [Seasonal rows](https://shortlistapp.dev/guides/rows/seasonal/).
 - **Popular on this server**: what many people here are watching. Everyone sees the same row.
 
@@ -1563,6 +1566,9 @@ To make one:
 4. Click **Add row**. Then open the row and click **Make a new list now**, or wait for the **Pick new row
    themes** job. The row appears in Plex the next time it builds.
 
+The AI agent page: the request in words, who it is for, what the agent can look at, and a tried list of eight films with what it looked up.
+Add a row → AI agent after Try it.
+
 The settings:
 
 - **Who it is for** is one list for everyone, or a list for each person. For everyone, it is one shared
@@ -2028,6 +2034,9 @@ preparation has moved the trailers. Playing a clip doesn't count as watching the
 Keep real films and shows out of the trailer libraries. If Shortlist finds one, it takes its clips out of that
 library, removes the row there, and treats it as an ordinary library.
 
+The Trailers settings: a folder for films and one for TV, each as Shortlist and as Plex sees it, with every check passed.
+Settings → Requests → Trailers after a Check.
+
 ## Email people what's missing
 
 Shortlist can email someone a few films and shows your server doesn't have. Each has an **Add to Watchlist** button that opens its page on watch.plex.tv. Adding it is what asks for it, so [**Send Watchlist titles**](#titles-from-plex-watchlists) must be on first. It is off until you set it up.
@@ -2036,6 +2045,9 @@ Shortlist can email someone a few films and shows your server doesn't have. Each
 2. Choose when it goes, who gets it and how many titles it holds.
 3. Save, then press **Send a test to me**. It goes to your own Plex account's address.
 4. Turn on **Send the email**. If you chose **Choose people**, switch each person on from their page under **Users**.
+
+The Email settings: the mail server, when it goes and who gets it, beside a preview of one person's email with three titles.
+Settings → Email, with a preview for one person.
 
 What to know:
 
@@ -3959,7 +3971,7 @@ GET  /api/trailers
 POST /api/trailers/check
 ```
 
-- `GET /api/trailers` -> `{watchlist_on, rows, films, shows, no_access, safe_mode, last}`. `last` is `{at, added, removed, problems}` from the last preparation, or null.
+- `GET /api/trailers` -> `{watchlist_on, rows, films, shows, no_access, safe_mode, preparing, last}`. `preparing` is true while a preparation is waiting or running. `last` is `{at, added, removed, problems}` from the last preparation, or null.
 - `POST /api/trailers/check` -> `{checks: [{media, ok, steps: [{label, ok, message}], notes}], safe_mode}`. It writes nothing to Plex, and marks an empty folder as a trailer folder.
 
 ## Events and notifications

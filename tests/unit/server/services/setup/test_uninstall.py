@@ -13,7 +13,6 @@ from fastapi.testclient import TestClient
 from shortlist.engine.clients.plextv import FilterWriteRefused
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Collection, Event, RestrictionSnapshotRow, Server, User
-from shortlist.server.services.trailers.state import Outcome
 from tests.shared_app import app_for
 
 OWNER_ID = 555000001
@@ -478,11 +477,11 @@ class TestUninstallSurvivesADepartedUser:
         write = plextv.update_user_filters.side_effect
         plextv.update_user_filters.side_effect = lambda *a, **k: (order.append("restore"), write(*a, **k))[1]
 
-        def remove(state, ctx):
+        def remove(state, ctx, outcome, stop):
             order.append("clips")
             if fails:
                 raise OSError("the folder went away")
-            return Outcome(dry_run=False, removed=["Far Away"])
+            outcome.removed.append("Far Away")
 
         monkeypatch.setattr("shortlist.server.services.setup.uninstall.remove_all", remove)
 
@@ -494,13 +493,14 @@ class TestUninstallSurvivesADepartedUser:
 
     def test_a_trailer_folder_that_hangs_loses_no_record_of_a_restored_filter(self, client: TestClient, monkeypatch):
         fake_context(monkeypatch, client)
-        release, on_record = threading.Event(), []
+        release, on_record, told_to_stop = threading.Event(), [], []
 
-        def hang(state, ctx):
+        def hang(state, ctx, outcome, stop):
+            told_to_stop.append(stop)
+            outcome.removed.append("Far Away")
             with client.app.state.sessions() as session:
                 on_record.append(session.query(Event).filter_by(scope="uninstall.user").count())
             release.wait(10)
-            return Outcome(dry_run=False)
 
         monkeypatch.setattr("shortlist.server.services.setup.uninstall.remove_all", hang)
         monkeypatch.setattr("shortlist.server.services.setup.uninstall._CLIPS_FOR_S", 0.2)
@@ -510,7 +510,8 @@ class TestUninstallSurvivesADepartedUser:
             release.set()
 
         assert on_record[0] > 0
-        assert "too long" in report["trailers_left"][0]
+        assert "too long" in report["trailers_left"][0] and report["trailers_deleted"] == 1
+        assert told_to_stop[0].is_set()
         with client.app.state.sessions() as session:
             assert session.query(Event).filter_by(scope="system.uninstall").count() == 1
 

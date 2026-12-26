@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
 from functools import partial
@@ -96,24 +97,25 @@ def _uninstall_message(result: dict, *, dry_run: bool) -> str:
     if skipped:
         parts.append(f"{accounts(skipped)} {'has' if skipped == 1 else 'have'} since left this server.")
 
+    done = []
     if trailers := result["trailers_deleted"]:
-        clips = f"{trailers} trailer{'' if trailers == 1 else 's'}"
-        parts.append(f"It also deletes {clips}." if dry_run else f"{clips} deleted too.")
+        clips = f"{trailers} trailer clip{'' if trailers == 1 else 's'}"
+        done.append(f"It also deletes {clips}." if dry_run else f"It also deleted {clips}.")
     if left := result["trailers_left"]:
-        parts.append(f"Some trailers are still in your trailer folders: {'; '.join(left)}.")
+        parts.append(f"Some trailers may still be in your trailer folders: {'; '.join(left)}.")
 
     if dry_run:
         # The preview is the rehearsal the FAQ tells people to trust (rule 8). Swallowing "plex.tv
         # could not see N of your accounts" here hides the one signal that should make an operator
         # wait before typing UNINSTALL.
-        return " ".join(["Preview only, nothing was changed.", *parts])
+        return " ".join(["Preview only, nothing was changed.", *parts, *done])
     if not parts:
-        return "Your server is as we found it."
+        return " ".join(["Your server is as we found it.", *done])
     if failed or unreachable:
-        return " ".join(["Finished, with some accounts left over:", *parts])
+        return " ".join(["Finished, with some accounts left over:", *parts, *done])
     if not result["filters_flushed"]:
-        return " ".join(["Finished, but:", *parts])
-    return " ".join(["Your server is as we found it, apart from this:", *parts])
+        return " ".join(["Finished, but:", *parts, *done])
+    return " ".join(["Your server is as we found it, apart from this:", *parts, *done])
 
 
 async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_schedule: Callable[[], None]) -> dict:
@@ -419,12 +421,14 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
         return report(), per_user_events, None
 
     async def delete_clips(result: dict) -> None:
+        trailers, stop = Outcome(dry_run), threading.Event()
         try:
-            trailers = await asyncio.wait_for(asyncio.to_thread(remove_all, state, ctx), _CLIPS_FOR_S)
+            await asyncio.wait_for(asyncio.to_thread(remove_all, state, ctx, trailers, stop), _CLIPS_FOR_S)
         except TimeoutError:
-            trailers = Outcome(dry_run, problems=["the trailer folder took too long to answer"])
+            stop.set()  # the thread can't be ended, and must not go on without the writer lock
+            trailers.problems.append("the trailer folder took too long to answer")
         except Exception as e:  # clips left on disk are no reason to call the uninstall a failure
-            trailers = Outcome(dry_run, problems=[describe_error(e)])
+            trailers.problems.append(describe_error(e))
         result["trailers_deleted"], result["trailers_left"] = len(trailers.removed), trailers.problems
         if trailers.removed and not dry_run:
             emit(f"Deleted {len(trailers.removed)} trailers")

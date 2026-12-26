@@ -13,7 +13,7 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
-from shortlist.engine.curator.base import AgentTurn, ToolCall
+from tests.e2e.agent_support import NAME, PROMPT, REASON, FakeAgent
 from tests.e2e.conftest import ShortlistApp
 from tests.e2e.e2e_support import pick_row_kind
 from tests.fakes.fake_plex import FakePlexState
@@ -22,43 +22,11 @@ pytestmark = pytest.mark.e2e
 
 LOAD = 20_000
 RUN = 90_000
-PROMPT = "The best rated films we own, for a quiet weekend"
-NAME = "Quiet weekend"
-REASON = "One of the best rated here"
-
-
-class _FakeAgent:
-    """The AI provider: one look-up, then a row of eight films from what came back."""
-
-    name = "anthropic"
-    can_complete = True
-    supports_tools = True
-    last_tokens = 1200
-
-    def __init__(self) -> None:
-        self.first_messages: list[str] = []
-
-    def converse(self, system, conversation, tools, *, max_tokens: int = 8000) -> AgentTurn:
-        if len(conversation) == 1:
-            self.first_messages.append(conversation[0].text)
-            call = ToolCall("call-1", "search_library", {"words": "", "kind": "movie"})
-        else:
-            ids = re.findall(r"^(m\d+) \|", conversation[-1][0].text, re.MULTILINE)
-            call = ToolCall(
-                "call-2",
-                "build_row",
-                {
-                    "name": NAME,
-                    "idea": "Films that reward an unhurried evening.",
-                    "titles": [{"id": identifier, "reason": REASON} for identifier in ids[:8]],
-                },
-            )
-        return AgentTurn(text="", calls=(call,), stop="tools", raw=None)
 
 
 @pytest.fixture
-def agent(app: ShortlistApp, monkeypatch) -> _FakeAgent:
-    fake = _FakeAgent()
+def agent(app: ShortlistApp, monkeypatch) -> FakeAgent:
+    fake = FakeAgent()
     monkeypatch.setattr("shortlist.server.services.runs.context_builder.make_curator", lambda provider, **kwargs: fake)
     app.put_settings({"curator.provider": "anthropic", "curator.api_key": "sk-fake"})
     job = app.api_ok("POST", "/api/system/jobs", json={"kind": "library.index"}).json()
@@ -67,7 +35,7 @@ def agent(app: ShortlistApp, monkeypatch) -> _FakeAgent:
 
 
 def test_an_agent_row_is_tried_added_given_a_list_and_built(
-    page: Page, app: ShortlistApp, agent: _FakeAgent, reset_fake_plex: FakePlexState
+    page: Page, app: ShortlistApp, agent: FakeAgent, reset_fake_plex: FakePlexState
 ):
     # 1. The AI agent tile opens the full editor with what it will do already written.
     page.goto("/rows")

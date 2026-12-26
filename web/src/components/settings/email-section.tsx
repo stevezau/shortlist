@@ -108,34 +108,35 @@ function Skipped({ status }: { status: EmailStatus }) {
 }
 
 function PreviewCard({ preview }: { preview: EmailPreview }) {
+  if (preview.titles.length === 0) {
+    return (
+      <p className="rounded-xl border bg-card p-5 text-sm text-muted-foreground">
+        Nothing to offer them yet, so they would get no email.
+      </p>
+    );
+  }
   return (
     <div className="space-y-4 break-words rounded-xl bg-white p-5 text-[#1a1a1e] sm:p-7">
       <p className="text-xl font-semibold">{preview.heading}</p>
       <p className="text-[15px] leading-6 text-[#55555c]">{preview.intro}</p>
-      {preview.titles.length === 0 ? (
-        <p className="border-t border-[#e2e2e6] pt-4 text-[15px] text-[#55555c]">
-          Nothing to offer them yet, so they would get no email.
-        </p>
-      ) : (
-        <ul>
-          {preview.titles.map((title) => (
-            <li key={`${title.media}-${title.title}-${title.year}`} className="flex gap-4 border-t border-[#e2e2e6] py-4">
-              {title.poster_url ? (
-                <img src={title.poster_url} alt="" width={64} height={96} className="h-24 w-16 shrink-0 rounded-md" />
-              ) : (
-                <div className="h-24 w-16 shrink-0 rounded-md bg-[#d8d8de]" />
-              )}
-              <div className="min-w-0 space-y-2">
-                <p className="font-semibold">{title.year ? `${title.title} (${title.year})` : title.title}</p>
-                <p className="text-[15px] leading-6 text-[#55555c]">{title.reason}</p>
-                <span className="inline-block rounded-lg bg-[#f5b722] px-4 py-2 text-[15px] font-semibold">
-                  {preview.button}
-                </span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul>
+        {preview.titles.map((title) => (
+          <li key={`${title.media}-${title.title}-${title.year}`} className="flex gap-4 border-t border-[#e2e2e6] py-4">
+            {title.poster_url ? (
+              <img src={title.poster_url} alt="" width={64} height={96} className="h-24 w-16 shrink-0 rounded-md" />
+            ) : (
+              <div className="h-24 w-16 shrink-0 rounded-md bg-[#d8d8de]" />
+            )}
+            <div className="min-w-0 space-y-2">
+              <p className="font-semibold">{title.year ? `${title.title} (${title.year})` : title.title}</p>
+              <p className="text-[15px] leading-6 text-[#55555c]">{title.reason}</p>
+              <span className="inline-block rounded-lg bg-[#f5b722] px-4 py-2 text-[15px] font-semibold">
+                {preview.button}
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
       <p className="border-t border-[#e2e2e6] pt-3 text-sm text-[#55555c]">{preview.footer}</p>
     </div>
   );

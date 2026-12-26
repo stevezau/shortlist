@@ -21,8 +21,7 @@ from shortlist.engine.agent.tools import Toolbox
 from shortlist.engine.models import MediaType, RowSpec, RunReport, UserProfile
 from shortlist.engine.rows import movie_night
 from shortlist.engine.server_reads import read_server
-from shortlist.server.db.models import Collection, CollectionAudience, User, iso_utc
-from shortlist.server.db.scopes import BUILT_FOR
+from shortlist.server.db.models import Collection, User, iso_utc
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.agents import lists, records
 from shortlist.server.services.audit import add_audit
@@ -31,6 +30,7 @@ from shortlist.server.services.rows import title_clashes
 from shortlist.server.services.rows.models import CollectionIn
 from shortlist.server.services.rows.mutations import create_row_in_session, delete_row_and_queue
 from shortlist.server.services.runs.context_builder import local_now
+from shortlist.server.services.themes.theme_rotation import audience_users
 from shortlist.server.services.themes.theme_store import add_row_tokens
 
 NAME = "Movie night"
@@ -240,16 +240,6 @@ def _new_row(session: Session, secrets, user_ids: list[int], mood: str, owner_wa
     raise AssertionError("unreachable")
 
 
-def _members(session: Session, collection_id: int) -> int:
-    """How many of the row's people Shortlist can still build for."""
-    return (
-        session.query(User.id)
-        .join(CollectionAudience, CollectionAudience.user_id == User.id)
-        .filter(CollectionAudience.collection_id == collection_id, *BUILT_FOR)
-        .count()
-    )
-
-
 def due(session: Session, now: datetime | None = None) -> list[tuple[int, str]]:
     """(row id, why) for each movie night that is over."""
     now = now or datetime.now(UTC)
@@ -257,7 +247,7 @@ def due(session: Session, now: datetime | None = None) -> list[tuple[int, str]]:
     for row in session.query(Collection).filter(Collection.movie_night.is_(True)).all():
         if row.ends_at is not None and row.ends_at <= now:
             found.append((row.id, "its time is up"))
-        elif _members(session, row.id) < 2:
+        elif len(audience_users(session, row)) < 2:
             found.append((row.id, "fewer than two of its people are left"))
     return found
 

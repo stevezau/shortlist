@@ -192,6 +192,12 @@ To make one:
 4. Click **Add row**. Then open the row and click **Make a new list now**, or wait for the **Pick new row
    themes** job. The row appears in Plex the next time it builds.
 
+<figure class="shot">
+  <img src="{{ '/images/agent-row.webp' | relative_url }}" width="1440" height="1180" loading="lazy"
+       alt="The AI agent page: the request in words, who it is for, what the agent can look at, and a tried list of eight films with what it looked up.">
+  <figcaption><strong>Add a row → AI agent</strong> after <strong>Try it</strong>.</figcaption>
+</figure>
+
 The settings:
 
 - **Who it is for** is one list for everyone, or a list for each person. For everyone, it is one shared
