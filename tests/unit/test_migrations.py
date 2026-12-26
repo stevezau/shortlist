@@ -1779,6 +1779,31 @@ class TestLookupIndexes0124:
         assert "SCAN" not in plan
 
 
+class TestTitleIndexHoldsTheWatchedDate0135:
+    def test_grouping_every_watched_title_reads_the_index_alone(self, tmp_path: Path):
+        run_migrations(tmp_path)
+
+        with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
+            plan = " ".join(
+                row[3]
+                for row in con.execute(
+                    "EXPLAIN QUERY PLAN SELECT tmdb_id, media_type, max(watched_at) FROM picks "
+                    "WHERE watched_at IS NOT NULL GROUP BY tmdb_id, media_type"
+                )
+            )
+
+        assert "COVERING INDEX ix_picks_title" in plan
+
+    def test_a_downgrade_puts_the_shorter_index_back(self, tmp_path: Path):
+        run_migrations(tmp_path)
+
+        command.downgrade(alembic_config(tmp_path), "0134")
+
+        with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
+            held = [row[2] for row in con.execute("PRAGMA index_info('ix_picks_title')")]
+        assert held == ["tmdb_id", "media_type"]
+
+
 class TestUnreadServerColumns0125:
     def test_the_link_survives_and_the_unread_columns_are_gone(self, tmp_path: Path):
         upgrade_to(alembic_config(tmp_path), "0124")

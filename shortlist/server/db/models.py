@@ -682,8 +682,9 @@ class PickRow(Base):
         # The dashboard report's two heavy reads (`_avg_days_to_watch` covering, `_viewing_share` first pick).
         Index("ix_picks_user_title_dates", "user_id", "tmdb_id", "media_type", "created_at", "watched_at"),
         Index("ix_picks_user_created", "user_id", "created_at"),
-        # The dashboard looks a few titles up across everyone.
-        Index("ix_picks_title", "tmdb_id", "media_type"),
+        # The dashboard looks a few titles up across everyone. `watched_at` is held so that grouping by title reads
+        # the index alone, not every row.
+        Index("ix_picks_title", "tmdb_id", "media_type", "watched_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
