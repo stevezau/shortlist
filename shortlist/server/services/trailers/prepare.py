@@ -92,17 +92,15 @@ def check(state: State, ctx: EngineContext, *, by_owner: bool) -> dict[MediaType
     accepted = {media.value: result.section_key for media, result in results.items() if result.ok}
     if not dry:
         with state.sessions() as session:
-            before = trailer_state.read(session)
-            saved = before.get("libraries") or {}
+            saved = trailer_state.read(session).get("libraries") or {}
             named = {media.value for media, wanted in folders.items() if wanted.set}
             refused = {media.value for media, result in results.items() if result.holds_others}
             kept = {media: key for media, key in saved.items() if media in named - refused}
             libraries = {**kept, **accepted}
-            staying = set(libraries.values())
-            leaving = trailer_state.leaving_but(session, staying)
             passed = {result.section_key: folders[media].plex for media, result in results.items() if result.ok}
-            in_folder = {k: v for k, v in {**(before.get("folders") or {}), **passed}.items() if k in staying}
-            trailer_state.update_in_transaction(session, libraries=libraries, leaving=leaving, folders=in_folder)
+            clip_folders = trailer_state.clip_folders(session, passed)
+            leaving = sorted(set(clip_folders) - set(libraries.values()))
+            trailer_state.update_in_transaction(session, libraries=libraries, leaving=leaving, folders=clip_folders)
             session.commit()
     with state.sessions() as session:
         keys = trailer_state.library_keys(session) | frozenset(accepted.values())
@@ -122,7 +120,7 @@ def run_prepare(state: State) -> dict:
         chosen = session.query(TrailerPick).count()
         connected = bool(store.get("plex.token"))
         paused = bool(store.get("paused_all"))
-        known = trailer_state.leaving_but(session, set())
+        known = trailer_state.clip_folders(session)
     if not (rows or held or chosen):
         problems = _let_every_library_go(state, known) if known and connected and not paused else []
         detail = ". ".join(["No trailer row, so nothing was prepared", *problems])
@@ -190,7 +188,7 @@ def _let_every_library_go(state: State, known: dict[str, list[str]]) -> list[str
     outcome = Outcome(dry_run=ctx.config.dry_run)
     if not outcome.dry_run:
         with state.sessions() as session:
-            trailer_state.update_in_transaction(session, libraries={}, leaving=known)
+            trailer_state.update_in_transaction(session, libraries={}, leaving=sorted(known), folders=known)
             session.commit()
         let_go(state, ctx, outcome)
     return outcome.problems

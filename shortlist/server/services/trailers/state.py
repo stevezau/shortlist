@@ -57,19 +57,23 @@ def library_keys(session: Session) -> frozenset[str]:
     holding = session.execute(
         select(TrailerFile.section_key).where(TrailerFile.state.in_(TRAILER_ON_DISK)).distinct()
     ).scalars()
-    return frozenset(map(str, [*accepted.values(), *(saved.get("leaving") or {}), *holding])) - {""}
+    return frozenset(map(str, [*accepted.values(), *(saved.get("leaving") or []), *holding])) - {""}
 
 
-def leaving_but(session: Session, staying: set[str]) -> dict[str, list[str]]:
-    """Every library known to hold stand-ins except ``staying``, each with the folders our clips were in there."""
+def clip_folders(session: Session, passed: dict[str, str] | None = None) -> dict[str, list[str]]:
+    """Every trailer library not yet handed back, each with every Plex folder our clips were ever in there.
+
+    Folders are only added, so a clip left in one the settings no longer name still keeps its library back.
+
+    Args:
+        session: The database session.
+        passed: The folder each library just passed its check with.
+    """
     saved = read(session)
-    accepted_in = saved.get("folders") or {}
-    leaving = {
-        key: {*(saved.get("leaving") or {}).get(key, []), *([accepted_in[key]] if key in accepted_in else [])}
-        for key in library_keys(session) | {str(key) for key in (saved.get("libraries") or {}).values()}
-        if key not in staying
-    }
-    for key, folder in session.query(TrailerFile.section_key, TrailerFile.plex_root).distinct():
-        if key in leaving and folder:
-            leaving[key].add(folder)
-    return {key: sorted(folders) for key, folders in leaving.items()}
+    known = library_keys(session) | {str(key) for key in (saved.get("libraries") or {}).values()} | set(passed or {})
+    folders = {key: set((saved.get("folders") or {}).get(key, [])) for key in known}
+    used = [*session.query(TrailerFile.section_key, TrailerFile.plex_root).distinct(), *(passed or {}).items()]
+    for key, folder in used:
+        if key in folders and folder:
+            folders[key].add(folder)
+    return {key: sorted(paths) for key, paths in folders.items()}

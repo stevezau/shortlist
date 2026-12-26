@@ -652,7 +652,7 @@ def test_a_library_plex_still_lists_deleted_clips_in_is_kept_back_until_they_go(
 
     result = app.prepare()
 
-    assert "still lists deleted trailers" in result["detail"]
+    assert "still lists trailers" in result["detail"]
     with app.state.sessions() as session:
         assert str(FILMS) in trailer_state.library_keys(session)
     assert _queued_removals(app) == []
@@ -675,7 +675,7 @@ def test_the_owner_hears_of_a_library_kept_back_after_the_last_row_is_gone(app, 
 
     result = app.prepare()  # the fake server still lists both clips, as Plex does until its trash is emptied
 
-    assert "'Trailers' still lists deleted trailers" in result["detail"] and not result["quiet"]
+    assert "'Trailers' still lists trailers" in result["detail"] and not result["quiet"]
     with app.state.sessions() as session:
         assert trailer_state.library_keys(session) == {str(FILMS), str(TV)}
 
@@ -704,8 +704,52 @@ def test_a_clip_with_no_record_is_named_to_the_owner_and_not_waited_for(app):
 
     result = app.prepare()
 
-    assert "holds trailers Shortlist has no record of. Delete 'Far Away (2024) {tmdb-555001}" in result["detail"]
+    assert "still lists trailers such as 'Far Away (2024) {tmdb-555001}" in result["detail"]
     assert waited == [] and "Far Away (2024) {tmdb-555001} {edition-Trailer}.mp4" in app.clips()
+
+
+def test_a_clip_left_in_a_folder_used_before_keeps_the_library_back(app):
+    app.prepare()
+    with app.state.sessions() as session:
+        session.query(TrailerFile).filter_by(tmdb_id=FILM).delete()  # a database restored from before the clip
+        session.commit()
+    new = app.films / "new"
+    new.mkdir()
+    (new / files.MARKER).write_text("")
+    app.set("trailers.movie_path", str(new))
+    app.set("trailers.movie_plex_path", "/data/trailers/new")
+    app.prepare()
+    _clear_film_folders(app)
+
+    result = app.prepare()
+
+    assert "still lists trailers such as 'Far Away" in result["detail"]
+    with app.state.sessions() as session:
+        assert str(FILMS) in trailer_state.library_keys(session)
+
+
+def test_the_owner_hears_of_a_library_plex_could_not_read(app, monkeypatch):
+    app.prepare()
+    _clear_film_folders(app)
+    context = app.context
+
+    def failing(**_kwargs):
+        ctx = context()
+        read = ctx.plex.library_files
+
+        def library_files(key, media):
+            if str(key) == str(FILMS):
+                raise OSError("Plex answered 500")
+            return read(key, media)
+
+        ctx.plex.library_files = library_files
+        return ctx
+
+    monkeypatch.setattr(app.state.run_service, "build_context", failing)
+
+    assert "'Trailers' could not be read" in app.prepare()["detail"]
+    with app.state.sessions() as session:
+        assert str(FILMS) in trailer_state.library_keys(session)
 
 
 def test_an_uninstall_told_to_stop_starts_no_clip(app):

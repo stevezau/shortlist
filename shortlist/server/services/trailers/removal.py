@@ -48,7 +48,7 @@ def leave_old_places(state: State, ctx: EngineContext, outcome: Outcome) -> None
     folders, records = _on_file(state)
     with state.sessions() as session:
         saved = trailer_state.read(session)
-        leaving = saved.get("leaving") or {}
+        leaving = set(saved.get("leaving") or [])
         if not outcome.dry_run:
             session.query(TrailerPick).filter(TrailerPick.media.not_in(saved.get("libraries") or {})).delete()
             session.commit()
@@ -77,26 +77,30 @@ def let_go(state: State, ctx: EngineContext, outcome: Outcome) -> None:
     if outcome.dry_run:
         return
     with state.sessions() as session:
-        leaving = dict(trailer_state.read(session).get("leaving") or {})
+        saved = trailer_state.read(session)
+        leaving, clip_folders = set(saved.get("leaving") or []), saved.get("folders") or {}
         recorded = {folder for (folder,) in session.query(TrailerFile.folder)}
-    for record in _on_file(state)[1]:
-        leaving.pop(record.section_key, None)
+    leaving -= {record.section_key for record in _on_file(state)[1]}
     if not leaving:
         return
     sections = {str(section.key): section for section in ctx.plex.sections()}
-    for key, clip_folders in sorted(leaving.items()):
+    for key in sorted(leaving):
         section = sections.get(key)
         try:
-            problem = _clips_left(ctx, section, clip_folders, recorded) if section is not None else ""
+            problem = _clips_left(ctx, section, clip_folders.get(key, []), recorded) if section is not None else ""
         except Exception as e:
             logger.warning("trailers: library {} could not be read, so it is kept back ({})", key, describe_error(e))
-            continue
+            problem = f"'{section.title}' could not be read, so it still counts as a trailer library"
         if problem:
             outcome.problems.append(problem)
             continue
         with state.sessions() as session:
-            still = {k: v for k, v in (trailer_state.read(session).get("leaving") or {}).items() if k != key}
-            trailer_state.update_in_transaction(session, leaving=still)
+            saved = trailer_state.read(session)
+            trailer_state.update_in_transaction(
+                session,
+                leaving=[other for other in saved.get("leaving") or [] if other != key],
+                folders={other: paths for other, paths in (saved.get("folders") or {}).items() if other != key},
+            )
             rows = session.query(Collection).filter(Collection.enabled, Collection.trailer_row).all()
             for row in rows if section is not None else []:
                 payload = {"slug": row.slug, "build": row.build, "scope": "collection.libraries", "in_sections": [key]}
@@ -119,14 +123,15 @@ def _clips_left(ctx: EngineContext, section, clip_folders: list[str], recorded: 
             for item in ctx.plex.library_files(section.key, media)
             if files.is_ours(media, item.file) and any(files.is_below(item.file, folder) for folder in clip_folders)
         ]
-        if not recorded.intersection(ours):
+        if not recorded.intersection(ours) or ctx.clock() >= deadline:
             break
-        if ctx.clock() >= deadline:
-            return f"'{section.title}' still lists deleted trailers. If this stays, empty its trash in Plex"
         ctx.sleep(2.0)
-    if ours:
-        return f"'{section.title}' holds trailers Shortlist has no record of. Delete '{ours[0]}' from its folder"
-    return ""
+    if not ours:
+        return ""
+    return (
+        f"'{section.title}' still lists trailers such as '{ours[0]}'. Delete that folder if it is still there, or "
+        "empty the library's trash in Plex"
+    )
 
 
 def remove_idle(
