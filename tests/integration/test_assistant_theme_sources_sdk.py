@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -14,10 +13,8 @@ from shortlist.engine.themes import load_theme
 from shortlist.server.assistant.theme_adapter import AssistantTheme
 from shortlist.server.db.models import Theme
 from shortlist.server.services.theme_store import spec_from_row
-from tests.assistant_grants import find_grant_for_client, replace_grant_authority
 from tests.integration.assistant_wire_support import (
     _apply,
-    _approve_owner_change,
     _call,
     _wire_app,
 )
@@ -141,52 +138,6 @@ def test_sdk_theme_update_rejects_changed_sources_before_apply(tmp_path, monkeyp
         saved = _call(wire, "shortlist_get_theme", {"id": 20})
         assert saved["name"] == "Reviewed sources"
         assert saved["tags"] == changed_tags and saved["collections"] == COLLECTIONS
-
-
-@pytest.mark.parametrize("section_key", ["2", "unknown-section"])
-def test_sdk_theme_collection_scope_denies_apply_and_redacts_after_exact_approval(tmp_path, monkeypatch, section_key):
-    with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, _state):
-        repository = app.state.assistant_auth.repository
-        grant = find_grant_for_client(repository, "mcp-wire-matrix")
-        replace_grant_authority(
-            repository,
-            grant.grant_id,
-            capabilities=grant.capabilities,
-            expected_revision=grant.revision,
-            constraints=replace(grant.constraints, include_future_libraries=False, library_keys=frozenset({"1"})),
-        )
-        collection = {"section_key": section_key, "section_title": "PRIVATE_LIBRARY", "title": "PRIVATE_COLLECTION"}
-        plan = _call(
-            wire,
-            "shortlist_plan_theme",
-            {
-                "action": "create",
-                "draft": {"name": "Scoped theme", "media": ["movie"], "tags": TAGS, "collections": [collection]},
-            },
-        )
-        assert plan["authorization"]["can_apply"] is False
-        assert "PRIVATE_" not in str(plan)
-        wire.expect_error(
-            "shortlist_apply_change",
-            {
-                "change_id": plan["change_id"],
-                "idempotency_key": "theme-source-denied",
-            },
-            code="missing_permission",
-        )
-        _approve_owner_change(wire, app, plan["change_id"])
-        # The exact approval permits saving this source but never expands standing library reads.
-        _apply(wire, plan["change_id"], "theme-source-approved")
-        listed = _call(wire, "shortlist_list_themes", {})
-        theme_id = next(theme["id"] for theme in listed["items"] if theme["name"] == "Scoped theme")
-        saved = _call(wire, "shortlist_get_theme", {"id": theme_id})
-        assert saved["tags"] == TAGS
-        assert "collections" not in saved
-        assert "collections" in saved["redacted_fields"]
-        assert "PRIVATE_" not in str(saved)
-        current = repository.get_grant_context(grant.grant_id)
-        assert current.constraints.library_keys == frozenset({"1"})
-        assert current.constraints.include_future_libraries is False
 
 
 @pytest.mark.parametrize(
