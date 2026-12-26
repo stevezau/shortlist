@@ -41,6 +41,7 @@ All notable changes to this project are documented here. This project follows
 - Leaving a row's page with unsaved changes now asks first.
 - The dashboard no longer has **Worth a look**, and **Most watched** sits under the chart.
 - **Requests** sits just below **Impact** on the dashboard.
+- **Recently watched** shows the row's name as that person saw it, such as "Movies Like Dune" or "Christmas Movies".
 - The menu shows how many requests are awaiting approval.
 - The dashboard's **Dry run** button has moved to **Runs → Run selected rows**, where you can also try a single row.
 - **How we picked** starts with the picks. The steps behind them open when you click them.
