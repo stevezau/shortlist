@@ -118,6 +118,16 @@ Set **Who sorts this row** to **Plex** to make the row faster to build, most of 
 whenever Plex rebuilds the row. Switching rebuilds the row once, so a tool that keeps settings per
 collection, such as Agregarr, loses them for this row.
 
+A row Plex sorts can also turn on **Hide titles each person has watched**. Plex then leaves a film out of
+their row once they've watched it, and a series once they've watched every episode. **Watch it again** rows
+don't offer it.
+
+## How far back a Popular row looks
+
+**Count what people watched in** sets which watches a **Popular on this server** row counts: the last **30
+days**, the last **90 days**, or **All time**. A new row from the gallery starts at 30 days. A watch Plex has
+no date for counts only under **All time**.
+
 ## Length, year and rating limits
 
 Picked for You, Because you watched and Watch it again rows can set three optional limits under **What goes

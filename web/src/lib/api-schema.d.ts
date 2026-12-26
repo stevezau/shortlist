@@ -4017,6 +4017,12 @@ export interface components {
              */
             favourite_count?: number | null;
             /**
+             * Hide Watched
+             * @description Plex hides from each person the titles they have finished. Only on a row Plex sorts that is not a watch it again row.
+             * @default false
+             */
+            hide_watched: boolean;
+            /**
              * Hub Anchor
              * @description Where the row sits on each library's Recommended shelf, keyed by Plex section key. Empty is the top of the shelf.
              */
@@ -4108,6 +4114,11 @@ export interface components {
              * @enum {string}
              */
             placement_friends: "both" | "home" | "library" | "off";
+            /**
+             * Popular Days
+             * @description On a shared row, count only what people watched in this many days. Null counts all time.
+             */
+            popular_days?: (30 | 90) | null;
             /** @description The row's custom poster. */
             poster?: components["schemas"]["PosterIn"];
             /**
@@ -4431,6 +4442,11 @@ export interface components {
             fallback_name: string;
             /** Favourite Count */
             favourite_count: number | null;
+            /**
+             * Hide Watched
+             * @description Plex hides from each person the titles they have finished. Only on a row Plex sorts that is not a watch it again row.
+             */
+            hide_watched: boolean;
             /** Hub Anchor */
             hub_anchor: {
                 [key: string]: components["schemas"]["HubAnchorOut"];
@@ -4487,6 +4503,11 @@ export interface components {
             placement_friends: "both" | "home" | "library" | "off";
             /** Plan */
             plan?: components["schemas"]["PlanEntryOut"][] | null;
+            /**
+             * Popular Days
+             * @description On a shared row, count only what people watched in this many days. Null counts all time.
+             */
+            popular_days: number | null;
             poster: components["schemas"]["PosterOut"];
             /** Preview Incomplete */
             preview_incomplete?: string | null;

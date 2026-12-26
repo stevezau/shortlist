@@ -220,6 +220,15 @@ Any per-person row may override these in the row editor. Each field below is a r
 `requests.enabled`, `requests.rating_source`, `requests.mdblist.apikey`, `requests.max_per_run` and the
 Arr URLs and API keys are server-wide and can't be overridden per row. Shared rows carry none of these.
 
+## Per-row switches
+
+These are set on a row, in its editor or through the [rows API](api.md).
+
+| Field | Default | What it does |
+| ----- | ------- | ------------ |
+| `hide_watched` | `false` | **Hide titles each person has watched**. Only on a row Plex sorts that isn't a Watch it again row. See [Who sorts this row](../guides/rows/how-a-row-is-filled.md#who-sorts-this-row). |
+| `popular_days` | `null` (all time) | **Count what people watched in**, on a shared row: `30`, `90` or `null`. The Popular on this server template starts at `30`. |
+
 ## How settings take effect
 
 ### Validation

@@ -66,6 +66,8 @@ export function generatedRowInputDefaults(): CollectionInput {
   "seed_window": 1,
   "pick_order": "best",
   "sorted_by": "shortlist",
+  "hide_watched": false,
+  "popular_days": null,
   "placement": "both",
   "placement_friends": "both",
   "show_days": [],
@@ -282,6 +284,7 @@ export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
       "name": "👥 Popular {library_name} on this server",
       "build": "shared",
       "min_watchers": 3,
+      "popular_days": 30,
       "size": 20
     }
   },

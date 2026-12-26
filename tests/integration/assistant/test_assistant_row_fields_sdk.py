@@ -39,6 +39,7 @@ ROW_CASES = {
         "candidate_sources": ["tmdb_discover"],
         "pick_order": "newest",
         "sorted_by": "plex",
+        "hide_watched": True,
         "placement": "library",
         "placement_friends": "home",
         "show_days": [1, 3, 5],
@@ -61,6 +62,7 @@ ROW_CASES = {
         "min_rating": 7.1,
         "cold_start": "skip",
         "seed_window": 3,
+        "popular_days": 30,
     },
     "request_limits": {
         "req_min_rating": 7.5,

@@ -196,6 +196,8 @@ Selection:
 - `fallback_name`: what to call this row for someone whose name can't be filled in, such as a `{top_seed}` row for a person with nothing watched. `""` (the default) means the row is not built for them. A value containing `{top_seed}` is refused.
 - `seed_window`: how many recent watches a one-title row cycles between, one per day (1-20, default 1 = always their most recent; no global to inherit).
 - `sorted_by`: who sorts the delivered row (default `shortlist`). `plex` makes it a Plex smart collection that Plex sorts, and needs `pick_order` of `rating`, `newest` or `shuffle`; any other pairing is a 422. Requests and watchlist rows take only `shortlist`; `plex` is a 422 for them.
+- `hide_watched`: Plex hides from each person the titles they have finished (default `false`). Needs `sorted_by` of `plex` and `rewatch` off; any other pairing is a 422.
+- `popular_days`: on a shared row, count only what people watched in the last `30` or `90` days (null, the default, counts all time).
 - `pick_order`: how the delivered collection is ordered (default `best`). Values are `best`, `rating`, `newest`, `shuffle`, `new_first` (titles that arrived this run lead) and `rotate` (the front advances by one title a day).
 
 Schedule and seasons:

@@ -117,6 +117,8 @@ function diffSentence(diff: Message, dry: boolean): string {
   const deleted = strings(diff.deleted);
   const duplicates = strings(diff.duplicates_removed).length;
   const created = diff.created === true;
+  // A Plex-sorted row can change only what its rule filters, which adds and removes nothing.
+  const filter = str(diff.filter_change);
   if (dry) {
     const parts = [
       added ? `add ${plural(added, "title")}` : "",
@@ -124,6 +126,7 @@ function diffSentence(diff: Message, dry: boolean): string {
       created ? "create the collection" : "",
       deleted.length ? `delete ${nameList(deleted)}` : "",
       duplicates ? `remove ${plural(duplicates, "leftover copy", "leftover copies")}` : "",
+      filter ? `set the row to ${filter}` : "",
     ].filter(Boolean);
     return parts.length ? `Would ${joinList(parts)}` : "";
   }
@@ -133,6 +136,7 @@ function diffSentence(diff: Message, dry: boolean): string {
     created ? "collection created" : "",
     deleted.length ? `deleted ${nameList(deleted)}` : "",
     duplicates ? `${plural(duplicates, "leftover copy", "leftover copies")} removed` : "",
+    filter ? `row set to ${filter}` : "",
   ].filter(Boolean);
   return capitalise(parts.join(", "));
 }
@@ -701,4 +705,3 @@ export function isNoOpChange(event: AuditEvent): boolean {
   if (changeFailed(event)) return false;
   return diffSentence(record(event.message.diff), false) === "";
 }
-

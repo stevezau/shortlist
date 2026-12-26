@@ -805,6 +805,16 @@ Set **Who sorts this row** to **Plex** to make the row faster to build, most of 
 whenever Plex rebuilds the row. Switching rebuilds the row once, so a tool that keeps settings per
 collection, such as Agregarr, loses them for this row.
 
+A row Plex sorts can also turn on **Hide titles each person has watched**. Plex then leaves a film out of
+their row once they've watched it, and a series once they've watched every episode. **Watch it again** rows
+don't offer it.
+
+## How far back a Popular row looks
+
+**Count what people watched in** sets which watches a **Popular on this server** row counts: the last **30
+days**, the last **90 days**, or **All time**. A new row from the gallery starts at 30 days. A watch Plex has
+no date for counts only under **All time**.
+
 ## Length, year and rating limits
 
 Picked for You, Because you watched and Watch it again rows can set three optional limits under **What goes
@@ -2935,6 +2945,15 @@ Any per-person row may override these in the row editor. Each field below is a r
 `requests.enabled`, `requests.rating_source`, `requests.mdblist.apikey`, `requests.max_per_run` and the
 Arr URLs and API keys are server-wide and can't be overridden per row. Shared rows carry none of these.
 
+## Per-row switches
+
+These are set on a row, in its editor or through the [rows API](https://shortlistapp.dev/reference/api/).
+
+| Field | Default | What it does |
+| ----- | ------- | ------------ |
+| `hide_watched` | `false` | **Hide titles each person has watched**. Only on a row Plex sorts that isn't a Watch it again row. See [Who sorts this row](https://shortlistapp.dev/guides/rows/how-a-row-is-filled/#who-sorts-this-row). |
+| `popular_days` | `null` (all time) | **Count what people watched in**, on a shared row: `30`, `90` or `null`. The Popular on this server template starts at `30`. |
+
 ## How settings take effect
 
 ### Validation
@@ -3341,6 +3360,8 @@ Selection:
 - `fallback_name`: what to call this row for someone whose name can't be filled in, such as a `{top_seed}` row for a person with nothing watched. `""` (the default) means the row is not built for them. A value containing `{top_seed}` is refused.
 - `seed_window`: how many recent watches a one-title row cycles between, one per day (1-20, default 1 = always their most recent; no global to inherit).
 - `sorted_by`: who sorts the delivered row (default `shortlist`). `plex` makes it a Plex smart collection that Plex sorts, and needs `pick_order` of `rating`, `newest` or `shuffle`; any other pairing is a 422. Requests and watchlist rows take only `shortlist`; `plex` is a 422 for them.
+- `hide_watched`: Plex hides from each person the titles they have finished (default `false`). Needs `sorted_by` of `plex` and `rewatch` off; any other pairing is a 422.
+- `popular_days`: on a shared row, count only what people watched in the last `30` or `90` days (null, the default, counts all time).
 - `pick_order`: how the delivered collection is ordered (default `best`). Values are `best`, `rating`, `newest`, `shuffle`, `new_first` (titles that arrived this run lead) and `rotate` (the front advances by one title a day).
 
 Schedule and seasons:

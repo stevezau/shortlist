@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from datetime import timedelta
 
 from loguru import logger
 
 from shortlist.engine.clients.http_retry import describe_error
-from shortlist.engine.clients.plex_pms import section_kind
+from shortlist.engine.clients.plex_pms import is_undated, section_kind
 from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.models import (
     SHARED_SLUG_PREFIX,
@@ -29,7 +30,7 @@ from shortlist.engine.models import (
 from shortlist.engine.plex.delivery import RowDeliveryRetry, deliver_rows
 from shortlist.engine.rows.delivery import deliver_with_retry, drawn_posters, written_details
 from shortlist.engine.rows.order import apply_order
-from shortlist.engine.rows.pools import list_titles, rating_key_resolver
+from shortlist.engine.rows.pools import list_titles, rating_key_resolver, run_now
 from shortlist.engine.rows.targets import target_sections
 from shortlist.engine.rows.trace import TRACE_HISTORY_SAMPLE, why_season_row_empty
 
@@ -120,18 +121,33 @@ def _shared_row(
     # Count DISTINCT watchers per title across the audience; keep only titles enough people watched.
     watchers: dict[tuple[int, MediaType], set[int]] = {}
     example: dict[tuple[int, MediaType], WatchedItem] = {}
+    since = run_now(ctx) - timedelta(days=spec.popular_days) if spec.popular_days else None
+    undated = 0
     for user in audience:
         # Reuse the history run_user already fetched: fetching it again would cost one PMS call per person per
         # shared row. Fall back to a fetch only when it's empty (a user with genuinely none, or whose per-user
         # pass errored before fetching).
         user_history = user.history or [item for item in ctx.history_source.fetch(user) if not item.only_played_earlier]
         for item in user_history:
+            if since is not None:
+                if is_undated(item.watched_at):
+                    undated += 1
+                    continue
+                if item.watched_at < since:
+                    continue
             tmdb_id = resolve(item)
             if tmdb_id is None:
                 continue
             key = (tmdb_id, item.media_type)
             watchers.setdefault(key, set()).add(user.plex_account_id)
             example.setdefault(key, item)
+    if undated:
+        logger.info(
+            "shared row '{}': {} watch(es) with no date are not counted in its last {} days",
+            spec.slug,
+            undated,
+            spec.popular_days,
+        )
     # Hard floor of 2, regardless of config: a public row must never be shaped by one person's
     # viewing, so a title needs at least two distinct watchers even if the row was set to 1.
     threshold = max(2, spec.min_watchers)
@@ -150,8 +166,9 @@ def _shared_row(
         # Saying "only 1 user is enabled" to someone looking at ten enabled users on the Users page
         # is exactly the kind of confidently-wrong explanation that sends them back to the tracker.
         who = f"{len(audience)} {'person' if len(audience) == 1 else 'people'}"
+        window = f" in the last {spec.popular_days} days" if spec.popular_days else " yet"
         user_report.reason = (
-            f"No title has been watched by {threshold} or more of the {who} in this row's audience yet. "
+            f"No title has been watched by {threshold} or more of the {who} in this row's audience{window}. "
             f"A shared row is built only from titles several people have watched, so it needs {threshold} "
             f"of them with some viewing in common."
             if len(audience) >= threshold

@@ -253,6 +253,8 @@ def serialize_row(
         "req_auto_user_tag": collection.req_auto_user_tag,
         "pick_order": collection.pick_order or "best",
         "sorted_by": collection.sorted_by,
+        "hide_watched": bool(collection.hide_watched),
+        "popular_days": collection.popular_days,
         "placement": collection.placement or "both",
         "show_days": list(collection.show_days or []),
         # Resolved HERE, on the server's clock — the same one the midnight job and Plex follow. A

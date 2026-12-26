@@ -17,6 +17,7 @@ from loguru import logger
 from sqlalchemy import select
 
 from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.plex_pms import row_members
 from shortlist.engine.models import (
     LABEL_PREFIX,
     SHARED_LABEL_PREFIX,
@@ -754,7 +755,7 @@ def _rename_one(
                 label=label,
                 # Names a helper only: ours by marker even if its label write fails.
                 marker=marker,
-                read_spare_item=lambda: next(iter(collection.items()), None),
+                read_spare_item=lambda: next(iter(row_members(ctx.plex, collection)[0]), None),
             )
             if not dry_run
             else None

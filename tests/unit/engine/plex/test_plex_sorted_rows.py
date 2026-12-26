@@ -6,6 +6,7 @@ import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from urllib.parse import unquote
+from xml.etree import ElementTree
 
 import pytest
 import requests
@@ -138,3 +139,39 @@ class TestSmartWrites:
         client.set_smart_items(self._collection(server), [1], "random", attempts=4)
 
         assert server.query.call_count == 2
+
+
+class TestRecordedHideWatchedRows:
+    """A real PMS with a watched filter in the rule: tests/fixtures/pms_smart_hide_watched_*.xml.txt."""
+
+    @staticmethod
+    def _collection(name: str) -> SimpleNamespace:
+        directory = ElementTree.fromstring((FIXTURES / f"pms_smart_hide_watched_{name}.xml.txt").read_bytes())[0]
+        return SimpleNamespace(
+            smart=True, content=directory.get("content"), childCount=int(directory.get("childCount"))
+        )
+
+    @pytest.mark.parametrize(
+        ("name", "media_type", "ids", "sort"),
+        [("collection", 1, [2, 3, 4, 1], "titleSort"), ("shows_collection", 2, [5, 8], "titleSort")],
+    )
+    def test_the_rule_we_build_is_the_rule_the_server_echoes(self, name, media_type, ids, sort):
+        recorded = self._collection(name)
+        base = recorded.content.split("?", 1)[0]
+
+        assert plex_pms._smart_rule_uri(base, media_type, ids, sort, hide_watched=True) == recorded.content
+        assert plex_pms.smart_row_hides_watched(recorded) is True
+
+    def test_the_children_lose_the_watched_film_while_the_members_stay_four(self):
+        def listed(name: str) -> list[int]:
+            root = ElementTree.fromstring((FIXTURES / f"pms_smart_hide_watched_{name}.xml.txt").read_bytes())
+            return [int(video.get("ratingKey")) for video in root]
+
+        recorded = self._collection("collection")
+        client = MagicMock()
+        client.fetch_items.side_effect = lambda keys: (keys, [])
+
+        members, gone = plex_pms.row_members(client, recorded)
+
+        assert (listed("before"), listed("after")) == ([2, 3, 4, 1], [3, 4, 1])
+        assert (members, gone, recorded.childCount) == ([2, 3, 4, 1], [], 4)

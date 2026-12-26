@@ -72,4 +72,9 @@ is something else: hand-written, reconstructed or a measurement log.
 | `pms_smart_collection_rules.json` | PMS 1.43.6.11212 smart collection rules with each show library's episode count; see the file's `_why` | 2026-12-03 |
 | `pms_library_listing_films.xml.txt` | PMS 1.43.6 `GET /library/sections/{key}/all?includeGuids=1`, a film library on a throwaway container. Genres, director, top cast, summary, year, duration and `slug` are inline. Paths and section UUID replaced; the files are short stand-in clips, so `duration` is not a real length | 2026-12-26 |
 | `pms_library_listing_shows.xml.txt` | The same read on a show library; `duration` is the episode length and there is no `Director` | 2026-12-26 |
+| `pms_smart_hide_watched_collection.xml.txt` | PMS 1.43.6, throwaway container: a film smart row whose rule ends `&unwatched=1`, four ids, `childCount="4"`. Paths and section UUID replaced | 2026-12-26 |
+| `pms_smart_hide_watched_before.xml.txt` | Its children read as the account before it watched one of them: four films | 2026-12-26 |
+| `pms_smart_hide_watched_after.xml.txt` | The same read after that account watched one: three films, so the children are filtered per viewer | 2026-12-26 |
+| `pms_smart_hide_watched_shows_collection.xml.txt` | The show equivalent: the rule ends `&show.unwatchedLeaves=1` | 2026-12-26 |
+| `pms_smart_hide_watched_shows_children.xml.txt` | Its children | 2026-12-26 |
 | `mdblist_ratings.json` | MDBList `GET /tmdb/{movie\|show}/{id}`, cut to `ratings`. `trakt`, `tmdb`, `tomatoes`, `metacritic` are out of 100; only `imdb` is out of 10 | 2026-12-26 |

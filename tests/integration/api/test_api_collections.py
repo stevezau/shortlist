@@ -98,6 +98,8 @@ COLLECTION_KEYS = {
     "req_auto_user_tag",
     "pick_order",
     "sorted_by",
+    "hide_watched",
+    "popular_days",
     "placement",
     "placement_friends",
     "show_days",

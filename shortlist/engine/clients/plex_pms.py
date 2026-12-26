@@ -411,12 +411,20 @@ def _smart_media_type(section: LibrarySection) -> int:
     return 1 if section.type == "movie" else 2
 
 
-def _smart_rule_uri(base: str, media_type: int, keys: list[int], sort: str) -> str:
+#: The rule condition that hides what the viewer finished, by the rule's `type=`. A show needs
+#: `show.unwatchedLeaves`: plain `unwatched=1` drops a show after one watched episode
+#: (tests/fixtures/pms_smart_hide_watched_shows_collection.xml.txt).
+_HIDE_WATCHED = {1: "unwatched", 2: "show.unwatchedLeaves"}
+
+
+def _smart_rule_uri(base: str, media_type: int, keys: list[int], sort: str, hide_watched: bool = False) -> str:
     """A smart row's rule: a fixed id list under `base` (the library's /all), with the sort Plex applies.
 
     Shape recorded in tests/fixtures/pms_smart_id_list_row.json. The type is the library's: 1 movie, 2 show.
+    `hide_watched` adds the condition Plex evaluates per viewer (pms_smart_hide_watched_collection.xml.txt).
     """
-    return f"{base}?type={media_type}&id={','.join(str(k) for k in keys)}&sort={sort}"
+    uri = f"{base}?type={media_type}&id={','.join(str(k) for k in keys)}&sort={sort}"
+    return f"{uri}&{_HIDE_WATCHED[media_type]}=1" if hide_watched else uri
 
 
 def _smart_rule_params(content: object) -> dict[str, str]:
@@ -429,6 +437,28 @@ def _smart_rule_params(content: object) -> dict[str, str]:
 def smart_row_sort(collection: object) -> str | None:
     """The `sort=` value in a smart row's rule, or None when the rule names none."""
     return _smart_rule_params(getattr(collection, "content", None)).get("sort") or None
+
+
+def smart_row_hides_watched(collection: object) -> bool:
+    """Whether a smart row's rule hides what the viewer has finished."""
+    if not is_smart(collection):
+        return False
+    params = _smart_rule_params(getattr(collection, "content", None))
+    return any(params.get(name) == "1" for name in _HIDE_WATCHED.values())
+
+
+def row_members(plex: PlexClient, collection: Collection) -> tuple[list, list[int]]:
+    """``(items, gone)``: what a row holds, and the ratingKeys in its rule that Plex no longer has.
+
+    Read every row's members through this. When a smart rule hides watched titles, Plex answers
+    ``collection.items()`` for the owner without what the OWNER has watched
+    (pms_smart_hide_watched_collection.xml.txt and the listings beside it), so such a row's members are the ids
+    its rule names. Every other row is read from its children, and ``gone`` is empty for it.
+    """
+    if not smart_row_hides_watched(collection):
+        return collection.items(), []
+    listed = _smart_rule_params(collection.content).get("id", "")
+    return plex.fetch_items([int(key) for key in listed.split(",") if key.isdigit()])
 
 
 def _remove_items(collection: Collection, items: list, *, attempts: int, removals: dict[tuple[int, int], bool]) -> None:
@@ -1178,7 +1208,9 @@ class PlexClient:
         """Send the smart-row write at `key` with the HTTP `method` ("post" or "put") through the PMS session."""
         return self._server.query(key, method=getattr(self._http, method))
 
-    def create_smart_collection(self, section: LibrarySection, title: str, keys: list[int], sort: str) -> Collection:
+    def create_smart_collection(
+        self, section: LibrarySection, title: str, keys: list[int], sort: str, *, hide_watched: bool = False
+    ) -> Collection:
         """Create a smart collection whose rule is the fixed id list ``keys``, sorted by Plex with ``sort``.
 
         Plex builds an id-list row in a few milliseconds where a hand-picked one costs 140 to 290 ms in a large
@@ -1188,7 +1220,7 @@ class PlexClient:
         machine = self._server.machineIdentifier
         base = f"server://{machine}/com.plexapp.plugins.library/library/sections/{section.key}/all"
         args = {
-            "uri": _smart_rule_uri(base, _smart_media_type(section), keys, sort),
+            "uri": _smart_rule_uri(base, _smart_media_type(section), keys, sort, hide_watched),
             "type": _smart_media_type(section),
             "title": title,
             "smart": 1,
@@ -1202,19 +1234,23 @@ class PlexClient:
         self._remember_created(section, collection)
         return collection
 
-    def set_smart_items(self, collection: Collection, keys: list[int], sort: str, *, attempts: int) -> None:
-        """Replace a smart row's id list and sort in place. The ratingKey and every setting stay.
+    def set_smart_items(
+        self, collection: Collection, keys: list[int], sort: str, *, attempts: int, hide_watched: bool = False
+    ) -> None:
+        """Replace a smart row's id list, sort and watched filter in place. The ratingKey and every setting stay.
 
-        The rule keeps the library and type it was created with: only the ids and the sort are swapped.
+        The rule keeps the library and type it was created with: only the ids, the sort and the filter change.
         ``attempts`` is how often an overloaded PMS is tried here: one when the caller retries the whole row.
         """
         content = getattr(collection, "content", None)
         if not isinstance(content, str) or "?" not in content:
             raise ValueError(f"smart collection '{log_title(collection.title)}' carries no rule to rewrite")
         media_type = _smart_rule_params(content).get("type", "1")
-        uri = _smart_rule_uri(content.split("?", 1)[0], int(media_type), keys, sort)
+        uri = _smart_rule_uri(content.split("?", 1)[0], int(media_type), keys, sort, hide_watched)
         key = f"{collection.key}/items{joinArgs({'uri': uri})}"
         retry_idempotent(lambda: self._smart_write(key, "put"), label=log_title(collection.title), attempts=attempts)
+        # A filtered row's members are read from this (`row_members`), and the object is the run's cached one.
+        collection.content = uri
         logger.info("{}: smart row set to {} item(s), sorted by {}", log_title(collection.title), len(keys), sort)
 
     def stored_label(

@@ -20,6 +20,8 @@ from shortlist.engine.clients.plex_pms import (
     PlexClient,
     create_or_remove_stray,
     is_smart,
+    row_members,
+    smart_row_hides_watched,
     smart_row_sort,
 )
 from shortlist.engine.clients.poster import PosterArtist
@@ -262,6 +264,11 @@ def _sort_change_words(current: str | None, wanted: str | None) -> str:
     return " -> ".join(_SORT_WORDS.get(t, t) if t else "none" for t in (current, wanted))
 
 
+def _filter_args(hide_watched: bool) -> dict[str, bool]:
+    """The smart write's filter argument, sent only when on."""
+    return {"hide_watched": True} if hide_watched else {}
+
+
 @dataclass(frozen=True, kw_only=True)
 class _RowWrite:
     """What one library's write of one row needs, whichever way it gets written. Built by `_deliver_one`."""
@@ -279,6 +286,7 @@ class _RowWrite:
     on_write: Callable[[dict], None] | None
     plex_sort: str | None  #: set when Plex sorts the row (a smart collection)
     dry_run: bool
+    hide_watched: bool = False  #: the smart rule hides what each viewer has finished
 
 
 def _rebuild_under_name(
@@ -706,6 +714,8 @@ def deliver_rows(
             order_work=order_work,
             on_write=on_write,
             plex_sort=plex_sort,
+            # From the spec here, where `plex_sort` already says whether Plex sorts the row at all.
+            hide_watched=plex_sort is not None and spec.hide_watched and not spec.rewatch,
             removals=retry_state.removals if retry_state is not None else None,
         )
         if isinstance(written, str):  # left alone: nothing was written, so there is nothing to record
@@ -729,6 +739,7 @@ def deliver_rows(
         combined.deleted += one.deleted
         combined.created = combined.created or one.created
         combined.sort_change = "; ".join(c for c in (combined.sort_change, one.sort_change) if c)
+        combined.filter_change = one.filter_change or combined.filter_change
         # Per-(row, library) breakdown for the UI: what changed in THIS library and its own picks,
         # so a run shows "added X to Movies, Y to TV" rather than one merged list.
         entry: dict | None = None
@@ -757,6 +768,7 @@ def deliver_rows(
                 "duplicates_removed": combined.duplicates_removed[duplicates_before:],
                 "created": one.created,
                 "sort_change": one.sort_change,
+                "filter_change": one.filter_change,
                 "picks": [
                     {
                         "rank": p.rank,
@@ -1272,7 +1284,9 @@ def _create_labelled_collection(row: _RowWrite) -> tuple[str, object, list[int]]
         section,
         title,
         create=lambda: (
-            plex.create_smart_collection(section, title, [item.ratingKey for item in items], plex_sort)
+            plex.create_smart_collection(
+                section, title, [item.ratingKey for item in items], plex_sort, **_filter_args(row.hide_watched)
+            )
             if plex_sort is not None
             else plex.create_collection(section, title, items)
         ),
@@ -1651,7 +1665,7 @@ def _switch_who_sorts(row: _RowWrite, old) -> tuple[CollectionDiff, str, object 
         return diff, row.label, old
     unread: Exception | None = None
     try:
-        old_items = old.items()
+        old_items, _gone = row_members(plex, old)
     except Exception as exc:  # the audit loses what the old row held; the rebuild itself does not need it
         if is_pms_overload(exc):
             raise
@@ -1685,6 +1699,43 @@ def _switch_who_sorts(row: _RowWrite, old) -> tuple[CollectionDiff, str, object 
     if unread is not None:
         raise unread
     return _kept_row_diff(plex, old, row.label, profile, old_items)
+
+
+def _leave_unchanged(
+    row: _RowWrite, collection, diff: CollectionDiff, wanted_keys: list[int]
+) -> tuple[CollectionDiff, str, object]:
+    """The row already holds what is wanted: no membership write, only its poster and labels are confirmed."""
+    plex, profile = row.plex, row.profile
+    # Membership already IS the wanted set — skip the add/remove/sortUpdate writes entirely. An
+    # unchanged row would otherwise fire a sortUpdate every run (a real write on a slow library, for
+    # nothing). The deferred order pass still runs via order_work, so a refresh-night re-rank is still
+    # applied and the collection keeps its custom sort from prior runs.
+    # A row Plex sorts is never queued: Plex keeps its order, and the ordering pass skips it.
+    if row.order_work is not None and row.plex_sort is None:
+        row.order_work.append((collection, wanted_keys))
+    apply_poster(
+        plex,
+        collection,
+        row.poster,
+        profile,
+        row.picks,
+        library_name=row.section.title,
+        artist=row.artist,
+        dry_run=False,
+    )
+    stored = plex.stored_label(collection, row.label, required=_required_group_labels(profile))
+    _apply_shortlist_label(plex, collection, profile.username, group_code=profile.group_code)
+    diff.rating_key = _rating_key(collection)
+    diff.delivered_keys = wanted_keys
+    diff.membership_unchanged = True
+    logger.info(
+        "{}: '{}' in '{}' unchanged ({} items) — no membership write",
+        profile.username,
+        row.display,
+        row.section.title,
+        len(row.picks),
+    )
+    return diff, stored, collection
 
 
 def _create_row(row: _RowWrite) -> tuple[CollectionDiff, str, object | None]:
@@ -1744,6 +1795,7 @@ def _deliver_one(
     order_work: list[tuple] | None = None,
     on_write: Callable[[dict], None] | None = None,
     plex_sort: str | None = None,
+    hide_watched: bool = False,
     removals: dict[tuple[int, int], bool] | None = None,
 ) -> tuple[CollectionDiff, str, object | None] | str:
     """Upsert one library's collection to exactly `picks`, in order. Returns (diff, stored label, collection),
@@ -1880,6 +1932,7 @@ def _deliver_one(
         on_write=on_write,
         plex_sort=plex_sort,
         dry_run=dry_run,
+        hide_watched=hide_watched,
     )
     if collection is None:
         return _create_row(row)
@@ -1887,9 +1940,10 @@ def _deliver_one(
     if is_smart(collection) != (plex_sort is not None):
         return _switch_who_sorts(row, collection)
 
-    existing_items = cast(
-        "list[Any]", collection.items()
-    )  # ONE read of current membership, reused for the diff AND set_items
+    # ONE read of current membership, reused for the diff AND set_items. `gone` are ids a rule still names
+    # that Plex no longer has: they leave the rule with this write.
+    members, gone = row_members(plex, collection)
+    existing_items = cast("list[Any]", members)
     wanted_keys = [p.rating_key for p in picks]
     current_keys = {i.ratingKey for i in existing_items}
     wanted_set = set(wanted_keys)
@@ -1902,7 +1956,8 @@ def _deliver_one(
     diff = CollectionDiff(
         added=[title_by_key.get(k, str(k)) for k in wanted_keys if k not in current_keys],
         added_keys=[k for k in wanted_keys if k not in current_keys],
-        removed=[i.title for i in existing_items if i.ratingKey not in wanted_set],
+        removed=[i.title for i in existing_items if i.ratingKey not in wanted_set]
+        + [title_by_key.get(k, str(k)) for k in gone],
         kept=[title_by_key.get(k, str(k)) for k in wanted_keys if k in current_keys],
         collection_title=display,  # the human title: the marker is Plex's business, not the owner's
     )
@@ -1911,8 +1966,14 @@ def _deliver_one(
     if plex_sort is not None and (current_sort := smart_row_sort(collection)) != plex_sort:
         diff.sort_change = _sort_change_words(current_sort, plex_sort)
         sort_note = f", sort {diff.sort_change}"
+    filtered = smart_row_hides_watched(collection)
+    if plex_sort is not None and filtered != hide_watched:
+        diff.filter_change = "hide watched titles" if hide_watched else "show watched titles"
+        sort_note += f", set to {diff.filter_change}"
+    # Whether the rule already sorts and filters as this row asks. A hand-picked row has no rule to differ.
+    rule_as_wanted = plex_sort is None or (smart_row_sort(collection) == plex_sort and filtered == hide_watched)
     to_add_keys = [k for k in wanted_keys if k not in current_keys]
-    to_remove_count = sum(1 for i in existing_items if i.ratingKey not in wanted_set)
+    to_remove_count = sum(1 for i in existing_items if i.ratingKey not in wanted_set) + len(gone)
 
     if dry_run:
         logger.info(
@@ -1957,28 +2018,8 @@ def _deliver_one(
             # its recorded title, and "the run says X" must not be a name the row does not have.
             diff.collection_title = strip_marker(collection.title)
 
-    if not to_add_keys and to_remove_count == 0 and (plex_sort is None or smart_row_sort(collection) == plex_sort):
-        # Membership already IS the wanted set — skip the add/remove/sortUpdate writes entirely. An
-        # unchanged row would otherwise fire a sortUpdate every run (a real write on a slow library, for
-        # nothing). The deferred order pass still runs via order_work, so a refresh-night re-rank is still
-        # applied and the collection keeps its custom sort from prior runs.
-        # A row Plex sorts is never queued: Plex keeps its order, and the ordering pass skips it.
-        if order_work is not None and plex_sort is None:
-            order_work.append((collection, wanted_keys))
-        apply_poster(plex, collection, poster, profile, picks, library_name=section.title, artist=artist, dry_run=False)
-        stored = plex.stored_label(collection, label, required=_required_group_labels(profile))
-        _apply_shortlist_label(plex, collection, profile.username, group_code=profile.group_code)
-        diff.rating_key = _rating_key(collection)
-        diff.delivered_keys = wanted_keys
-        diff.membership_unchanged = True
-        logger.info(
-            "{}: '{}' in '{}' unchanged ({} items) — no membership write",
-            profile.username,
-            display,
-            section.title,
-            len(picks),
-        )
-        return diff, stored, collection
+    if not to_add_keys and to_remove_count == 0 and rule_as_wanted:
+        return _leave_unchanged(row, collection, diff, wanted_keys)
 
     # Fetch ONLY the items being added (the delta), not all N picks — most are already in the
     # collection on a steady run, so this is a handful of items instead of the whole row. An empty
@@ -2015,12 +2056,18 @@ def _deliver_one(
             section.title,
         )
         return _kept_row_diff(plex, collection, label, profile, existing_items)
+    # A pick Plex no longer has is missing from a filtered row's members every run, so it looks like an add.
+    # Once it has left the rule there is nothing to write.
+    if filtered and rule_as_wanted and not to_remove_count and set(wanted_keys) == current_keys:
+        return _leave_unchanged(row, collection, diff, wanted_keys)
     if on_write is not None and (add_items or to_remove_count):
         on_write({"row": display, "library": section.title, "adding": len(add_items), "removing": to_remove_count})
     try:
         if plex_sort is not None:
             # One PUT swaps the whole rule: no per-item removals, no sortUpdate, no ordering pass.
-            plex.set_smart_items(collection, wanted_keys, plex_sort, attempts=_ROW_WRITE_ATTEMPTS)
+            plex.set_smart_items(
+                collection, wanted_keys, plex_sort, attempts=_ROW_WRITE_ATTEMPTS, **_filter_args(hide_watched)
+            )
         else:
             plex.set_items(
                 collection, existing_items, add_items, wanted_keys, attempts=_ROW_WRITE_ATTEMPTS, removals=removals

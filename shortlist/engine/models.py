@@ -860,6 +860,11 @@ class RowSpec:
     person_themes: tuple[tuple[str, ThemeSpec], ...] = ()
     # Appended to preserve positional callers. Frozen with this run's delivery audience.
     muted_accounts: set[int] = field(default_factory=set)
+    # Plex leaves out of each viewer's row the titles that viewer has finished. Ignored on a row Plex does not
+    # sort, which has no rule to carry the filter, and on a rewatch row, whose titles are finished ones.
+    hide_watched: bool = False
+    # A shared row counts only watches from this many days back. None = all time.
+    popular_days: int | None = None
 
     def is_for(self, plex_account_id: int) -> bool:
         """Whether this row's audience includes the account. Says nothing about muting (`rows.settings.wants_row`)."""
@@ -1872,6 +1877,8 @@ class CollectionDiff:
     membership_unchanged: bool = False
     # A Plex-sorted row whose sort changed: "<old sort> -> <new sort>"; "" when it did not.
     sort_change: str = ""
+    #: What a Plex-sorted row's rule was set to do with watched titles ("hide watched titles"); "" when unchanged.
+    filter_change: str = ""
 
 
 @dataclass

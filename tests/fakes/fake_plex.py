@@ -461,6 +461,35 @@ class FakePlexState:
                     keys.append(key)
         return keys
 
+    def members_for(self, collection: FakeCollection, token: str) -> list[int]:
+        """`members` as the server answers the holder of `token`.
+
+        A smart row whose rule hides watched titles answers each account without what THAT account watched,
+        the owner included, while `childCount` stays the full number (pms_smart_hide_watched_*.xml.txt).
+        """
+        members = self.members(collection)
+        if collection.smart_ids is None:
+            return members
+        rule = parse_qs(urlsplit(collection.content).query)
+        finished_only = rule.get("show.unwatchedLeaves") == ["1"]
+        account = self.watched_account_id(token)
+        if account is None or not (finished_only or rule.get("unwatched") == ["1"]):
+            return members
+        watched = self.watched_now(account)
+
+        def hidden(item: FakeMovie) -> bool:
+            if item.media_type != "show":
+                return item.rating_key in watched
+            episodes = self.episodes_of(item.rating_key)
+            if episodes:
+                seen = sum(1 for episode in episodes if episode.rating_key in watched)
+                return seen == len(episodes) if finished_only else seen > 0
+            if item.rating_key not in watched:
+                return False
+            return not finished_only or self.show_counts(account, item)[0] >= item.leaf_count
+
+        return [key for key in members if (item := self.item(key)) is None or not hidden(item)]
+
     def smart_members(self, collection: FakeCollection) -> list[int]:
         """A smart id-list collection's children: the listed ids that still exist, in the rule's sort.
 
@@ -1448,11 +1477,12 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         return _xml(root)
 
     @app.get("/library/collections/{rating_key}/children")
-    def collection_children(rating_key: int) -> Response:
+    def collection_children(rating_key: int, request: Request) -> Response:
         # NOT filtered by the caller's share filter — recorded: a real PMS served every member of a row
         # the account could not see on this path (`pms_share_filter_allow_lists.json`).
         collection = _collection(rating_key)
-        members = state.members(collection)  # shared with any same-titled collection in this library
+        # Shared with any same-titled collection in this library.
+        members = state.members_for(collection, request.headers.get("X-Plex-Token", ""))
         # Shaped as recorded (tests/fixtures/pms_collection_children.xml.txt): the container carries ONLY
         # `size`, and each member names its own library and carries its `tmdb://` guid inline.
         root = _container(size=len(members))
@@ -1483,7 +1513,7 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
             raise HTTPException(status_code=404, detail=f"no collection {rating_key}")
         members = [
             item
-            for key in state.members(collection)
+            for key in state.members_for(collection, request.headers.get("X-Plex-Token", ""))
             if (item := state.item(key)) is not None and state.admits_item(user, item)
         ]
         root = _container(size=len(members), totalSize=len(members))

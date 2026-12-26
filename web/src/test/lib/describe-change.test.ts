@@ -525,6 +525,15 @@ describe("describeChange — the variants inside a scope", () => {
     expect(describeChange(e).change).toBe("Would add 10 titles and create the collection");
   });
 
+  it("says when only the watched filter changed", () => {
+    const diff = { added: [], removed: [], deleted: [], filter_change: "hide watched titles", collection_title: "Gems" };
+    const change = (dry_run: boolean) =>
+      describeChange(event("run.user", { run_id: 13, dry_run, user: "sarah", status: "ok", diff, error: null })).change;
+
+    expect(change(false)).toBe("Row set to hide watched titles");
+    expect(change(true)).toBe("Would set the row to hide watched titles");
+  });
+
   it("names the failure instead of a diff when a person's row errored", () => {
     const e = event(
       "run.user",

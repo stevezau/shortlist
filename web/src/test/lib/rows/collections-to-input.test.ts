@@ -75,6 +75,8 @@ const STORED: Required<Omit<CollectionInput, Reshaped>> = {
   seed_window: 3,
   pick_order: "rating",
   sorted_by: "plex",
+  hide_watched: true,
+  popular_days: 90,
   placement: "library",
   placement_friends: "home",
   show_days: [1, 3],

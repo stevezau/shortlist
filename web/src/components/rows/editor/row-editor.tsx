@@ -47,6 +47,7 @@ import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { RowSizeField } from "@/components/fields/row-size-field";
 import { blankInput, hasDraftChanged, hasUnsavedChanges, OVER_TIME_DEFAULTS, themedName, toInput } from "@/lib/rows/collections";
 import { DEFAULT_ROW_SLUG, ROW_NAME_MAX } from "@/lib/constants";
@@ -1013,7 +1014,10 @@ export function RowEditor({
                   <Segmented
                     legend="Who sorts this row"
                     value={input.sorted_by}
-                    onChange={(sorted_by) => set({ sorted_by })}
+                    onChange={(sorted_by) =>
+                      // Only Plex can hide watched titles, and the API refuses the two together.
+                      set({ sorted_by, ...(sorted_by === "plex" ? {} : { hide_watched: false }) })
+                    }
                     options={SORTED_BY_OPTIONS}
                   />
                   <p className="text-sm text-muted-foreground">
@@ -1021,6 +1025,16 @@ export function RowEditor({
                       ? "Plex builds this row faster. It can only sort by its own rating, by release date, or shuffle."
                       : "Any order below. Plex opens these rows more slowly, most of all in large libraries."}
                   </p>
+                  {input.sorted_by === "plex" && !input.rewatch && (
+                    <div className="flex items-center justify-between gap-4">
+                      <Label htmlFor="row-hide-watched">Hide titles each person has watched</Label>
+                      <Switch
+                        id="row-hide-watched"
+                        checked={input.hide_watched}
+                        onCheckedChange={(hide_watched) => set({ hide_watched })}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
               {shown.has("pick_order") && (

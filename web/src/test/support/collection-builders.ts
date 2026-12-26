@@ -68,6 +68,8 @@ export function fullCollection(patch: Partial<Collection> = {}): Collection {
     seed_window: 1,
     pick_order: "best",
     sorted_by: "shortlist",
+    hide_watched: false,
+    popular_days: null,
     placement: "both",
     placement_friends: "both",
     show_days: [],

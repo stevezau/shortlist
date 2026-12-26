@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MediaContainer size="4">
+<Video ratingKey="2" key="/library/metadata/2" guid="plex://movie/62665ae2fdcc0b90d63ad3d2" slug="aftersun-2022" studio="PASTEL" type="movie" title="Aftersun" librarySectionTitle="Films" librarySectionID="1" librarySectionKey="/library/sections/1" contentRating="R" contentRatingAge="14" summary="Sophie reflects on the shared joy and private melancholy of a holiday she took with her father twenty years earlier. Memories real and imagined fill the gaps between as she tries to reconcile the father she knew with the man she didn&#39;t." rating="9.6" audienceRating="8.1" year="2022" tagline="Memory burns." thumb="/library/metadata/2/thumb/1798281436" art="/library/metadata/2/art/1798281436" duration="8000" originallyAvailableAt="2022-11-17" addedAt="1798281338" updatedAt="1798281436" audienceRatingImage="rottentomatoes://image.rating.upright" hasPremiumExtras="1" hasPremiumPrimaryExtra="1" ratingImage="rottentomatoes://image.rating.ripe">
+<Media id="2" duration="8000" bitrate="26" width="1280" height="720" aspectRatio="1.78" audioChannels="2" audioCodec="aac" videoCodec="h264" videoResolution="720" container="mp4" videoFrameRate="24p" optimizedForStreaming="1" audioProfile="lc" has64bitOffsets="0" videoProfile="main">
+<Part id="2" key="/library/parts/2/1798281338/file.mp4" duration="8000" size="26182" audioProfile="lc" container="mp4" has64bitOffsets="0" optimizedForStreaming="1" videoProfile="main" />
+</Media>
+<Image alt="Aftersun" type="coverPoster" url="/library/metadata/2/thumb/1798281436" />
+<Image alt="Aftersun" type="background" url="/library/metadata/2/art/1798281436" />
+<Image alt="Aftersun" type="clearLogo" url="/library/metadata/2/clearLogo/1798281436" />
+<Image alt="Aftersun" type="backgroundSquare" url="/library/metadata/2/squareArt/1798281436" />
+<UltraBlurColors topLeft="4c1d17" topRight="8d4633" bottomRight="14352c" bottomLeft="2b4422" />
+<Genre tag="Drama" />
+<Country tag="United Kingdom" />
+<Country tag="United States of America" />
+<Director tag="Charlotte Wells" />
+<Writer tag="Charlotte Wells" />
+<Role tag="Paul Mescal" />
+<Role tag="Frankie Corio" />
+<Role tag="Brooklyn Toulson" />
+</Video>
+<Video ratingKey="3" key="/library/metadata/3" guid="plex://movie/61e52548f569e6b1cf81e1b1" slug="anatomy-of-a-fall-2023" studio="Les Films de Pierre" type="movie" title="Anatomy of a Fall" librarySectionTitle="Films" librarySectionID="1" librarySectionKey="/library/sections/1" originalTitle="Anatomie d&#39;une chute" contentRating="R" contentRatingAge="14" summary="A woman is suspected of murder after her husband&#39;s death; their half-blind son faces a moral dilemma as the main witness." rating="9.6" audienceRating="9.1" year="2023" tagline="Did she do it?" thumb="/library/metadata/3/thumb/1798281436" art="/library/metadata/3/art/1798281436" duration="8000" originallyAvailableAt="2023-08-23" addedAt="1798281338" updatedAt="1798281436" audienceRatingImage="rottentomatoes://image.rating.upright" hasPremiumPrimaryExtra="1" ratingImage="rottentomatoes://image.rating.ripe">
+<Media id="3" duration="8000" bitrate="26" width="1280" height="720" aspectRatio="1.78" audioChannels="2" audioCodec="aac" videoCodec="h264" videoResolution="720" container="mp4" videoFrameRate="24p" optimizedForStreaming="1" audioProfile="lc" has64bitOffsets="0" videoProfile="main">
+<Part id="3" key="/library/parts/3/1798281338/file.mp4" duration="8000" size="26182" audioProfile="lc" container="mp4" has64bitOffsets="0" optimizedForStreaming="1" videoProfile="main" />
+</Media>
+<Image alt="Anatomy of a Fall" type="coverPoster" url="/library/metadata/3/thumb/1798281436" />
+<Image alt="Anatomy of a Fall" type="background" url="/library/metadata/3/art/1798281436" />
+<Image alt="Anatomy of a Fall" type="clearLogo" url="/library/metadata/3/clearLogo/1798281436" />
+<Image alt="Anatomy of a Fall" type="backgroundSquare" url="/library/metadata/3/squareArt/1798281436" />
+<UltraBlurColors topLeft="1e341b" topRight="7e540d" bottomRight="3e6a40" bottomLeft="2e6388" />
+<Genre tag="Drama" />
+<Genre tag="Mystery" />
+<Country tag="France" />
+<Director tag="Justine Triet" />
+<Writer tag="Arthur Harari" />
+<Writer tag="Justine Triet" />
+<Role tag="Sandra H&#252;ller" />
+<Role tag="Swann Arlaud" />
+<Role tag="Milo Machado-Graner" />
+</Video>
+<Video ratingKey="4" key="/library/metadata/4" guid="plex://movie/607daa4a7ce89d0035219f6d" slug="crimes-of-the-future-2022" studio="Serendipity Point Films" type="movie" title="Crimes of the Future" librarySectionTitle="Films" librarySectionID="1" librarySectionKey="/library/sections/1" contentRating="R" contentRatingAge="17" summary="Humans adapt to a synthetic environment, with new transformations and mutations. With his partner Caprice, Saul Tenser, celebrity performance artist, publicly showcases the metamorphosis of his organs in avant-garde performances." rating="7.9" audienceRating="5.0" year="2022" tagline="Surgery is the new sex." thumb="/library/metadata/4/thumb/1798281436" art="/library/metadata/4/art/1798281436" duration="8000" originallyAvailableAt="2022-05-25" addedAt="1798281338" updatedAt="1798281436" audienceRatingImage="rottentomatoes://image.rating.spilled" hasPremiumPrimaryExtra="1" ratingImage="rottentomatoes://image.rating.ripe">
+<Media id="4" duration="8000" bitrate="26" width="1280" height="720" aspectRatio="1.78" audioChannels="2" audioCodec="aac" videoCodec="h264" videoResolution="720" container="mp4" videoFrameRate="24p" optimizedForStreaming="1" audioProfile="lc" has64bitOffsets="0" videoProfile="main">
+<Part id="4" key="/library/parts/4/1798281338/file.mp4" duration="8000" size="26182" audioProfile="lc" container="mp4" has64bitOffsets="0" optimizedForStreaming="1" videoProfile="main" />
+</Media>
+<Image alt="Crimes of the Future" type="coverPoster" url="/library/metadata/4/thumb/1798281436" />
+<Image alt="Crimes of the Future" type="background" url="/library/metadata/4/art/1798281436" />
+<Image alt="Crimes of the Future" type="clearLogo" url="/library/metadata/4/clearLogo/1798281436" />
+<Image alt="Crimes of the Future" type="backgroundSquare" url="/library/metadata/4/squareArt/1798281436" />
+<UltraBlurColors topLeft="531514" topRight="37120e" bottomRight="5a1710" bottomLeft="3d0e0f" />
+<Genre tag="Horror" />
+<Genre tag="Science Fiction" />
+<Country tag="Canada" />
+<Country tag="Greece" />
+<Director tag="David Cronenberg" />
+<Writer tag="David Cronenberg" />
+<Role tag="Viggo Mortensen" />
+<Role tag="L&#233;a Seydoux" />
+<Role tag="Scott Speedman" />
+</Video>
+<Video ratingKey="1" key="/library/metadata/1" guid="plex://movie/60cefe587025b1002c33bbf4" slug="the-holdovers-2023" studio="Miramax" type="movie" title="The Holdovers" titleSort="Holdovers" librarySectionTitle="Films" librarySectionID="1" librarySectionKey="/library/sections/1" contentRating="R" contentRatingAge="15" summary="In 1970, a curmudgeonly history teacher at a New England boarding school remains on campus during Christmas break to supervise held over students, and ends up forming an unlikely bond with a brainy but damaged troublemaker." rating="9.7" audienceRating="9.2" year="2023" tagline="Discomfort and joy." thumb="/library/metadata/1/thumb/1798281436" art="/library/metadata/1/art/1798281436" duration="20000" originallyAvailableAt="2023-11-10" addedAt="1798281338" updatedAt="1798281436" audienceRatingImage="rottentomatoes://image.rating.upright" hasPremiumExtras="1" hasPremiumPrimaryExtra="1" ratingImage="rottentomatoes://image.rating.ripe">
+<Media id="1" duration="20000" bitrate="7" width="320" height="180" aspectRatio="1.78" audioChannels="1" audioCodec="aac" videoCodec="h264" videoResolution="sd" container="mp4" videoFrameRate="PAL" optimizedForStreaming="1" audioProfile="lc" has64bitOffsets="0" videoProfile="constrained baseline">
+<Part id="1" key="/library/parts/1/1798281338/file.mp4" duration="20000" size="18454" audioProfile="lc" container="mp4" has64bitOffsets="0" optimizedForStreaming="1" videoProfile="constrained baseline" />
+</Media>
+<Image alt="The Holdovers" type="coverPoster" url="/library/metadata/1/thumb/1798281436" />
+<Image alt="The Holdovers" type="background" url="/library/metadata/1/art/1798281436" />
+<Image alt="The Holdovers" type="clearLogo" url="/library/metadata/1/clearLogo/1798281436" />
+<Image alt="The Holdovers" type="backgroundSquare" url="/library/metadata/1/squareArt/1798281436" />
+<UltraBlurColors topLeft="003634" topRight="58330d" bottomRight="512808" bottomLeft="9b2f1c" />
+<Genre tag="Comedy" />
+<Genre tag="Drama" />
+<Country tag="United States of America" />
+<Director tag="Alexander Payne" />
+<Writer tag="David Hemingson" />
+<Role tag="Paul Giamatti" />
+<Role tag="Dominic Sessa" />
+<Role tag="Da&#39;Vine Joy Randolph" />
+</Video>
+</MediaContainer>

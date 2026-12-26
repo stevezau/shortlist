@@ -1396,6 +1396,8 @@ class ContextBuilder:
                     seed_window=int(collection.seed_window or 1),  # 1 -> always their most recent watch
                     pick_order=collection.pick_order or "best",
                     sorted_by=collection.sorted_by,
+                    hide_watched=bool(collection.hide_watched),
+                    popular_days=collection.popular_days,
                     placement=(collection.placement or "both") if shown else "off",
                     placement_friends=(collection.placement_friends or "both") if shown else "off",
                     hub_anchors=self._row_hub_anchors(collection),

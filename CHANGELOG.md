@@ -10,6 +10,8 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
+- A row Plex sorts can **Hide titles each person has watched**. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- A **Popular on this server** row can count only the last 30 or 90 days of watching. New ones start at 30 days; existing rows count all time. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Single sign-on**: connect your Authentik, Authelia or other OpenID Connect account under Settings → System, and sign in with it instead of Plex. Off until you set it up. ([#289](https://github.com/stevezau/shortlist/issues/289))
 - A setting, `curator.image_model`, chooses which model draws AI posters.
 - A run now shows which sources failed (for example an AI key that stopped working), with one alert, and AI web search has a **Test web search** button.

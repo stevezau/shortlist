@@ -92,6 +92,9 @@ export function toInput(collection: Collection): CollectionInput {
     seed_window: collection.seed_window ?? 1,
     pick_order: collection.pick_order ?? "best",
     sorted_by: collection.sorted_by ?? "shortlist",
+    hide_watched: collection.hide_watched ?? false,
+    // The response says any number; the request takes the two windows the control offers.
+    popular_days: (collection.popular_days ?? null) as CollectionInput["popular_days"],
     placement: collection.placement ?? "both",
     placement_friends: collection.placement_friends ?? "both",
     show_days: collection.show_days ?? [],

@@ -357,13 +357,16 @@ export function applyRowKind(input: CollectionInput, choice: RowKindChoice, ctx:
 
 /**
  * The switched row held to the API's pairing rules (`collections._validate_pairing`): Only series they
- * haven't started is refused with rewatch and on a movies-only row. A switch can bring the flag back
+ * haven't started is refused with rewatch and on a movies-only row, and Hide titles each person has watched
+ * with rewatch. A switch can bring the flag back
  * from the baseline after the libraries narrowed to movies under a kind that doesn't show it, so
  * every switch's result goes through here. Returns the input itself when nothing is refused.
  */
 export function normalizeKindResult(input: CollectionInput): CollectionInput {
   const refused = input.unstarted_only && (input.rewatch || input.media === "movie");
-  return refused ? { ...input, unstarted_only: false } : input;
+  const hides = input.hide_watched && input.rewatch;
+  if (!refused && !hides) return input;
+  return { ...input, ...(refused ? { unstarted_only: false } : {}), ...(hides ? { hide_watched: false } : {}) };
 }
 
 /** Every per-row setting the editor can show, in the editor's order. */
@@ -510,6 +513,8 @@ export const FIELD_SETTING: { readonly [K in keyof CollectionInput]-?: RowSettin
   cold_start: "cold_start",
   seed_window: "seed_window",
   sorted_by: "sorted_by",
+  hide_watched: "sorted_by",
+  popular_days: "min_watchers",
   pick_order: "pick_order",
   placement: "placement",
   placement_friends: "placement",
@@ -581,9 +586,19 @@ export const SORTED_BY_LABELS: Record<CollectionInput["sorted_by"], string> = {
   plex: "Plex",
 };
 
+/** How far back a shared row counts watches, keyed as its control's values. */
+export const POPULAR_WINDOW_LABELS = { "30": "30 days", "90": "90 days", all: "All time" } as const;
+
+export type PopularWindow = keyof typeof POPULAR_WINDOW_LABELS;
+
+export function popularWindow(days: CollectionInput["popular_days"]): PopularWindow {
+  return days === 30 ? "30" : days === 90 ? "90" : "all";
+}
+
 /** The two controls' options, in the order of the maps above. */
 export const PICK_ORDER_OPTIONS = choicesOf(PICK_ORDER_LABELS);
 export const SORTED_BY_OPTIONS = choicesOf(SORTED_BY_LABELS);
+export const POPULAR_WINDOW_OPTIONS = choicesOf(POPULAR_WINDOW_LABELS);
 
 function choicesOf<V extends string>(labels: Record<V, string>): { value: V; label: string }[] {
   return (Object.entries(labels) as [V, string][]).map(([value, label]) => ({ value, label }));

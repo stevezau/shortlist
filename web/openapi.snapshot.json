@@ -1336,6 +1336,12 @@
             "description": "How many long-time favourites the AI web search also draws on; null inherits recommendations.favourite_count.",
             "title": "Favourite Count"
           },
+          "hide_watched": {
+            "default": false,
+            "description": "Plex hides from each person the titles they have finished. Only on a row Plex sorts that is not a watch it again row.",
+            "title": "Hide Watched",
+            "type": "boolean"
+          },
           "hub_anchor": {
             "additionalProperties": {
               "$ref": "#/components/schemas/HubAnchorIn"
@@ -1518,6 +1524,22 @@
             ],
             "title": "Placement Friends",
             "type": "string"
+          },
+          "popular_days": {
+            "anyOf": [
+              {
+                "enum": [
+                  30,
+                  90
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On a shared row, count only what people watched in this many days. Null counts all time.",
+            "title": "Popular Days"
           },
           "poster": {
             "$ref": "#/components/schemas/PosterIn",
@@ -2193,6 +2215,11 @@
             ],
             "title": "Favourite Count"
           },
+          "hide_watched": {
+            "description": "Plex hides from each person the titles they have finished. Only on a row Plex sorts that is not a watch it again row.",
+            "title": "Hide Watched",
+            "type": "boolean"
+          },
           "hub_anchor": {
             "additionalProperties": {
               "$ref": "#/components/schemas/HubAnchorOut"
@@ -2369,6 +2396,18 @@
               }
             ],
             "title": "Plan"
+          },
+          "popular_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On a shared row, count only what people watched in this many days. Null counts all time.",
+            "title": "Popular Days"
           },
           "poster": {
             "$ref": "#/components/schemas/PosterOut"
@@ -2942,6 +2981,8 @@
           "req_auto_user_tag",
           "pick_order",
           "sorted_by",
+          "hide_watched",
+          "popular_days",
           "placement",
           "placement_friends",
           "show_days",

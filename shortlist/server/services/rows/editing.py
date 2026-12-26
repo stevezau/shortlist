@@ -111,6 +111,12 @@ def validate_row(body: CollectionIn) -> None:
             )
         if body.pick_order not in PLEX_SORTS:
             raise RuleError(PLEX_ORDER_REFUSAL, safe_to_show=True)
+    if body.hide_watched and (body.sorted_by != SORTED_BY_PLEX or body.rewatch):
+        raise RuleError(
+            "Hiding watched titles needs a row Plex sorts that is not a watch it again row. "
+            "Turn off Hide titles each person has watched.",
+            safe_to_show=True,
+        )
     if body.cold_start is not None and body.cold_start not in COLD_STARTS:
         raise RuleError(f"cold_start must be null or one of {sorted(COLD_STARTS)}", safe_to_show=True)
     if body.req_sonarr_monitor is not None and body.req_sonarr_monitor not in SONARR_MONITOR_MODES:
@@ -733,6 +739,8 @@ PATCHABLE_COLUMNS = (
     *REQUEST_COLUMNS,
     "pick_order",
     "sorted_by",
+    "hide_watched",
+    "popular_days",
     "placement",
     "placement_friends",
     "show_days",

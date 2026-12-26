@@ -466,6 +466,17 @@ class CollectionIn(StrictRequestModel):
     )
     pick_order: str = closed_set(ORDERS, "best", "How the delivered collection is ordered.")
     sorted_by: str = closed_set(SORTERS, SORTED_BY_SHORTLIST, "Who sorts the delivered row: Shortlist or Plex.")
+    hide_watched: bool = Field(
+        default=False,
+        description=(
+            "Plex hides from each person the titles they have finished. Only on a row Plex sorts that is not a "
+            "watch it again row."
+        ),
+    )
+    popular_days: Literal[30, 90] | None = Field(
+        default=None,
+        description="On a shared row, count only what people watched in this many days. Null counts all time.",
+    )
     library_keys: list[str] = Field(
         default_factory=list,
         description="Plex library keys the row builds in. Empty means every library of its media type.",

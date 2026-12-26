@@ -1,6 +1,13 @@
 import { hasUnsavedChanges, toInput } from "@/lib/rows/collections";
 import { describeCron } from "@/lib/cron";
-import { FIELD_SETTING, PICK_ORDER_LABELS, SETTING_LABELS, SORTED_BY_LABELS } from "@/lib/rows/row-kinds";
+import {
+  FIELD_SETTING,
+  PICK_ORDER_LABELS,
+  POPULAR_WINDOW_LABELS,
+  popularWindow,
+  SETTING_LABELS,
+  SORTED_BY_LABELS,
+} from "@/lib/rows/row-kinds";
 import { showDaysSummary } from "@/lib/rows/show-days";
 import type { Collection, CollectionInput } from "@/lib/types";
 
@@ -28,6 +35,8 @@ const LABELS: Partial<Record<Key, string>> = {
   schedule: "Runs on…",
   refresh_days: "Titles refresh every…",
   req_skip_library_keys: "Which libraries get requests",
+  hide_watched: "Hide titles each person has watched",
+  popular_days: "Count what people watched in",
 };
 
 const AI_INSTRUCTIONS_MODE: Record<CollectionInput["ai_instructions"]["mode"], string> = {
@@ -60,6 +69,10 @@ function describe(key: Key, input: CollectionInput): string | null {
   switch (key) {
     case "sorted_by":
       return SORTED_BY_LABELS[input.sorted_by];
+    case "hide_watched":
+      return input.hide_watched ? "On" : "Off";
+    case "popular_days":
+      return POPULAR_WINDOW_LABELS[popularWindow(input.popular_days)];
     case "pick_order":
       return PICK_ORDER_LABELS[input.pick_order];
     case "schedule":

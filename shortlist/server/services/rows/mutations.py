@@ -183,6 +183,8 @@ def create_row_in_session(session: Session, secrets, body) -> Collection:
         seed_window=body.seed_window,
         pick_order=body.pick_order,
         sorted_by=body.sorted_by,
+        hide_watched=body.hide_watched,
+        popular_days=body.popular_days,
         placement=body.placement,
         show_days=body.show_days,
         seasons=body.seasons,
