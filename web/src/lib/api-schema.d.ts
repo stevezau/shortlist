@@ -7088,6 +7088,8 @@ export interface components {
             error: string | null;
             /** Exa Searches */
             exa_searches: number;
+            /** Exclusions Skipped */
+            exclusions_skipped: string[];
             /** Has Trace */
             has_trace: boolean;
             /** Llm Tokens */

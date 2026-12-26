@@ -42,6 +42,15 @@ describe("SeasonYearStrip", () => {
     expect(screen.getByText(/When dates tie, a dated occasion takes priority over a full-month season\./)).toBeInTheDocument();
   });
 
+  it("draws its bars in the data-series colour, never a status colour", () => {
+    const { container } = render(
+      <SeasonYearStrip seasons={[HALLOWEEN, THANKSGIVING, CHRISTMAS]} leadDays={30} afterDays={0} today="2026-10-02" />,
+    );
+    const classes = [...container.querySelectorAll("*")].map((el) => el.getAttribute("class") ?? "").join(" ");
+    expect(classes).not.toMatch(/bg-(success|warning|destructive|plex)/);
+    expect(container.querySelectorAll('[class*="bg-chart"]')).toHaveLength(3);
+  });
+
   it("is one labelled image to a screen reader: each season's window, and today", () => {
     render(<SeasonYearStrip seasons={[THANKSGIVING, CHRISTMAS]} leadDays={30} afterDays={0} today="2026-10-02" />);
     expect(screen.getByRole("img")).toHaveAccessibleName(

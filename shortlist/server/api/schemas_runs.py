@@ -73,6 +73,9 @@ class RunUserOut(PassthroughModel):
     #: Tokens are reported per POOL, never per row: pools are shared between rows, so a per-row
     #: token figure would be invented rather than measured.
     cost: dict[str, Any] | None
+    #: Slugs of the rows whose don't-repeat and keep-out rules were set aside for this person, because
+    #: following them would have left nothing new to pick. `[]` otherwise, and on older runs.
+    exclusions_skipped: list[str]
 
 
 class RunSharedRowOut(PassthroughModel):

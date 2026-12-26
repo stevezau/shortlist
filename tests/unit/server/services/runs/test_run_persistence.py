@@ -16,7 +16,7 @@ from shortlist.engine.models import (
     SlowSmartCollection,
     UserRunReport,
 )
-from shortlist.server.db.models import Delivery, Event, RequestCandidate, Run, User
+from shortlist.server.db.models import Delivery, Event, RequestCandidate, Run, RunUser, User
 from shortlist.server.services import write_audit
 from shortlist.server.services.runs.context_builder import ContextBuilder
 from shortlist.server.services.runs.persistence import (
@@ -798,6 +798,19 @@ class TestExclusionsSkippedAreAudited:
         _, events = self._events(sessions, skipped=[])
 
         assert events == []
+
+    @pytest.mark.parametrize("dry_run", [False, True])
+    def test_the_rows_are_kept_on_the_persons_stored_trace_for_the_run_page(self, sessions, dry_run):
+        run_id, _ = self._events(sessions, skipped=["quiet-nights"], dry_run=dry_run)
+
+        with sessions() as session:
+            assert session.query(RunUser).filter_by(run_id=run_id).one().trace["exclusions_skipped"] == ["quiet-nights"]
+
+    def test_the_stored_trace_has_no_key_when_no_row_skipped_its_rules(self, sessions):
+        run_id, _ = self._events(sessions, skipped=[])
+
+        with sessions() as session:
+            assert "exclusions_skipped" not in (session.query(RunUser).filter_by(run_id=run_id).one().trace or {})
 
 
 class TestReconcileCommitsPerPerson:

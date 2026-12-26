@@ -47,8 +47,8 @@ class JobKind:
     # class the mutation audit in jobs-and-runs-design.md tracks. Writers therefore take an exclusive lock
     # that engine runs also hold; read-only kinds run concurrently up to `jobs.max_parallel_readonly`.
     #
-    # Every kind must declare this deliberately. A test asserts the catalogue is exhaustive, so
-    # adding a kind without thinking about it fails CI rather than silently defaulting to "safe".
+    # The default is the safe side: a kind that doesn't set it counts as a writer and takes the lock. Say
+    # False only for a kind that never writes.
     writes_plex: bool = True
     schedule_job_id: str | None = None  # APScheduler id, when this kind runs on a timer
     # The settings key holding this kind's cron, so the Schedule view can edit it without a

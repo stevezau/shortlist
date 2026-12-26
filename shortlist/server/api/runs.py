@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import PlainTextResponse
 from loguru import logger
-from sqlalchemy import ColumnElement, String, func
+from sqlalchemy import JSON, ColumnElement, String, func
 from sqlalchemy.orm import InstrumentedAttribute, Session, joinedload, undefer
 
 from shortlist.engine.clients.http_retry import redact
@@ -365,8 +365,10 @@ def get_run(run_id: int, request: Request) -> dict:
         run = session.get(Run, run_id)
         if run is None:
             raise HTTPException(status_code=404, detail="run not found")
+        # Read in SQL for the same reason as `_has_trace`: the run page never loads the trace.
+        skipped_rules = func.json_extract(RunUser.trace, "$.exclusions_skipped", type_=JSON)
         run_users = (
-            session.query(RunUser, _has_trace(RunUser.trace))
+            session.query(RunUser, _has_trace(RunUser.trace), skipped_rules)
             .options(joinedload(RunUser.user))
             .filter(RunUser.run_id == run_id)
             .order_by(RunUser.user_id)
@@ -379,7 +381,7 @@ def get_run(run_id: int, request: Request) -> dict:
         shareable = _shareable_errors(session, request.app.state.secrets)
         users = []
         completed_slugs = set()
-        for run_user, has_trace in run_users:
+        for run_user, has_trace, exclusions_skipped in run_users:
             picks = picks_by_user[run_user.user_id]
             completed_slugs.add(run_user.user.slug)
             users.append(
@@ -414,6 +416,7 @@ def get_run(run_id: int, request: Request) -> dict:
                     # What each row cost this person. `None` on a legacy run — "not recorded", which
                     # the UI must not render as 0s.
                     "cost": run_user.cost,
+                    "exclusions_skipped": exclusions_skipped or [],
                 }
             )
         # Users who haven't finished yet show as "pending" so the UI can pre-populate the list
@@ -440,6 +443,7 @@ def get_run(run_id: int, request: Request) -> dict:
                 # Same shape as a finished user's: null means "not recorded", never 0s — and a
                 # pending user has no cost to report either way.
                 "cost": None,
+                "exclusions_skipped": [],
             }
             for u in expected
             if u["slug"] not in completed_slugs
