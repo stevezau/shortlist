@@ -10,8 +10,10 @@ from shortlist.server.api.users import ERASED_BY_USER_ID, KEPT_BY_USER_ID
 from shortlist.server.db.models import (
     AgentRun,
     Base,
+    Collection,
     CollectionUserOverride,
     Event,
+    Job,
     PickOffer,
     RequestCandidate,
     RestrictionSnapshotRow,
@@ -142,6 +144,35 @@ class TestRemoveTakesOnlyThatPersonOffWaitingRequests:
 
         assert left.wanters == ["sarah"]
         assert left.why == [_why("sarah")]
+
+
+class TestRemoveClearsWhatTheyFinishedFromSharedRows:
+    def test_their_titles_leave_shared_refresh_records_and_queued_jobs(self, client: TestClient):
+        def finished(user_id: int, title: str) -> dict:
+            return {"user_id": user_id, "title": title, "year": 2020, "rating_key": 1, "at": "2026-12-26T10:00:00Z"}
+
+        with client.app.state.sessions() as session:
+            sarah = session.query(User).filter(User.slug == "sarah").one()
+            mike = session.query(User).filter(User.slug == "mike").one()
+            sarah.departed_at = datetime.now(UTC)
+            uid = sarah.id
+            row_id = session.query(Collection.id).first()[0]
+            both = {"finishes": [finished(mike.id, "Heat"), finished(uid, "Dune")], "title": "Dune", "year": 2020}
+            only = {"finishes": [finished(uid, "Dune")], "title": "Dune", "year": 2020}
+            session.add_all(RowRefresh(collection_id=row_id, status="done", cause=cause) for cause in (both, only))
+            session.add_all(
+                Job(kind="rows.watch_refresh", status="done", payload={"account_id": account, "rating_key": 1})
+                for account in (SARAH, MIKE)
+            )
+            session.commit()
+
+        assert client.delete(f"/api/users/{uid}").status_code == 200
+
+        with client.app.state.sessions() as session:
+            left = session.query(RowRefresh).one()
+            assert (left.cause["title"], len(left.cause["finishes"])) == ("Heat", 1)
+            jobs = session.query(Job).filter(Job.kind == "rows.watch_refresh")
+            assert [job.payload["account_id"] for job in jobs] == [MIKE]
 
 
 class TestRemoveErasesWhatWasRecordedAboutAPerson:

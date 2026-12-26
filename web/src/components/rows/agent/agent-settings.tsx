@@ -182,7 +182,9 @@ export function AgentSettings({
             name="Web search"
             hint={
               status.web_search_available ? (
-                `Uses your ${backend || (searxng ? "SearXNG" : "web")} search from Settings.`
+                `Uses your ${backend || (searxng ? "SearXNG" : "web")} search from Settings.${
+                  input.agent_scope === "person" ? " A search can name titles they watched, never the person." : ""
+                }`
               ) : (
                 <>
                   Needs a search provider.{" "}

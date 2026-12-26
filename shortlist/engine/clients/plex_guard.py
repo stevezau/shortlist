@@ -50,14 +50,15 @@ class ContentsGuard:
         """Raise `ContentsOnlyRefused` unless this request is a read or one of the three allowed writes."""
         parts = urlsplit(url)
         path = parts.path
-        query = dict(parse_qsl(parts.query, keep_blank_values=True))
-        if isinstance(params, dict):
-            query.update(params)
+        pairs = [*parse_qsl(parts.query, keep_blank_values=True)]
+        pairs += params.items() if isinstance(params, dict) else [("params", params)] if params else []
+        query = dict(pairs)
         method = method.upper()
         # `/:/scrobble` and its kind change watch state with a GET.
         if method in _READS and "/:/" not in path:
             return
-        if self._permitted(method, path, query):
+        # A name given twice could be read one way here and another by Plex.
+        if len(query) == len(pairs) and self._permitted(method, path, query):
             return
         # The path only: a query can carry a token.
         logger.error("contents-only refresh: refused {} {}", method, path)

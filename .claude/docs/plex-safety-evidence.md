@@ -217,3 +217,25 @@ with `sorted_by = "plex"` is a smart collection whose rule is a fixed id list
   library), and a later PUT of real ids to it is refused with HTTP 400 (2026-12-13). So a row cannot be created
   empty, labelled and then filled: a switch has the same unlabelled window a first-row create has, and a Plex row
   is never written an empty id list, because it could not be refilled.
+
+### Rows that hide watched titles
+
+Measured on throwaway servers on 2026-12-26 and 2026-12-27. The shapes are in
+`tests/fixtures/pms_smart_hide_watched_*.xml.txt`. The rule gains `&unwatched=1` for films and
+`&show.unwatchedLeaves=1` for shows (`unwatched=1` on shows would drop a show after its first episode).
+
+- Plex applies the condition to whoever is looking, so the children read as the owner leave out what the owner
+  watched. The members are the ids in the rule (`plex_pms.row_members`); the children never decide a diff, a
+  rebuild or a delete.
+- `childCount` stays the full number, and the collection stays in the library's collections listing when its viewer
+  has watched all of it (0 children, still listed). So the check after a trim still sees such a row.
+
+## A refresh after a watch
+
+`engine/refresh.py` changes the members, order and name of a row that exists. It runs none of rule 1's steps,
+because nothing it may do changes who can see a row.
+
+- `clients/plex_guard.py` sits on the HTTP session and refuses every other write to the server before it is sent.
+  A collection can be written only once a fresh read has shown the person label and all seven group labels.
+- It waits for the run lock, and for a `privacy.sync` or `run.promote` job a cut-short run left behind.
+- A row that would need a create, a rebuild, a label or a delete is left for the next run.

@@ -682,6 +682,10 @@ class RunService:
                 # writes `Run.stats`, which the save below also writes, so it must stay out of the
                 # way (a lost update) — and a flag set on a finished run is stale anyway.
                 self._settling.add(run_id)
+                if trigger == watch_refresh.TRIGGER:
+                    # Before the save: once the run reads as over, an entry still marked running is tried again.
+                    settle = functools.partial(watch_refresh.settle, interrupted=run_id in self._interrupted)
+                    await loop.run_in_executor(None, settle, self._sessions, run_id, report)
                 # Off the loop: the save, crediting and alert measured 4.4s+ on a 46-user run. Only the
                 # reconcile commits per person; `persist_report` is one transaction, so loop-side writers
                 # can wait on SQLite's write lock for its duration.
@@ -693,9 +697,7 @@ class RunService:
                 # The engine filled each profile's history in place, so this is the one moment we hold
                 # both "what we recommended" and "what they have since watched". A dry run is a
                 # preview and mutates nothing, matching the rest of persistence.
-                if trigger == watch_refresh.TRIGGER:
-                    await loop.run_in_executor(None, watch_refresh.settle, self._sessions, run_id, report)
-                elif not dry_run:
+                if not dry_run and trigger != watch_refresh.TRIGGER:
                     # Guarded, and the guard is the point. Every row is already built and delivered
                     # on Plex by the time this runs; crediting is bookkeeping over our own database.
                     # An exception here would land in the `except` below and mark a completely

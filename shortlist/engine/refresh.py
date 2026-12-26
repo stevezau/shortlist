@@ -112,7 +112,14 @@ def run(ctx: EngineContext, users: list[UserProfile], report: RunReport) -> RunR
     load_theme_titles(ctx, users, library_index)
     load_request_ledger(ctx, users)
     load_watchlist_ledger(ctx, users)
+    # A shared row that counts viewing needs everyone's; an agent row for everyone needs nobody's.
+    counts_viewing = any(
+        ("", spec.slug) in cfg.refresh_targets and spec.agent != "everyone" for spec in cfg.shared_rows()
+    )
+    people = {slug for slug, _row in cfg.refresh_targets}
     for user in users:
+        if not counts_viewing and user.slug not in people:
+            continue
         try:
             _read_history(ctx, user)
         except Exception as e:  # one unreadable history never stops the others; `run_user` reads it again

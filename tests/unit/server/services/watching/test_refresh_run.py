@@ -11,14 +11,14 @@ from shortlist.server.services.runs.service import RunService
 from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.watching import refresh
+from tests.integration.engine.contents_only_support import CODES, ROWS, BuiltServer
 from tests.integration.engine.engine_vs_fake_support import _fake_servers as _fake_servers
 from tests.integration.engine.engine_vs_fake_support import clients, engine_ctx
 from tests.integration.engine.engine_vs_fake_support import fakes as fakes
-from tests.integration.engine.test_contents_only_vs_fake import CODES, ROWS, _Server
 
 
 def test_a_finished_film_leaves_the_persons_row_and_is_recorded(fakes, threaded_sessions, tmp_path, monkeypatch):
-    server = _Server(fakes, [ROWS["hand_sorted"]])
+    server = BuiltServer(fakes, [ROWS["hand_sorted"]])
     [row_before] = [c for c in server.rows("shortlist_sarah") if c.section_id == 1]
     finished = server.state.members(row_before)[0]
     movie = server.state.movies[finished]

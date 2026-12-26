@@ -24,6 +24,7 @@ from shortlist.engine.timestamps import parse_iso_utc
 from shortlist.server.db.models import (
     Collection,
     CollectionUserOverride,
+    Job,
     RowRefresh,
     Run,
     RunSharedRow,
@@ -38,6 +39,7 @@ from shortlist.server.services.themes.theme_rotation import (
     DEFAULT_THEME_DAYS,
     audience_users,
     call_once,
+    rotating_users,
     target_lock,
 )
 from shortlist.server.settings_store import SettingsStore
@@ -55,6 +57,8 @@ FINISH_KEPT = timedelta(hours=24)
 #: Least time between refreshes of one row for one person, when the row names none (`trigger_gap_minutes`).
 _GAP_MINUTES = {"per_person": 10, "shared": 60, "agent": 720}
 _BUSY = ("queued", "running")
+#: Jobs owed after a run was cut short. A refresh waits for them: while a run is going, neither can start.
+_RUN_LEFTOVERS = ("privacy.sync", "run.promote")
 _DONE = ("done", "unchanged", "skipped")
 _BUSY_RETRY = timedelta(seconds=15)
 #: A refresh whose run never reported back is tried again once.
@@ -259,6 +263,7 @@ def decide(state, payload: dict) -> str:
     }
     owed = 0
     with state.sessions() as session:
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # a tick claims these same entries
         for row in session.scalars(select(Collection).where(Collection.id.in_([r.id for r in rows]))):
             matched = _matching_triggers(row, events, facts)
             if not matched:
@@ -387,13 +392,19 @@ class _Due:
     listed: bool
 
 
+def _must_wait(session: Session) -> bool:
+    """Whether a run is going, or work a run left behind has to go first."""
+    leftovers = select(Job.id).where(Job.kind.in_(_RUN_LEFTOVERS), Job.status.in_(_BUSY)).limit(1)
+    running = select(Run.id).where(Run.status.in_(_BUSY)).limit(1)
+    return session.scalar(running) is not None or session.scalar(leftovers) is not None
+
+
 def _claim_due(sessions, now: datetime) -> list[_Due]:
     """Mark every due entry running and return them; drop the ones nothing is owed for any more."""
     with sessions() as session:
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # `decide` adds finishes to these same entries
         _reconcile(session)
-        if SettingsStore(session).get("paused_all") or session.scalar(
-            select(Run.id).where(Run.status.in_(_BUSY)).limit(1)
-        ):
+        if SettingsStore(session).get("paused_all") or _must_wait(session):
             session.commit()
             return []
         due: list[_Due] = []
@@ -404,6 +415,9 @@ def _claim_due(sessions, now: datetime) -> list[_Due]:
                 continue
             if entry.user_id is not None and not _eligible(session, session.get(User, entry.user_id)):
                 _close(session, entry, "skipped", "Rows are not being built for them right now.")
+                continue
+            if entry.user_id is not None and all(u.id != entry.user_id for u in rotating_users(session, row)):
+                _close(session, entry, "skipped", "They no longer get this row.")
                 continue
             if _rebuilt_since(session, row, entry.user_id, max(_finish_times(entry))):
                 _close(session, entry, "skipped", "A later run already rebuilt this row.")
@@ -487,9 +501,9 @@ def _put_back(sessions, ids: list[int]) -> None:
         session.commit()
 
 
-def _run_busy(sessions) -> bool:
+def _busy(sessions) -> bool:
     with sessions() as session:
-        return session.scalar(select(Run.id).where(Run.status.in_(_BUSY)).limit(1)) is not None
+        return _must_wait(session)
 
 
 async def tick(state) -> None:
@@ -515,11 +529,12 @@ async def _start_due(state) -> None:
     try:
         await asyncio.to_thread(_make_agent_lists, state, due)
         # A run that started while the agent worked goes first.
-        if await asyncio.to_thread(_run_busy, sessions):
+        if await asyncio.to_thread(_busy, sessions):
             await asyncio.to_thread(_put_back, sessions, ids)
             return
         # A shared row counts everybody's history, so its run cannot be narrowed to who finished something.
-        user_ids = None if any(d.user_id is None for d in due) else sorted({d.user_id for d in due})
+        people = {d.user_id for d in due if d.user_id is not None}
+        user_ids = None if any(d.user_id is None for d in due) else sorted(people)
         run_id = await state.run_service.start_run(
             trigger=TRIGGER,
             dry_run=False,
@@ -559,9 +574,7 @@ def _next_delay(sessions, busy_retry: timedelta) -> timedelta | None:
         entries = session.scalars(select(RowRefresh).where(RowRefresh.status.in_(("waiting", "running")))).all()
         if not entries:
             return None
-        if any(e.status == "running" for e in entries) or session.scalar(
-            select(Run.id).where(Run.status.in_(_BUSY)).limit(1)
-        ):
+        if any(e.status == "running" for e in entries) or _must_wait(session):
             return busy_retry
         if SettingsStore(session).get("paused_all"):
             return timedelta(minutes=5)
@@ -635,8 +648,15 @@ def plan(session: Session, entry_ids: list[int]) -> Plan:
     return Plan(targets, {slug: list(items.values()) for slug, items in watched.items()})
 
 
-def settle(sessions, run_id: int, report: RunReport | None) -> None:
-    """Record how each entry of a run ended. ``report`` is None when the run failed."""
+def settle(sessions, run_id: int, report: RunReport | None, *, interrupted: bool = False) -> None:
+    """Record how each entry of a run ended.
+
+    Args:
+        sessions: The session factory.
+        run_id: The run.
+        report: What it did, or None when it failed.
+        interrupted: A restart cut the run short, so an entry it never reached waits for the next one.
+    """
     with sessions() as session:
         entries = [
             e
@@ -653,6 +673,9 @@ def settle(sessions, run_id: int, report: RunReport | None) -> None:
                 continue
             slug = f"{SHARED_SLUG_PREFIX}_{row.slug}" if entry.user_id is None else getattr(person, "slug", "")
             built = reports.get(slug)
+            if built is None and interrupted:
+                entry.status = "waiting"
+                continue
             note = entry.cause.get("note", "")
             if built is None:
                 failed = "The refresh run failed." if report is None else "The refresh did not reach this row."

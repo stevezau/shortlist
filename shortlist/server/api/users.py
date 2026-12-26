@@ -864,6 +864,23 @@ def _take_off_requests(session: Session, user: User) -> None:
             candidate.demand = len(candidate.wanters)
 
 
+def _take_off_refreshes(session: Session, user: User) -> None:
+    """Take what a departed person finished out of shared rows' refresh records, and out of jobs still queued."""
+    for entry in session.query(RowRefresh).filter(RowRefresh.user_id.is_(None)):
+        finishes = entry.cause.get("finishes", [])
+        kept = [finish for finish in finishes if finish.get("user_id") != user.id]
+        if len(kept) == len(finishes):
+            continue
+        if not kept:
+            session.delete(entry)
+            continue
+        newest = kept[-1]
+        entry.cause = {**entry.cause, "finishes": kept, "title": newest["title"], "year": newest["year"]}
+    for job in session.query(Job).filter(Job.kind == "rows.watch_refresh"):
+        if job.payload.get("account_id") == user.plex_account_id:
+            session.delete(job)
+
+
 def _erase_person(session: Session, user: User) -> dict[type, int]:
     """Delete what was recorded about a departed person, leaving what their rows and uninstall still need.
 
@@ -884,6 +901,7 @@ def _erase_person(session: Session, user: User) -> dict[type, int]:
         session.query(model).filter(model.plex_account_id == user.plex_account_id).delete(synchronize_session=False)
     session.query(RunLogLine).filter(RunLogLine.user_slug == user.slug).delete(synchronize_session=False)
     _take_off_requests(session, user)
+    _take_off_refreshes(session, user)
     user.nickname = user.friendly_name = user.avatar_url = ""
     user.prefs = {}
     user.seerr_user_id, user.seerr_identity = 0, None

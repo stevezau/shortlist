@@ -254,3 +254,63 @@ def test_three_failures_stop_a_watch_from_spending_again(state, monkeypatch):
 
     with state.sessions() as session:
         assert "failed several times" in session.query(RowRefresh).one().cause["note"]
+
+
+@pytest.mark.parametrize("kind", ["privacy.sync", "run.promote"])
+def test_a_refresh_waits_for_what_a_cut_short_run_left_behind(state, kind):
+    add_row(state, "picked")
+    finish(state)
+    with state.sessions() as session:
+        session.add(Job(kind=kind, status="queued", payload={}))
+        session.commit()
+
+    asyncio.run(refresh.tick(state))
+    state.run_service.start_run.assert_not_awaited()
+    assert entries(state)[0][2] == "waiting"
+
+    with state.sessions() as session:
+        session.query(Job).delete()
+        session.commit()
+    asyncio.run(refresh.tick(state))
+    state.run_service.start_run.assert_awaited_once()
+
+
+@pytest.mark.parametrize("left", ["muted", "audience"])
+def test_someone_taken_off_an_agent_row_is_not_sent_to_the_ai(state, monkeypatch, left):
+    row_id = add_row(state, "agent", theme_mode="agent", agent_scope="person", agent_prompt="Anything good.")
+    finish(state)
+    with state.sessions() as session:
+        sarah = session.query(User).filter_by(slug="sarah").one()
+        if left == "muted":
+            session.add(CollectionUserOverride(collection_id=row_id, user_id=sarah.id, muted=True))
+        else:
+            session.get(Collection, row_id).audience = "subset"
+        session.commit()
+    made = []
+    monkeypatch.setattr("shortlist.server.services.agents.lists.make_list", lambda *a, **k: made.append(a))
+
+    asyncio.run(refresh.tick(state))
+
+    assert made == []
+    state.run_service.start_run.assert_not_awaited()
+    assert entries(state)[0][2:] == ("skipped", "They no longer get this row.")
+
+
+def _running(state) -> None:
+    with state.sessions() as session:
+        entry = session.query(RowRefresh).one()
+        entry.status = "running"
+        entry.cause = {**entry.cause, "run_id": 7}
+        session.commit()
+
+
+@pytest.mark.parametrize(("interrupted", "status"), [(True, "waiting"), (False, "skipped")])
+def test_a_refresh_a_restart_cut_short_is_kept(state, interrupted, status):
+    add_row(state, "picked")
+    finish(state)
+    _running(state)
+    report = SimpleNamespace(users=[])
+
+    refresh.settle(state.sessions, 7, report, interrupted=interrupted)
+
+    assert entries(state)[0][2] == status

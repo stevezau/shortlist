@@ -541,6 +541,8 @@ class RowDeliveryRetry:
     boundaries: dict[tuple[int, str, str, str], dict] = field(default_factory=dict)
     #: The item removals this chain has sent, so a retry does not repeat one that answered (`_remove_items`).
     removals: dict[tuple[int, int], bool] = field(default_factory=dict)
+    #: What each collection held before this chain first wrote it, so a retry reports the whole change.
+    held_before: dict[int, dict[int, str]] = field(default_factory=dict)
 
     @staticmethod
     def _same_membership(left: dict, right: dict) -> bool:
@@ -588,6 +590,7 @@ def _update_contents(
     dry_run: bool,
     plex_sort: str | None,
     hide_watched: bool,
+    held_before: dict[int, dict[int, str]],
 ) -> tuple[CollectionDiff, str, object] | str:
     """`_deliver_one` for a refresh after a watch: new members, order and name for a collection that exists.
 
@@ -628,16 +631,17 @@ def _update_contents(
     wanted_keys = [p.rating_key for p in picks]
     wanted_set, current = set(wanted_keys), {item.ratingKey for item in existing}
     title_by_key = {p.rating_key: p.title for p in picks}
+    before = held_before.setdefault(_rating_key(collection), {item.ratingKey: item.title for item in existing})
     diff = CollectionDiff(
-        added=[title_by_key.get(k, str(k)) for k in wanted_keys if k not in current],
-        added_keys=[k for k in wanted_keys if k not in current],
-        removed=[item.title for item in existing if item.ratingKey not in wanted_set]
+        added=[title_by_key.get(k, str(k)) for k in wanted_keys if k not in before],
+        added_keys=[k for k in wanted_keys if k not in before],
+        removed=[title for k, title in before.items() if k not in wanted_set]
         + [title_by_key.get(k, str(k)) for k in gone],
-        kept=[title_by_key.get(k, str(k)) for k in wanted_keys if k in current],
+        kept=[title_by_key.get(k, str(k)) for k in wanted_keys if k in before],
         collection_title=display,
     )
     if not dry_run:
-        add_items, vanished = plex.fetch_items(diff.added_keys)
+        add_items, vanished = plex.fetch_items([k for k in wanted_keys if k not in current])
         if dead := set(vanished):
             diff.added = [title_by_key.get(k, str(k)) for k in diff.added_keys if k not in dead]
             diff.added_keys = [k for k in diff.added_keys if k not in dead]
@@ -826,6 +830,7 @@ def deliver_rows(
                 dry_run=dry_run,
                 plex_sort=plex_sort,
                 hide_watched=hide,
+                held_before=retry_state.held_before if retry_state is not None else {},
             )
         else:
             written = _deliver_one(
