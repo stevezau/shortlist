@@ -36,6 +36,8 @@ DEFAULTS: dict[str, Any] = {
     "tmdb.apikey": "",
     "curator.provider": "none",
     "curator.model": "",
+    # The model for AI agent rows. "" = `curator.model`.
+    "curator.agent_model": "",
     # The model that draws AI posters. "" = the provider's built-in one (`poster_service`).
     "curator.image_model": "",
     # Any server speaking the OpenAI API (llama.cpp, LM Studio, vLLM, LocalAI, OpenRouter): its

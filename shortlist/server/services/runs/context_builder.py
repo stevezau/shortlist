@@ -122,10 +122,12 @@ ON_SERVER = (User.departed_at.is_(None), User.removed_at.is_(None))
 BUILT_FOR = (User.enabled.is_(True), *ON_SERVER)
 
 
-def curator_kwargs(get: Callable[[str], object], *, call_guard: ProviderCallGuard | None = None) -> dict:
+def curator_kwargs(
+    get: Callable[[str], object], *, call_guard: ProviderCallGuard | None = None, agent: bool = False
+) -> dict:
     """Assemble ``make_curator`` kwargs from settings. A local/OpenAI-compatible server takes a
     base_url and an OPTIONAL key; every other provider takes an api_key; an optional model applies
-    to all.
+    to all. ``agent`` asks for the model of AI agent rows, which is the main model until the owner picks one.
 
     The single source of truth the runtime context and the settings 'Test' probe both build from —
     so a change to how a provider is configured can't drift between them."""
@@ -139,14 +141,15 @@ def curator_kwargs(get: Callable[[str], object], *, call_guard: ProviderCallGuar
             kwargs["api_key"] = get("curator.api_key")
     elif get("curator.api_key"):
         kwargs["api_key"] = get("curator.api_key")
-    if get("curator.model"):
-        kwargs["model"] = get("curator.model")
+    model = (get("curator.agent_model") if agent else None) or get("curator.model")
+    if model:
+        kwargs["model"] = model
     if call_guard is not None:
         # With a guard each curator pins its own API address, one attempt and no redirects.
         kwargs["call_guard"] = call_guard
         if provider == "openai_compatible":
             # Bounded runs use the reviewed model, never a later model-list discovery.
-            kwargs["model"] = str(get("curator.model") or "")
+            kwargs["model"] = str(model or "")
     return kwargs
 
 

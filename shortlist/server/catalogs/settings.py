@@ -302,6 +302,20 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         effects=_PROVIDER_EFFECTS,
     ),
     _setting(
+        "curator.agent_model",
+        "Model for AI agent rows",
+        "The model AI agent rows use. Blank uses the AI model.",
+        SettingGroup.RECOMMENDATIONS,
+        prerequisites=(
+            _prerequisite(
+                "curator.provider",
+                ("anthropic", "openai", "google", "openai_compatible"),
+                "Requires an AI provider.",
+            ),
+        ),
+        effects=_PROVIDER_EFFECTS,
+    ),
+    _setting(
         "curator.image_model",
         "AI poster model",
         "The model that draws AI posters. Blank uses the built-in one. Google takes Gemini image models only.",

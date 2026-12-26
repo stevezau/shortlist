@@ -12,7 +12,7 @@ from typing import Literal
 class ProviderCall:
     """Describe one outgoing request without its prompt, credentials or response."""
 
-    kind: Literal["completion", "native_search", "external_search", "image"]
+    kind: Literal["completion", "native_search", "external_search", "image", "agent_turn"]
     provider: str
     destination: str
     model: str | None = None

@@ -12,16 +12,29 @@ one.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from urllib.parse import urlparse, urlunparse
 
 import httpx
 from loguru import logger
 
-from shortlist.engine.curator.openai import OpenAICurator
+from shortlist.engine.curator.base import (
+    AgentTurn,
+    Conversation,
+    CuratorError,
+    Stop,
+    ToolCall,
+    ToolSpec,
+    ToolsUnsupported,
+    UserText,
+)
+from shortlist.engine.curator.openai import OpenAICurator, parse_tool_call, result_text
 from shortlist.engine.provider_calls import (
     PROVIDER_MAX_RETRIES,
+    ProviderCall,
     ProviderCallGuard,
     ProviderCallRefused,
+    provider_call,
 )
 
 
@@ -191,3 +204,94 @@ class OpenAICompatibleCurator(OpenAICurator):
         result = f"connected, {len(models)} model(s) available"
         warning = ollama_context_warning(str(self._client.base_url), self._send_model())
         return f"{result}. {warning}" if warning else result
+
+    def converse(
+        self, system: str, conversation: Conversation, tools: Sequence[ToolSpec], *, max_tokens: int = 8000
+    ) -> AgentTurn:
+        """One turn of a tool-using conversation (see base.converse).
+
+        Over Chat Completions, unlike OpenAI's own provider: few local servers have the Responses API.
+
+        Raises:
+            ToolsUnsupported: the server or its model does not take tools.
+        """
+        import openai
+
+        self._record_tokens()
+        request: dict = {"max_completion_tokens": max_tokens, "messages": _messages(system, conversation)}
+        if tools:
+            request["tools"] = [
+                {
+                    "type": "function",
+                    "function": {"name": t.name, "description": t.description, "parameters": t.schema},
+                }
+                for t in tools
+            ]
+        try:
+            model = self._send_model()
+            with provider_call(
+                self._call_guard,
+                ProviderCall(
+                    kind="agent_turn",
+                    provider=self.name,
+                    destination=self._destination,
+                    model=model,
+                    output_tokens=max_tokens,
+                ),
+            ):
+                r = self._client.chat.completions.create(model=model, **request)
+        except openai.OpenAIError as e:
+            logger.warning("converse (openai_compatible) failed ({})", type(e).__name__)
+            # The server's text is only searched, never logged or raised: it can quote the request.
+            if tools and isinstance(e, openai.BadRequestError) and "tool" in str(e).lower():
+                raise ToolsUnsupported(
+                    "This model or server does not accept tools. Choose a model that supports tool calling."
+                ) from None
+            raise CuratorError(type(e).__name__) from None
+        usage = getattr(r, "usage", None)
+        self._record_tokens(getattr(usage, "total_tokens", 0) or 0, getattr(usage, "completion_tokens", 0) or 0)
+        return _turn(r)
+
+
+def _messages(system: str, conversation: Conversation) -> list:
+    """The conversation as Chat Completions messages. An earlier reply goes back as the SDK object it arrived as."""
+    messages: list = [{"role": "system", "content": system}]
+    for entry in conversation:
+        if isinstance(entry, AgentTurn):
+            messages.append(entry.raw)
+        elif isinstance(entry, UserText):
+            messages.append({"role": "user", "content": entry.text})
+        else:
+            # A tool message has no error flag, so the text has to say it.
+            messages.extend({"role": "tool", "tool_call_id": r.call_id, "content": result_text(r)} for r in entry)
+    return messages
+
+
+def _turn(response) -> AgentTurn:
+    if not response.choices:
+        logger.warning("converse (openai_compatible): the reply had no choices")
+        return AgentTurn(text="", calls=(), stop="empty", raw={"role": "assistant", "content": ""})
+    choice = response.choices[0]
+    message = choice.message
+    text = message.content or ""
+    calls: list[ToolCall] = []
+    for tool_call in message.tool_calls or []:
+        function = getattr(tool_call, "function", None)
+        if function is None:
+            logger.warning("converse (openai_compatible): ignored a tool call that is not a function call")
+            continue
+        calls.append(parse_tool_call(tool_call.id, function.name, function.arguments))
+    stop: Stop
+    if choice.finish_reason == "content_filter" or message.refusal:
+        stop = "refused"
+    elif choice.finish_reason == "length":
+        stop = "cut_off"
+    elif calls:
+        # Some compatible servers report "stop" on a reply that asks for tools.
+        stop = "tools"
+    else:
+        stop = "done" if text else "empty"
+    if calls and stop != "tools":
+        logger.warning("converse (openai_compatible): dropped {} tool call(s) from a {} reply", len(calls), stop)
+        calls = []
+    return AgentTurn(text=text, calls=tuple(calls), stop=stop, raw=message)

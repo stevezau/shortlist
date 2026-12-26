@@ -109,6 +109,11 @@ export function StepCurator({ data, update }: StepProps) {
           : {}),
         // Blank is saved too: it means the sensible default, and clears another provider's model.
         ...(provider.id !== "none" ? { "curator.model": model } : {}),
+        // The wizard has no field for this one, and a model name belongs to one provider. None keeps it, as it
+        // keeps the main model: the next provider picked clears it.
+        ...(provider.id !== "none" && provider.id !== settingString(settings.data ?? {}, "curator.provider")
+          ? { "curator.agent_model": "" }
+          : {}),
       });
       // The save removed the key its dots stood for.
       if (addressMoved) setApiKey((key) => (key === REDACTED ? "" : key));

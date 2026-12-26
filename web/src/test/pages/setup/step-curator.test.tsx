@@ -349,6 +349,20 @@ describe("StepCurator — what is saved and what stays open", () => {
 
     await waitFor(() => expect(screen.getByLabelText(/Server URL/i)).toHaveValue("http://gpu-box:8080/v1"));
   });
+
+  it.each([
+    ["clears", "anthropic", true],
+    ["leaves", "openai_compatible", false],
+  ])("%s the model for AI agent rows when the saved provider was %s", async (_verb, savedProvider, cleared) => {
+    stored({ "curator.provider": savedProvider, "curator.agent_model": "claude-x" } as Settings);
+    const { client } = renderStep("openai_compatible");
+    await waitFor(() => expect(client.getQueryState(queryKeys.settings)?.status).toBe("success"));
+
+    await userEvent.click(screen.getByRole("button", { name: /Save & test/i }));
+
+    await waitFor(() => expect(putSettings).toHaveBeenCalled());
+    expect("curator.agent_model" in putSettings.mock.calls[0]![0]).toBe(cleared);
+  });
 });
 
 describe("StepCurator — None", () => {

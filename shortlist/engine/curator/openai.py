@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
+import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from loguru import logger
 
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.curator.base import (
+    AgentTurn,
+    Conversation,
     CuratorError,
+    Stop,
     ThreadLocalTokenCounts,
+    ToolCall,
+    ToolResult,
+    ToolSpec,
+    UserText,
     build_web_prompt,
     parse_web_titles,
 )
@@ -47,6 +55,11 @@ DEFAULT_MODEL = "gpt-6-luna"
 
 # The provider's own API. A bounded run is pinned to it, and the server names it as the destination to approve.
 BASE_URL = "https://api.openai.com/v1"
+
+# A turn that reasons and then writes several tool calls outlasts the 60s the single calls get.
+_AGENT_TIMEOUT_S = 180.0
+
+_O_SERIES = re.compile(r"o\d+(?:-|$)")
 
 # The models that reason, on OpenAI itself: every gpt from version 5 on. Left at their default effort, `medium`,
 # they are slow and pricey for a list of titles. The o-series, which also reasoned, was shut down in 2026.
@@ -116,6 +129,7 @@ class OpenAICurator(ThreadLocalTokenCounts):
     name = "openai"
     supports_native_web_search = True  # Responses API web_search tool (see recommend_web)
     can_complete = True
+    supports_tools = True
     # A reasoning effort on a model that reasons: sent until a 400 names the parameter, then dropped for
     # the life of this curator (same idea as `_schema_supported`).
     _reasoning_supported = True
@@ -388,3 +402,130 @@ class OpenAICurator(ThreadLocalTokenCounts):
         usage = getattr(r, "usage", None)
         self._record_tokens(getattr(usage, "total_tokens", 0) or 0, getattr(usage, "completion_tokens", 0) or 0)
         return r.choices[0].message.content or ""
+
+    def converse(
+        self, system: str, conversation: Conversation, tools: Sequence[ToolSpec], *, max_tokens: int = 8000
+    ) -> AgentTurn:
+        """One turn of a tool-using conversation, over the Responses API (see base.converse).
+
+        Not Chat Completions: there gpt-5.4 and later answer function tools with a 400 unless reasoning effort
+        is "none". No effort is sent, so the model decides how much to think between tool calls. Nothing is
+        stored on OpenAI's side, so the whole conversation is sent each turn.
+        """
+        import openai
+
+        self._record_tokens()
+        request: dict = {
+            "model": self._model,
+            "instructions": system,
+            "input": _input_items(conversation),
+            "max_output_tokens": max_tokens,
+            "store": False,
+        }
+        if tools:
+            # Not strict: strict mode rejects a schema with optional properties.
+            request["tools"] = [
+                {
+                    "type": "function",
+                    "name": t.name,
+                    "description": t.description,
+                    "parameters": t.schema,
+                    "strict": False,
+                }
+                for t in tools
+            ]
+        if self._replays_reasoning():
+            # With nothing stored, a reasoning item can only be sent back with its encrypted content.
+            request["include"] = ["reasoning.encrypted_content"]
+        try:
+            with provider_call(
+                self._call_guard,
+                ProviderCall(
+                    kind="agent_turn",
+                    provider=self.name,
+                    destination=self._destination,
+                    model=self._model,
+                    output_tokens=max_tokens,
+                ),
+            ):
+                r = self._client.with_options(timeout=_AGENT_TIMEOUT_S).responses.create(**request)
+        except openai.OpenAIError as e:
+            logger.warning("converse (openai) failed ({})", type(e).__name__)
+            raise CuratorError(type(e).__name__) from None
+        usage = getattr(r, "usage", None)
+        self._record_tokens(getattr(usage, "total_tokens", 0) or 0, getattr(usage, "output_tokens", 0) or 0)
+        if r.status == "failed":
+            # The code is one of the API's own words; the message can quote the request.
+            logger.warning("converse (openai): the response failed ({})", getattr(r.error, "code", "no code"))
+            raise CuratorError("ResponseFailed")
+        return _turn(r)
+
+    def _replays_reasoning(self) -> bool:
+        """Whether this model returns reasoning items. Others refuse a request to include their content."""
+        if _O_SERIES.match(self._model):
+            return True
+        return self._reasoning_generation() and "-chat" not in self._model
+
+
+def _input_items(conversation: Conversation) -> list:
+    """The conversation as Responses input. An earlier reply goes back as the output items it arrived as."""
+    items: list = []
+    for entry in conversation:
+        if isinstance(entry, AgentTurn):
+            items.extend(entry.raw)  # pyright: ignore[reportArgumentType]
+        elif isinstance(entry, UserText):
+            items.append({"role": "user", "content": entry.text})
+        else:
+            # A call output has no error flag, so the text has to say it.
+            items.extend(
+                {"type": "function_call_output", "call_id": r.call_id, "output": result_text(r)} for r in entry
+            )
+    return items
+
+
+def result_text(result: ToolResult) -> str:
+    return f"Error: {result.text}" if result.is_error else result.text
+
+
+def parse_tool_call(call_id: str, name: str, arguments: str) -> ToolCall:
+    """A tool call from either OpenAI API, whose arguments arrive as a string of JSON."""
+    try:
+        parsed = json.loads(arguments)
+    except (json.JSONDecodeError, TypeError):
+        return ToolCall(call_id, name, None, "The arguments were not valid JSON.")
+    if not isinstance(parsed, dict):
+        return ToolCall(call_id, name, None, "The arguments were not a JSON object.")
+    return ToolCall(call_id, name, parsed)
+
+
+def _turn(response) -> AgentTurn:
+    texts: list[str] = []
+    calls: list[ToolCall] = []
+    refused = False
+    for item in response.output:
+        if item.type == "function_call":
+            calls.append(parse_tool_call(item.call_id, item.name, item.arguments))
+        elif item.type == "message":
+            for part in item.content:
+                if part.type == "output_text":
+                    texts.append(part.text)
+                elif part.type == "refusal":
+                    refused = True
+    text = "".join(texts)
+    reason = getattr(response.incomplete_details, "reason", None)
+    stop: Stop
+    if refused or reason == "content_filter":
+        stop = "refused"
+    elif response.status == "incomplete":
+        stop = "cut_off"
+    elif response.status not in (None, "completed"):
+        logger.warning("converse (openai): the response came back {}", response.status)
+        stop = "empty"
+    elif calls:
+        stop = "tools"
+    else:
+        stop = "done" if text else "empty"
+    if calls and stop != "tools":
+        logger.warning("converse (openai): dropped {} tool call(s) from a {} reply", len(calls), stop)
+        calls = []
+    return AgentTurn(text=text, calls=tuple(calls), stop=stop, raw=response.output)

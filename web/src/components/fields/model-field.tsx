@@ -19,6 +19,7 @@ export function ModelField({
   models,
   loading,
   error,
+  blankNote,
   onChange,
 }: {
   id: string;
@@ -30,6 +31,8 @@ export function ModelField({
    *  key or an unreachable provider rendered exactly like "loaded, no models to offer" — the owner
    *  saw "Sensible default" and no reason to suspect the credential they had just entered. */
   error?: boolean;
+  /** What leaving it blank means, where that is not the provider's default model. */
+  blankNote?: string;
   onChange: (value: string) => void;
 }) {
   const [custom, setCustom] = useState(false);
@@ -55,7 +58,9 @@ export function ModelField({
             ? "Loading models…"
             : error
               ? "Couldn't list models"
-              : "Sensible default"}
+              : blankNote
+                ? "Not set"
+                : "Sensible default"}
         </option>
         {options.map((m) => (
           <option key={m} value={m}>
@@ -82,8 +87,8 @@ export function ModelField({
         />
       )}
       <p className="text-xs text-muted-foreground">
-        Pick a model, or choose “Custom…” to type any model id. Blank = a
-        sensible default.
+        Pick a model, or choose “Custom…” to type any model id.{" "}
+        {blankNote ?? "Blank = a sensible default."}
       </p>
     </div>
   );

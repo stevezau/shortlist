@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
+from shortlist.engine.curator.base import AgentTurn, Conversation, CuratorError, ToolSpec
 from shortlist.engine.models import UserProfile
 from shortlist.engine.picking.taste import TastePrompt
 from shortlist.engine.picking.web_guidance import Guidance
@@ -12,6 +15,7 @@ class NullCurator:
     supports_native_web_search = False  # not an LLM at all — it has no search tool to offer
     # There is no model to ask, so callers must not spend a search and then throw the answer away.
     can_complete = False
+    supports_tools = False
     last_tokens = 0  # no LLM call, so callers can read this uniformly without a getattr fallback
     last_output_tokens = 0
 
@@ -23,6 +27,16 @@ class NullCurator:
         checks `can_complete` and uses Exa's own extracted titles instead.
         """
         return ""
+
+    def converse(
+        self, system: str, conversation: Conversation, tools: Sequence[ToolSpec], *, max_tokens: int = 8000
+    ) -> AgentTurn:
+        """No model to hold a conversation with.
+
+        Raises:
+            CuratorError: always.
+        """
+        raise CuratorError("NoProvider")
 
     def recommend_web(
         self,
