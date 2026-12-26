@@ -159,7 +159,12 @@ export function hasUnsavedChanges(
   collection: Collection | null,
 ): boolean {
   if (!collection) return false; // an unsaved new row has nothing to differ from
-  return !sameValue(asStored(input), asStored(toInput(collection)));
+  return hasDraftChanged(input, toInput(collection));
+}
+
+/** The same comparison between two drafts, for a new row against the form it opened with. */
+export function hasDraftChanged(input: CollectionInput, before: CollectionInput): boolean {
+  return !sameValue(asStored(input), asStored(before));
 }
 
 /**

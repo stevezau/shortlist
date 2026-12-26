@@ -3,6 +3,7 @@ import { useId, useRef, useState } from "react";
 import { MutationAlert } from "@/components/mutation-alert";
 import { NumberInput } from "@/components/fields/number-input";
 import { DiffCard } from "@/components/rows/ai/ai-diff-card";
+import { useReportUnfinished, type ReportUnfinished } from "@/components/rows/ai/use-report-unfinished";
 import { QueryBoundary } from "@/components/query-boundary";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -40,11 +41,13 @@ export function ExploreSection({
   input,
   collection,
   onChange,
+  onUnfinished,
 }: {
   input: CollectionInput;
   /** The saved row; null while a new row is being added. */
   collection: Collection | null;
   onChange: (patch: Partial<CollectionInput>) => void;
+  onUnfinished: ReportUnfinished;
 }) {
   const modeName = useId();
   const briefId = useId();
@@ -111,7 +114,7 @@ export function ExploreSection({
             />
           </div>
           {rotating ? (
-            <Rotation collection={collection} input={input} />
+            <Rotation collection={collection} input={input} onUnfinished={onUnfinished} />
           ) : (
             <p className="text-sm text-muted-foreground">
               Save the row to see each person’s lists. Each person’s first list is written overnight.
@@ -123,7 +126,15 @@ export function ExploreSection({
   );
 }
 
-function Rotation({ collection, input }: { collection: Collection; input: CollectionInput }) {
+function Rotation({
+  collection,
+  input,
+  onUnfinished,
+}: {
+  collection: Collection;
+  input: CollectionInput;
+  onUnfinished: ReportUnfinished;
+}) {
   const rotation = useThemeRotation(collection.id);
   return (
     <QueryBoundary
@@ -144,7 +155,13 @@ function Rotation({ collection, input }: { collection: Collection; input: Collec
       {(data) => (
         <div className="space-y-3">
           {data.targets.map((target) => (
-            <PersonCard key={target.user_id} target={target} collection={collection} input={input} />
+            <PersonCard
+              key={target.user_id}
+              target={target}
+              collection={collection}
+              input={input}
+              onUnfinished={onUnfinished}
+            />
           ))}
         </div>
       )}
@@ -156,10 +173,12 @@ function PersonCard({
   target,
   collection,
   input,
+  onUnfinished,
 }: {
   target: RotationTarget;
   collection: Collection;
   input: CollectionInput;
+  onUnfinished: ReportUnfinished;
 }) {
   const capabilities = useThemeCapabilities();
   const regenerate = useRegenerateUpNext();
@@ -217,6 +236,7 @@ function PersonCard({
           collection={collection}
           input={input}
           onDone={() => setEditing(false)}
+          onUnfinished={onUnfinished}
         />
       )}
       {target.history.length > 0 && (
@@ -251,12 +271,14 @@ function ChangeIt({
   collection,
   input,
   onDone,
+  onUnfinished,
 }: {
   themeId: number;
   target: RotationTarget;
   collection: Collection;
   input: CollectionInput;
   onDone: () => void;
+  onUnfinished: ReportUnfinished;
 }) {
   const changeId = useId();
   const [spent, setSpent] = useState(0);
@@ -269,6 +291,7 @@ function ChangeIt({
   const setUpNext = useSetUpNext();
   const [change, setChange] = useState("");
   const [shown, setShown] = useState<ThemePreview | null>(null);
+  useReportUnfinished(change !== "" || shown !== null || builder.isPending, onUnfinished);
   const [problem, setProblem] = useState<{ error: unknown; fallback: string } | null>(null);
   // Refs, because a second press arrives before a render can disable the button.
   const keeping = useRef(false);

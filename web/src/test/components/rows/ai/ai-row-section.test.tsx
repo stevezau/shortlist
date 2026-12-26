@@ -78,6 +78,8 @@ type Props = {
 
 const spent = vi.fn();
 const changed = vi.fn();
+const unfinished = vi.fn();
+const unfinishedNow = () => unfinished.mock.calls.reduce((sum, [delta]) => sum + (delta as number), 0);
 
 function Harness({ collection = null, input = blankInput(), pending = null, tokensSpent = 0 }: Props) {
   const [current, setCurrent] = useState<PendingTheme | null>(pending);
@@ -92,6 +94,7 @@ function Harness({ collection = null, input = blankInput(), pending = null, toke
         setCurrent(next);
       }}
       onSpent={spent}
+      onUnfinished={unfinished}
     />
   );
 }
@@ -112,6 +115,7 @@ beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset();
   spent.mockReset();
   changed.mockReset();
+  unfinished.mockReset();
   api.getThemeCapabilities.mockResolvedValue({ ai: true });
   api.getTheme.mockResolvedValue(theme());
   api.getThemePrompts.mockResolvedValue({ guidance: "You curate themed rows.", mechanics: "Reply with JSON." });
@@ -411,6 +415,32 @@ describe("AiRowSection changing a list", () => {
       expect.objectContaining({ origin: "ai", draft: expect.objectContaining({ picks: refined.draft.picks }) }),
     );
     expect(screen.queryByRole("region", { name: /what would change/i })).not.toBeInTheDocument();
+  });
+
+  it("reports Adjust text, and then the proposed list, as unfinished until the list is used", async () => {
+    api.previewTheme.mockResolvedValue(refined);
+    renderSection({ collection: savedRow() });
+    const adjust = await screen.findByLabelText("Adjust the list");
+    expect(unfinishedNow()).toBe(0);
+
+    await userEvent.type(adjust, "less gore");
+    expect(unfinishedNow()).toBe(1);
+    await userEvent.click(screen.getByRole("button", { name: "Adjust the list" }));
+    await screen.findByRole("region", { name: /what would change/i });
+    await userEvent.clear(adjust);
+    expect(unfinishedNow()).toBe(1);
+
+    await userEvent.click(screen.getByRole("button", { name: "Use the new list" }));
+    expect(unfinishedNow()).toBe(0);
+  });
+
+  it("reports a list the AI is still writing as unfinished", async () => {
+    api.previewTheme.mockReturnValue(new Promise(() => undefined));
+    renderSection({ collection: savedRow() });
+
+    await userEvent.click(await screen.findByRole("button", { name: "Rewrite the list" }));
+
+    expect(unfinishedNow()).toBe(1);
   });
 
   it("Keep the current list leaves the list as it was", async () => {

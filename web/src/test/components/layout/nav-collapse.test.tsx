@@ -48,6 +48,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getSettings: vi.fn<typeof actual.api.getSettings>().mockResolvedValue({ "requests.enabled": true }),
       listCollections: vi.fn<typeof actual.api.listCollections>().mockResolvedValue([1, 2, 3].map((id) => fullCollection({ id }))),
       getUsers: vi.fn<typeof actual.api.getUsers>().mockResolvedValue([]),
+      listRequestsPage: () => new Promise(() => {}),
       getNotifications: vi.fn<typeof actual.api.getNotifications>().mockResolvedValue({ notifications: [], dismissed: [] }),
     },
   };

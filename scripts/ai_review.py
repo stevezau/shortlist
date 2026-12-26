@@ -110,9 +110,10 @@ BINARY_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".woff", ".
 GENERATED_FILES = (*UNCOUNTED_FILES, "docs/llms-full.txt", "docs/feed.xml")
 GENERATED_SUFFIXES = (".lock", "pnpm-lock.yaml", "package-lock.json")
 GENERATED_PREFIXES = ("tests/.test_durations",)
-# A dev pull request does not pass with one of these unread. Docs and the tests under tests/ may be left; the web tests
-# may not, since code there can be imported into the shipped app.
+# A dev pull request does not pass with one of these unread. Docs and the tests under tests/ may be left. The web tests
+# may be left by every reviewer but code-review, which reviews tests: code there can be imported into the shipped app.
 APP_PREFIXES = ("shortlist/", "web/src/", ".github/", "scripts/")
+WEB_TESTS = "web/src/test/"
 
 FINDINGS_SCHEMA = {
     "type": "object",
@@ -282,6 +283,12 @@ def decide(
 
 def _is_generated(path: str) -> bool:
     return path in GENERATED_FILES or path.endswith(GENERATED_SUFFIXES) or path.startswith(GENERATED_PREFIXES)
+
+
+def _must_read(reviewer: str, path: str) -> bool:
+    if path.startswith(WEB_TESTS) and reviewer != "code-review":
+        return False
+    return path.startswith(APP_PREFIXES) and not _is_generated(path)
 
 
 @dataclass
@@ -489,7 +496,7 @@ def aggregate(
             problems.append(f"{reviewer} found {highs} HIGH")
         if findings is not None and (failed := results[reviewer].get("failed_parts")):
             problems.append(f"{reviewer} returned no valid result for part {', '.join(map(str, failed))}")
-        missed = [p for p in unread(results.get(reviewer)) if p.startswith(APP_PREFIXES) and not _is_generated(p)]
+        missed = [p for p in unread(results.get(reviewer)) if _must_read(reviewer, p)]
         if missed and not release:
             problems.append(f"{reviewer} did not read {len(missed)} app file(s)")
     note = f" {len(dropped)} HIGH not confirmed on verification and dropped." if dropped else ""

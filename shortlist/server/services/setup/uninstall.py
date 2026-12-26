@@ -116,7 +116,8 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
         rebuild_schedule: Drops the cron triggers of the rows just switched off.
 
     Raises:
-        UninstallStopped: a step failed; the rows stay switched off and a second run finishes the rest.
+        UninstallStopped: a step failed. After a real run the rows stay switched off and a second run finishes
+            the rest.
     """
     loop = asyncio.get_running_loop()
 
@@ -428,9 +429,15 @@ async def uninstall_server(state: State, *, dry_run: bool, actor: str, rebuild_s
     if fatal is not None:
         detail = redact(f"{type(fatal).__name__}: {fatal}")
         logger.error("UNINSTALL stopped partway: {} — partial result {}", detail, result)
+        # The page shows this, so without the exception's class name unless that is all there is.
+        message = redact(str(fatal)).rstrip(".") or type(fatal).__name__
+        if dry_run:
+            raise UninstallStopped(
+                f"The preview stopped: {message}. Nothing was changed. You can try again."
+            ) from fatal
         done = result["filters_restored"]
         raise UninstallStopped(
-            f"Uninstall stopped after restoring {done} share filter{'' if done == 1 else 's'}: {detail}. "
+            f"Uninstall stopped after restoring {done} share filter{'' if done == 1 else 's'}: {message}. "
             "Your rows are switched off. The event log shows what changed. "
             "Run it again to finish the rest."
         ) from fatal

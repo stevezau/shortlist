@@ -6,6 +6,7 @@ import { DiffCard } from "@/components/rows/ai/ai-diff-card";
 import { AiHandEdit } from "@/components/rows/ai/ai-hand-edit";
 import { AiPromptsSection } from "@/components/rows/ai/ai-prompts-section";
 import { ExploreSection } from "@/components/rows/ai/explore-section";
+import { useReportUnfinished, type ReportUnfinished } from "@/components/rows/ai/use-report-unfinished";
 import { OverTimeFields } from "@/components/rows/ai/over-time-fields";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -58,6 +59,7 @@ export function AiRowSection({
   pending,
   tokensSpent,
   onPending,
+  onUnfinished,
   onSpent,
   onChange,
   focusBrief = false,
@@ -72,6 +74,7 @@ export function AiRowSection({
   /** Tokens this edit has spent on AI calls so far, saved or not. */
   tokensSpent: number;
   onPending: (next: PendingTheme | null) => void;
+  onUnfinished: ReportUnfinished;
   onSpent: (tokens: number) => void;
   /** Writes Explore and the over-time controls into the row form. */
   onChange?: (patch: Partial<CollectionInput>) => void;
@@ -101,6 +104,7 @@ export function AiRowSection({
               waitingForSaved={waitingForSaved}
               pending={pending}
               onPending={onPending}
+              onUnfinished={onUnfinished}
               onSpent={onSpent}
               focusBrief={focusBrief}
             />
@@ -115,7 +119,7 @@ export function AiRowSection({
       </QueryBoundary>
       {hasTheme && (
         <>
-          <ExploreSection input={input} collection={collection} onChange={change} />
+          <ExploreSection input={input} collection={collection} onChange={change} onUnfinished={onUnfinished} />
           <OverTimeFields input={input} ownSlug={collection?.slug ?? null} onChange={change} />
         </>
       )}
@@ -168,6 +172,7 @@ function AiHalf({
   waitingForSaved,
   pending,
   onPending,
+  onUnfinished,
   onSpent,
   focusBrief,
 }: {
@@ -178,6 +183,7 @@ function AiHalf({
   waitingForSaved: boolean;
   pending: PendingTheme | null;
   onPending: (next: PendingTheme | null) => void;
+  onUnfinished: ReportUnfinished;
   onSpent: (tokens: number) => void;
 }) {
   const briefId = useId();
@@ -201,6 +207,10 @@ function AiHalf({
   const shown: Theme | null = pending?.draft ?? savedTheme;
   const brief = typed ?? shown?.brief ?? "";
   const paused = collection?.ai_paused === true;
+  useReportUnfinished(
+    brief !== (shown?.brief ?? "") || change !== "" || refinement !== null || builder.isPending,
+    onUnfinished,
+  );
 
   const run = async (
     request: { brief?: string; change?: string; current_theme_id?: number; current_draft?: ThemeIn },

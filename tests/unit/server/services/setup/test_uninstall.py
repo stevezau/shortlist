@@ -208,6 +208,36 @@ class TestUninstall:
         assert len(summary) == 1
 
 
+def _events(client: TestClient, **params) -> list[dict]:
+    return client.get("/api/events/log", params={"limit": 1000, **params}).json()
+
+
+class TestUninstallPreviewsAndChangesOnPlex:
+    def test_previews_are_recorded_but_not_listed_as_changes(self, client: TestClient, monkeypatch):
+        fake_context(monkeypatch, client)
+        with client.app.state.sessions() as session:
+            session.add(Event(scope="run.user", level="info", message={"user": "sarah", "dry_run": True}))
+            session.commit()
+        before = _events(client, plex_writes=True)
+
+        for _ in range(2):
+            assert client.post("/api/system/uninstall", json={"dry_run": True}).status_code == 200
+
+        # The page's Dry run filter and its counts are worked out from this one list.
+        assert _events(client, plex_writes=True) == before
+        assert [e["scope"] for e in before if e["message"]["dry_run"]] == ["run.user"]
+        recorded = [e["scope"] for e in _events(client) if e["scope"] in ("uninstall.user", "system.uninstall")]
+        assert sorted(recorded) == ["system.uninstall"] * 2 + ["uninstall.user"] * 2
+
+    def test_a_real_uninstall_is_listed_as_changes(self, client: TestClient, monkeypatch):
+        fake_context(monkeypatch, client)
+
+        assert client.post("/api/system/uninstall", json={"confirm": "UNINSTALL"}).status_code == 200
+
+        listed = [e["scope"] for e in _events(client, plex_writes=True)]
+        assert sorted(listed) == ["system.uninstall", "uninstall.user"]
+
+
 class TestUninstallSurvivesADepartedUser:
     """Issue #96: one account that had left Plex took the whole uninstall down with a 500.
 
@@ -641,6 +671,15 @@ class TestUninstallSurvivesADepartedUser:
         with client.app.state.sessions() as session:
             assert session.query(Collection).filter_by(enabled=True).count() == rows_before > 0
 
+    def test_a_preview_that_dies_partway_does_not_say_the_rows_were_switched_off(self, client: TestClient, monkeypatch):
+        plex, _plextv = fake_context(monkeypatch, client)
+        plex.sections.side_effect = RuntimeError("PMS is away")
+
+        r = client.post("/api/system/uninstall", json={"dry_run": True})
+
+        assert r.status_code == 500
+        assert r.json()["detail"] == ("The preview stopped: PMS is away. Nothing was changed. You can try again.")
+
     def test_a_uninstall_that_dies_partway_still_records_what_it_changed(self, client: TestClient, monkeypatch):
         """Rule 10: every write is auditable. The audit events were written AFTER the whole job, so an
         exception in any later phase threw away the record of what had already changed on Plex —
@@ -658,3 +697,6 @@ class TestUninstallSurvivesADepartedUser:
         assert summary[0].message["collections_deleted"] == []
         assert [c["title"] for c in summary[0].message["collections_unconfirmed"]] == ["✨ Picked for You"]
         assert "PMS refused the delete" in summary[0].message["stopped_by"]
+        # The page gets the plain message; the exception's class name stays in the audit row and the log.
+        assert ": PMS refused the delete. Your rows are switched off." in r.json()["detail"]
+        assert "RuntimeError" not in r.json()["detail"]

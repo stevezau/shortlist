@@ -1038,10 +1038,10 @@ def _failed_jobs(session: Session) -> dict | None:
     # in the manual allow-list, so "run it again" points at a button that returns 422. The same holds
     # for `backup.take` and `maintenance.prune`.
 
-    entries = {e.kind: e for e in job_catalog.CATALOG}
-    labels = sorted({entries[k].label if k in entries else "a background job" for k in kinds})
-    touched_plex = any(entries[k].writes_plex for k in kinds if k in entries)
-    rerunnable = any(entries[k].manual for k in kinds if k in entries)
+    entries = [job_catalog.BY_KIND[k] for k in kinds if k in job_catalog.BY_KIND]
+    labels = sorted({job_catalog.label_of(k) for k in kinds})
+    touched_plex = any(entry.writes_plex for entry in entries)
+    rerunnable = any(entry.manual for entry in entries)
     consequence = " Plex may not reflect what you asked for." if touched_plex else " Nothing on Plex changed."
     remedy = " Open Jobs to see the error and run it again." if rerunnable else " Open Jobs to see the error."
     return {

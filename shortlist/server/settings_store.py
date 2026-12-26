@@ -22,6 +22,9 @@ from shortlist.server.schedule_defaults import DEFAULT_CRONS as _DEFAULT_CRONS
 #: The one provider account that may sign in (`sso_store`). Private: only connect and disconnect write it.
 SSO_CONNECTION_KEY = "sso.connection"
 
+#: The newest error id the owner cleared from the Errors tab. Errors at or below it are hidden, never deleted.
+ERRORS_CLEARED_KEY = "errors.cleared_through_id"
+
 DEFAULTS: dict[str, Any] = {
     "plex.url": "",
     # Seconds between the two independent "is this row really unlabelled?" reads the sweep takes
@@ -127,7 +130,7 @@ DEFAULTS: dict[str, Any] = {
     # alert stays hidden but a new failure or a newer release surfaces again. Capped to the newest 100.
     "notifications.dismissed": [],
     # The newest error the owner cleared from Activity, Errors (services/audit.py). 0 = nothing cleared.
-    "errors.cleared_through_id": 0,
+    ERRORS_CLEARED_KEY: 0,
     # Send the bell's alerts to a webhook as well. Opt-in, off by default: an unasked-for outbound
     # POST from a self-hosted tool is not a default anyone should inherit. The address itself is a
     # SECRET_KEY below: it is a bearer token in a URL.
@@ -357,7 +360,7 @@ PRIVATE_KEYS = {
     "app.release_notes_seen",
     # The newest error cleared from the Errors tab. Only its own endpoint moves it, and only up: a generic
     # write could hide errors nobody has seen.
-    "errors.cleared_through_id",
+    ERRORS_CLEARED_KEY,
     # What the webhook sender remembers so it does not repeat itself (services/notify.py). A generic
     # write could re-arm or silence an alert, so nothing but the sender moves them.
     "notify.webhook.privacy_sent_at",

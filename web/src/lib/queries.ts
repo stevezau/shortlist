@@ -1090,6 +1090,15 @@ export function useRequestsPage(params: RequestListParams) {
   });
 }
 
+/** How many titles are awaiting approval. Under the inbox's own key, so every action there refreshes it. */
+export function useRequestsWaiting() {
+  return useQuery({
+    queryKey: [...queryKeys.requests, "waiting"] as const,
+    queryFn: () => api.listRequestsPage({ status: "pending", limit: 1 }),
+    select: (page) => page.counts.pending,
+  });
+}
+
 /**
  * A title genuinely mid-transfer — the only state that changes on its own within seconds.
  *

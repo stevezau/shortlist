@@ -449,10 +449,17 @@ CATALOG: tuple[JobKind, ...] = (
 
 
 BY_KIND: dict[str, JobKind] = {k.kind: k for k in CATALOG}
+UNLISTED_JOB = "a background job"
 
 
 # Kinds the UI may trigger by hand.
 KINDS = tuple(k.kind for k in CATALOG if k.manual)
+
+
+def label_of(kind: str) -> str:
+    """What to call this kind in text people read. A kind the catalogue doesn't list is "a background job"."""
+    entry = BY_KIND.get(kind)
+    return UNLISTED_JOB if entry is None else entry.label
 
 
 def writes_plex(kind: str) -> bool:

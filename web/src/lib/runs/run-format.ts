@@ -72,13 +72,13 @@ function knownError(raw: string): string | null {
   }
   const status = statusIn(raw, "50\\d") ?? (/internal_server_error/i.test(raw) ? "500" : undefined);
   if (status) {
-    return `A server Shortlist depends on returned a ${status} error while this row was being built. The full error says which one. This usually clears on the next run.`;
+    return `A server that Shortlist depends on returned a ${status} error while this row was being built. The full error says which one. This usually clears on the next run.`;
   }
   if (/timed?\s?out|timeout/i.test(raw)) {
-    return "A request to a server Shortlist depends on timed out while this row was being built. The full error says which one. This usually clears on the next run.";
+    return "A request to a server that Shortlist depends on timed out while this row was being built. The full error says which one. This usually clears on the next run.";
   }
   if (statusIn(raw, "429") || /too many requests/i.test(raw)) {
-    return "A server Shortlist depends on rate-limited a request (429). The full error says which one. This usually clears on the next run.";
+    return "A server that Shortlist depends on rate-limited a request (429). The full error says which one. This usually clears on the next run.";
   }
   return null;
 }
@@ -298,8 +298,6 @@ export function currentPhase(
         tail: false,
       };
     return {
-      // Deliberately the Rows tab's own wording — the two sit on the same screen and disagreeing
-      // about the same number in different words is what made the header look broken.
       label: `building rows: ${people.done} of ${plural(people.total, "person", "people")} done`,
       tail: false,
     };

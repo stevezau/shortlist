@@ -30,30 +30,27 @@ function seedNote(pick: Pick): string {
  * and for runs recorded before results were kept per row. Sorts by rank so callers can pass picks in any order.
  *
  * `collapseAfter` caps how many rows show at first, with a "+N more" toggle — a person's row can hold
- * 40 titles, and a page of several rows is a wall without it. Omit it to always show every pick.
+ * 40 titles, and a page of several rows is a wall without it.
  * It also bounds the poster requests: a collapsed pick is not in the DOM at all, so its artwork is
  * never fetched until the owner expands the list.
  */
 export function PickList({
   picks,
-  className,
   collapseAfter,
 }: {
   picks: Pick[];
-  className?: string;
-  collapseAfter?: number;
+  collapseAfter: number;
 }) {
   const [expanded, setExpanded] = useState(false);
   const ordered = [...picks].sort((a, b) => a.rank - b.rank);
-  const collapses =
-    collapseAfter !== undefined && ordered.length > collapseAfter;
+  const collapses = ordered.length > collapseAfter;
   const shown =
     collapses && !expanded ? ordered.slice(0, collapseAfter) : ordered;
   const hidden = ordered.length - shown.length;
 
   return (
     <div className="space-y-1.5">
-      <ol className={cn("space-y-1.5", className)}>
+      <ol className="space-y-1.5">
         {shown.map((pick) => (
           // `items-start`, not `items-baseline`: a poster and a text baseline do not align.
           // `relative` so the rank can ride the poster's corner on a narrow screen.

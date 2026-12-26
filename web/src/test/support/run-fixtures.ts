@@ -48,6 +48,11 @@ export function makeRunUser(patch: Partial<RunUserResult> = {}): RunUserResult {
   };
 }
 
+/** A run's person known by their slug. */
+export function person(slug: string, patch: Partial<RunUserResult> = {}): RunUserResult {
+  return makeRunUser({ slug, username: slug, display_name: slug, ...patch });
+}
+
 /** One title in a row, with nothing known about it beyond its place and name. */
 export function makePick(patch: Partial<Pick> = {}): Pick {
   return {

@@ -3,10 +3,7 @@ import { describe, expect, it } from "vitest";
 import { groupPeople, missedRows, personRows } from "@/lib/runs/run-people";
 import { groupRunByRow } from "@/lib/runs/run-rows";
 import type { RunLogEntry, RunUserResult } from "@/lib/types";
-import { makeEntry, makeRun, makeRunUser } from "@/test/support/run-fixtures";
-
-const person = (slug: string, patch: Partial<RunUserResult> = {}) =>
-  makeRunUser({ slug, username: slug, display_name: slug, ...patch });
+import { makeEntry, makeRun, person } from "@/test/support/run-fixtures";
 
 const headings = (groups: ReturnType<typeof groupPeople>) =>
   groups.map((group) => [group.label, group.people.map((one) => one.slug)]);
@@ -59,6 +56,22 @@ describe("personRows", () => {
   });
 });
 
+describe("personRows of a themed row", () => {
+  const titles = { themed: "{library_name} {theme}" };
+  const result = person("sarah", {
+    breakdown: [
+      makeEntry({ row_slug: "themed", row_title: "Movies Heist Week" }),
+      makeEntry({ row_slug: "themed", row_title: "TV Shows Heist Week", library_key: "2", library_title: "TV Shows" }),
+    ],
+  });
+  const { groups } = groupRunByRow(makeRun({ users: [result] }), titles);
+
+  it("names it without the library its template put there, as the Rows tab does", () => {
+    expect(groups[0]!.title).toBe("Heist Week");
+    expect(personRows(result, groups, "2").map((row) => row.name)).toEqual(["Heist Week"]);
+  });
+});
+
 describe("missedRows", () => {
   const titles = { a: "Alpha", b: "Bravo", c: "Charlie", d: "Delta", e: "Echo" };
   const considered = { a: "not_in_audience", b: "muted", c: "not_due", d: "out_of_season", e: "due" };
@@ -95,7 +108,12 @@ describe("missedRows", () => {
 
   it("says nothing of a row they got", () => {
     const { text } = missed(
-      person("sarah", { rows_considered: { a: "due" }, breakdown: [makeEntry({ row_slug: "a" })] }),
+      person("sarah", {
+        rows_considered: { a: "due" },
+        breakdown: [makeEntry({ row_slug: "a" })],
+        // Measured, so only the row they got keeps it from being called not built.
+        cost: { setup_ms: 0, rows: {}, pools: [] },
+      }),
     );
 
     expect(text).toBe("");

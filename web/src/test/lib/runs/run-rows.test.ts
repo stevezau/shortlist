@@ -517,6 +517,23 @@ describe("a themed or seasonal row", () => {
     ]);
   });
 
+  it("names a shared seasonal row by what was delivered", () => {
+    const [group] = groupRunByRow(
+      run({
+        shared_rows: [
+          {
+            collection_slug: "seasonal",
+            breakdown: breakdown({ row_slug: "seasonal", row_title: "Halloween picks" }),
+            picks: [],
+          },
+        ] as unknown as RunDetail["shared_rows"],
+      }),
+      themed,
+    ).groups;
+
+    expect(group).toMatchObject({ title: "Halloween picks", template: "{season} picks" });
+  });
+
   it("keeps a stand-in name when people got different names, or nothing yet", () => {
     expect(titlesFor(["sarah", "Space Westerns"], ["mike", "Heists"])).toEqual(["AI row", "Seasonal picks"]);
     expect(titlesFor(["sarah", ""])).toEqual(["AI row", "Seasonal picks"]);

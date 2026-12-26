@@ -912,6 +912,11 @@ function ReportBody({
       {impact(<Verdict overall={overall} coverage={coverage} reportWindow={reportWindow} />)}
 
       <div className={cn("space-y-4", dim)}>
+        {/* High up, because it is the one thing here waiting on the owner; under Impact, whose window it follows. */}
+        {(requests.sent > 0 || requests.pending > 0) && (
+          <RequestsSummary requests={requests} reportWindow={reportWindow} />
+        )}
+
         <ReportPanel title="Watches per week" hint="Last 16 weeks">
           <Trend trend={report.trend} />
         </ReportPanel>
@@ -922,10 +927,6 @@ function ReportBody({
           <WhoIsWatching report={report} reportWindow={reportWindow} />
           {report.recent.length > 0 && <RecentlyWatched recent={report.recent} />}
         </div>
-
-        {(requests.sent > 0 || requests.pending > 0) && (
-          <RequestsSummary requests={requests} reportWindow={reportWindow} />
-        )}
       </div>
     </div>
   );

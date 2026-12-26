@@ -109,6 +109,15 @@ class TestNotReviewed:
     def test_an_unread_test_doc_or_generated_file_does_not_block(self, path):
         assert ai_review.aggregate(["code-review"], {"code-review": _result(not_reviewed=[path])}).passed
 
+    @pytest.mark.parametrize(
+        ("reviewer", "passes"),
+        [("code-review", False), ("architecture-review", True), ("docs-review", True), ("safety-review", True)],
+    )
+    def test_only_code_review_has_to_read_the_web_tests(self, reviewer, passes):
+        results = {reviewer: _result(not_reviewed=["b/web/src/test/lib/a.test.ts"])}
+
+        assert ai_review.aggregate([reviewer], results).passed is passes
+
     def test_a_release_shows_the_unread_files_without_blocking(self):
         results = {"architecture-review": _result(not_reviewed=["shortlist/engine/rows/personal.py"])}
 

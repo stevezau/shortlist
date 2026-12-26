@@ -7,16 +7,17 @@ import { RunRowsTab } from "@/components/runs/run-rows-tab";
 import { groupRunByRow } from "@/lib/runs/run-rows";
 import type { RunDetail, RunSharedRowResult, RunUserResult } from "@/lib/types";
 import { renderWithProviders } from "@/test/support/render-app";
-import { makeEntry, makePick, makeRun, makeRunUser } from "@/test/support/run-fixtures";
+import { makeEntry, makePick, makeRun, person } from "@/test/support/run-fixtures";
 
 const TITLES = {
   picked: "✨ {library_name} Picked for You",
   because: "🎯 Because you watched {top_seed}",
+  seasonal: "{season} on Home Server",
   popular: "👥 Popular on Home Server",
 };
 
-const person = (slug: string, patch: Partial<RunUserResult> = {}) =>
-  makeRunUser({ slug, username: slug, display_name: slug, rows_considered: { picked: "due" }, ...patch });
+const picker = (slug: string, patch: Partial<RunUserResult> = {}) =>
+  person(slug, { rows_considered: { picked: "due" }, ...patch });
 
 const delivered = (row_slug: string, added: string[] = []) => makeEntry({ row_slug, added });
 
@@ -63,13 +64,27 @@ const line = (name: RegExp) => screen.getByRole("button", { name });
 const linkNames = () => screen.getAllByRole("link").map((link) => link.textContent);
 
 const twoRows = [
-  person("sarah", {
+  picker("sarah", {
     rows_considered: { picked: "due", because: "due" },
     breakdown: [delivered("picked", ["Sicario", "Heat"]), delivered("because")],
   }),
 ];
 
 describe("RunRowsTab — one line per row", () => {
+  it("names a shared seasonal row by what it was called this time", () => {
+    show({
+      shared_rows: [
+        sharedRow({
+          collection_slug: "seasonal",
+          row_title: "Halloween on Home Server",
+          breakdown: [makeEntry({ row_slug: "seasonal", row_title: "Halloween on Home Server" })],
+        }),
+      ],
+    });
+
+    expect(line(/Halloween on Home Server/)).toHaveTextContent("Shared");
+  });
+
   it("says who each closed row was built for and what was new, and opens one row at a time", async () => {
     show({ users: twoRows });
 
@@ -108,7 +123,7 @@ describe("RunRowsTab — one line per row", () => {
     show({
       users: [
         ...twoRows,
-        person("mike", { rows_considered: { picked: "due", because: "due" }, status: "error", error: "Write failed" }),
+        picker("mike", { rows_considered: { picked: "due", because: "due" }, status: "error", error: "Write failed" }),
       ],
     });
 
@@ -119,9 +134,9 @@ describe("RunRowsTab — one line per row", () => {
     show(
       {
         users: [
-          person("sarah", { breakdown: [delivered("picked")] }),
-          person("mike", { breakdown: [delivered("picked")] }),
-          person("jess", { status: "skipped", rows_considered: { picked: "muted" } }),
+          picker("sarah", { breakdown: [delivered("picked")] }),
+          picker("mike", { breakdown: [delivered("picked")] }),
+          picker("jess", { status: "skipped", rows_considered: { picked: "muted" } }),
         ],
       },
       { open: "picked", notPrivate: ["mike", "jess"] },
@@ -136,11 +151,11 @@ describe("RunRowsTab — one line per row", () => {
     show(
       {
         users: [
-          person("sarah", { breakdown: [delivered("picked", ["Sicario"])] }),
-          person("mike", { status: "error", error: "Write failed" }),
-          person("jess"),
-          person("amy", { status: "skipped", rows_considered: { picked: "muted" } }),
-          person("zoe", { status: "skipped", rows_considered: { picked: "not_in_audience" } }),
+          picker("sarah", { breakdown: [delivered("picked", ["Sicario"])] }),
+          picker("mike", { status: "error", error: "Write failed" }),
+          picker("jess"),
+          picker("amy", { status: "skipped", rows_considered: { picked: "muted" } }),
+          picker("zoe", { status: "skipped", rows_considered: { picked: "not_in_audience" } }),
         ],
       },
       { open: "picked" },
@@ -158,8 +173,8 @@ describe("RunRowsTab — one line per row", () => {
     show({
       status: "aborted",
       users: [
-        person("amy", { status: "skipped", rows_considered: { picked: "muted" } }),
-        person("sarah", { status: "pending", rows_considered: {} }),
+        picker("amy", { status: "skipped", rows_considered: { picked: "muted" } }),
+        picker("sarah", { status: "pending", rows_considered: {} }),
       ],
       stats: { expected_rows: [{ slug: "picked", title: TITLES.picked, build: "per_person" }] } as never,
     }, { open: "picked" });
@@ -171,7 +186,7 @@ describe("RunRowsTab — one line per row", () => {
   it("offers nothing to open until someone has been built for", () => {
     show({
       finished_at: null,
-      users: [person("sarah", { status: "pending", rows_considered: {} })],
+      users: [picker("sarah", { status: "pending", rows_considered: {} })],
       stats: { expected_rows: [{ slug: "picked", title: TITLES.picked, build: "per_person" }] } as never,
     });
 
@@ -180,7 +195,7 @@ describe("RunRowsTab — one line per row", () => {
   });
 
   it("names the rows left out of the run, and which of them were out of season", () => {
-    show({ users: [person("sarah", { rows_considered: { picked: "due", because: "out_of_season" } })] });
+    show({ users: [picker("sarah", { rows_considered: { picked: "due", because: "out_of_season" } })] });
 
     expect(screen.getByText(/Not in this run:/)).toHaveTextContent("🎯 Because you watched (out of season)");
   });
@@ -276,11 +291,11 @@ describe("RunRowsTab — a run with no rows", () => {
   });
 
   it.each<[string, RunUserResult[], string]>([
-    ["people but no rows", [person("sarah", { rows_considered: {} })], "See the People tab."],
+    ["people but no rows", [picker("sarah", { rows_considered: {} })], "See the People tab."],
     ["nobody", [], "The Log tab has what the run recorded."],
     [
       "only rows it skipped",
-      [person("sarah", { rows_considered: { picked: "not_due" } })],
+      [picker("sarah", { rows_considered: { picked: "not_due" } })],
       "Nothing was due to run. 1 row was considered and skipped.",
     ],
   ])("says where to look when a finished run has %s", (_, users, hint) => {

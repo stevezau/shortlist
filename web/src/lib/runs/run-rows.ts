@@ -63,8 +63,8 @@ export type RunRowGroup = {
   slug: string;
   /** The row's name with its placeholders stripped: one stable string for sorting and prose. */
   title: string;
-  /** The row's configured name as-is, for `RowName` to put its placeholders into words. A themed or seasonal
-   *  row has the name it was delivered under. */
+  /** The row's configured name as-is, for `RowName` to put its placeholders into words. Where `isNamedByRun`,
+   *  it says only "theme" or "season": show `title`. */
   template: string;
   /** How many people this row still has to get through — 0 once everyone is done. */
   pending: number;
@@ -83,13 +83,7 @@ export type RunRowsView = {
   notInRun: { slug: string; title: string; outOfSeason?: true }[];
 };
 
-const DECISIONS = new Set<string>([
-  "due",
-  "not_due",
-  "muted",
-  "not_in_audience",
-  "out_of_season",
-]);
+const DECISIONS = new Set<string>(Object.keys(DECISION_TEXT));
 
 function asDecision(value: unknown): RowDecision | null {
   return typeof value === "string" && DECISIONS.has(value)
@@ -174,10 +168,15 @@ export function deliveredRowName(
   return capitaliseFirstLetter(plain) || entry.row_title;
 }
 
+/** Whether a row's template says nothing until a run fills it in, so the run's own `title` is its name. */
+export function isNamedByRun(template: string): boolean {
+  return template.includes(THEME) || template.includes(SEASON);
+}
+
 /** What a themed or seasonal row was called this time, when everyone got the same name: its template only says
  *  "theme" or "season". Before one has been delivered it is "AI row" or "Seasonal". Null for any other row. */
 function namedThisTime(group: RunRowGroup): string | null {
-  if (!group.template.includes(THEME) && !group.template.includes(SEASON)) return null;
+  if (!isNamedByRun(group.template)) return null;
   const entries: { breakdown: RunLibraryBreakdown[] }[] = group.shared
     ? [group.shared]
     : group.people.map((person) => person.result);
@@ -349,9 +348,7 @@ export function groupRunByRow(
 
   for (const group of [...groups.values(), ...shared]) {
     const name = namedThisTime(group);
-    if (name === null) continue;
-    group.template = name;
-    group.title = name;
+    if (name !== null) group.title = name;
   }
 
   const notInRun = [...considered]

@@ -5,9 +5,10 @@ import {
 } from "@tanstack/react-query";
 import { lazy, Suspense, type ComponentType } from "react";
 import {
-  BrowserRouter,
+  createBrowserRouter,
   Navigate,
   Route,
+  RouterProvider,
   Routes,
   useLocation,
   useSearchParams,
@@ -217,13 +218,27 @@ export function AppRoutes() {
   );
 }
 
+// A data router, because the row editor's leave guard (`useBlocker`) needs one. The boundary inside the
+// route is ours reaching render errors before the router's own error screen does.
+const router = createBrowserRouter(
+  [
+    {
+      path: "*",
+      element: (
+        <ErrorBoundary>
+          <AppRoutes />
+        </ErrorBoundary>
+      ),
+    },
+  ],
+  { basename: basePath || "/" },
+);
+
 export default function App() {
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
-        <BrowserRouter basename={basePath || "/"}>
-          <AppRoutes />
-        </BrowserRouter>
+        <RouterProvider router={router} />
       </QueryClientProvider>
     </ErrorBoundary>
   );

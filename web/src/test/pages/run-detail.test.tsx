@@ -9,7 +9,7 @@ import { RunDetailPage } from "@/pages/run-detail";
 import type { RunLogEntry, RunDetail, RunUserResult } from "@/lib/types";
 import { FakeEventSource } from "@/test/support/fake-event-source";
 import { renderWithProviders } from "@/test/support/render-app";
-import { makeEntry, makePick, makeRun, makeRunUser } from "@/test/support/run-fixtures";
+import { makeEntry, makePick, makeRun, makeRunUser, person } from "@/test/support/run-fixtures";
 import { timeOfDay } from "@/lib/when";
 
 const { getRun, getUsers, getRunLog, listCollections, startRun, cancelRun } = vi.hoisted(() => ({
@@ -94,15 +94,12 @@ async function openTab(): Promise<HTMLElement> {
 
 /** A finished run of two people, each with a title in the Picked for You row. */
 function pairRun(patch: Partial<RunDetail> = {}): RunDetail {
-  const person = (slug: string) =>
-    makeRunUser({
-      username: slug,
-      slug,
-      display_name: slug,
+  const picked = (slug: string) =>
+    person(slug, {
       rows_considered: { picked: "due" },
       breakdown: [makeEntry({ picks: [makePick({ title: `${slug}’s film` })] })],
     });
-  return makeRun({ id: 2, users: [person("sarah"), person("mike")], ...patch });
+  return makeRun({ id: 2, users: [picked("sarah"), picked("mike")], ...patch });
 }
 
 /** A run still going, with these people not finished. The API synthesises a `pending` entry for each. */
@@ -112,7 +109,7 @@ function liveRun(slugs: string[], patch: Partial<RunDetail> = {}): RunDetail {
     status: "running",
     finished_at: null,
     stats: { users_ok: 0, users_error: 0, expected_users: slugs.map((slug) => ({ slug })) },
-    users: slugs.map((slug) => makeRunUser({ username: slug, slug, display_name: slug, status: "pending" })),
+    users: slugs.map((slug) => person(slug, { status: "pending" })),
     ...patch,
   });
 }
@@ -943,7 +940,7 @@ describe("RunDetail — a failed run says why", () => {
     getRun.mockResolvedValue(run([]));
     renderDetail();
     // The tiles only render once a run has finished — wait for one, then assert no alarm.
-    expect((await screen.findAllByText("People"))[0]).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Run summary" })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

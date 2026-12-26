@@ -3,16 +3,16 @@ import { describe, expect, it } from "vitest";
 
 import { RunProgress } from "@/components/runs/run-progress";
 import type { RunDetail, RunLogEntry } from "@/lib/types";
-import { makeRun, makeRunUser } from "@/test/support/run-fixtures";
+import { makeRun, person } from "@/test/support/run-fixtures";
 
 const ROSTER = ["sarah", "mike", "jess", "amy", "zoe"];
-const person = (slug: string, status: string) => makeRunUser({ slug, username: slug, display_name: slug, status });
+const at = (slug: string, status: string) => person(slug, { status });
 const running = (patch: Partial<RunDetail> = {}) =>
   makeRun({
     status: "running",
     finished_at: null,
     stats: { users_ok: 0, users_error: 0, expected_users: ROSTER.map((slug) => ({ slug })) } as never,
-    users: ROSTER.map((slug, i) => person(slug, i === 0 ? "ok" : "pending")),
+    users: ROSTER.map((slug, i) => at(slug, i === 0 ? "ok" : "pending")),
     ...patch,
   });
 const line = (user: string, stage: string) => ({ user, stage, counts: {} }) as RunLogEntry;
@@ -31,7 +31,7 @@ describe("RunProgress", () => {
   it("says it is on the shared row once everyone is done", () => {
     show(
       running({
-        users: ROSTER.map((slug) => person(slug, "ok")),
+        users: ROSTER.map((slug) => at(slug, "ok")),
         stats: {
           users_ok: 5,
           users_error: 0,

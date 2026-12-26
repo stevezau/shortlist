@@ -44,9 +44,10 @@ with 20 titles watched by at least three people.
 
 ## Editing a row
 
-Jump between sections with the list at the side. The on/off switch, **Rename on Plex** and **Run now**
+Jump between sections with the menu across the top. The on/off switch, **Rename on Plex** and **Run now**
 beside the row's name apply straight away. Everything else is a draft until you press **Save changes**,
-which appears once you change something. Removing or deleting a row is in **Danger zone**.
+which appears once you change something. Leaving the page with unsaved changes asks first. Removing or
+deleting a row is in **Danger zone**.
 
 **Rated by** saves immediately and affects every row and Requests.
 

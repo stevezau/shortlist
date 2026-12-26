@@ -94,6 +94,8 @@ function preview(): ThemePreview {
 }
 
 const changes = vi.fn();
+const unfinished = vi.fn();
+const unfinishedNow = () => unfinished.mock.calls.reduce((sum, [delta]) => sum + (delta as number), 0);
 
 function Harness({ collection, start = blankInput() }: { collection: Collection | null; start?: CollectionInput }) {
   const [input, setInput] = useState(start);
@@ -105,6 +107,7 @@ function Harness({ collection, start = blankInput() }: { collection: Collection 
         changes(patch);
         setInput((prev) => ({ ...prev, ...patch }));
       }}
+      onUnfinished={unfinished}
     />
   );
 }
@@ -288,6 +291,16 @@ describe("ExploreSection", () => {
     await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
     return screen.findByRole("button", { name: "Use this theme" });
   };
+
+  it("reports a change to Up next as unfinished until it is used", async () => {
+    api.setUpNext.mockResolvedValue(ref(2, "Slow-burn mysteries, shorter"));
+    const use = await previewAChange();
+    expect(unfinishedNow()).toBe(1);
+
+    await userEvent.click(use);
+
+    await waitFor(() => expect(unfinishedNow()).toBe(0));
+  });
 
   it("holds Preview the change in 'add' mode until the default instructions load, then sends both", async () => {
     let loaded: (prompts: unknown) => void = () => undefined;
