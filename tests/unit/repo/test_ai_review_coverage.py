@@ -102,7 +102,10 @@ class TestNotReviewed:
         assert not verdict.passed
         assert "code-review did not read 1 app file" in verdict.message
 
-    @pytest.mark.parametrize("path", ["tests/unit/test_x.py", "docs/guides/a.md", "web/src/lib/api-schema.d.ts"])
+    @pytest.mark.parametrize(
+        "path",
+        ["tests/unit/test_x.py", "docs/guides/a.md", "web/src/lib/api-schema.d.ts"],
+    )
     def test_an_unread_test_doc_or_generated_file_does_not_block(self, path):
         assert ai_review.aggregate(["code-review"], {"code-review": _result(not_reviewed=[path])}).passed
 
