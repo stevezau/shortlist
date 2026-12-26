@@ -1022,3 +1022,247 @@ class TestGate:
         assert ai_review.gate(head, out) == 1
         assert "run=false" in (tmp_path / "output").read_text()
         assert ".github/workflows/ci.yml" in (out / "ai-review.md").read_text()
+
+
+SPLIT_STUB = """#!{python}
+import json, os, re, sys, time
+prompt = sys.stdin.read()
+config = json.load(open({config!r}))
+patch = re.search(r"The diff to review is (\\S+)", prompt).group(1).rsplit("/", 1)[-1]
+model = sys.argv[sys.argv.index("--model") + 1]
+start = time.time()
+time.sleep(config.get("sleep", 0))
+call = {{"patch": patch, "model": model, "prompt": prompt, "start": start, "end": time.time()}}
+with open({log!r}, "a") as log:
+    log.write(json.dumps(call) + "\\n")
+print(config["outputs"].get(patch, config["default"]))
+"""
+
+
+@pytest.fixture
+def split_job(job, tmp_path, monkeypatch):
+    """The job with PART_LINES small: three 20-line files, so three parts. `setup()` installs a logging stub."""
+    head, out, summary, event = job
+    (out / "reviewers.json").write_text(json.dumps(["code-review"]))
+    (head / "shortlist").mkdir()
+    for name in ("one", "two", "three"):
+        (head / "shortlist" / f"{name}.py").write_text("x\n" * 20)
+    git(head, "add", ".")
+    git(head, "commit", "-qm", "more")
+    monkeypatch.setattr(ai_review, "PART_LINES", 30)
+    log = tmp_path / "split.log"
+
+    def setup(outputs: dict[str, str] | None = None, **config) -> None:
+        """`outputs` answers by patch name; every other call gets a clean result."""
+        config_file = tmp_path / "split.json"
+        config_file.write_text(json.dumps({"outputs": outputs or {}, "default": json.dumps(_result()), **config}))
+        stub = tmp_path / "claude"
+        stub.write_text(SPLIT_STUB.format(python=sys.executable, config=str(config_file), log=str(log)))
+        stub.chmod(0o755)
+        monkeypatch.setenv("AI_REVIEW_CLAUDE", str(stub))
+
+    calls = lambda: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []  # noqa: E731
+    return head, out, summary, event, setup, calls
+
+
+def _unread(*paths: str) -> str:
+    return json.dumps(_result(structured_output={"findings": [], "not_reviewed": list(paths)}))
+
+
+class TestSplitDiff:
+    def test_every_file_lands_in_exactly_one_part_whatever_its_name_or_content(self, tmp_path, monkeypatch):
+        repo = tmp_path / "repo"
+        repo.mkdir()
+        init_repo(repo)
+        (repo / "old.py").write_text("".join(f"line {n}\n" for n in range(20)))
+        (repo / "gone.py").write_text("bye\n")
+        (repo / "kind").write_text("a file\n")
+        git(repo, "add", ".")
+        git(repo, "commit", "-qm", "before")
+        git(repo, "update-ref", "refs/heads/before", "HEAD")
+        git(repo, "mv", "old.py", "new.py")
+        git(repo, "rm", "-q", "gone.py")
+        (repo / "kind").unlink()
+        (repo / "kind").symlink_to("new.py")
+        (repo / "logo.png").write_bytes(b"\x89PNG\r\n\0\0")
+        (repo / "sp ace é.py").write_text("y = 1\n")
+        fake = "diff --git a/x b/x\nz\rdiff --git a/y b/y\u2028diff --git a/z b/z\n"
+        (repo / "tricky.py").write_text(fake, encoding="utf-8", newline="")
+        git(repo, "add", ".")
+        git(repo, "commit", "-qm", "change")
+        monkeypatch.setattr(ai_review, "PART_LINES", 1)
+        out = tmp_path / "out"
+        out.mkdir()
+
+        scope = ai_review.write_diff(repo, "before", out)
+
+        owned = [path for part in scope.parts for path in part.paths]
+        assert sorted(owned) == sorted(["old.py", "new.py", "gone.py", "kind", "logo.png", "sp ace é.py", "tricky.py"])
+        assert len(scope.parts) == 6  # the rename is one file, and so is the type change with its two sections
+        written = [(out / f"diff-{n}.patch").read_bytes() for n in range(1, len(scope.parts) + 1)]
+        assert b"".join(written) == (out / "diff.patch").read_bytes()
+
+    def test_a_part_is_filled_until_the_next_file_would_pass_the_limit(self, monkeypatch):
+        monkeypatch.setattr(ai_review, "PART_LINES", 10)
+        files = [ai_review.DiffPiece([name], "x\n" * n) for name, n in zip("abcde", (4, 6, 1, 25, 2), strict=True)]
+
+        assert [part.paths for part in ai_review._pack(files)] == [["a", "b"], ["c"], ["d"], ["e"]]
+
+    def test_parts_that_do_not_add_up_to_the_diff_raise(self, split_job, monkeypatch, tmp_path):
+        head = split_job[0]
+        real = ai_review._pack
+        monkeypatch.setattr(ai_review, "_pack", lambda files: real(files[:-1]))
+
+        with pytest.raises(RuntimeError, match="add up"):
+            ai_review.write_diff(head, "origin/dev", tmp_path)
+
+    def test_generated_files_belong_to_part_one(self, split_job, tmp_path):
+        head = split_job[0]
+        (head / "requirements.lock").write_text("lock\n")
+        git(head, "add", ".")
+        git(head, "commit", "-qm", "lock")
+
+        scope = ai_review.write_diff(head, "origin/dev", tmp_path)
+
+        assert "requirements.lock" in scope.parts[0].paths
+        assert not any("requirements.lock" in part.paths for part in scope.parts[1:])
+
+    def test_a_small_diff_runs_one_process_per_reviewer_on_diff_patch(self, split_job, monkeypatch):
+        head, out, _, _, setup, calls = split_job
+        monkeypatch.setattr(ai_review, "PART_LINES", 2500)
+        (out / "reviewers.json").write_text(json.dumps(["code-review", "docs-review"]))
+        setup()
+
+        assert ai_review.review(head, out) == 0
+
+        assert [call["patch"] for call in calls()] == ["diff.patch", "diff.patch"]
+        assert not any("part 1" in call["prompt"].split("\n---\n")[-1] for call in calls())
+        assert not list((out / "review").glob("diff-*"))
+        assert " parts" not in (out / "ai-review.md").read_text()
+
+    def test_a_long_diff_runs_every_reviewer_once_per_part(self, split_job):
+        head, out, _, _, setup, calls = split_job
+        (out / "reviewers.json").write_text(json.dumps(["code-review", "docs-review"]))
+        setup()
+
+        assert ai_review.review(head, out) == 0
+
+        patches = sorted(call["patch"] for call in calls())
+        assert patches == sorted(2 * [f"diff-{n}.patch" for n in (1, 2, 3, 4)])
+        second = next(call["prompt"] for call in calls() if call["patch"] == "diff-2.patch")
+        task = second.split("\n---\n")[-1]
+        assert "part 2 of 4" in task and str(out / "review" / "diff.patch") in task
+        assert "- shortlist/one.py: 20\n" in task and "three.py" not in task
+        assert "they are reviewed with part 1" in task
+        assert "lines in 4 parts" in (out / "ai-review.md").read_text()
+
+    def test_a_release_is_not_split(self, split_job, monkeypatch):
+        head, out, _, event, setup, calls = split_job
+        event.write_text(json.dumps(_event(base="master")))
+        git(head, "update-ref", "refs/remotes/origin/master", "refs/remotes/origin/dev")
+        (out / "reviewers.json").write_text(json.dumps(["architecture-review"]))
+        monkeypatch.setattr(ai_review, "MAX_PARTS", 1)
+        setup()
+
+        assert ai_review.review(head, out) == 0
+        assert [call["patch"] for call in calls()] == ["diff.patch"]
+
+    def test_the_parts_findings_are_merged_and_identical_ones_listed_once(self, split_job):
+        head, out, summary, _, setup, _ = split_job
+        same = _finding("med", summary="said twice")
+        setup(
+            {
+                "diff-1.patch": json.dumps(_result(same)),
+                "diff-2.patch": json.dumps(_result(same, _finding("low", summary="only in two"))),
+            }
+        )
+
+        assert ai_review.review(head, out) == 0
+
+        comment = (out / "ai-review.md").read_text()
+        assert comment.count("said twice") == 1 and comment.count("only in two") == 1
+        # Four parts of 4 turns, $0.1234 and 1000 in / 250 out each.
+        assert "| 0 | 1 | 1 | 16 | $0.49 | 4000 in / 1000 out |" in summary.read_text()
+
+    def test_one_part_without_a_valid_result_fails_the_reviewer(self, split_job):
+        head, out, _, _, setup, _ = split_job
+        setup({"diff-2.patch": "not json", "diff-3.patch": json.dumps(_result(_finding("med", summary="from three")))})
+
+        assert ai_review.review(head, out) == 1
+
+        comment = (out / "ai-review.md").read_text()
+        assert "code-review returned no valid result for part 2." in comment
+        assert "from three" in comment
+
+    def test_no_part_with_a_valid_result_fails_the_reviewer(self, split_job):
+        head, out, _, _, setup, _ = split_job
+        setup({f"diff-{number}.patch": "not json" for number in range(1, 5)})
+
+        assert ai_review.review(head, out) == 1
+        assert "code-review returned no valid result." in (out / "ai-review.md").read_text()
+
+    def test_a_high_from_a_later_part_blocks_and_is_verified(self, split_job, monkeypatch):
+        head, out, _, _, setup, _ = split_job
+        setup({"diff-2.patch": json.dumps(_result(_finding("high", summary="only in two")))})
+        verified = []
+        monkeypatch.setattr(ai_review, "_verify_one", lambda finding, *_: verified.append(finding["summary"]))
+
+        assert ai_review.review(head, out) == 1
+        assert verified == ["only in two"]
+        assert "code-review found 1 HIGH" in (out / "ai-review.md").read_text()
+
+    def test_an_app_file_unread_in_one_part_fails(self, split_job):
+        head, out, _, _, setup, _ = split_job
+        setup({"diff-3.patch": _unread("shortlist/three.py")})
+        parts = ai_review.write_diff(head, "origin/dev", out).parts
+        assert "shortlist/three.py" in parts[2].paths
+
+        assert ai_review.review(head, out) == 1
+        assert "did not read 1 app file" in (out / "ai-review.md").read_text()
+
+    def test_another_parts_file_is_ignored_and_an_unknown_one_is_kept(self, split_job):
+        head, out, _, _, setup, _ = split_job
+        # Part 2 holds one.py, so part 1 has nothing to answer for there; nobody holds missing.py.
+        setup({"diff-1.patch": _unread("b/shortlist/one.py", "shortlist/missing.py")})
+
+        assert ai_review.review(head, out) == 1
+
+        comment = (out / "ai-review.md").read_text()
+        assert "Not read by code-review: shortlist/missing.py\n" in comment
+
+    def test_at_most_max_parallel_processes_run_at_once(self, split_job, monkeypatch):
+        head, out, _, _, setup, calls = split_job
+        monkeypatch.setattr(ai_review, "MAX_PARALLEL", 2)
+        setup(sleep=0.5)
+
+        assert ai_review.review(head, out) == 0
+
+        spans = [(call["start"], call["end"]) for call in calls()]
+        assert len(spans) == 4
+        assert max(sum(start <= at < end for start, end in spans) for at, _ in spans) == 2
+
+    def test_a_part_still_queued_at_the_deadline_is_never_started_and_fails(self, split_job, monkeypatch, capsys):
+        head, out, _, _, setup, _ = split_job
+        monkeypatch.setattr(ai_review, "MAX_PARALLEL", 1)
+        monkeypatch.setattr(ai_review, "REVIEW_TIMEOUT_S", 0.5)
+        setup(sleep=30)
+        started = []
+        real_start = ai_review._start
+        monkeypatch.setattr(ai_review, "_start", lambda *args: started.append(real_start(*args)) or started[-1])
+
+        assert ai_review.review(head, out) == 1
+
+        assert len(started) == 1
+        assert "part 4 of 4) was still waiting to start" in capsys.readouterr().out
+        assert "code-review returned no valid result" in (out / "ai-review.md").read_text()
+
+    def test_past_max_parts_fails_without_starting_a_process(self, split_job, monkeypatch):
+        head, out, _, _, setup, calls = split_job
+        monkeypatch.setattr(ai_review, "MAX_PARTS", 3)
+        setup()
+
+        assert ai_review.review(head, out) == 1
+
+        assert calls() == []
+        comment = (out / "ai-review.md").read_text()
+        assert "in 4 parts, more than this review reads" in comment and "override label" in comment
