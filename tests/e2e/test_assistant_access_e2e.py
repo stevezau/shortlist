@@ -12,9 +12,7 @@ import pytest
 from playwright.sync_api import Browser, Page, expect
 from sqlalchemy import func, select
 
-from shortlist.server.assistant_auth.destinations import ConfiguredDestination
-from shortlist.server.assistant_auth.models import AssistantGrant
-from shortlist.server.db.assistant_models import AssistantBudget, AssistantChange, AssistantOperation
+from shortlist.server.db.assistant_models import AssistantChange, AssistantOperation
 from shortlist.server.db.models import Job, Run
 from shortlist.server.db.session import make_engine, make_session_factory
 from tests.assistant_oauth import pkce_challenge
@@ -29,41 +27,11 @@ def _enable_assistant(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SHORTLIST_MCP_URL", "http://127.0.0.1/mcp")
 
 
-@pytest.fixture
-def nine_services(monkeypatch: pytest.MonkeyPatch) -> list[ConfiguredDestination]:
-    """A busy owner catalog must not turn the approval form into a service picker."""
-    labels = ["Plex", "TMDB", "AI provider", "Exa search", "SearXNG search", "Radarr", "Sonarr", "Seerr", "Trakt"]
-    choices = [
-        ConfiguredDestination(
-            service_id=f"fixture-{index}",
-            label=label,
-            purposes=["configured service"],
-            destination_id=f"http://127.0.0.1:{61000 + index}",
-            host="127.0.0.1",
-        )
-        for index, label in enumerate(labels)
-    ]
-    # Only the owner catalog boundary is mocked; forms and grant/OAuth writes stay real.
-    monkeypatch.setattr("shortlist.server.assistant_auth.routes.configured_destinations", lambda _session: choices)
-    return choices
-
-
 def _grant_payload(name: str) -> dict:
     return {
         "client_id": f"e2e-{name.lower().replace(' ', '-')}",
         "name": name,
-        "preset": "inspect",
-        "constraints": {
-            "row_ids": [],
-            "library_keys": [],
-            "setting_groups": [],
-            "destination_ids": [],
-            "include_future_rows": True,
-            "include_future_libraries": True,
-            "max_batch_size": 25,
-            "max_work_per_operation": None,
-            "max_provider_calls": 0,
-        },
+        "access_role": "view",
         "expires_in_days": None,
     }
 
@@ -84,35 +52,14 @@ def _assert_preserved(actual: dict, original: dict) -> None:
         "client_id",
         "owner_account_id",
         "capabilities",
-        "preset",
-        "constraints",
         "revision",
         "access_role",
-        "provider_call_quota",
     ):
         assert actual[key] == original[key], key
     for key in ("expires_at",):
         assert (datetime.fromisoformat(actual[key]) if actual[key] else None) == (
             datetime.fromisoformat(original[key]) if original[key] else None
         )
-
-
-def _make_legacy(app: ShortlistApp, grant_id: str) -> None:
-    """Model the historical all-people approval marker without changing current grants."""
-    with disposing_engine(make_engine(Path(app.config_dir))) as engine:
-        sessions = make_session_factory(engine)
-        with sessions() as session:
-            row = session.scalar(select(AssistantGrant).where(AssistantGrant.id == grant_id))
-            assert row is not None
-            row.constraints = {**row.constraints, "include_future_people": False}
-            session.commit()
-
-
-def _reserve_historical_call(app: ShortlistApp, grant_id: str) -> None:
-    """Model consumed/uncertain accounting without calling any provider."""
-    with disposing_engine(make_engine(Path(app.config_dir))) as engine, make_session_factory(engine)() as session:
-        session.add(AssistantBudget(grant_id=grant_id, provider_calls_reserved=1))
-        session.commit()
 
 
 def _screen(width: int) -> dict:
@@ -242,20 +189,16 @@ def _change_role(page: Page, app: ShortlistApp, original: dict, role: str) -> di
     return _saved(app, original["id"])
 
 
-def test_owner_explicitly_changes_legacy_access_and_removes_revoked_connection(app: ShortlistApp, page: Page) -> None:
-    legacy = _create_grant(app, "Legacy owner")
-    _make_legacy(app, legacy["id"])
-    legacy = _saved(app, legacy["id"])
+def test_owner_widens_a_view_connection_and_removes_a_revoked_one(app: ShortlistApp, page: Page) -> None:
+    viewer = _create_grant(app, "Viewer")
     revoked = _create_grant(app, "Disconnected owner")
     assert app.api("POST", f"/assistant/grants/{revoked['id']}/revoke").status_code == 200
     _open_assistant_access(page)
-    card = page.get_by_role("article").filter(has_text=legacy["name"])
-    expect(card.get_by_text("Existing access", exact=False)).to_be_visible()
-    _assert_preserved(_saved(app, legacy["id"]), legacy)
-    managed = _change_role(page, app, legacy, "manage")
+    card = page.get_by_role("article").filter(has_text=viewer["name"])
+    expect(card.get_by_text("View only", exact=False)).to_be_visible()
+    _assert_preserved(_saved(app, viewer["id"]), viewer)
+    managed = _change_role(page, app, viewer, "manage")
     assert managed["access_role"] == "manage"
-    assert managed["requires_access_approval"] is False
-    assert managed["constraints"]["max_provider_calls"] == 0
     assert "ai.generate" not in managed["capabilities"]
     page.get_by_role("article").filter(has_text=revoked["name"]).get_by_role(
         "button", name="Remove", exact=True
@@ -274,20 +217,11 @@ def test_owner_explicitly_changes_legacy_access_and_removes_revoked_connection(a
 # Width changes only the layout of the form, so each role runs at one width and both widths run.
 @pytest.mark.parametrize(("role", "width"), [("view", 390), ("manage", 1280)], ids=["view-mobile", "manage-desktop"])
 def test_compact_roles_create_and_change_only_the_explicitly_selected_connection(
-    browser: Browser, app: ShortlistApp, nine_services: list[ConfiguredDestination], width: int, role: str
+    browser: Browser, app: ShortlistApp, width: int, role: str
 ) -> None:
-    assert len(app.api("GET", "/assistant/destinations").json()) == len(nine_services) == 9
-    constraints = {
-        **_grant_payload("unused")["constraints"],
-        "row_ids": [1],
-        "library_keys": ["1"],
-        "include_future_rows": False,
-        "include_future_libraries": False,
-        "max_batch_size": 7,
-        "max_work_per_operation": 13,
-        "destination_ids": ["https://approved.example"],
-    }
-    restricted = _create_grant(app, "Restricted connection", constraints=constraints, expires_in_days=14)
+    restricted = _create_grant(
+        app, "Restricted connection", access_role="manage", capabilities=["instance.read"], expires_in_days=14
+    )
     with app.owner_context(
         browser, viewport={"width": width, "height": 900}, is_mobile=width < 500, has_touch=width < 500
     ) as context:
@@ -304,8 +238,6 @@ def test_compact_roles_create_and_change_only_the_explicitly_selected_connection
             expect(
                 page.get_by_text(re.compile(r"Runs may incur provider charges under your Shortlist settings\."))
             ).to_be_visible()
-        for service in nine_services:
-            expect(page.get_by_role("checkbox", name=service.label, exact=True)).to_have_count(0)
         page.get_by_label("Connection name", exact=True).fill("Simple connection")
         button = page.get_by_role("button", name="Connect", exact=True)
         box = button.bounding_box()
@@ -316,16 +248,12 @@ def test_compact_roles_create_and_change_only_the_explicitly_selected_connection
             button.click()
         body = creation.value.post_data_json
         assert body["access_role"] == role
-        assert (
-            not {"capabilities", "constraints", "paid_enabled", "max_provider_calls", "expires_in_days"} & body.keys()
-        )
+        assert set(body) == {"client_id", "name", "access_role"}
         expect(page.get_by_role("article").filter(has_text="Simple connection")).to_be_visible()
         saved = next(
             grant for grant in app.api("GET", "/assistant/grants").json() if grant["name"] == "Simple connection"
         )
         assert saved["access_role"] == role
-        assert saved["constraints"]["include_future_rows"] and saved["constraints"]["include_future_libraries"]
-        assert saved["provider_call_quota"] == {"lifetime_limit": 0, "reserved": 0, "remaining": 0}
         assert {"ai.generate", "secrets.read", "grants.manage"}.isdisjoint(saved["capabilities"])
         if role == "view":
             assert set(saved["capabilities"]) == VIEW_CAPABILITIES
@@ -334,7 +262,7 @@ def test_compact_roles_create_and_change_only_the_explicitly_selected_connection
                 saved["capabilities"]
             )
         card = page.get_by_role("article").filter(has_text=restricted["name"])
-        expect(card.get_by_text("Existing access", exact=False)).to_be_visible()
+        expect(card.get_by_text("limited to what the app asked for", exact=False)).to_be_visible()
         card.get_by_role("button", name="Change access", exact=True).click()
         _assert_compact_approval(page, width)
         form = page.locator("form").filter(
@@ -353,40 +281,10 @@ def test_compact_roles_create_and_change_only_the_explicitly_selected_connection
         changed = _change_role(page, app, restricted, role)
         assert changed["revision"] == restricted["revision"] + 1
         assert changed["access_role"] == role
-        assert changed["provider_call_quota"] == restricted["provider_call_quota"]
         for key in ("id", "client_id", "owner_account_id"):
             assert changed[key] == restricted[key]
         assert datetime.fromisoformat(changed["expires_at"]) == datetime.fromisoformat(restricted["expires_at"])
         _assert_preserved(_saved(app, saved["id"]), saved)
-
-
-@pytest.mark.parametrize("limit,had_ai", [(0, True), (3, False)])
-def test_role_changes_preserve_historical_accounting_without_paid_controls(
-    page: Page, app: ShortlistApp, limit: int, had_ai: bool
-) -> None:
-    original = _create_grant(
-        app,
-        "Historical connection",
-        capabilities=["instance.read", *(["ai.generate"] if had_ai else [])],
-        constraints={**_grant_payload("unused")["constraints"], "max_provider_calls": limit},
-    )
-    _reserve_historical_call(app, original["id"])
-    original = _saved(app, original["id"])
-    _open_assistant_access(page)
-    _assert_preserved(_saved(app, original["id"]), original)
-    for role in ("view", "manage"):
-        changed = _change_role(page, app, original, role)
-        assert changed["provider_call_quota"] == {
-            "lifetime_limit": limit,
-            "reserved": 1,
-            "remaining": max(0, limit - 1),
-        }
-        assert "ai.generate" not in changed["capabilities"]
-        assert changed["access_role"] == role
-        assert changed["revision"] == original["revision"] + 1
-        expect(page.get_by_role("checkbox")).to_have_count(0)
-        expect(page.get_by_role("spinbutton")).to_have_count(0)
-        original = changed
 
 
 # The token half is the same at every width: one phone run of the consent screen, the rest at desktop.
@@ -395,9 +293,8 @@ def test_role_changes_preserve_historical_accounting_without_paid_controls(
     [("view", 390), ("manage", 1280), ("readonly-request", 1280), ("partial-manage", 1280), ("existing-custom", 1280)],
 )
 def test_oauth_roles_enforce_real_bearer_authority_and_keep_existing_grants(
-    browser: Browser, app: ShortlistApp, nine_services: list[ConfiguredDestination], width: int, mode: str
+    browser: Browser, app: ShortlistApp, width: int, mode: str
 ) -> None:
-    assert len(app.api("GET", "/assistant/destinations").json()) == len(nine_services) == 9
     callback = "http://127.0.0.1:9999/callback"
     registration = app.api(
         "POST",
@@ -435,17 +332,8 @@ def test_oauth_roles_enforce_real_bearer_authority_and_keep_existing_grants(
             app,
             "Existing custom client",
             client_id=client_id,
+            access_role="manage",
             capabilities=sorted(expected | {"history.providers"}),
-            constraints={
-                **_grant_payload("unused")["constraints"],
-                "row_ids": [1],
-                "library_keys": ["1"],
-                "setting_groups": ["system"],
-                "destination_ids": ["https://previously-approved.example"],
-                "include_future_rows": False,
-                "include_future_libraries": False,
-                "max_batch_size": 7,
-            },
         )
     query = urlencode(
         {
@@ -507,7 +395,6 @@ def test_oauth_roles_enforce_real_bearer_authority_and_keep_existing_grants(
             }
             assert saved["access_role"] == role
             assert set(saved["capabilities"]) == expected
-            assert saved["provider_call_quota"] == {"lifetime_limit": 0, "reserved": 0, "remaining": 0}
         token = app.api(
             "POST",
             "/assistant/oauth/token",
@@ -530,7 +417,6 @@ def test_oauth_roles_enforce_real_bearer_authority_and_keep_existing_grants(
             _open_assistant_access(page)
             updated = _change_role(page, app, saved, "manage")
             assert "requests.send" in updated["capabilities"]
-            assert updated["provider_call_quota"] == saved["provider_call_quota"]
             assert updated["expires_at"] == saved["expires_at"]
             assert _mcp_capabilities(app, credential) == expected
             if role == "view":
