@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
+from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.oauth import OAuthService
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
@@ -46,9 +46,8 @@ def _service(tmp_path: Path) -> Iterator[OAuthService]:
             owner_account_id=42,
             client_id="public-client",
             name="Test client",
-            preset=GrantPreset.INSPECT,
+            access_role="manage",
             capabilities={Capability.INSTANCE_READ, Capability.CATALOG_READ},
-            constraints=GrantConstraints(),
             now=NOW,
         )
         yield OAuthService(repository, issuer=ISSUER, resource=RESOURCE)

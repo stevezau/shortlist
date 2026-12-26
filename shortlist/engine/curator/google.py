@@ -218,11 +218,6 @@ class GoogleCurator(ThreadLocalTokenCounts):
             "tools": [types.Tool(google_search=types.GoogleSearch())],
         }
         controls = self._provider_controls
-        if controls is not None:
-            if not controls.allow_provider_managed_search:
-                raise ProviderCallRefused("Google native search requires provider-managed search approval.")
-            if controls.max_output_tokens is not None:
-                config["max_output_tokens"] = controls.max_output_tokens
         if with_schema:
             config["response_mime_type"] = "application/json"
             config["response_schema"] = _TITLES_SCHEMA
@@ -233,7 +228,6 @@ class GoogleCurator(ThreadLocalTokenCounts):
                 provider=self.name,
                 destination=self._destination,
                 model=self._model,
-                output_tokens=config.get("max_output_tokens"),
             ),
         ):
             return self._client.models.generate_content(
@@ -245,8 +239,6 @@ class GoogleCurator(ThreadLocalTokenCounts):
         self._record_tokens()
         config: dict = {"system_instruction": system}
         controls = self._provider_controls
-        if controls is not None:
-            max_tokens = controls.output_limit(max_tokens)
         if max_tokens is not None:
             config["max_output_tokens"] = max_tokens
         try:

@@ -11,7 +11,7 @@ from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.assistant.changes import ChangeService
 from shortlist.server.assistant.maintenance_adapter import MaintenanceAdapter
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
+from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
 from shortlist.server.db.models import Server, User
@@ -59,9 +59,8 @@ def test_setup_completion_reads_plex_without_holding_the_write_lock(tmp_path, mo
             owner_account_id=42,
             client_id="setup-lock",
             name="Setup lock",
-            preset=GrantPreset.OWNER_AUTOMATION,
+            access_role="manage",
             capabilities={Capability.CHANGES_PREPARE, Capability.MAINTENANCE_EXECUTE, Capability.CONFIG_WRITE},
-            constraints=GrantConstraints(owner_managed=True),
         )
         service = ChangeService(sessions, {"maintenance": MaintenanceAdapter(SimpleNamespace(secrets=secrets))})
 

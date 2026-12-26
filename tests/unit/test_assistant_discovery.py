@@ -5,8 +5,6 @@
 from dataclasses import replace
 
 import pytest
-from hypothesis import HealthCheck, given, settings
-from hypothesis import strategies as st
 
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.catalogs.settings import get_setting_definition
@@ -21,15 +19,6 @@ def test_directory_returns_all_people_without_grant_person_filtering(service, pr
     assert "prefs" not in result.model_dump_json()
 
 
-def test_rows_cannot_be_read_by_guessing_an_id(service, principal):
-    from shortlist.server.assistant_auth import AuthorizationDenied
-
-    with pytest.raises(AuthorizationDenied):
-        service.row(principal, 2)
-    result = service.rows(principal, limit=10, offset=0)
-    assert [item["id"] for item in result.data["items"]] == [1]
-
-
 @pytest.mark.parametrize(
     ("field", "expected"),
     [
@@ -39,7 +28,7 @@ def test_rows_cannot_be_read_by_guessing_an_id(service, principal):
         ("ai_paused", True),
     ],
 )
-def test_full_row_scope_reads_persisted_editable_values(service, principal, field, expected):
+def test_a_row_reads_back_its_persisted_editable_values(service, principal, field, expected):
     """An assistant can inspect saved values before proposing a preserving edit."""
     with service.state.sessions() as session:
         row = session.get(Collection, 1)
@@ -48,93 +37,29 @@ def test_full_row_scope_reads_persisted_editable_values(service, principal, fiel
         row.prompt = {"mode": "add", "text": "Prefer quiet comedies."}
         row.ai_paused = True
         session.commit()
-    broad = replace(
-        principal,
-        constraints=replace(
-            principal.constraints,
-            include_future_rows=True,
-            include_future_people=True,
-            include_future_libraries=True,
-        ),
-    )
-
-    result = service.row(broad, 1)
+    result = service.row(principal, 1)
 
     assert result.data["fields"][field] == expected
     assert field not in result.data.get("redacted_fields", {})
 
 
-@pytest.mark.parametrize("missing_scope", ["row", "library"])
-def test_inaccessible_row_references_are_explicitly_redacted_as_whole_fields(service, principal, missing_scope):
+def test_a_reference_to_a_deleted_row_is_redacted_as_a_whole_field(service, principal):
     """A partial configuration must not masquerade as a safe replacement value."""
     with service.state.sessions() as session:
-        row = session.get(Collection, 1)
-        row.hub_anchor = {
+        session.get(Collection, 1).hub_anchor = {
             "1": {"row": "allowed", "before": False, "top": False, "enabled": True},
-            "2": {"row": "private", "before": False, "top": False, "enabled": True},
+            "2": {"row": "deleted", "before": False, "top": False, "enabled": True},
         }
-        row.avoid_rows = ["allowed", "private"]
         session.commit()
-    scoped = replace(
-        principal,
-        constraints=replace(
-            principal.constraints,
-            row_ids=frozenset({1} if missing_scope == "row" else {1, 2}),
-            library_keys=frozenset({"1", "2"} if missing_scope == "row" else {"1"}),
-        ),
-    )
 
-    result = service.row(scoped, 1)
+    result = service.row(principal, 1)
 
-    for field in ("hub_anchor", "avoid_rows"):
-        assert field not in result.data["fields"]
-        assert result.data["redacted_fields"][field]
+    assert "hub_anchor" not in result.data["fields"]
+    assert result.data["redacted_fields"]["hub_anchor"]
     assert result.warnings
-    assert "private" not in result.model_dump_json()
 
 
-@settings(max_examples=16, suppress_health_check=[HealthCheck.function_scoped_fixture])
-@given(
-    row_selected=st.booleans(),
-    library_selected=st.booleans(),
-    future_rows=st.booleans(),
-    future_libraries=st.booleans(),
-)
-def test_reference_disclosure_never_exceeds_combined_row_and_library_scope(
-    service, principal, row_selected, library_selected, future_rows, future_libraries
-):
-    # Each example writes the same complete saved values, so no prior example's
-    # state can widen or narrow this example's effective grant.
-    expected = {
-        "hub_anchor": {"1": {"row": "private", "before": False, "top": False, "enabled": True}},
-        "avoid_rows": ["private"],
-    }
-    with service.state.sessions() as session:
-        row = session.get(Collection, 1)
-        row.hub_anchor, row.avoid_rows = expected["hub_anchor"], expected["avoid_rows"]
-        session.commit()
-    scoped = replace(
-        principal,
-        constraints=replace(
-            principal.constraints,
-            row_ids=frozenset({1, 2} if row_selected else {1}),
-            library_keys=frozenset({"1", "2"} if library_selected else {"1"}),
-            include_future_rows=future_rows,
-            include_future_libraries=future_libraries,
-        ),
-    )
-
-    result = service.row(scoped, 1)
-
-    if (row_selected or future_rows) and (library_selected or future_libraries):
-        assert {key: result.data["fields"][key] for key in expected} == expected
-    else:
-        assert not expected.keys() & result.data["fields"].keys()
-        assert expected.keys() <= result.data["redacted_fields"].keys()
-        assert "private" not in result.model_dump_json()
-
-
-def test_configuration_only_returns_granted_group_and_secret_presence(service, principal):
+def test_configuration_returns_one_group_and_only_secret_presence(service, principal):
     result = service.configuration(principal, "metadata")
     text = result.model_dump_json()
     assert "never-export" not in text
@@ -159,19 +84,18 @@ def test_configuration_never_returns_a_password_inside_a_service_address(service
         session.add(Setting(key="plex.url", value={"v": "http://someone:never-export@plex:32400"}))
         session.commit()
     group = get_setting_definition("plex.url").group.value
-    allowed = replace(principal, constraints=replace(principal.constraints, setting_groups=frozenset({group})))
 
-    result = service.configuration(allowed, group)
+    result = service.configuration(principal, group)
 
     assert result.data["values"]["plex.url"]["value"] == "http://plex:32400"
     assert "never-export" not in result.model_dump_json()
 
 
-def test_configuration_group_cannot_bypass_scope(service, principal):
+def test_an_unknown_configuration_group_is_refused(service, principal):
     from shortlist.server.assistant_auth import AuthorizationDenied
 
     with pytest.raises(AuthorizationDenied):
-        service.configuration(principal, "requests")
+        service.configuration(principal, "made-up")
 
 
 def test_template_discovery_has_precise_row_input_metadata(service, principal):
@@ -221,7 +145,7 @@ def test_template_discovery_has_precise_row_input_metadata(service, principal):
     }
 
 
-def test_broad_row_access_does_not_export_personal_theme_history(service, principal):
+def test_row_access_does_not_export_personal_theme_history(service, principal):
     from shortlist.server.db.models import utcnow
 
     with service.state.sessions() as session:
@@ -234,66 +158,19 @@ def test_broad_row_access_does_not_export_personal_theme_history(service, princi
         session.flush()
         session.add(ThemeHistory(collection_id=1, user_id=1, theme_id=1, state="current", started_at=utcnow()))
         session.commit()
-    broad = replace(
-        principal, constraints=replace(principal.constraints, include_future_rows=True, include_future_people=True)
-    )
-    result = service.themes(broad)
+    result = service.themes(principal)
     assert [item["id"] for item in result.data["items"]] == [2]
     with pytest.raises(PermissionError):
-        service.theme(broad, 1)
-    allowed = replace(broad, capabilities=broad.capabilities | {Capability.HISTORY_EXPORT})
+        service.theme(principal, 1)
+    allowed = replace(principal, capabilities=principal.capabilities | {Capability.HISTORY_EXPORT})
     assert service.theme(allowed, 1).data["name"] == "Private history theme"
 
 
-def test_instance_projects_only_own_lifetime_provider_reservations(service, principal):
-    from shortlist.server.db.assistant_models import AssistantBudget
-
-    with service.state.sessions() as session:
-        session.add_all(
-            [
-                AssistantBudget(grant_id=principal.grant_id, provider_calls_reserved=2),
-                AssistantBudget(grant_id="different-grant", provider_calls_reserved=99),
-            ]
-        )
-        session.commit()
-    bounded = replace(principal, constraints=replace(principal.constraints, max_provider_calls=3))
-    quota = service.instance(bounded).data["provider_call_quota"]
-    assert (quota["lifetime_limit"], quota["reserved"], quota["remaining"]) == (3, 2, 1)
-    reduced = replace(principal, constraints=replace(principal.constraints, max_provider_calls=1))
-    assert service.instance(reduced).data["provider_call_quota"]["remaining"] == 0
-
-
 def test_instance_workflow_reflects_effective_oauth_scope_within_manage_role(service, principal):
-    limited_token = replace(
-        principal,
-        capabilities=frozenset({Capability.INSTANCE_READ}),
-        constraints=replace(principal.constraints, basic_access_v1="manage"),
-    )
+    limited_token = replace(principal, capabilities=frozenset({Capability.INSTANCE_READ}))
     data = service.instance(limited_token).data
     assert data["access_role"] == "manage"
     assert data["workflow"] == ["discover", "read"]
-    assert "provider_call_quota" not in data
-
-
-def test_an_all_libraries_row_is_outside_a_library_limited_grant(service, principal):
-    """An empty `library_keys` means every library, which a connection limited to some does not cover."""
-    from shortlist.server.assistant_auth import AuthorizationDenied
-
-    with service.state.sessions() as session:
-        session.get(Collection, 2).library_keys = []
-        session.get(Collection, 1).avoid_rows = ["private"]
-        session.commit()
-    scoped = replace(
-        principal,
-        constraints=replace(principal.constraints, row_ids=frozenset({1, 2}), include_future_libraries=False),
-    )
-
-    with pytest.raises(AuthorizationDenied):
-        service.row(scoped, 2)
-    referring = service.row(scoped, 1)
-
-    assert "avoid_rows" not in referring.data["fields"]
-    assert referring.data["redacted_fields"]["avoid_rows"]
 
 
 def test_every_row_field_is_described_for_assistants():

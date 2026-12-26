@@ -10,7 +10,7 @@ from sqlalchemy import func, or_, select
 from shortlist.engine.models import SkipReason
 from shortlist.engine.shared_rows import SHARED_AI_ROW_REASON
 from shortlist.server.assistant.contracts import ToolResult
-from shortlist.server.assistant.discovery import paginate, restrict_to_ids
+from shortlist.server.assistant.discovery import paginate
 from shortlist.server.assistant_auth import AuthorizationDenied, Capability, require_authorized
 from shortlist.server.db.assistant_models import AssistantChange, AssistantOperation
 from shortlist.server.db.models import Collection, Event, RequestCandidate, Run, RunSharedRow, RunUser, iso_utc
@@ -146,17 +146,8 @@ class MonitoringService:
         self.state = state
 
     @staticmethod
-    def _allowed(session, principal) -> set[str]:
-        return set(
-            session.scalars(
-                restrict_to_ids(
-                    select(Collection.slug),
-                    Collection.id,
-                    principal.constraints.row_ids,
-                    principal.constraints.include_future_rows,
-                )
-            )
-        )
+    def _row_slugs(session) -> set[str]:
+        return set(session.scalars(select(Collection.slug)))
 
     @staticmethod
     def _reports(session, runs: list[Run], rows: set[str]) -> list[dict]:
@@ -231,7 +222,7 @@ class MonitoringService:
                     "people": person_results,
                     "shared_rows": shared_results,
                     "expected_row_slugs": selected,
-                    "scope": "Only outcomes for permitted rows are shown; people are not restricted per connection.",
+                    "scope": "Outcomes for rows that still exist; people are not restricted per connection.",
                 }
             )
         return reports
@@ -239,7 +230,7 @@ class MonitoringService:
     def runs(self, principal, *, limit: int = 25, offset: int = 0) -> ToolResult:
         require_authorized(principal, [Capability.ACTIVITY_READ])
         with self.state.sessions() as session:
-            rows = self._allowed(session, principal)
+            rows = self._row_slugs(session)
             reports: list[dict] = []
             # Which runs are visible is decided from their contents, so the offset counts reports: read
             # newest first until the page and one more are found.
@@ -249,7 +240,7 @@ class MonitoringService:
                 if len(chunk) < _RUN_CHUNK or len(reports) > offset + limit:
                     break
         return ToolResult(
-            summary="Recent run outcomes limited to permitted rows.",
+            summary="Recent run outcomes for current rows.",
             data=paginate(reports, limit, offset),
             warnings=[
                 "At most the newest 1,000 runs are scanned. Raw logs, watched titles and history traces are omitted."
@@ -259,13 +250,13 @@ class MonitoringService:
     def run(self, principal, run_id: int) -> ToolResult:
         require_authorized(principal, [Capability.ACTIVITY_READ])
         with self.state.sessions() as session:
-            rows = self._allowed(session, principal)
+            rows = self._row_slugs(session)
             run = session.get(Run, run_id)
             reports = self._reports(session, [run], rows) if run is not None else []
             if not reports:
                 raise AuthorizationDenied("run report is not available to this connection")
         return ToolResult(
-            summary="Run status and permitted outcome categories.",
+            summary="Run status and outcome categories.",
             data=reports[0],
             warnings=[
                 "Error details and personal traces remain in the owner's browser; no private title history is exported."
@@ -294,9 +285,9 @@ class MonitoringService:
     def requests(self, principal, *, limit: int = 25, offset: int = 0) -> ToolResult:
         require_authorized(principal, [Capability.REQUESTS_READ])
         with self.state.sessions() as session:
-            permitted = RequestCandidate.row_slug.in_(self._allowed(session, principal))
-            if principal.constraints.include_future_rows:
-                permitted = or_(permitted, RequestCandidate.row_slug.is_(None))
+            permitted = or_(
+                RequestCandidate.row_slug.in_(self._row_slugs(session)), RequestCandidate.row_slug.is_(None)
+            )
             query = (
                 select(RequestCandidate)
                 .where(RequestCandidate.hidden.is_(False), permitted)
@@ -304,7 +295,7 @@ class MonitoringService:
             )
             page = _page(session, query, limit, offset, _request_view)
         return ToolResult(
-            summary="Permitted acquisition candidates and their recorded status.",
+            summary="Acquisition candidates and their recorded status.",
             data=page,
             warnings=[
                 "Personal request provenance and watched titles are omitted. Recorded status may lag the service."

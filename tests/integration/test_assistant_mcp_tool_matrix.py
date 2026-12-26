@@ -20,7 +20,7 @@ import pytest
 from fastapi import FastAPI, Request
 
 from shortlist.engine.delivery import row_marker
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
+from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.assistant_models import AssistantChange
@@ -925,11 +925,8 @@ def test_mcp_sdk_cancellation_stops_a_queued_run_before_worker_handoff(tmp_path,
                 owner_account_id=OWNER_ACCOUNT_ID,
                 client_id="another-matrix-client",
                 name="Another matrix connection",
-                preset=GrantPreset.OWNER_AUTOMATION,
+                access_role="manage",
                 capabilities=ASSISTANT_CAPABILITIES,
-                constraints=GrantConstraints(
-                    include_future_rows=True, include_future_people=True, include_future_libraries=True
-                ),
             )
             foreign_wire = McpWire(wire.url, repository.issue_local_credential(foreign.grant_id).take())
             foreign_wire.expect_error(

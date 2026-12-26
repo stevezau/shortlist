@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.assistant.guides import GUIDES
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
+from shortlist.server.assistant_auth import Capability
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Server
 from shortlist.server.main import create_app
@@ -44,7 +44,7 @@ def _client(tmp_path, monkeypatch, *, prefix="", enabled=True, capabilities=None
                 owner_account_id=42,
                 client_id="mcp-test-client",
                 name="MCP test",
-                preset=GrantPreset.INSPECT,
+                access_role="manage",
                 constraints=constraints or GrantConstraints(),
                 capabilities=capabilities,
             )
@@ -152,8 +152,7 @@ def test_browser_owner_can_remove_only_already_revoked_grants_idempotently(tmp_p
             owner_account_id=42,
             client_id="remove-target",
             name="Old revoked connection",
-            preset=GrantPreset.INSPECT,
-            constraints=GrantConstraints(),
+            access_role="manage",
         )
         repository.issue_local_credential(target.grant_id)
         repository.revoke_grant(target.grant_id)
@@ -161,23 +160,20 @@ def test_browser_owner_can_remove_only_already_revoked_grants_idempotently(tmp_p
             owner_account_id=42,
             client_id="remove-active",
             name="Still active",
-            preset=GrantPreset.INSPECT,
-            constraints=GrantConstraints(),
+            access_role="manage",
         )
         expired = repository.create_grant(
             owner_account_id=42,
             client_id="remove-expired",
             name="Expired but not revoked",
-            preset=GrantPreset.INSPECT,
-            constraints=GrantConstraints(),
+            access_role="manage",
             expires_at=datetime.now(UTC) - timedelta(seconds=1),
         )
         foreign = repository.create_grant(
             owner_account_id=7,
             client_id="remove-foreign",
             name="Foreign revoked connection",
-            preset=GrantPreset.INSPECT,
-            constraints=GrantConstraints(),
+            access_role="manage",
         )
         repository.revoke_grant(foreign.grant_id)
         _sign_in_as_owner(client, app)
@@ -221,7 +217,7 @@ def test_browser_owner_can_patch_only_explicit_grant_constraints_without_reconne
             owner_account_id=42,
             client_id="constraint-patch-client",
             name="Original grant name",
-            preset=GrantPreset.OWNER_AUTOMATION,
+            access_role="manage",
             capabilities={
                 Capability.INSTANCE_READ,
                 Capability.CATALOG_READ,
@@ -231,15 +227,6 @@ def test_browser_owner_can_patch_only_explicit_grant_constraints_without_reconne
                 Capability.AUDIENCES_WRITE,
                 Capability.SCHEDULES_WRITE,
             },
-            constraints=GrantConstraints(
-                row_ids=frozenset({1}),
-                person_ids=frozenset({10}),
-                library_keys=frozenset({"1"}),
-                destination_ids=frozenset({"https://provider.example/v1"}),
-                max_batch_size=4,
-                max_work_per_operation=9,
-                max_provider_calls=3,
-            ),
             expires_at=original_expiry,
         )
         assert grant.expires_at == expected_expiry
@@ -405,8 +392,7 @@ def test_browser_grant_patch_refuses_bad_bodies_and_grants_it_may_not_change(tmp
                 owner_account_id=owner_account_id,
                 client_id=client_id,
                 name=client_id,
-                preset=GrantPreset.INSPECT,
-                constraints=GrantConstraints(),
+                access_role="manage",
                 expires_at=expires_at,
             )
 
@@ -509,8 +495,7 @@ def test_official_sdk_client_round_trip_over_loopback(tmp_path, monkeypatch, mod
             owner_account_id=42,
             client_id="sdk-test",
             name="SDK test",
-            preset=GrantPreset.INSPECT,
-            constraints=GrantConstraints(),
+            access_role="manage",
         )
         credential = repository.issue_local_credential(grant.grant_id).take()
 

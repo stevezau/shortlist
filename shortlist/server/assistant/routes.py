@@ -8,7 +8,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from shortlist.server.assistant.changes import ChangeError
 from shortlist.server.assistant.review_wording import review_lines
-from shortlist.server.assistant_auth import Capability, GrantPreset, capabilities_for_preset
 from shortlist.server.auth import BrowserOwner, require_browser_owner
 from shortlist.server.catalogs.responses import RowTemplateDefinitionOut, SettingDefinitionOut
 from shortlist.server.catalogs.settings import get_settings_catalog
@@ -26,8 +25,6 @@ class AssistantStatusOut(PassthroughModel):
     issuer: str | None
     configuration_error: str | None
     configuration_hint: str
-    presets: dict[GrantPreset, list[Capability]]
-    setting_groups: list[str]
 
 
 class ReviewLinesOut(PassthroughModel):
@@ -93,10 +90,6 @@ def status(request: Request) -> dict:
             "Set SHORTLIST_MCP_URL to the canonical Shortlist URL followed by /mcp and restart. "
             "Use HTTPS outside loopback."
         ),
-        "presets": {
-            preset.value: sorted(cap.value for cap in capabilities_for_preset(preset)) for preset in GrantPreset
-        },
-        "setting_groups": sorted({setting.group.value for setting in get_settings_catalog()}),
     }
 
 

@@ -9,7 +9,7 @@ from sqlalchemy import select, update
 from shortlist.server.assistant_auth.models import AssistantGrant
 from shortlist.server.assistant_auth.policy import AuthorizationDenied
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository, _grant_context, _now
-from shortlist.server.assistant_auth.types import Capability, GrantConstraints, GrantContext
+from shortlist.server.assistant_auth.types import Capability, GrantContext
 
 
 def find_grant_for_client(repository: AssistantAuthRepository, client_id: str) -> GrantContext | None:
@@ -28,7 +28,7 @@ def replace_grant_authority(
     grant_id: str,
     *,
     capabilities: Iterable[Capability],
-    constraints: GrantConstraints,
+    access_role: str,
     expected_revision: int,
 ) -> GrantContext:
     """Replace authority using a revision compare-and-swap."""
@@ -44,7 +44,7 @@ def replace_grant_authority(
             )
             .values(
                 capabilities=values,
-                constraints=constraints.as_dict(),
+                access_role=access_role,
                 revision=AssistantGrant.revision + 1,
                 updated_at=timestamp,
             )

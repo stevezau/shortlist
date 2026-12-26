@@ -18,9 +18,7 @@ from shortlist.server.assistant.tools import ChoicesInput
 from shortlist.server.assistant_auth import (
     AuthorizationDenied,
     Capability,
-    GrantConstraints,
     GrantContext,
-    GrantPreset,
 )
 from shortlist.server.services.connection_choices import read_curator_models
 from shortlist.server.settings_store import SettingsStore
@@ -37,13 +35,8 @@ def _principal(
         owner_account_id=1,
         client_id="choices-client",
         name="Choices test",
-        preset=GrantPreset.OWNER_AUTOMATION,
+        access_role="manage",
         capabilities=capabilities,
-        constraints=GrantConstraints(
-            library_keys=libraries,
-            destination_ids=destinations,
-            include_future_people=True,
-        ),
         revision=1,
     )
 

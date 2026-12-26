@@ -8,9 +8,7 @@ from shortlist.server.assistant.discovery import DiscoveryService
 from shortlist.server.assistant_auth import (
     AuthorizationDenied,
     Capability,
-    GrantConstraints,
     GrantContext,
-    GrantPreset,
 )
 from shortlist.server.db.models import Collection
 
@@ -30,11 +28,8 @@ def test_an_all_libraries_row_is_refused_directly_and_redacted_as_a_reference(ap
         owner_account_id=11,
         client_id="client",
         name="Assistant",
-        preset=GrantPreset.MANAGE_SELECTED_ROWS,
+        access_role="manage",
         capabilities=frozenset({Capability.CONFIG_READ}),
-        constraints=GrantConstraints(
-            row_ids=frozenset({1, 2}), library_keys=frozenset({"1"}), include_future_libraries=False
-        ),
         revision=1,
     )
     service = DiscoveryService(SimpleNamespace(sessions=app_sessions, secrets=None))

@@ -12,7 +12,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.assistant.retention import UNAPPLIED_CHANGE_RETENTION, prune_assistant_state
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
+from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.models import (
     AssistantConsentFlow,
@@ -45,9 +45,8 @@ def _env(tmp_path) -> Iterator[SimpleNamespace]:
             owner_account_id=42,
             client_id="used-client",
             name="Used",
-            preset=GrantPreset.INSPECT,
+            access_role="manage",
             capabilities={Capability.INSTANCE_READ},
-            constraints=GrantConstraints(),
             now=NOW,
         )
         yield SimpleNamespace(sessions=sessions, repository=repository, grant=grant)

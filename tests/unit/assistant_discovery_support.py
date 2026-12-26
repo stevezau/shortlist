@@ -1,4 +1,4 @@
-"""A discovery service over two rows and people, and a grant limited to one of them."""
+"""A discovery service over two rows and people, and a Manage connection."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from shortlist.server.assistant.discovery import DiscoveryService
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantContext, GrantPreset
+from shortlist.server.assistant_auth import Capability, GrantContext
 from shortlist.server.db.models import Collection, CollectionAudience, Setting, User
 
 
@@ -39,15 +39,9 @@ def principal():
         owner_account_id=11,
         client_id="client",
         name="Assistant",
-        preset=GrantPreset.MANAGE_SELECTED_ROWS,
+        access_role="manage",
         capabilities=frozenset(
             {Capability.INSTANCE_READ, Capability.CONFIG_READ, Capability.CATALOG_READ, Capability.PEOPLE_READ}
-        ),
-        constraints=GrantConstraints(
-            row_ids=frozenset({1}),
-            person_ids=frozenset({1}),
-            library_keys=frozenset({"1"}),
-            setting_groups=frozenset({"metadata"}),
         ),
         revision=1,
     )

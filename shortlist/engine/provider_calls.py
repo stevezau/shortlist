@@ -29,23 +29,14 @@ ProviderCallGuard = Callable[[ProviderCall], AbstractContextManager[None]]
 
 
 class ProviderCallRefused(RuntimeError):
-    """The requested provider operation cannot satisfy the caller's bounds."""
+    """The caller's guard did not admit the requested provider operation."""
 
 
 @dataclass(frozen=True)
 class ProviderCallControls:
-    """Bound individual requests; the supplied guard owns durable admission/counting."""
+    """Put each request through the caller's guard, which owns durable admission."""
 
     guard: ProviderCallGuard
-    max_output_tokens: int | None = None
-    max_native_tool_uses: int | None = None
-    allow_provider_managed_search: bool = False
-
-    def output_limit(self, requested: int | None = None) -> int | None:
-        """Return the lower of the requested output and this invocation's ceiling."""
-        if self.max_output_tokens is None:
-            return requested
-        return self.max_output_tokens if requested is None else min(requested, self.max_output_tokens)
 
 
 def provider_call(controls: ProviderCallControls | None, call: ProviderCall) -> AbstractContextManager[None]:

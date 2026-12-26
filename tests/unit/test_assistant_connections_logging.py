@@ -2,9 +2,6 @@
 
 # ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 
-from dataclasses import replace
-
-from shortlist.server.assistant_auth.models import AssistantGrant
 from shortlist.server.db.models import Setting
 from tests.log_support import captured_messages
 from tests.unit.assistant_connections_support import connections, principal  # noqa: F401
@@ -15,21 +12,13 @@ def test_a_failed_service_check_logs_the_service_and_error_type_only(connections
         session.add(Setting(key="tmdb.apikey", value={"v": "made-up"}))
         session.commit()
 
-    granted = replace(
-        principal,
-        constraints=replace(principal.constraints, destination_ids=frozenset({"https://api.themoviedb.org/3"})),
-    )
-    with connections.state.sessions() as session:
-        session.get(AssistantGrant, principal.grant_id).constraints = granted.constraints.as_dict()
-        session.commit()
-
     def broken(service, get):
         raise TimeoutError("http://private.test/?apikey=never-log-this")
 
     monkeypatch.setattr("shortlist.server.assistant.connections.probe_read_only_connection", broken)
     monkeypatch.setattr("shortlist.server.assistant.connections.SettingsStore.get", lambda self, key: "made-up")
     with captured_messages() as lines:
-        result = connections.check(granted, "tmdb")
+        result = connections.check(principal, "tmdb")
 
     assert result.data["ok"] is False
     assert any("tmdb connection check failed (TimeoutError)" in line for line in lines)

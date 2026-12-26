@@ -446,8 +446,6 @@ class RowAdapter:
                 destination_ids=destination_ids,
                 dynamic_audience=draft.audience_kind == "everyone",
                 dynamic_libraries=dynamic_libraries,
-                batch_size=1,
-                work_units=max(1, len(draft.audience_ids)) * max(1, len(library_keys)),
                 requires_approval=bool(paid),
             ),
             effects=effects,
@@ -489,7 +487,6 @@ class RowAdapter:
             return DomainResult(
                 result={"row_id": row.id, "slug": row.slug, "enabled": bool(row.enabled)},
                 audit_diff={"created": {"id": row.id, "slug": row.slug, "values": body.values}},
-                created_row_ids=(row.id,),
             )
         if body.action == "update":
             mutation_values = {key: value for key, value in body.values.items() if key != "ai_paused"}

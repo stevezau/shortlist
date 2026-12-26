@@ -20,7 +20,7 @@ from httpx2 import Response
 from sqlalchemy import select
 
 from shortlist.server.assistant.changes import ChangeError
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
+from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.models import AssistantLocalCredential, AssistantOAuthCode
 from shortlist.server.assistant_auth.policy import basic_role_capabilities, owner_managed_capabilities
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
@@ -218,9 +218,8 @@ def test_grant_credential_and_stateless_mcp_contracts(tmp_path: Path, monkeypatc
             owner_account_id=42,
             client_id="http-matrix",
             name="HTTP matrix",
-            preset=GrantPreset.INSPECT,
+            access_role="manage",
             capabilities=frozenset({Capability.INSTANCE_READ}),
-            constraints=GrantConstraints(include_future_people=True),
         )
         issued = client.post(f"/assistant/grants/{grant.grant_id}/credentials", json={"expires_in_days": 1})
         assert issued.status_code == 201
@@ -545,8 +544,7 @@ def test_a_local_credential_never_claims_to_outlive_its_connection(
             owner_account_id=42,
             client_id="http-matrix",
             name="Ends soon",
-            preset=GrantPreset.INSPECT,
-            constraints=GrantConstraints(),
+            access_role="manage",
             expires_at=connection_ends,
         )
 
@@ -814,8 +812,7 @@ def test_approving_a_dead_connection_says_why_and_keeps_the_sign_in_pending(
                 owner_account_id=42,
                 client_id=client_id,
                 name=name,
-                preset=GrantPreset.INSPECT,
-                constraints=GrantConstraints(),
+                access_role="manage",
                 **values,
             ).grant_id
 
@@ -935,8 +932,7 @@ def test_an_expired_connection_can_be_disconnected_and_then_removed(
                 owner_account_id=owner,
                 client_id=f"client-{owner}",
                 name="Expired",
-                preset=GrantPreset.INSPECT,
-                constraints=GrantConstraints(),
+                access_role="manage",
                 expires_at=datetime.now(UTC) - timedelta(seconds=1),
             ).grant_id
 

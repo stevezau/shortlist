@@ -37,19 +37,14 @@ class Denied(ProviderCallRefused):
     """Raised by the test guard before a paid call is allowed to leave the process."""
 
 
-def _controls(*, allow_provider_managed_search: bool = False, guard=None) -> ProviderCallControls:
+def _controls(*, guard=None) -> ProviderCallControls:
     if guard is None:
 
         @contextmanager
         def guard(_call: ProviderCall):
             yield
 
-    return ProviderCallControls(
-        guard=guard,
-        max_output_tokens=123,
-        max_native_tool_uses=2,
-        allow_provider_managed_search=allow_provider_managed_search,
-    )
+    return ProviderCallControls(guard=guard)
 
 
 def _recording_guard(calls: list[ProviderCall]):
@@ -79,7 +74,7 @@ def test_guard_only_controls_keep_normal_configured_request_defaults(provider):
     from shortlist.engine.curator.openai import OpenAICurator
 
     calls: list[ProviderCall] = []
-    controls = ProviderCallControls(guard=_recording_guard(calls), allow_provider_managed_search=True)
+    controls = ProviderCallControls(guard=_recording_guard(calls))
     constructors = {"openai": OpenAICurator, "anthropic": AnthropicCurator, "google": GoogleCurator}
     curator = constructors[provider](api_key="fake-key", model="configured-test-model", provider_controls=controls)
     curator._client = MagicMock()
@@ -127,7 +122,7 @@ def test_guard_only_controls_keep_normal_configured_request_defaults(provider):
     assert calls[0].native_tool_uses == (5 if provider == "anthropic" else None)
 
 
-def test_openai_native_call_is_capped_and_guarded():
+def test_openai_native_call_is_guarded():
     from shortlist.engine.curator.openai import OpenAICurator
 
     calls: list[ProviderCall] = []
@@ -141,15 +136,14 @@ def test_openai_native_call_is_capped_and_guarded():
 
     assert curator.recommend_web(make_profile(), [], k=1)
     kwargs = curator._client.responses.create.call_args.kwargs
-    assert kwargs["max_output_tokens"] == 123
-    assert kwargs["max_tool_calls"] == 2
+    assert "max_output_tokens" not in kwargs
     assert calls[0].kind == "native_search"
     assert calls[0].provider == "openai"
     assert calls[0].model == curator._model
     assert calls[0].destination == "https://api.openai.com/v1"
 
 
-def test_anthropic_native_uses_the_lower_of_provider_and_control_limits():
+def test_anthropic_native_call_is_guarded():
     from shortlist.engine.curator.anthropic import AnthropicCurator
 
     calls: list[ProviderCall] = []
@@ -163,26 +157,13 @@ def test_anthropic_native_uses_the_lower_of_provider_and_control_limits():
 
     assert curator.recommend_web(make_profile(), [], k=1)
     kwargs = curator._client.messages.create.call_args.kwargs
-    assert kwargs["max_tokens"] == 123
-    assert kwargs["tools"][0]["max_uses"] == 2
+    assert kwargs["max_tokens"] == 2048
+    assert kwargs["tools"][0]["max_uses"] == 5
     assert calls[0].kind == "native_search"
     assert calls[0].destination == "https://api.anthropic.com"
 
 
-def test_google_native_is_denied_before_network_when_provider_search_is_not_allowed():
-    from shortlist.engine.curator.google import GoogleCurator
-
-    calls: list[ProviderCall] = []
-    curator = GoogleCurator(api_key="AIzaTest", provider_controls=_controls(guard=_recording_guard(calls)))
-    curator._client = MagicMock()
-
-    with pytest.raises(ProviderCallRefused, match="provider-managed search"):
-        curator.recommend_web(make_profile(), [], k=1)
-    curator._client.models.generate_content.assert_not_called()
-    assert calls == []
-
-
-def test_google_native_can_be_explicitly_allowed_and_output_is_capped():
+def test_google_native_call_is_guarded():
     from google.genai import types
 
     from shortlist.engine.curator.google import GoogleCurator
@@ -190,7 +171,7 @@ def test_google_native_can_be_explicitly_allowed_and_output_is_capped():
     calls: list[ProviderCall] = []
     curator = GoogleCurator(
         api_key="AIzaTest",
-        provider_controls=_controls(allow_provider_managed_search=True, guard=_recording_guard(calls)),
+        provider_controls=_controls(guard=_recording_guard(calls)),
     )
     curator._client = MagicMock()
     curator._client.models.generate_content.return_value = MagicMock(text="[]", usage_metadata=None)
@@ -199,7 +180,7 @@ def test_google_native_can_be_explicitly_allowed_and_output_is_capped():
     kwargs = curator._client.models.generate_content.call_args.kwargs
     config = kwargs["config"]
     assert isinstance(config, types.GenerateContentConfig)
-    assert config.max_output_tokens == 123
+    assert config.max_output_tokens is None
     assert calls[0].kind == "native_search"
     assert calls[0].native_tool_uses is None
 
@@ -364,7 +345,7 @@ def test_google_artist_is_one_image_call_and_guarded(monkeypatch):
     assert calls[0].destination == "https://generativelanguage.googleapis.com"
 
 
-def test_openai_completion_uses_caller_cap_then_control_cap_then_control_default():
+def test_openai_completion_keeps_the_callers_cap():
     from shortlist.engine.curator.openai import OpenAICurator
 
     curator = OpenAICurator(api_key="sk-test", provider_controls=_controls())
@@ -377,13 +358,11 @@ def test_openai_completion_uses_caller_cap_then_control_cap_then_control_default
 
     curator.complete("system", "user", max_tokens=50)
     assert curator._client.chat.completions.create.call_args.kwargs["max_completion_tokens"] == 50
-    curator.complete("system", "user", max_tokens=800)
-    assert curator._client.chat.completions.create.call_args.kwargs["max_completion_tokens"] == 123
     curator.complete("system", "user")
-    assert curator._client.chat.completions.create.call_args.kwargs["max_completion_tokens"] == 123
+    assert "max_completion_tokens" not in curator._client.chat.completions.create.call_args.kwargs
 
 
-def test_anthropic_completion_uses_control_cap_when_caller_omits_or_exceeds_it():
+def test_anthropic_completion_keeps_the_callers_cap_and_defaults_it():
     from shortlist.engine.curator.anthropic import AnthropicCurator
 
     curator = AnthropicCurator(api_key="sk-ant-test", provider_controls=_controls())
@@ -394,14 +373,12 @@ def test_anthropic_completion_uses_control_cap_when_caller_omits_or_exceeds_it()
     )
 
     curator.complete("system", "user")
-    assert curator._client.messages.create.call_args.kwargs["max_tokens"] == 123
-    curator.complete("system", "user", max_tokens=800)
-    assert curator._client.messages.create.call_args.kwargs["max_tokens"] == 123
+    assert curator._client.messages.create.call_args.kwargs["max_tokens"] == 2048
     curator.complete("system", "user", max_tokens=50)
     assert curator._client.messages.create.call_args.kwargs["max_tokens"] == 50
 
 
-def test_google_completion_always_has_control_output_cap():
+def test_google_completion_keeps_the_callers_cap():
     from shortlist.engine.curator.google import GoogleCurator
 
     curator = GoogleCurator(api_key="AIzaTest", provider_controls=_controls())
@@ -409,9 +386,7 @@ def test_google_completion_always_has_control_output_cap():
     curator._client.models.generate_content.return_value = SimpleNamespace(text="", usage_metadata=None)
 
     curator.complete("system", "user")
-    assert curator._client.models.generate_content.call_args.kwargs["config"]["max_output_tokens"] == 123
-    curator.complete("system", "user", max_tokens=800)
-    assert curator._client.models.generate_content.call_args.kwargs["config"]["max_output_tokens"] == 123
+    assert "max_output_tokens" not in curator._client.models.generate_content.call_args.kwargs["config"]
     curator.complete("system", "user", max_tokens=50)
     assert curator._client.models.generate_content.call_args.kwargs["config"]["max_output_tokens"] == 50
 
@@ -467,7 +442,7 @@ def test_controlled_google_native_failure_does_not_make_a_second_paid_call():
     calls: list[ProviderCall] = []
     curator = GoogleCurator(
         api_key="AIzaTest",
-        provider_controls=_controls(allow_provider_managed_search=True, guard=_recording_guard(calls)),
+        provider_controls=_controls(guard=_recording_guard(calls)),
     )
     curator._client = MagicMock()
     curator._client.models.generate_content.side_effect = RuntimeError("schema rejected")
@@ -487,9 +462,7 @@ def test_a_refused_call_reaches_the_caller_of_every_curator(provider: str, metho
     curator = make_curator(
         provider,
         api_key="fake-key",
-        provider_controls=_controls(
-            allow_provider_managed_search=True, guard=_denying_guard(ValueError("over budget"))
-        ),
+        provider_controls=_controls(guard=_denying_guard(ValueError("over budget"))),
     )
     curator._client = MagicMock()
 
@@ -610,7 +583,8 @@ def test_completion_describes_the_whole_call_to_the_guard(provider):
             provider=provider,
             destination=destination,
             model="configured-test-model",
-            output_tokens=123,
+            # Only Anthropic requires an output cap, so only it names one.
+            output_tokens=2048 if provider == "anthropic" else None,
         )
     ]
 

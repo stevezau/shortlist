@@ -132,8 +132,6 @@ class RequestAdapter:
                 library_keys=resources["library_keys"],
                 dynamic_libraries=resources["dynamic_libraries"],
                 requires_approval=resources["unresolved_provenance"],
-                batch_size=len(body.candidate_ids),
-                work_units=len(body.candidate_ids),
             ),
             effects=effects,
             summary=summary,
@@ -184,7 +182,7 @@ def _authorized_operation(session, job_id: int) -> tuple[Job, AssistantOperation
     original_scopes = frozenset(Capability(value) for value in operation.result.get("_effective_capabilities", []))
     grant = replace(grant, capabilities=grant.capabilities & original_scopes)
     if not exact:
-        AuthGrantPolicy().authorize(grant, AccessRequirements(**change.requirements))
+        AuthGrantPolicy().authorize(grant, AccessRequirements.from_stored(change.requirements))
     return job, operation
 
 

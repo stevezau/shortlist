@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import datetime
 from typing import Protocol
 
@@ -41,8 +41,8 @@ class AccessRequirements:
 
     capabilities: tuple[str, ...] = ()
     row_ids: tuple[int, ...] = ()
-    # ``person_ids`` and ``dynamic_audience`` record who a change affects, for the owner's review. Connections
-    # are not restricted per person, so neither is checked.
+    # Connections are not restricted by row, person or library: those and the ``dynamic_`` flags record what a
+    # change affects, for the owner's review. Only setting groups and destinations are checked.
     person_ids: tuple[int, ...] = ()
     library_keys: tuple[str, ...] = ()
     setting_groups: tuple[str, ...] = ()
@@ -50,23 +50,18 @@ class AccessRequirements:
     dynamic_rows: bool = False
     dynamic_audience: bool = False
     dynamic_libraries: bool = False
-    batch_size: int | None = None
-    work_units: int | None = None
-    provider_calls: int | None = None
     requires_approval: bool = False
+
+    @classmethod
+    def from_stored(cls, stored: dict) -> AccessRequirements:
+        """Read saved requirements, ignoring fields an earlier version recorded."""
+        return cls(**{item.name: stored[item.name] for item in fields(cls) if item.name in stored})
 
     def selection(self) -> ResourceSelection:
         """Translate the exact domain targets into the shared auth policy's selection."""
         return ResourceSelection(
-            row_ids=frozenset(self.row_ids),
-            library_keys=frozenset(self.library_keys),
             setting_groups=frozenset(self.setting_groups),
             destination_ids=frozenset(self.destination_ids),
-            dynamic_rows=self.dynamic_rows,
-            dynamic_libraries=self.dynamic_libraries,
-            batch_size=self.batch_size,
-            work_units=self.work_units,
-            provider_calls=self.provider_calls,
         )
 
 

@@ -75,7 +75,7 @@ def _google_reply(*content) -> httpx.Response:
 
 
 def _controls() -> ProviderCallControls:
-    return ProviderCallControls(guard=lambda _call: nullcontext(), max_output_tokens=100, max_native_tool_uses=1)
+    return ProviderCallControls(guard=lambda _call: nullcontext())
 
 
 @pytest.fixture

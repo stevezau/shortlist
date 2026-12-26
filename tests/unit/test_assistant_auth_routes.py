@@ -17,7 +17,7 @@ from shortlist.server.assistant_auth.authlib_adapter import PreparedOAuthRequest
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.models import AssistantGrant, AssistantOAuthToken
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
-from shortlist.server.assistant_auth.routes import ConstraintsIn, ConstraintsPatchIn, create_oauth_router
+from shortlist.server.assistant_auth.routes import GrantAccessPatchIn, GrantCreateIn, create_oauth_router
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES
 
 
@@ -42,20 +42,20 @@ def _registration_payload(**metadata: object) -> dict[str, object]:
     }
 
 
-@pytest.mark.parametrize("model", [ConstraintsIn, ConstraintsPatchIn])
-@pytest.mark.parametrize("field", ["person_ids", "include_future_people", "access_version"])
-def test_public_grant_constraints_reject_private_people_compatibility_fields(model, field: str) -> None:
+@pytest.mark.parametrize(
+    ("model", "body"),
+    [
+        (GrantCreateIn, {"client_id": "client", "name": "Assistant", "access_role": "view"}),
+        (GrantAccessPatchIn, {"expected_revision": 1, "access_role": "view"}),
+    ],
+)
+@pytest.mark.parametrize("field", ["constraints", "preset", "owner_managed", "include_future_people"])
+def test_a_connection_is_set_by_its_role_and_nothing_else(model, body: dict, field: str) -> None:
+    assert model.model_validate(body).access_role == "view"
     with pytest.raises(ValueError, match="Extra inputs are not permitted"):
-        model.model_validate({field: [] if field == "person_ids" else True})
-
-
-def test_owner_create_constraint_defaults_distinguish_empty_and_selected_resources() -> None:
-    assert ConstraintsIn().to_domain().include_future_rows is True
-    assert ConstraintsIn().to_domain().include_future_libraries is True
-    assert ConstraintsIn(row_ids={7}).to_domain().include_future_rows is False
-    assert ConstraintsIn(library_keys={"7"}).to_domain().include_future_libraries is False
-    assert ConstraintsIn(row_ids={7}, include_future_rows=True).to_domain().include_future_rows is True
-    assert ConstraintsIn(library_keys={"7"}, include_future_libraries=True).to_domain().include_future_libraries is True
+        model.model_validate({**body, field: True})
+    with pytest.raises(ValueError, match="access_role"):
+        model.model_validate({key: value for key, value in body.items() if key != "access_role"})
 
 
 @pytest.mark.parametrize(

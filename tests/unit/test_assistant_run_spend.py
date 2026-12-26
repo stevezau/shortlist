@@ -1,4 +1,4 @@
-"""Actual outbound run checkpoints retain money/privacy limits across failures and races."""
+"""Actual outbound run checkpoints keep money and privacy bounds across failures, races and restarts."""
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
@@ -10,20 +10,17 @@ from sqlalchemy import select
 from shortlist.engine.curator.openai import DEFAULT_MODEL as OPENAI_DEFAULT_MODEL
 from shortlist.engine.provider_calls import ProviderCall
 from shortlist.server.assistant.changes import ChangeError, ChangeService
-from shortlist.server.assistant.run_adapter import RunAdapter
+from shortlist.server.assistant.run_adapter import ConfiguredRunAdapter
 from shortlist.server.assistant.run_spend import RunSpendGuard
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset, StoredGrantIdentity
+from shortlist.server.assistant_auth import Capability, StoredGrantIdentity
 from shortlist.server.assistant_auth.models import AssistantGrant
-from shortlist.server.assistant_auth.policy import AuthorizationDenied
+from shortlist.server.assistant_auth.policy import AuthorizationDenied, basic_role_capabilities
 from shortlist.server.assistant_auth.repository import require_current_grant_in_session
 from shortlist.server.db.models import Collection, Run, Server
-from shortlist.server.services.poster_service import OPENAI_IMAGE_MODEL
 from shortlist.server.settings_store import SettingsStore
 
 
-def _paid_run(
-    state, *, calls=2, images=0, approved=False, dry_run=True, acquisitions=0, provider="openai", managed=False
-):
+def _paid_run(state, *, images=False, dry_run=True, acquisitions=0, provider="openai"):
     with state.sessions() as session:
         session.add(Server(id=1, machine_id="paid", url="http://fake.invalid", owner_account_id=42))
         store = SettingsStore(session, state.secrets)
@@ -36,6 +33,7 @@ def _paid_run(
             for key, value in {
                 "requests.enabled": True,
                 "requests.auto_send": True,
+                "requests.max_per_run": acquisitions,
                 "requests.target": "arr",
                 "requests.radarr.url": "http://radarr.test",
                 "requests.radarr.apikey": "fake-request-key",
@@ -44,46 +42,20 @@ def _paid_run(
                 "tmdb.apikey": "fake-tmdb-key",
             }.items():
                 store.set_in_transaction(key, value)
-        capabilities = [cap.value for cap in Capability]
-        if approved:
-            capabilities.remove(Capability.AI_GENERATE.value)
         session.add(
             AssistantGrant(
                 id="paid-grant",
                 owner_account_id=42,
                 client_id="paid-client",
                 name="Paid test",
-                preset=GrantPreset.OWNER_AUTOMATION.value,
-                capabilities=capabilities,
-                constraints=GrantConstraints(
-                    row_ids=frozenset({1}),
-                    person_ids=frozenset({1}),
-                    library_keys=frozenset({"1"}),
-                    include_future_libraries=True,
-                    destination_ids=frozenset(
-                        {"https://api.openai.com/v1", "https://generativelanguage.googleapis.com", "http://radarr.test"}
-                    ),
-                    max_provider_calls=calls,
-                ).as_dict(),
+                access_role="manage",
+                capabilities=sorted(capability.value for capability in basic_role_capabilities("manage")),
             )
         )
         session.commit()
         principal = require_current_grant_in_session(session, StoredGrantIdentity("paid-grant", 42, "paid-client", 1))
-    service = ChangeService(state.sessions, {"run": RunAdapter(state)})
-    intent = {
-        "row_ids": [1],
-        "person_ids": [1],
-        "dry_run": dry_run,
-        "max_provider_calls": calls,
-        "max_acquisitions": acquisitions,
-        "allow_provider_managed_search": managed,
-        "max_images": images,
-        "max_output_tokens": 512,
-        "max_native_tool_uses": 1,
-    }
-    change = service.prepare(principal, "run", intent)
-    if approved:
-        service.approve(change["change_id"], owner_account_id=42)
+    service = ChangeService(state.sessions, {"configured_run": ConfiguredRunAdapter(state)})
+    change = service.prepare(principal, "configured_run", {"row_ids": [1], "person_ids": [1], "dry_run": dry_run})
     receipt = service.apply(principal, change["change_id"], "paid-once")
     run_id = receipt["result"]["run_id"]
     with state.sessions() as session:
@@ -100,23 +72,19 @@ def _call(**kwargs):
         provider="openai",
         destination="https://api.openai.com/v1",
         model=OPENAI_DEFAULT_MODEL,
-        output_tokens=512,
-        native_tool_uses=1,
     )
     return ProviderCall(**(values | kwargs))
 
 
-def test_provider_checkpoint_commits_before_io_and_enforces_aggregate_limit(run_env):
+def test_provider_checkpoint_commits_before_io(run_env):
     from shortlist.server.assistant.run_spend import AssistantRunCall
 
-    _principal, _service, receipt, guard = _paid_run(run_env, calls=1)
+    _principal, _service, receipt, guard = _paid_run(run_env)
     # A different session sees the checkpoint while network work would be running.
     with guard(_call()), run_env.sessions() as session:
         claim = session.scalars(select(AssistantRunCall)).one()
         assert claim.status == "external_started"
         assert claim.operation_id == receipt["operation_id"]
-    with pytest.raises(ChangeError, match="budget"), guard(_call()):
-        pytest.fail("second paid call entered")
     with run_env.sessions() as session:
         assert session.scalars(select(AssistantRunCall)).one().status == "returned"
 
@@ -142,8 +110,8 @@ def test_unknown_call_blocks_further_spend_and_cannot_be_hidden_by_engine_succes
     [
         ("revoke", AuthorizationDenied, "revoked or missing"),
         ("owner", AuthorizationDenied, "previous installation owner"),
-        ("scope", AuthorizationDenied, "missing permission: ai.generate"),
-        ("quota", AuthorizationDenied, "exceed this grant"),
+        ("scope", AuthorizationDenied, "missing permission: history.providers"),
+        ("role", ChangeError, "require current Manage Shortlist access"),
         ("settings", ChangeError, "configuration or resolved scope changed"),
         ("disabled", ChangeError, "access is disabled"),
     ],
@@ -157,9 +125,9 @@ def test_every_outbound_call_rechecks_live_authority_before_io(run_env, mutation
         elif mutation == "owner":
             session.get(Server, 1).owner_account_id = 99
         elif mutation == "scope":
-            grant.capabilities = [cap for cap in grant.capabilities if cap != Capability.AI_GENERATE.value]
-        elif mutation == "quota":
-            grant.constraints = {**grant.constraints, "max_provider_calls": 0}
+            grant.capabilities = [cap for cap in grant.capabilities if cap != Capability.HISTORY_PROVIDERS.value]
+        elif mutation == "role":
+            grant.access_role = "view"
         elif mutation == "settings":
             SettingsStore(session, run_env.secrets).set_in_transaction("curator.model", "different-model")
         elif mutation == "disabled":
@@ -174,8 +142,6 @@ def test_every_outbound_call_rechecks_live_authority_before_io(run_env, mutation
     [
         {"model": "expensive-other-model"},
         {"destination": "https://evil.invalid"},
-        {"output_tokens": 513},
-        {"native_tool_uses": 2},
         {"kind": "image"},
     ],
 )
@@ -185,32 +151,17 @@ def test_runtime_descriptor_cannot_exceed_the_exact_contract(run_env, change):
         pytest.fail("unplanned provider effect entered")
 
 
-def test_parallel_calls_cannot_overrun_one_remaining_reservation(run_env):
-    _principal, _service, _receipt, guard = _paid_run(run_env, calls=1)
-
-    together = Barrier(2, timeout=5)
-
-    def call():
-        together.wait()
-        try:
-            with guard(_call()):
-                return "entered"
-        except ChangeError:
-            return "denied"
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        assert sorted(pool.map(lambda _: call(), range(2))) == ["denied", "entered"]
-
-
-def test_exact_owner_approval_permits_the_approved_call_but_not_later_revision(run_env):
-    _principal, _service, _receipt, guard = _paid_run(run_env, approved=True)
+def test_a_later_revision_stops_a_run_whose_token_lost_a_capability(run_env):
+    _principal, _service, _receipt, guard = _paid_run(run_env)
     with guard(_call()):
         pass
     with run_env.sessions() as session:
-        session.get(AssistantGrant, "paid-grant").revision += 1
+        grant = session.get(AssistantGrant, "paid-grant")
+        grant.revision += 1
+        grant.capabilities = [cap for cap in grant.capabilities if cap != Capability.HISTORY_USE.value]
         session.commit()
-    with pytest.raises(AuthorizationDenied, match="grant changed"), guard(_call()):
-        pytest.fail("stale exact approval entered")
+    with pytest.raises(AuthorizationDenied, match=r"missing permission: history\.use"), guard(_call()):
+        pytest.fail("a narrowed grant spent again")
 
 
 def _request(run_env):
@@ -245,6 +196,29 @@ def test_acquisition_count_is_atomic_with_global_claim_and_blocks_other_origins(
 
     with pytest.raises(ChangeError, match="budget"), guard.acquisition("row-one", replace(title, tmdb_id=778), cfg):
         pytest.fail("acquisition budget overrun")
+
+
+def test_parallel_acquisitions_cannot_overrun_one_remaining_slot(run_env):
+    from dataclasses import replace
+
+    from shortlist.engine.models import RequestOutcome
+
+    _principal, _service, _receipt, guard = _paid_run(run_env, dry_run=False, acquisitions=1)
+    cfg, title = _request(run_env)
+    together = Barrier(2, timeout=5)
+
+    def send(tmdb_id):
+        candidate = replace(title, tmdb_id=tmdb_id)
+        together.wait()
+        try:
+            with guard.acquisition("row-one", candidate, cfg) as record:
+                record(RequestOutcome(candidate.tmdb_id, candidate.title, candidate.media_type, "requested"))
+                return "sent"
+        except ChangeError:
+            return "denied"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(send, [777, 778])) == ["denied", "sent"]
 
 
 def test_existing_global_claim_does_not_consume_run_acquisition_allowance(run_env):
@@ -287,33 +261,18 @@ def test_acquisition_unknown_stops_subsequent_provider_calls(run_env):
     assert service.get_operation(principal, receipt["operation_id"])["status"] == "outcome_unknown"
 
 
-def test_image_allowance_is_separate_from_total_requests(run_env):
-    _principal, _service, _receipt, guard = _paid_run(run_env, calls=3, images=1, dry_run=False)
-    call = _call(kind="image", model=OPENAI_IMAGE_MODEL, output_tokens=None, native_tool_uses=None)
-    with guard(call):
-        pass
-    with pytest.raises(ChangeError, match="image budget"), guard(call):
-        pytest.fail("second image entered")
-
-
-def test_google_native_requires_exact_approval_even_for_broad_grant(run_env):
-    with pytest.raises(ChangeError, match="approval"):
-        _paid_run(run_env, provider="google", managed=True)
-
-
-def test_google_native_exact_approval_preserves_uncapped_internal_search_disclosure(run_env):
-    _principal, _service, receipt, guard = _paid_run(run_env, provider="google", managed=True, approved=True)
+def test_google_native_search_discloses_its_uncapped_internal_searches(run_env):
+    _principal, _service, receipt, guard = _paid_run(run_env, provider="google")
     from shortlist.server.db.assistant_models import AssistantChange
 
     with run_env.sessions() as session:
         change = session.get(AssistantChange, receipt["change_id"])
-        assert "cannot cap" in change.summary["provider_managed_search_notice"]
+        assert change.summary["provider_managed_search"] is True
     with guard(
         _call(
             provider="google",
             destination="https://generativelanguage.googleapis.com",
             model="gemini-flash-latest",
-            native_tool_uses=None,
         )
     ):
         pass
@@ -337,10 +296,8 @@ def test_startup_marks_interrupted_provider_call_unknown_without_replay(run_env)
     assert service.get_operation(principal, receipt["operation_id"])["status"] == "outcome_unknown"
 
 
-def test_public_run_and_preview_accept_only_saved_selectors_while_legacy_intent_keeps_its_limits():
-    from pydantic import ValidationError
-
-    from shortlist.server.assistant.run_adapter import ConfiguredRunIntent, RunIntent, RunLimits
+def test_public_run_and_preview_accept_only_saved_selectors():
+    from shortlist.server.assistant.run_adapter import ConfiguredRunIntent
     from shortlist.server.assistant.tools import PreviewRowInput
 
     assert set(ConfiguredRunIntent.model_json_schema()["properties"]) == {
@@ -350,17 +307,6 @@ def test_public_run_and_preview_accept_only_saved_selectors_while_legacy_intent_
         "include_shared",
     }
     assert set(PreviewRowInput.model_json_schema()["properties"]) == {"row_id", "person_ids", "include_shared"}
-    preview = {"row_id": 1, "person_ids": [1]}
-    for field in RunLimits.model_fields:
-        with pytest.raises(ValidationError):
-            PreviewRowInput.model_validate({**preview, field: getattr(RunLimits(), field)})
-    assert set(RunLimits.model_fields) <= set(RunIntent.model_fields)
-    assert (
-        RunIntent.model_validate(
-            {"row_ids": [1], "person_ids": [1], "dry_run": True, "max_provider_calls": 1}
-        ).max_provider_calls
-        == 1
-    )
 
 
 def test_frozen_context_receives_live_guards_before_any_network_client_is_used(run_env, monkeypatch):
@@ -382,32 +328,46 @@ def test_frozen_context_receives_live_guards_before_any_network_client_is_used(r
         receipt["result"]["run_id"], dry_run=True, loop=None, log_sink=None
     )
     assert isinstance(ctx.provider_controls.guard, RunSpendGuard)
-    assert ctx.provider_controls.max_output_tokens == 512
     assert ctx.acquisition_guard.__self__ is ctx.provider_controls.guard
     with ctx.provider_controls.guard(_call()):
         pass
 
 
-def test_apply_replay_never_reserves_again_and_a_new_plan_cannot_bypass_lifetime_quota(run_env):
-    from shortlist.server.db.assistant_models import AssistantBudget
-
-    principal, service, receipt, _guard = _paid_run(run_env, calls=1)
+def test_apply_replay_never_queues_a_second_run(run_env):
+    principal, service, receipt, _guard = _paid_run(run_env)
     assert service.apply(principal, receipt["change_id"], "second-key") == receipt
-    other = service.prepare(
-        principal,
-        "run",
-        {
-            "row_ids": [1],
-            "person_ids": [1],
-            "dry_run": True,
-            "max_provider_calls": 1,
-        },
-    )
-    with pytest.raises(ChangeError, match="quota"):
-        service.apply(principal, other["change_id"], "new-plan")
     with run_env.sessions() as session:
-        assert session.get(AssistantBudget, principal.grant_id).provider_calls_reserved == 1
         assert len(list(session.scalars(select(Run)))) == 1
+
+
+@pytest.mark.parametrize("contract_policy", [None, "bounded_run_v0"])
+def test_a_run_planned_by_an_earlier_version_never_calls_out_after_a_restart(run_env, contract_policy):
+    """A bounded run queued before the upgrade has no policy in its contract: it must not send or spend again."""
+    import asyncio
+
+    from shortlist.server.assistant.run_spend import AssistantRunCall
+
+    _principal, _service, receipt, guard = _paid_run(run_env)
+    run_id = receipt["result"]["run_id"]
+    with run_env.sessions() as session:
+        run = session.get(Run, run_id)
+        contract = {key: value for key, value in run.stats["assistant_contract"].items() if key != "policy"}
+        if contract_policy:
+            contract["policy"] = contract_policy
+        run.stats = {**run.stats, "assistant_contract": contract}
+        session.commit()
+
+    with pytest.raises(ChangeError, match="earlier version"), guard(_call()):
+        pytest.fail("an earlier version's run spent again")
+    with pytest.raises(ChangeError, match="earlier version"):
+        run_env.run_service._build_assistant_context(run_id, dry_run=True, loop=None, log_sink=None)
+    with run_env.sessions() as session:
+        session.get(Run, run_id).status = "queued"
+        session.commit()
+    with pytest.raises(ChangeError, match="earlier version"):
+        asyncio.run(run_env.run_service.dispatch_queued_assistant_run(run_id))
+    with run_env.sessions() as session:
+        assert list(session.scalars(select(AssistantRunCall))) == []
 
 
 @pytest.mark.parametrize("derived", ["cold_start", "history_depth"])

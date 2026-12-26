@@ -42,14 +42,9 @@ async def permitted_libraries(state, principal) -> ToolResult:
         if error.status_code != 409:
             raise
         raise ValueError("Connect Plex in the owner browser first.") from None
-    items = [
-        item
-        for item in libraries
-        if principal.constraints.include_future_libraries or item["key"] in principal.constraints.library_keys
-    ]
     return ToolResult(
-        summary="Permitted movie and show libraries on the configured Plex server.",
-        data={"items": items},
+        summary="Movie and show libraries on the configured Plex server.",
+        data={"items": libraries},
         warnings=[
             "Library names may come from a short-lived cache; mutation preflight must revalidate delivery targets."
         ],

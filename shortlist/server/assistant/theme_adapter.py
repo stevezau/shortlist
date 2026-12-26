@@ -172,7 +172,6 @@ class ThemeAdapter:
                 dynamic_rows=bool(existing and not known_rows),
                 dynamic_audience=any(row.audience == "everyone" for row in known_rows.values()),
                 dynamic_libraries=any(not row.library_keys for row in known_rows.values()),
-                batch_size=len(resolved.draft.picks),
             ),
             summary={
                 "description": f"{body.action.title()} the saved theme {body.draft.name}.",

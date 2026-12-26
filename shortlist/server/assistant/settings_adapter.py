@@ -140,7 +140,6 @@ class SettingsAdapter:
                 dynamic_rows=global_effects,
                 dynamic_audience=global_effects,
                 dynamic_libraries=any(not row.library_keys for row in rows),
-                batch_size=len(keys),
                 requires_approval=bool(destinations) or recurring_external,
             ),
             effects=effects,

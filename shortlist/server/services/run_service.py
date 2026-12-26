@@ -455,29 +455,14 @@ class RunService:
         """Pin credentials and config in an explicit SQLite read snapshot before network I/O."""
         from shortlist.engine.provider_calls import ProviderCallControls
         from shortlist.server.assistant.changes import ChangeError
-        from shortlist.server.assistant.run_adapter import (
-            CONFIGURED_RUN_POLICY,
-            config_fingerprint,
-            validate_execution_in_session,
-        )
+        from shortlist.server.assistant.run_adapter import config_fingerprint, validate_execution_in_session
         from shortlist.server.assistant.run_spend import RunSpendGuard
 
         with self._sessions() as session:
             session.connection().exec_driver_sql("BEGIN")
             run = session.get(Run, run_id)
             contract, profiles = validate_execution_in_session(session, self.state, run)
-            intent = contract["intent"]
             guard = RunSpendGuard(self.state, run_id)
-            controls = (
-                ProviderCallControls(guard=guard, allow_provider_managed_search=True)
-                if contract.get("policy") == CONFIGURED_RUN_POLICY
-                else ProviderCallControls(
-                    guard=guard,
-                    max_output_tokens=intent["max_output_tokens"],
-                    max_native_tool_uses=intent["max_native_tool_uses"],
-                    allow_provider_managed_search=intent["allow_provider_managed_search"],
-                )
-            )
             ctx = self.build_context(
                 dry_run=dry_run,
                 loop=loop,
@@ -485,7 +470,7 @@ class RunService:
                 log_sink=log_sink,
                 collection_ids=contract["intent"]["row_ids"],
                 session=session,
-                provider_controls=controls,
+                provider_controls=ProviderCallControls(guard=guard),
                 acquisition_guard=guard.acquisition,
             )
             if config_fingerprint(ctx.config) != contract["config_hash"]:

@@ -252,7 +252,6 @@ class PeopleAdapter:
                 person_ids=(body.person_id,),
                 library_keys=tuple(sorted(libraries)),
                 dynamic_libraries=any(not row.library_keys for row in rows),
-                batch_size=max(1, len(override_mutations)),
             ),
             effects=(convergence_effect(steps, domain="people"),) if steps else (),
             summary={
@@ -320,7 +319,6 @@ class SeasonsAdapter:
                 row_ids=mutation.following_ids,
                 person_ids=tuple(sorted(people)),
                 library_keys=tuple(sorted(libraries)),
-                batch_size=1,
             ),
             effects=(convergence_effect(mutation.steps, domain="seasons"),) if mutation.steps else (),
             summary={

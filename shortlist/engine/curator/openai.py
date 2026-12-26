@@ -335,14 +335,8 @@ class OpenAICurator(ThreadLocalTokenCounts):
         if self._reasons() and self._reasoning_supported:
             kwargs["reasoning"] = {"effort": _SEARCH_EFFORT}
         controls = self._provider_controls
-        if controls is not None:
-            if controls.max_output_tokens is not None:
-                kwargs["max_output_tokens"] = controls.max_output_tokens
-            if controls.max_native_tool_uses is not None:
-                kwargs["max_tool_calls"] = controls.max_native_tool_uses
         if self._reasoning_generation():
-            # A run that brought its own search budget keeps it.
-            kwargs.setdefault("max_tool_calls", _MAX_SEARCH_CALLS)
+            kwargs["max_tool_calls"] = _MAX_SEARCH_CALLS
         with provider_call(
             controls,
             ProviderCall(
@@ -350,7 +344,6 @@ class OpenAICurator(ThreadLocalTokenCounts):
                 provider=self.name,
                 destination=self._destination,
                 model=self._model,
-                output_tokens=kwargs.get("max_output_tokens"),
                 native_tool_uses=kwargs.get("max_tool_calls"),
             ),
         ):
@@ -368,8 +361,6 @@ class OpenAICurator(ThreadLocalTokenCounts):
         self._record_tokens()
         kwargs: dict = self._plain_effort()
         controls = self._provider_controls
-        if controls is not None:
-            max_tokens = controls.output_limit(max_tokens)
         if max_tokens is not None:
             # `max_completion_tokens`, not `max_tokens`: the gpt-5 and o-series reject the latter (see ping).
             kwargs["max_completion_tokens"] = max_tokens

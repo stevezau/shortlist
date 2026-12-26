@@ -22,7 +22,7 @@ from mcp.client.streamable_http import streamable_http_client
 
 import shortlist
 from shortlist.engine.provider_calls import ProviderCall
-from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
+from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.types import ASSISTANT_CAPABILITIES, GrantContext
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.catalogs.settings import get_settings_catalog
@@ -297,16 +297,8 @@ def _wire_app(
             owner_account_id=OWNER_ACCOUNT_ID,
             client_id=CLIENT_ID,
             name="Disposable MCP wire matrix",
-            preset=GrantPreset.OWNER_AUTOMATION,
+            access_role="manage",
             capabilities=capabilities,
-            constraints=GrantConstraints(
-                destination_ids=frozenset({"https://api.openai.com/v1", "https://api.themoviedb.org/3"}),
-                setting_groups=frozenset(item.group.value for item in get_settings_catalog()),
-                include_future_rows=True,
-                include_future_people=True,
-                include_future_libraries=True,
-                max_provider_calls=4,
-            ),
         )
         credential = repository.issue_local_credential(grant.grant_id).take()
         yield McpWire(url=f"{url}/mcp", credential=credential), app, state
@@ -376,11 +368,8 @@ def _constrained_wire(wire, app, *, capabilities=ASSISTANT_CAPABILITIES):
         owner_account_id=OWNER_ACCOUNT_ID,
         client_id="pagination-scope-client",
         name="Pagination scope test",
-        preset=GrantPreset.INSPECT,
+        access_role="manage",
         capabilities=capabilities,
-        constraints=GrantConstraints(
-            row_ids=frozenset({10, 12}), library_keys=frozenset({"1"}), setting_groups=frozenset({"system"})
-        ),
     )
     return McpWire(wire.url, repository.issue_local_credential(grant.grant_id).take())
 
