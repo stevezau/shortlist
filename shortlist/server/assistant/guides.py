@@ -73,8 +73,7 @@ GUIDES = {
             (
                 "Changing an existing row's media or library_keys verifies current Plex libraries on the server; "
                 "do not supply an internal snapshot. Changed library facts make the plan stale. Narrowing can "
-                "remove collections from former libraries, so both old and new scope need authority or exact "
-                "owner review. future_scope describes only the resulting row."
+                "remove collections from former libraries. future_scope describes only the resulting row."
             ),
             "New assistant-created rows start disabled unless activation is explicitly requested and permitted.",
             (

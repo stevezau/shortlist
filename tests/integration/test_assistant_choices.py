@@ -26,7 +26,6 @@ from shortlist.server.settings_store import SettingsStore
 
 def _principal(
     *,
-    libraries: frozenset[str] = frozenset({"1"}),
     destinations: frozenset[str] = frozenset(),
     capabilities: frozenset[Capability] = frozenset({Capability.CONFIG_READ, Capability.CONNECTIONS_MANAGE}),
 ) -> GrantContext:
@@ -38,6 +37,7 @@ def _principal(
         access_role="manage",
         capabilities=capabilities,
         revision=1,
+        destination_ids=destinations,
     )
 
 
@@ -62,7 +62,7 @@ def test_choices_input_requires_the_matching_selection_shape():
             ChoicesInput.model_validate(value)
 
 
-def test_plex_anchor_choices_page_foreign_collections_after_library_authorization(client: TestClient, monkeypatch):
+def test_plex_anchor_choices_page_foreign_collections(client: TestClient, monkeypatch):
     """Plex's managed-hub list never exposes marker-titled Shortlist rows as anchors."""
 
     with client.app.state.sessions() as session:
@@ -102,25 +102,6 @@ def test_plex_anchor_choices_page_foreign_collections_after_library_authorizatio
     }
     assert constructed == [(("http://pms:32400", "token"), {"timeout": 8})]
     assert "untrusted" in result.warnings[0].lower()
-
-
-def test_plex_anchor_choices_reject_an_unapproved_library_before_constructing_a_client(client: TestClient, monkeypatch):
-    def forbidden(*args, **kwargs):
-        pytest.fail("Plex was read before the library constraint was authorized")
-
-    monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", forbidden)
-
-    with pytest.raises(AuthorizationDenied):
-        asyncio.run(
-            permitted_choices(
-                client.app.state,
-                _principal(libraries=frozenset({"2"})),
-                kind="plex_anchors",
-                library_key="1",
-                limit=25,
-                offset=0,
-            )
-        )
 
 
 def test_plex_anchor_choices_reject_missing_capability_before_constructing_a_client(client: TestClient, monkeypatch):

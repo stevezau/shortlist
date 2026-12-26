@@ -316,7 +316,7 @@ def register_tools(server: MCPServer, state) -> None:
     @tool(
         "shortlist_get_configuration",
         (
-            "Read effective values and inheritance for one approved settings group. Secret values "
+            "Read effective values and inheritance for one settings group. Secret values "
             "are represented only by whether they are configured. Use the returned revision and "
             "catalog when preparing a change; preserve unspecified fields."
         ),
@@ -468,8 +468,8 @@ def register_tools(server: MCPServer, state) -> None:
         (
             "Prepare validated non-secret settings changes and resets to inherited defaults. "
             "Reports all affected resources and immediate, future-run or recurring effects. No "
-            "configuration is applied yet. Global changes require the full affected scope; new "
-            "destinations need owner review, and credentials must be entered in the browser."
+            "configuration is applied yet. New destinations need owner review, and credentials "
+            "must be entered in the browser."
         ),
         read_only=False,
     )

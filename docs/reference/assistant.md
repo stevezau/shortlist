@@ -59,14 +59,13 @@ installation timezone is deployment-managed and read-only to MCP.
 `shortlist_describe_settings`, `shortlist_get_configuration`,
 `shortlist_get_choices` and `shortlist_plan_configuration`. The catalog describes settings without
 revealing secret values. `shortlist_get_choices` pages foreign Plex placement anchors for one
-permitted library, or quality profiles and root folders from one permitted saved Radarr or Sonarr
-destination. It also pages model IDs from the already saved AI provider; a provider that is disabled,
+library, or quality profiles and root folders from the saved Radarr or Sonarr
+connection. It also pages model IDs from the already saved AI provider; a provider that is disabled,
 does not list models, or is unavailable is reported distinctly from a successful empty list. Its
-external names, paths and model IDs are descriptive input only. Only permitted
-groups can be read or changed. Secret entry uses `shortlist_start_connection` and
+external names, paths and model IDs are descriptive input only. Secret entry uses `shortlist_start_connection` and
 `shortlist_get_connection_status`, with credentials entered in the owner browser.
-`shortlist_check_connection` runs supported non-generating probes against an authorized saved
-destination; paid provider, search and webhook tests use browser handoffs.
+`shortlist_check_connection` runs supported non-generating probes against a saved
+connection; paid provider, search and webhook tests use browser handoffs.
 
 ### Rows and themes
 
@@ -80,9 +79,7 @@ or trusted supplied theme: use `shortlist_plan_setup` or give `shortlist_plan_ro
 `theme_id`; omit it for a non-themed row.
 
 Theme drafts also accept up to 20 TMDB keyword `tags` (`id`, `name`) and 10 Plex `collections`
-(`section_key`, `section_title`, `title`), using the owner editor's source fields. Collection sources
-require their libraries in the connection's scope; an exact approval does not grant ongoing read
-access to them. `shortlist_get_theme` omits collections outside that scope. On a theme update,
+(`section_key`, `section_title`, `title`), using the owner editor's source fields. On a theme update,
 omitting `tags` or `collections` preserves those sources; an explicit empty list clears them.
 
 Each saved row ID identifies one row and is never reassigned after deletion. Retained history or
@@ -90,20 +87,18 @@ pending cleanup also reserves the row's slug. Discover a replacement row again a
 
 For an existing row's `media` or `library_keys` change, Shortlist verifies current Plex libraries
 when preparing and applying the plan; clients supply no internal library snapshot. A changed
-snapshot makes the plan stale. Narrowing can remove collections from former libraries, so the
-authorization covers both old and new library scope. Missing authority requires exact owner review;
-the plan's `future_scope` still describes only the intended resulting row.
+snapshot makes the plan stale. Narrowing can remove collections from former libraries;
+the plan's `future_scope` describes only the intended resulting row.
 
 ### People, libraries and seasons
 
 `shortlist_list_people`, `shortlist_list_libraries`,
 `shortlist_get_person_row_settings`, `shortlist_list_seasons`, `shortlist_plan_people` and
-`shortlist_plan_season`. Every current and future person is available to an approved connection;
-row audiences and sharing rules still apply. The per-person settings read returns a permitted
-person's stored and effective row overrides. Queued Explore theme metadata also needs configuration
-read, history export and access to that theme's source libraries; otherwise it is omitted with a
-redaction explanation. The read returns no watch records or picks. Row and library scope applies
-to resolved effects, including indirect effects. `shortlist_plan_people` accepts at most 25 sparse
+`shortlist_plan_season`. Every current and future person is available to a connection;
+row audiences and sharing rules still apply. The per-person settings read returns a person's stored
+and effective row overrides. Queued Explore theme metadata also needs configuration read and history
+export; otherwise it is omitted with a redaction explanation. The read returns no watch records or
+picks. `shortlist_plan_people` accepts at most 25 sparse
 `row_overrides` entries for that one person: omit a field to preserve it, and use `null` for a
 numeric override to restore row inheritance. Disabled people and per-person rows can be
 preconfigured without enabling delivery. A legacy shared-row record returns `supported: false`,
@@ -113,8 +108,7 @@ For an eligible person on an Explore row, a `row_overrides` entry can set `up_ne
 saved theme. This replaces the queued selection without promoting it, calling a provider or writing
 to Plex. Omit the field to leave the selection unchanged; `null` does not clear it. The plan validates
 the audience, theme and title conflicts, and rejects changed targets or sources before applying.
-Selection needs the target person's row write permissions, theme write and access to the selected
-theme's source libraries. It does not grant permission to read personal theme details. Paid
+Selection needs row, people and theme write permissions. It does not grant permission to read personal theme details. Paid
 **Regenerate up next** remains an owner-browser action.
 
 ### Schedules and runs
@@ -197,7 +191,7 @@ discard privacy and cleanup obligations already owed by a committed change.
 ## Permissions and costs
 
 The owner selects one app-wide role for a new named connection. View only can read settings,
-rows, people and activity, including permitted history projections. It cannot prepare or apply
+rows, people and activity, including viewing history. It cannot prepare or apply
 changes, run or preview rows, cancel jobs, set up connections or dispatch requests. An earlier exact
 owner approval does not let a View only connection perform a later mutation. Manage Shortlist
 adds supported configuration and operations, including normal runs of selected saved rows. It
@@ -206,7 +200,7 @@ browser. Some maintenance and recurring-spend configuration still needs exact ow
 
 Role capabilities are an upper bound. OAuth access is further limited to scopes issued to that
 token; selecting Manage later does not widen an existing token. Reconnect to request more scopes.
-Shortlist rechecks the current owner, grant, role, token ceiling, resource scope and saved effects
+Shortlist rechecks the current owner, grant, role, token ceiling, configured services and saved effects
 when preparing and applying work, before queued work starts, and before each new external effect.
 Revocation, expiry, role downgrade or a changed destination stops new authorized work. Assistant
 tools cannot read secrets, issue credentials, expand their own grant or invoke arbitrary HTTP, SQL,

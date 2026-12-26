@@ -32,7 +32,7 @@ def _database(path: Path) -> None:
         session.add_all(Setting(key=key, value={"v": "x"}) for key in ("api.token", "api.token_created_at", "plex.url"))
         session.add(Setting(key="sso.connection", value={"v": "x"}))
         session.add(
-            auth_models.AssistantGrant(id="g1", owner_account_id=1, client_id="c1", name="Helper", preset="read")
+            auth_models.AssistantGrant(id="g1", owner_account_id=1, client_id="c1", name="Helper", access_role="view")
         )
         session.add(auth_models.AssistantOAuthClient(client_id="c1", client_name="Helper"))
         session.add(auth_models.AssistantLocalCredential(id="l1", grant_id="g1", token_digest="d", token_prefix="p"))
