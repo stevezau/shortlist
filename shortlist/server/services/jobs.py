@@ -1311,11 +1311,14 @@ def _watch_reconcile(state, payload: dict) -> dict:
 
 @handler("themes.rotate")
 def _themes_rotate(state, payload: dict) -> dict:
-    """Promote and author explore rows' per-person themes (#138). Writes Shortlist's own database only.
+    """Promote and author explore rows' per-person themes (#138), and make due AI agent rows their new list
+    (#291). Writes Shortlist's own database only.
 
     Authoring needs an AI provider, a TMDB key and a connected Plex. Without one, no theme changes: every
     person who needed one keeps theirs and gets an event saying why, and the next pass tries again.
     """
+    from shortlist.server.services.agents.lists import deps_from
+    from shortlist.server.services.agents.rotation import agent_targets, rotate_agent_rows
     from shortlist.server.services.themes.theme_rotation import (
         authoring_tools,
         call_once,
@@ -1328,7 +1331,8 @@ def _themes_rotate(state, payload: dict) -> dict:
     # Nothing to do means nothing is built: an install with an AI provider but no AI row must not connect
     # to Plex every night, or ring the bell when Plex is down.
     targets = rotation_targets(state.sessions)
-    if not targets and not top_up_rows(state.sessions):
+    agents = agent_targets(state.sessions)
+    if not targets and not agents and not top_up_rows(state.sessions):
         return {"targets": 0, "detail": _themes_detail({}, 0, dry_run=False)}
     now = datetime.now(UTC)
     tools = call_once(lambda: authoring_tools(state))
@@ -1341,6 +1345,8 @@ def _themes_rotate(state, payload: dict) -> dict:
         tools=tools,
         profile_for=state.run_service.profile_with_history,
     )
+    if agents:
+        outcomes += rotate_agent_rows(deps_from(state), now=now, dry_run=dry_run)
     counts: dict[str, int] = {}
     for outcome in outcomes:
         counts[outcome.action] = counts.get(outcome.action, 0) + 1
@@ -1389,6 +1395,7 @@ def _maintenance_prune(state, payload: dict) -> dict:
     it after a crash simply finds nothing left to delete.
     """
     from shortlist.server.assistant.retention import prune_assistant_state
+    from shortlist.server.services.agents.records import prune_agent_runs
     from shortlist.server.services.report_cache import invalidate_report_cache
     from shortlist.server.services.retention import prune_events, prune_expired_cache, prune_runs
     from shortlist.server.services.rows.poster_service import prune_generated
@@ -1403,6 +1410,7 @@ def _maintenance_prune(state, payload: dict) -> dict:
         events = prune_events(session, event_months)
         cached = prune_expired_cache(session)
         themes = prune_rotated_themes(session)
+        agent_runs = prune_agent_runs(session)
         finished_jobs = prune_jobs(session, months)
         posters = prune_generated(session)
         # Fixed windows, not owner settings: these rows are working state (codes, tokens, unapplied plans).
@@ -1416,6 +1424,7 @@ def _maintenance_prune(state, payload: dict) -> dict:
         "events": events,
         "cache_rows": cached,
         "themes": themes,
+        "agent_runs": agent_runs,
         "jobs": finished_jobs,
         "posters": posters,
         "assistant": assistant,

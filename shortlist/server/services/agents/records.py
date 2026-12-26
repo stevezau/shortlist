@@ -1,0 +1,161 @@
+"""The `agent_runs` rows: what each attempt looked up, what it cost and how it ended."""
+
+from __future__ import annotations
+
+import threading
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from sqlalchemy import and_, case, func, select
+from sqlalchemy.orm import Session
+
+from shortlist.engine.agent.loop import AgentResult
+from shortlist.server.db.models import AgentRun, User, iso_utc
+
+#: Kept for each row and person, and for tries.
+RUNS_KEPT = 10
+RUNS_LISTED = 30
+#: This many scheduled runs in a row that spent tokens and made nothing, and the schedule waits out the interval.
+FAILING_AFTER = 3
+INTERRUPTED = "Shortlist restarted before this finished."
+_ERROR_MAX = 255
+
+#: Runs this process is working on, id -> (row, person, cause). A "running" row not in here was cut off.
+_ACTIVE: dict[int, tuple[int | None, int | None, str]] = {}
+_GUARD = threading.Lock()
+
+
+class Busy(RuntimeError):
+    """A list is already being made, so this one was not started."""
+
+
+def claim(session: Session, *, collection_id: int | None, user_id: int | None, cause: str) -> int:
+    """Insert a "running" row and commit it.
+
+    Raises:
+        Busy: an owner asked for a second "Try it" at once, or a second list for one row and person.
+    """
+    with _GUARD:
+        for running_row, running_user, running_cause in _ACTIVE.values():
+            if cause == "try" and running_cause == "try":
+                raise Busy("Another try is still running. Wait for it to finish.")
+            if cause == "owner" and (running_row, running_user) == (collection_id, user_id):
+                raise Busy("A list is already being made for this row.")
+        run = AgentRun(
+            collection_id=collection_id,
+            user_id=user_id,
+            status="running",
+            cause=cause,
+            idea="",
+            steps=[],
+            tokens=0,
+        )
+        session.add(run)
+        session.commit()
+        _ACTIVE[run.id] = (collection_id, user_id, cause)
+        return run.id
+
+
+def release(run_id: int) -> None:
+    with _GUARD:
+        _ACTIVE.pop(run_id, None)
+
+
+def finish(session: Session, run_id: int, result: AgentResult, *, theme_id: int | None = None) -> None:
+    """Record how a run ended. The caller owns the commit; a run whose row was deleted is gone with it."""
+    run = session.get(AgentRun, run_id)
+    if run is None:
+        return
+    run.status = result.status
+    run.idea = result.idea
+    run.steps = list(result.steps)
+    run.tokens = result.tokens
+    run.error = result.error[:_ERROR_MAX] or None
+    run.theme_id = theme_id
+    run.finished_at = datetime.now(UTC)
+
+
+@dataclass(frozen=True)
+class LastList:
+    name: str
+    idea: str
+    made_at: datetime
+
+
+def _built(run: AgentRun) -> dict:
+    return next((step for step in reversed(run.steps or []) if step.get("tool") == "build_row"), {})
+
+
+def last_list(session: Session, collection_id: int, user_id: int | None) -> LastList | None:
+    """The newest list made and saved for a row (and person), "Try it" aside."""
+    run = session.scalars(
+        select(AgentRun)
+        .where(
+            AgentRun.collection_id == collection_id,
+            AgentRun.user_id.is_(None) if user_id is None else AgentRun.user_id == user_id,
+            AgentRun.status == "ok",
+            AgentRun.cause != "try",
+        )
+        .order_by(AgentRun.id.desc())
+        .limit(1)
+    ).first()
+    if run is None:
+        return None
+    return LastList(str(_built(run).get("asked") or ""), run.idea or "", run.finished_at or run.started_at)
+
+
+def view(session: Session, run: AgentRun) -> dict:
+    """One run as the API shows it."""
+    built = _built(run)
+    status, error = run.status, run.error
+    if status == "running" and run.id not in _ACTIVE:
+        status, error = "failed", INTERRUPTED
+    person = None if run.user_id is None else session.get(User, run.user_id)
+    return {
+        "id": run.id,
+        "collection_id": run.collection_id,
+        "user_id": run.user_id,
+        "person": None if person is None else person.display_name,
+        "status": status,
+        "cause": run.cause,
+        "name": str(built.get("asked") or ""),
+        "idea": run.idea or "",
+        "picks": list(built.get("titles") or []),
+        "steps": [{k: step.get(k) for k in ("tool", "asked", "found")} for step in run.steps or []],
+        "tokens": run.tokens or 0,
+        "error": error,
+        "started_at": iso_utc(run.started_at),
+        "finished_at": None if run.finished_at is None else iso_utc(run.finished_at),
+    }
+
+
+def failing_since(session: Session, collection_id: int, user_id: int | None) -> datetime | None:
+    """When the newest of `FAILING_AFTER` scheduled runs started, if they all failed or were capped after using
+    tokens with no list made since. Else None."""
+    mine = (
+        AgentRun.collection_id == collection_id,
+        AgentRun.user_id.is_(None) if user_id is None else AgentRun.user_id == user_id,
+    )
+    made = session.scalar(select(func.max(AgentRun.id)).where(*mine, AgentRun.status == "ok", AgentRun.cause != "try"))
+    recent = session.scalars(
+        select(AgentRun)
+        .where(*mine, AgentRun.cause == "schedule", AgentRun.id > (made or 0))
+        .order_by(AgentRun.id.desc())
+        .limit(FAILING_AFTER)
+    ).all()
+    if len(recent) < FAILING_AFTER or any(r.status not in ("failed", "capped") or not r.tokens for r in recent):
+        return None
+    return recent[0].started_at
+
+
+def prune_agent_runs(session: Session) -> int:
+    """Keep the newest `RUNS_KEPT` runs of each row and person, and as many tries, and always the newest "ok" one."""
+    # Tries have no row and are counted together, whoever they were tried on.
+    person = case((AgentRun.collection_id.is_(None), None), else_=AgentRun.user_id)
+    age = func.row_number().over(partition_by=(AgentRun.collection_id, person), order_by=AgentRun.id.desc())
+    ok = AgentRun.status == "ok"
+    ok_age = func.row_number().over(partition_by=(AgentRun.collection_id, person, ok), order_by=AgentRun.id.desc())
+    ranked = select(AgentRun.id, AgentRun.status, age.label("age"), ok_age.label("ok_age")).subquery()
+    newest_ok = and_(ranked.c.status == "ok", ranked.c.ok_age == 1)
+    old = select(ranked.c.id).where(ranked.c.age > RUNS_KEPT, ~newest_ok)
+    return session.query(AgentRun).filter(AgentRun.id.in_(old)).delete(synchronize_session=False)

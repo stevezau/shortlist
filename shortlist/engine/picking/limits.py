@@ -130,7 +130,11 @@ class _DetailsFetcher(LookupGuard):
 
 def _too_long(details: dict | None, media_type: str, max_runtime: int) -> bool | None:
     """Whether a title runs over ``max_runtime`` minutes, or None when its length is unknown."""
-    minutes = runtime_minutes(details, media_type) if details is not None else None
+    return runs_over(runtime_minutes(details, media_type) if details is not None else None, max_runtime)
+
+
+def runs_over(minutes: int | None, max_runtime: int) -> bool | None:
+    """Whether ``minutes`` is over ``max_runtime``, or None when the length is unknown."""
     return None if minutes is None else minutes > max_runtime
 
 
@@ -222,8 +226,13 @@ def passes_year_and_rating(c: Candidate, limits: RowLimits) -> bool:
 
 
 def _outside_year(c: Candidate, limits: RowLimits) -> bool:
-    if c.year is None:
+    return outside_year(c.year, limits)
+
+
+def outside_year(year: int | None, limits: RowLimits) -> bool:
+    """Whether ``year`` is outside the year limits. An unknown year is inside them."""
+    if year is None:
         return False
-    if limits.min_year is not None and c.year < limits.min_year:
+    if limits.min_year is not None and year < limits.min_year:
         return True
-    return limits.max_year is not None and c.year > limits.max_year
+    return limits.max_year is not None and year > limits.max_year

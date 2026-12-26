@@ -583,14 +583,36 @@ class CollectionIn(StrictRequestModel):
 
     # Explore (#138): an AI row that gives each person a new theme every ``theme_days`` days. These and the
     # three controls below exist only on an AI row; every default is today's behaviour.
-    theme_mode: Literal["fixed", "explore"] = Field(
-        default="fixed", description="fixed keeps one theme; explore picks a new one for each person on a schedule."
+    theme_mode: Literal["fixed", "explore", "agent"] = Field(
+        default="fixed",
+        description=(
+            "fixed keeps one theme; explore picks a new one for each person on a schedule; agent is an AI agent "
+            "row, whose list the AI makes from agent_prompt by looking things up."
+        ),
+    )
+    agent_prompt: str = Field(
+        default="", max_length=2000, description="What an AI agent row should do; 10 to 2000 characters."
+    )
+    agent_scope: Literal["everyone", "person"] = Field(
+        default="everyone",
+        description="Who an AI agent row's list is for: everyone (build shared) or each person (build per_person).",
+    )
+    agent_tools: list[Literal["trending", "web"]] = Field(
+        default_factory=list,
+        description="What an AI agent row may look at besides the library: trending lists and web search.",
+    )
+    agent_max_steps: int = Field(default=10, ge=4, le=20, description="Most AI replies for one list.")
+    agent_max_tokens: int = Field(
+        default=150_000, ge=20_000, le=500_000, description="No further AI call once a list has used this many tokens."
     )
     explore_brief: str = Field(
         default="", max_length=500, description="What kind of themes Explore should look for; blank lets the AI choose."
     )
     theme_days: int | None = Field(
-        default=None, ge=1, le=90, description="How many days a theme lasts in Explore; null is 7."
+        default=None,
+        ge=1,
+        le=90,
+        description="How many days a theme (Explore) or an agent row's list lasts; null is 7.",
     )
     refresh_share: float | None = Field(
         default=None, gt=0, le=1, description="The share of picks swapped on a refresh night; null keeps two thirds."
@@ -601,6 +623,11 @@ class CollectionIn(StrictRequestModel):
     avoid_rows: list[str] | None = Field(
         default=None, description="Slugs of other per-person rows whose titles this row keeps out; null is none."
     )
+
+    @field_validator("agent_tools")
+    @classmethod
+    def _check_agent_tools(cls, tools: list[str]) -> list[str]:
+        return list(dict.fromkeys(tools))
 
     @field_validator("avoid_rows")
     @classmethod

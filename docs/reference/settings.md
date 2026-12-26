@@ -173,7 +173,7 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | <span id="key-rows-visibility-cron"></span>`rows.visibility_cron` | `""` (daily 00:00) | Applies each row's day schedule (`collections.show_days`) and seasons (`collections.seasons`). It runs at midnight so a row changes on the day it should. It does nothing when no row narrows its days and no seasonal row has opened or closed a season in the last seven nights. |
 | <span id="key-sync-check-cron"></span>`sync.check_cron` | `""` (daily 05:45) | The drift check. It writes corrections to Plex, so it can be switched off: **Off** in its frequency picker (Jobs → Check and fix rows on Plex) stores an empty value that the scheduler reads as "off". See [Resetting a schedule](#resetting-a-schedule). Its picker reads the effective cron from `GET /api/schedule`, because `GET /api/settings` can't tell the two apart. The **Built-in (05:45)** chip saves `null`, which deletes the stored value so the job inherits the default again. |
 | <span id="key-maintenance-prune-cron"></span>`maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
-| <span id="key-themes-rotate-cron"></span>`themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |
+| <span id="key-themes-rotate-cron"></span>`themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. It also makes a new list for each AI agent row that is due. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |
 
 ### System
 
@@ -229,6 +229,12 @@ These are set on a row, in its editor or through the [rows API](api.md).
 | ----- | ------- | ------------ |
 | `hide_watched` | `false` | **Hide titles each person has watched**. Only on a row Plex sorts that isn't a Watch it again row. See [Who sorts this row](../guides/rows/how-a-row-is-filled.md#who-sorts-this-row). |
 | `popular_days` | `null` (all time) | **Count what people watched in**, on a shared row: `30`, `90` or `null`. The Popular on this server template starts at `30`. |
+| `theme_mode` | `"fixed"` | `"agent"` makes an [AI agent row](../guides/ai.md#ai-agent-rows), with the settings below. |
+| `agent_prompt` | `""` | **What should this row do?** 10 to 2000 characters. |
+| `agent_scope` | `"everyone"` | **Who it is for**: `everyone` or `person`. |
+| `agent_tools` | `[]` | **What the agent can look at**: `trending`, `web`. |
+| `agent_max_steps` | `10` | **Stop after** this many steps (4 to 20). |
+| `agent_max_tokens` | `150000` | **Use at most** this many tokens for one list (20000 to 500000). |
 
 ## How settings take effect
 

@@ -117,4 +117,4 @@
 0133  42671cf18f785b1d78fecf4bb0db7f4a96d86932145d680eba6bf13a696682c6  frozen
 0134  5de4a6b669587ce5c040cc0ccfc586244f716e97d86e0278e2d152656c198adf  frozen
 0135  9d87be8cd62e489e530f7c9339a9439dbe67caab3933a7946d85a82e65eb801f  frozen
-0136  97564ca8acf312b853c9cf1bc7b157ececdb875a8d65643c4dd4186f1715b22d  frozen
+0136  23ff3f8459fef340bcc4fc64d4566aa179b20cc7dbe05cfcf82c2aeacc48fdff  amended:2026-12-26  0136 exists only on its unmerged feature branch, so no install has run it (agent_runs.collection_id made nullable for tries)

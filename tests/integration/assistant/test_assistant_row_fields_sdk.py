@@ -107,6 +107,14 @@ ROW_CASES = {
         "avoid_rows": ["matrix-row"],
         "ai_paused": True,
     },
+    "agent": {
+        "theme_mode": "agent",
+        "agent_prompt": "What people are talking about.",
+        "agent_scope": "person",
+        "agent_tools": ["trending"],
+        "agent_max_steps": 6,
+        "agent_max_tokens": 50000,
+    },
     # Activation is an isolated explicit branch, still unscheduled until separately requested.
     "activation": {"enabled": True, "audience_user_ids": [1], "schedule": "0 0 1 1 *"},
 }

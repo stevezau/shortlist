@@ -36,7 +36,7 @@ EXPECTED_IDS = {
 
 #: The AI templates (`AI_TEMPLATES` in row-templates.ts), kept apart so the ordinary gallery's set above
 #: stays exactly as strict. The AI row needs a theme to build, so its delivery proof builds one.
-AI_TEMPLATE_IDS = {"describe-a-row"}
+AI_TEMPLATE_IDS = {"describe-a-row", "ai-agent"}
 
 
 def _load_templates() -> dict[str, dict]:

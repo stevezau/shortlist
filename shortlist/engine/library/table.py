@@ -213,6 +213,7 @@ class LibraryTable:
         year_to: int | None = None,
         max_minutes: int | None = None,
         limit: int = 20,
+        section_keys: Collection[str] = (),
     ) -> list[TitleRow]:
         """Titles matching any of the words and every filter, one per TMDB title even when two libraries hold it.
 
@@ -225,6 +226,7 @@ class LibraryTable:
             year_to: Latest year.
             max_minutes: Longest length. A title with no length is left out when given.
             limit: Most titles returned.
+            section_keys: Only these libraries; empty is every library.
 
         Returns:
             Best match first. Empty when nothing matches or the table cannot be read; never raises.
@@ -245,6 +247,9 @@ class LibraryTable:
         if media is not None:
             where.append("t.media = ?")
             values.append(str(media))
+        if section_keys:
+            where.append(f"t.section_key IN ({', '.join('?' * len(section_keys))})")
+            values += [str(key) for key in section_keys]
         if wanted := [_clean(genre).casefold() for genre in genres]:
             where.append("(" + " OR ".join(["instr(t.genre_keys, ?) > 0"] * len(wanted)) + ")")
             values += [f"\n{genre}\n" for genre in wanted]
@@ -279,6 +284,31 @@ class LibraryTable:
             for row in map(_row, self._read(f"{_SELECT} FROM titles t WHERE t.rating_key IN ({marks})", wanted))
         }
         return [found[key] for key in wanted if key in found]
+
+    def by_tmdb(self, media: MediaType, tmdb_ids: Sequence[int], section_keys: Collection[str] = ()) -> list[TitleRow]:
+        """The titles with these TMDB ids, in the order asked, one each; ids the libraries lack are left out."""
+        return self._lookup("t.tmdb_id", [int(i) for i in tmdb_ids], media, section_keys, lambda row: row.tmdb_id)
+
+    def by_title(self, titles: Sequence[str], section_keys: Collection[str] = ()) -> list[TitleRow]:
+        """The titles named exactly like any of ``titles``, whatever their media type. Never raises."""
+        wanted = [_clean(title) for title in titles]
+        return self._lookup("t.title", wanted, None, section_keys, lambda row: row.title)
+
+    def _lookup(self, column: str, wanted: list, media: MediaType | None, section_keys, key) -> list[TitleRow]:
+        if not wanted:
+            return []
+        where = [f"{column} IN ({', '.join('?' * len(wanted))})"]
+        values: list[object] = list(wanted)
+        if media is not None:
+            where.append("t.media = ?")
+            values.append(str(media))
+        if section_keys:
+            where.append(f"t.section_key IN ({', '.join('?' * len(section_keys))})")
+            values += [str(k) for k in section_keys]
+        found: dict[tuple, TitleRow] = {}
+        for row in map(_row, self._read(f"{_SELECT} FROM titles t WHERE {' AND '.join(where)}", values)):
+            found.setdefault((row.media, row.tmdb_id), row)
+        return sorted(found.values(), key=lambda row: wanted.index(key(row)))
 
     def _read(self, query: str, values: Sequence) -> list[tuple]:
         try:

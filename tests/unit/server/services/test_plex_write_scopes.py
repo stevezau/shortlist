@@ -41,6 +41,8 @@ NOT_PLEX_WRITES = frozenset(
         "assistant.run_cancelled",
         "backup.restore_cancelled",
         "backup.restore_requested",
+        "agent.list",
+        "collection.agent_changes",
         "collection.ai_instructions",
         "collection.ai_pause",
         "collection.up_next",

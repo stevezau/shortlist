@@ -19,6 +19,10 @@ if TYPE_CHECKING:
     from shortlist.engine.themes.themes import ThemeSpec
 
 
+#: Why an agent row (#291) that has never had a list is not built.
+NO_AGENT_LIST = "This row has no list yet. It is built once the AI has made one."
+
+
 class SkipReason(StrEnum):
     """Why a shared row was skipped, stored beside the sentence so nothing has to read the sentence back."""
 
@@ -865,6 +869,10 @@ class RowSpec:
     hide_watched: bool = False
     # A shared row counts only watches from this many days back. None = all time.
     popular_days: int | None = None
+    # An AI agent row (#291): who its list is for, "everyone" (a shared row) or "person". None on every other row.
+    # Its list is a ``theme`` the agent wrote; until it has one the row builds nothing.
+    agent: str | None = None
+    agent_tools: tuple[str, ...] = ()
 
     def is_for(self, plex_account_id: int) -> bool:
         """Whether this row's audience includes the account. Says nothing about muting (`rows.settings.wants_row`)."""

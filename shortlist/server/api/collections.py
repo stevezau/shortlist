@@ -174,6 +174,11 @@ def _row_field_text(field: str) -> str:
     return CollectionIn.model_fields[field].description or ""
 
 
+class AgentChangeOut(PassthroughModel):
+    text: str
+    added_at: str
+
+
 class CollectionOut(PassthroughModel):
     """A curated row definition."""
 
@@ -288,7 +293,17 @@ class CollectionOut(PassthroughModel):
     theme_emoji: str | None = Field(description="The fixed theme's emoji; null when it has none, or for Explore.")
     ai_paused: bool = Field(description="Whether the row's AI is paused: it keeps its theme but spends no tokens.")
     ai_tokens: int = Field(description="Tokens the AI has spent writing this row's themes.")
-    theme_mode: Literal["fixed", "explore"] = Field(description="Whether an AI row keeps one theme or explores.")
+    theme_mode: Literal["fixed", "explore", "agent"] = Field(
+        description="Whether an AI row keeps one theme, explores, or is an AI agent row."
+    )
+    agent_prompt: str = Field(description=_row_field_text("agent_prompt"))
+    agent_scope: Literal["everyone", "person"] = Field(description=_row_field_text("agent_scope"))
+    agent_tools: list[Literal["trending", "web"]] = Field(description=_row_field_text("agent_tools"))
+    agent_max_steps: int = Field(description=_row_field_text("agent_max_steps"))
+    agent_max_tokens: int = Field(description=_row_field_text("agent_max_tokens"))
+    agent_changes: list[AgentChangeOut] = Field(
+        description="What the owner asked an AI agent row to do differently since, oldest first."
+    )
     explore_brief: str = Field(description="What Explore is asked to look for; blank lets the AI choose.")
     theme_days: int | None = Field(description="Days a theme lasts in Explore; null is 7.")
     refresh_share: float | None = Field(description="Share of picks swapped on a refresh night; null keeps two thirds.")
@@ -903,7 +918,7 @@ class RotationTargetOut(PassthroughModel):
 
 
 class ThemeRotationOut(PassthroughModel):
-    mode: Literal["fixed", "explore"]
+    mode: Literal["fixed", "explore", "agent"]
     days: int = Field(description="How many days a theme lasts.")
     targets: list[RotationTargetOut]
 

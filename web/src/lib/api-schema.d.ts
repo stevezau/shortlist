@@ -4,6 +4,66 @@
  */
 
 export interface paths {
+    "/api/agent-rows/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Agent Run
+         * @description One run, to poll while its status is "running".
+         */
+        get: operations["get_agent_run_api_agent_rows_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent-rows/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agent Status
+         * @description What an AI agent row can use on this install.
+         */
+        get: operations["agent_status_api_agent_rows_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent-rows/try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try Agent Row
+         * @description Make a list without saving it or touching Plex. It costs AI tokens. One at a time.
+         */
+        post: operations["try_agent_row_api_agent_rows_try_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ai/web-prompt-preview": {
         parameters: {
             query?: never;
@@ -301,6 +361,54 @@ export interface paths {
          * @description Edit a row. Validates the change, applies it, then queues and runs the Plex work it needs.
          */
         patch: operations["update_collection_api_collections__collection_id__patch"];
+        trace?: never;
+    };
+    "/api/collections/{collection_id}/agent-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Agent Change
+         * @description Ask for something different from now on. It applies to the next list made. The newest 10 are kept.
+         */
+        post: operations["add_agent_change_api_collections__collection_id__agent_changes_post"];
+        /**
+         * Remove Agent Change
+         * @description Forget one change, named by its added_at.
+         */
+        delete: operations["remove_agent_change_api_collections__collection_id__agent_changes_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/collections/{collection_id}/agent-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Agent Runs
+         * @description A row's recent lists and what was looked up for each, one person's with ``user_id``. Tries are not listed.
+         */
+        get: operations["list_agent_runs_api_collections__collection_id__agent_runs_get"];
+        put?: never;
+        /**
+         * Make Agent List
+         * @description Make a new list now. It costs AI tokens; the row shows it the next time the row builds.
+         */
+        post: operations["make_agent_list_api_collections__collection_id__agent_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/collections/{collection_id}/ai-pause": {
@@ -3511,6 +3619,225 @@ export interface components {
             /** Review Token */
             review_token: string;
         };
+        /** AgentChangeOut */
+        AgentChangeOut: {
+            /** Added At */
+            added_at: string;
+            /** Text */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentChangeRequest */
+        AgentChangeRequest: {
+            /** Text */
+            text: string;
+        };
+        /** AgentChangesOut */
+        AgentChangesOut: {
+            /**
+             * Changes
+             * @description Oldest first; each has text and added_at.
+             */
+            changes: {
+                [key: string]: string;
+            }[];
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentPickOut */
+        AgentPickOut: {
+            /**
+             * Media
+             * @enum {string}
+             */
+            media: "movie" | "show";
+            /** Reason */
+            reason: string;
+            /** Title */
+            title: string;
+            /** Tmdb Id */
+            tmdb_id: number;
+            /** Year */
+            year: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentRunOut */
+        AgentRunOut: {
+            /**
+             * Cause
+             * @enum {string}
+             */
+            cause: "schedule" | "try" | "event" | "owner";
+            /**
+             * Collection Id
+             * @description Null for a try.
+             */
+            collection_id: number | null;
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Id */
+            id: number;
+            /** Idea */
+            idea: string;
+            /** Name */
+            name: string;
+            /** Person */
+            person: string | null;
+            /** Picks */
+            picks: components["schemas"]["AgentPickOut"][];
+            /** Started At */
+            started_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "ok" | "failed" | "capped";
+            /** Steps */
+            steps: components["schemas"]["AgentStepOut"][];
+            /** Tokens */
+            tokens: number;
+            /**
+             * User Id
+             * @description Null for a list made for everyone.
+             */
+            user_id: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentRunRequest */
+        AgentRunRequest: {
+            /**
+             * User Id
+             * @description On a row made for each person, only this one. Null is everyone it builds for.
+             */
+            user_id?: number | null;
+        };
+        /** AgentRunsOut */
+        AgentRunsOut: {
+            /**
+             * Runs
+             * @description Newest first.
+             */
+            runs: components["schemas"]["AgentRunOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentStartedManyOut */
+        AgentStartedManyOut: {
+            /** Run Ids */
+            run_ids: number[];
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentStartedOut */
+        AgentStartedOut: {
+            /** Run Id */
+            run_id: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentStatusOut */
+        AgentStatusOut: {
+            /**
+             * Ai Ready
+             * @description An AI provider is set up.
+             */
+            ai_ready: boolean;
+            /**
+             * Library Indexed
+             * @description The libraries are indexed, so there is something to search.
+             */
+            library_indexed: boolean;
+            /**
+             * Trending Available
+             * @description A TMDB key is set, so a row can read the trending lists.
+             */
+            trending_available: boolean;
+            /**
+             * Web Search Available
+             * @description A web search provider is set up, so a row can search the web.
+             */
+            web_search_available: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentStepOut */
+        AgentStepOut: {
+            /**
+             * Asked
+             * @description What was asked, shortened. For build_row, the row's name.
+             */
+            asked: string;
+            /**
+             * Found
+             * @description How many titles or results came back.
+             */
+            found: number;
+            /** Tool */
+            tool: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentTryRequest */
+        AgentTryRequest: {
+            /** Library Keys */
+            library_keys?: string[];
+            /**
+             * Max Runtime
+             * @description Longest title in minutes; null is no limit.
+             */
+            max_runtime?: number | null;
+            /**
+             * Max Steps
+             * @default 10
+             */
+            max_steps: number;
+            /**
+             * Max Tokens
+             * @default 150000
+             */
+            max_tokens: number;
+            /**
+             * Max Year
+             * @description Latest release year; null is no limit.
+             */
+            max_year?: number | null;
+            /**
+             * Media
+             * @default both
+             * @enum {string}
+             */
+            media: "movie" | "show" | "both";
+            /**
+             * Min Year
+             * @description Earliest release year; null is no limit.
+             */
+            min_year?: number | null;
+            /** Prompt */
+            prompt: string;
+            /**
+             * Scope
+             * @default everyone
+             * @enum {string}
+             */
+            scope: "everyone" | "person";
+            /**
+             * Size
+             * @description The row's size; null is the server's.
+             */
+            size?: number | null;
+            /** Tools */
+            tools?: ("trending" | "web")[];
+            /**
+             * User Id
+             * @description Who to try it on; needed when scope is person.
+             */
+            user_id?: number | null;
+        };
         /**
          * AiInstructionsIn
          * @description What AI web search should look for on this row.
@@ -3938,6 +4265,36 @@ export interface components {
         };
         /** CollectionIn */
         CollectionIn: {
+            /**
+             * Agent Max Steps
+             * @description Most AI replies for one list.
+             * @default 10
+             */
+            agent_max_steps: number;
+            /**
+             * Agent Max Tokens
+             * @description No further AI call once a list has used this many tokens.
+             * @default 150000
+             */
+            agent_max_tokens: number;
+            /**
+             * Agent Prompt
+             * @description What an AI agent row should do; 10 to 2000 characters.
+             * @default
+             */
+            agent_prompt: string;
+            /**
+             * Agent Scope
+             * @description Who an AI agent row's list is for: everyone (build shared) or each person (build per_person).
+             * @default everyone
+             * @enum {string}
+             */
+            agent_scope: "everyone" | "person";
+            /**
+             * Agent Tools
+             * @description What an AI agent row may look at besides the library: trending lists and web search.
+             */
+            agent_tools?: ("trending" | "web")[];
             /** @description What AI web search should look for on this row. */
             ai_instructions?: components["schemas"]["AiInstructionsIn"];
             /**
@@ -4351,7 +4708,7 @@ export interface components {
             sorted_by: "plex" | "shortlist";
             /**
              * Theme Days
-             * @description How many days a theme lasts in Explore; null is 7.
+             * @description How many days a theme (Explore) or an agent row's list lasts; null is 7.
              */
             theme_days?: number | null;
             /**
@@ -4361,11 +4718,11 @@ export interface components {
             theme_id?: number | null;
             /**
              * Theme Mode
-             * @description fixed keeps one theme; explore picks a new one for each person on a schedule.
+             * @description fixed keeps one theme; explore picks a new one for each person on a schedule; agent is an AI agent row, whose list the AI makes from agent_prompt by looking things up.
              * @default fixed
              * @enum {string}
              */
-            theme_mode: "fixed" | "explore";
+            theme_mode: "fixed" | "explore" | "agent";
             /**
              * Unstarted Only
              * @description Shows only: leave out every series the person has started.
@@ -4389,6 +4746,37 @@ export interface components {
          * @description A curated row definition.
          */
         CollectionOut: {
+            /**
+             * Agent Changes
+             * @description What the owner asked an AI agent row to do differently since, oldest first.
+             */
+            agent_changes: components["schemas"]["AgentChangeOut"][];
+            /**
+             * Agent Max Steps
+             * @description Most AI replies for one list.
+             */
+            agent_max_steps: number;
+            /**
+             * Agent Max Tokens
+             * @description No further AI call once a list has used this many tokens.
+             */
+            agent_max_tokens: number;
+            /**
+             * Agent Prompt
+             * @description What an AI agent row should do; 10 to 2000 characters.
+             */
+            agent_prompt: string;
+            /**
+             * Agent Scope
+             * @description Who an AI agent row's list is for: everyone (build shared) or each person (build per_person).
+             * @enum {string}
+             */
+            agent_scope: "everyone" | "person";
+            /**
+             * Agent Tools
+             * @description What an AI agent row may look at besides the library: trending lists and web search.
+             */
+            agent_tools: ("trending" | "web")[];
             ai_instructions: components["schemas"]["AiInstructionsOut"];
             /**
              * Ai Paused
@@ -4668,10 +5056,10 @@ export interface components {
             theme_id: number | null;
             /**
              * Theme Mode
-             * @description Whether an AI row keeps one theme or explores.
+             * @description Whether an AI row keeps one theme, explores, or is an AI agent row.
              * @enum {string}
              */
-            theme_mode: "fixed" | "explore";
+            theme_mode: "fixed" | "explore" | "agent";
             /**
              * Theme Name
              * @description The fixed theme's name; null for an ordinary row or an Explore row.
@@ -8338,7 +8726,7 @@ export interface components {
              * Mode
              * @enum {string}
              */
-            mode: "fixed" | "explore";
+            mode: "fixed" | "explore" | "agent";
             /** Targets */
             targets: components["schemas"]["RotationTargetOut"][];
         } & {
@@ -9269,6 +9657,90 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_agent_run_api_agent_rows_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_status_api_agent_rows_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentStatusOut"];
+                };
+            };
+        };
+    };
+    try_agent_row_api_agent_rows_try_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentTryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentStartedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     web_prompt_preview_api_ai_web_prompt_preview_post: {
         parameters: {
             query?: never;
@@ -9761,6 +10233,142 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CollectionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_agent_change_api_collections__collection_id__agent_changes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentChangesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_agent_change_api_collections__collection_id__agent_changes_delete: {
+        parameters: {
+            query: {
+                added_at: string;
+            };
+            header?: never;
+            path: {
+                collection_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentChangesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_agent_runs_api_collections__collection_id__agent_runs_get: {
+        parameters: {
+            query?: {
+                user_id?: number | null;
+            };
+            header?: never;
+            path: {
+                collection_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_agent_list_api_collections__collection_id__agent_runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AgentRunRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentStartedManyOut"];
                 };
             };
             /** @description Validation Error */

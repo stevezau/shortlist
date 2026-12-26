@@ -19,12 +19,26 @@ from shortlist.server.services.requests.actions import service_destination, targ
 from shortlist.server.settings_store import DEFAULTS
 
 
+def _external_search(store, mode: str) -> dict | None:
+    """The descriptor for one search on the owner's web search provider, or None without a usable one."""
+    if mode == "exa" and store.get("exa.apikey"):
+        search_type = str(store.get("exa.search_type") or DEFAULT_EXA_SEARCH_TYPE)
+        search_type = search_type if search_type in EXA_SEARCH_TYPES else DEFAULT_EXA_SEARCH_TYPE
+        return asdict(ProviderCall("external_search", "exa", EXA_DESTINATION, search_type))
+    if mode == "keenable":
+        return asdict(ProviderCall("external_search", "keenable", KEENABLE_DESTINATION))
+    if mode == "searxng" and (url := str(store.get("searxng.url") or "")):
+        return asdict(ProviderCall("external_search", "searxng", service_destination(url)))
+    return None
+
+
 def paid_effect_contract(config, store, *, config_hash):
     """Resolve saved effect descriptors without constructing any network client."""
     provider = str(store.get("curator.provider") or DEFAULTS["curator.provider"])
     mode = str(store.get("llm_web.search_provider") or DEFAULTS["llm_web.search_provider"])
     selected = [row for row in config.rows if config.should_build(row)]
     web = any("llm_web" in effective_row_sources(row, config.candidate_sources) for row in selected)
+    agents = [row for row in selected if getattr(row, "agent", None) is not None]
     images = not config.dry_run and any(row.poster and row.poster.mode == "ai" for row in selected)
     descriptors = []
     managed_search = False
@@ -77,6 +91,14 @@ def paid_effect_contract(config, store, *, config_hash):
             if kind == "native_search" and provider == "google":
                 managed_search = True
             append(kind, provider, provider_destination(store), model)
+    if agents and provider_configured(provider):
+        from shortlist.server.services.runs.context_builder import curator_kwargs
+
+        model = str(curator_kwargs(store.get, agent=True).get("model") or "")
+        append("agent_turn", provider, provider_destination(store), model or None)
+        searches = any("web" in row.agent_tools for row in agents)
+        if searches and (search := _external_search(store, mode)) and search not in descriptors:
+            descriptors.append(search)
     if images:
         from shortlist.server.services.rows.poster_service import image_model
 

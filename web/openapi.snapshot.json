@@ -262,6 +262,498 @@
         "title": "AcquisitionReleaseIn",
         "type": "object"
       },
+      "AgentChangeOut": {
+        "additionalProperties": true,
+        "properties": {
+          "added_at": {
+            "title": "Added At",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "added_at"
+        ],
+        "title": "AgentChangeOut",
+        "type": "object"
+      },
+      "AgentChangeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "AgentChangeRequest",
+        "type": "object"
+      },
+      "AgentChangesOut": {
+        "additionalProperties": true,
+        "properties": {
+          "changes": {
+            "description": "Oldest first; each has text and added_at.",
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Changes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "changes"
+        ],
+        "title": "AgentChangesOut",
+        "type": "object"
+      },
+      "AgentPickOut": {
+        "additionalProperties": true,
+        "properties": {
+          "media": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Media",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "title": "Tmdb Id",
+            "type": "integer"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "tmdb_id",
+          "media",
+          "title",
+          "year",
+          "reason"
+        ],
+        "title": "AgentPickOut",
+        "type": "object"
+      },
+      "AgentRunOut": {
+        "additionalProperties": true,
+        "properties": {
+          "cause": {
+            "enum": [
+              "schedule",
+              "try",
+              "event",
+              "owner"
+            ],
+            "title": "Cause",
+            "type": "string"
+          },
+          "collection_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a try.",
+            "title": "Collection Id"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "idea": {
+            "title": "Idea",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person"
+          },
+          "picks": {
+            "items": {
+              "$ref": "#/components/schemas/AgentPickOut"
+            },
+            "title": "Picks",
+            "type": "array"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "ok",
+              "failed",
+              "capped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/AgentStepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a list made for everyone.",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "id",
+          "collection_id",
+          "user_id",
+          "person",
+          "status",
+          "cause",
+          "name",
+          "idea",
+          "picks",
+          "steps",
+          "tokens",
+          "error",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "AgentRunOut",
+        "type": "object"
+      },
+      "AgentRunRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On a row made for each person, only this one. Null is everyone it builds for.",
+            "title": "User Id"
+          }
+        },
+        "title": "AgentRunRequest",
+        "type": "object"
+      },
+      "AgentRunsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "runs": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/AgentRunOut"
+            },
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs"
+        ],
+        "title": "AgentRunsOut",
+        "type": "object"
+      },
+      "AgentStartedManyOut": {
+        "additionalProperties": true,
+        "properties": {
+          "run_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Run Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_ids"
+        ],
+        "title": "AgentStartedManyOut",
+        "type": "object"
+      },
+      "AgentStartedOut": {
+        "additionalProperties": true,
+        "properties": {
+          "run_id": {
+            "title": "Run Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id"
+        ],
+        "title": "AgentStartedOut",
+        "type": "object"
+      },
+      "AgentStatusOut": {
+        "additionalProperties": true,
+        "properties": {
+          "ai_ready": {
+            "description": "An AI provider is set up.",
+            "title": "Ai Ready",
+            "type": "boolean"
+          },
+          "library_indexed": {
+            "description": "The libraries are indexed, so there is something to search.",
+            "title": "Library Indexed",
+            "type": "boolean"
+          },
+          "trending_available": {
+            "description": "A TMDB key is set, so a row can read the trending lists.",
+            "title": "Trending Available",
+            "type": "boolean"
+          },
+          "web_search_available": {
+            "description": "A web search provider is set up, so a row can search the web.",
+            "title": "Web Search Available",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ai_ready",
+          "web_search_available",
+          "trending_available",
+          "library_indexed"
+        ],
+        "title": "AgentStatusOut",
+        "type": "object"
+      },
+      "AgentStepOut": {
+        "additionalProperties": true,
+        "properties": {
+          "asked": {
+            "description": "What was asked, shortened. For build_row, the row's name.",
+            "title": "Asked",
+            "type": "string"
+          },
+          "found": {
+            "description": "How many titles or results came back.",
+            "title": "Found",
+            "type": "integer"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "asked",
+          "found"
+        ],
+        "title": "AgentStepOut",
+        "type": "object"
+      },
+      "AgentTryRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "library_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Library Keys",
+            "type": "array"
+          },
+          "max_runtime": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Longest title in minutes; null is no limit.",
+            "title": "Max Runtime"
+          },
+          "max_steps": {
+            "default": 10,
+            "maximum": 20.0,
+            "minimum": 4.0,
+            "title": "Max Steps",
+            "type": "integer"
+          },
+          "max_tokens": {
+            "default": 150000,
+            "maximum": 500000.0,
+            "minimum": 20000.0,
+            "title": "Max Tokens",
+            "type": "integer"
+          },
+          "max_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Latest release year; null is no limit.",
+            "title": "Max Year"
+          },
+          "media": {
+            "default": "both",
+            "enum": [
+              "movie",
+              "show",
+              "both"
+            ],
+            "title": "Media",
+            "type": "string"
+          },
+          "min_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Earliest release year; null is no limit.",
+            "title": "Min Year"
+          },
+          "prompt": {
+            "maxLength": 2000,
+            "minLength": 10,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "scope": {
+            "default": "everyone",
+            "enum": [
+              "everyone",
+              "person"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "maximum": 40.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The row's size; null is the server's.",
+            "title": "Size"
+          },
+          "tools": {
+            "items": {
+              "enum": [
+                "trending",
+                "web"
+              ],
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who to try it on; needed when scope is person.",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "AgentTryRequest",
+        "type": "object"
+      },
       "AiInstructionsIn": {
         "additionalProperties": false,
         "description": "What AI web search should look for on this row.\n\n`default` uses the built-in wording plus the server-wide instructions. `add` appends `text` to them.\n`own` replaces them.",
@@ -1211,6 +1703,51 @@
       "CollectionIn": {
         "additionalProperties": false,
         "properties": {
+          "agent_max_steps": {
+            "default": 10,
+            "description": "Most AI replies for one list.",
+            "maximum": 20.0,
+            "minimum": 4.0,
+            "title": "Agent Max Steps",
+            "type": "integer"
+          },
+          "agent_max_tokens": {
+            "default": 150000,
+            "description": "No further AI call once a list has used this many tokens.",
+            "maximum": 500000.0,
+            "minimum": 20000.0,
+            "title": "Agent Max Tokens",
+            "type": "integer"
+          },
+          "agent_prompt": {
+            "default": "",
+            "description": "What an AI agent row should do; 10 to 2000 characters.",
+            "maxLength": 2000,
+            "title": "Agent Prompt",
+            "type": "string"
+          },
+          "agent_scope": {
+            "default": "everyone",
+            "description": "Who an AI agent row's list is for: everyone (build shared) or each person (build per_person).",
+            "enum": [
+              "everyone",
+              "person"
+            ],
+            "title": "Agent Scope",
+            "type": "string"
+          },
+          "agent_tools": {
+            "description": "What an AI agent row may look at besides the library: trending lists and web search.",
+            "items": {
+              "enum": [
+                "trending",
+                "web"
+              ],
+              "type": "string"
+            },
+            "title": "Agent Tools",
+            "type": "array"
+          },
           "ai_instructions": {
             "$ref": "#/components/schemas/AiInstructionsIn",
             "description": "What AI web search should look for on this row."
@@ -2037,7 +2574,7 @@
                 "type": "null"
               }
             ],
-            "description": "How many days a theme lasts in Explore; null is 7.",
+            "description": "How many days a theme (Explore) or an agent row's list lasts; null is 7.",
             "title": "Theme Days"
           },
           "theme_id": {
@@ -2054,10 +2591,11 @@
           },
           "theme_mode": {
             "default": "fixed",
-            "description": "fixed keeps one theme; explore picks a new one for each person on a schedule.",
+            "description": "fixed keeps one theme; explore picks a new one for each person on a schedule; agent is an AI agent row, whose list the AI makes from agent_prompt by looking things up.",
             "enum": [
               "fixed",
-              "explore"
+              "explore",
+              "agent"
             ],
             "title": "Theme Mode",
             "type": "string"
@@ -2099,6 +2637,50 @@
         "additionalProperties": true,
         "description": "A curated row definition.",
         "properties": {
+          "agent_changes": {
+            "description": "What the owner asked an AI agent row to do differently since, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/AgentChangeOut"
+            },
+            "title": "Agent Changes",
+            "type": "array"
+          },
+          "agent_max_steps": {
+            "description": "Most AI replies for one list.",
+            "title": "Agent Max Steps",
+            "type": "integer"
+          },
+          "agent_max_tokens": {
+            "description": "No further AI call once a list has used this many tokens.",
+            "title": "Agent Max Tokens",
+            "type": "integer"
+          },
+          "agent_prompt": {
+            "description": "What an AI agent row should do; 10 to 2000 characters.",
+            "title": "Agent Prompt",
+            "type": "string"
+          },
+          "agent_scope": {
+            "description": "Who an AI agent row's list is for: everyone (build shared) or each person (build per_person).",
+            "enum": [
+              "everyone",
+              "person"
+            ],
+            "title": "Agent Scope",
+            "type": "string"
+          },
+          "agent_tools": {
+            "description": "What an AI agent row may look at besides the library: trending lists and web search.",
+            "items": {
+              "enum": [
+                "trending",
+                "web"
+              ],
+              "type": "string"
+            },
+            "title": "Agent Tools",
+            "type": "array"
+          },
           "ai_instructions": {
             "$ref": "#/components/schemas/AiInstructionsOut"
           },
@@ -2876,10 +3458,11 @@
             "title": "Theme Id"
           },
           "theme_mode": {
-            "description": "Whether an AI row keeps one theme or explores.",
+            "description": "Whether an AI row keeps one theme, explores, or is an AI agent row.",
             "enum": [
               "fixed",
-              "explore"
+              "explore",
+              "agent"
             ],
             "title": "Theme Mode",
             "type": "string"
@@ -3001,6 +3584,12 @@
           "ai_paused",
           "ai_tokens",
           "theme_mode",
+          "agent_prompt",
+          "agent_scope",
+          "agent_tools",
+          "agent_max_steps",
+          "agent_max_tokens",
+          "agent_changes",
           "explore_brief",
           "theme_days",
           "refresh_share",
@@ -11923,7 +12512,8 @@
           "mode": {
             "enum": [
               "fixed",
-              "explore"
+              "explore",
+              "agent"
             ],
             "title": "Mode",
             "type": "string"
@@ -14271,6 +14861,113 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/agent-rows/runs/{run_id}": {
+      "get": {
+        "description": "One run, to poll while its status is \"running\".",
+        "operationId": "get_agent_run_api_agent_rows_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Agent Run",
+        "tags": [
+          "agent rows"
+        ]
+      }
+    },
+    "/api/agent-rows/status": {
+      "get": {
+        "description": "What an AI agent row can use on this install.",
+        "operationId": "agent_status_api_agent_rows_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Agent Status",
+        "tags": [
+          "agent rows"
+        ]
+      }
+    },
+    "/api/agent-rows/try": {
+      "post": {
+        "description": "Make a list without saving it or touching Plex. It costs AI tokens. One at a time.",
+        "operationId": "try_agent_row_api_agent_rows_try_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentTryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentStartedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Try Agent Row",
+        "tags": [
+          "agent rows"
+        ]
+      }
+    },
     "/api/ai/web-prompt-preview": {
       "post": {
         "description": "The system prompt AI web search sends with these instructions. Reads settings; writes nothing.",
@@ -14879,6 +15576,226 @@
         "summary": "Update Collection",
         "tags": [
           "collections"
+        ]
+      }
+    },
+    "/api/collections/{collection_id}/agent-changes": {
+      "delete": {
+        "description": "Forget one change, named by its added_at.",
+        "operationId": "remove_agent_change_api_collections__collection_id__agent_changes_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "collection_id",
+            "required": true,
+            "schema": {
+              "title": "Collection Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "added_at",
+            "required": true,
+            "schema": {
+              "title": "Added At",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentChangesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Agent Change",
+        "tags": [
+          "agent rows"
+        ]
+      },
+      "post": {
+        "description": "Ask for something different from now on. It applies to the next list made. The newest 10 are kept.",
+        "operationId": "add_agent_change_api_collections__collection_id__agent_changes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "collection_id",
+            "required": true,
+            "schema": {
+              "title": "Collection Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentChangesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Agent Change",
+        "tags": [
+          "agent rows"
+        ]
+      }
+    },
+    "/api/collections/{collection_id}/agent-runs": {
+      "get": {
+        "description": "A row's recent lists and what was looked up for each, one person's with ``user_id``. Tries are not listed.",
+        "operationId": "list_agent_runs_api_collections__collection_id__agent_runs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "collection_id",
+            "required": true,
+            "schema": {
+              "title": "Collection Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Agent Runs",
+        "tags": [
+          "agent rows"
+        ]
+      },
+      "post": {
+        "description": "Make a new list now. It costs AI tokens; the row shows it the next time the row builds.",
+        "operationId": "make_agent_list_api_collections__collection_id__agent_runs_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "collection_id",
+            "required": true,
+            "schema": {
+              "title": "Collection Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AgentRunRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentStartedManyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Make Agent List",
+        "tags": [
+          "agent rows"
         ]
       }
     },

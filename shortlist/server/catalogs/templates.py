@@ -84,6 +84,11 @@ _ROW_FIELDS = (
     "ai_instructions",
     "theme_id",
     "theme_mode",
+    "agent_prompt",
+    "agent_scope",
+    "agent_tools",
+    "agent_max_steps",
+    "agent_max_tokens",
     "explore_brief",
     "theme_days",
     "refresh_share",
@@ -414,6 +419,30 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
         "required_services": ("Plex", "TMDB", "Configured AI provider"),
         "prerequisites": ("An AI provider must be configured to write the first list.",),
         "audience_behavior": "One row for each selected person, all picking from the same AI-written list.",
+        "required_capabilities": (Capability.ROWS_CREATE, Capability.AI_GENERATE),
+    },
+    {
+        "id": "ai-agent",
+        "kind": "agent",
+        "emoji": "✨",
+        "title": "AI agent",
+        "summary": "The AI looks things up, then picks",
+        "description": (
+            "Say what the row should do. Each time it is due, the AI looks things up and makes a new list from "
+            "titles your libraries hold."
+        ),
+        "highlights": ("A new list every week",),
+        "values": {
+            "name": "✨ {theme}",
+            "build": "shared",
+            "theme_mode": "agent",
+            "agent_prompt": "Films and shows people are talking about right now that we already have.",
+            "agent_tools": ["trending"],
+            "size": 15,
+        },
+        "required_services": ("Plex", "TMDB", "Configured AI provider"),
+        "prerequisites": ("An AI provider must be configured to make the list.",),
+        "audience_behavior": "One shared row, or one row each when the list is made for each person.",
         "required_capabilities": (Capability.ROWS_CREATE, Capability.AI_GENERATE),
     },
 )

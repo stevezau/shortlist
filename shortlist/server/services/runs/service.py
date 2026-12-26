@@ -231,6 +231,11 @@ class RunService:
 
     # -- context assembly (delegated to ContextBuilder) ----------------------------------
 
+    @property
+    def library_table(self):
+        """The searchable copy of the libraries (`ContextBuilder.library_table`)."""
+        return self._ctx.library_table
+
     def build_context(
         self,
         *,

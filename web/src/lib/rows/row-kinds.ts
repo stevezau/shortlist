@@ -501,6 +501,11 @@ export const FIELD_SETTING: { readonly [K in keyof CollectionInput]-?: RowSettin
   // Explore and the over-time controls exist only on an AI row, which has its own section for them.
   theme_mode: "kind",
   explore_brief: "kind",
+  agent_prompt: "kind",
+  agent_scope: "kind",
+  agent_tools: "kind",
+  agent_max_steps: "kind",
+  agent_max_tokens: "kind",
   theme_days: "kind",
   refresh_share: "kind",
   repeat_cooldown_days: "kind",

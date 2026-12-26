@@ -162,7 +162,7 @@ def row_title_keys(session, collection: Collection, secrets, *, catalogue: Catal
 
 def _person_theme_specs(session, collection: Collection) -> list[ThemeSpec]:
     """The themes people hold on an explore row as `current` or `next`; empty for any other row."""
-    if collection.theme_id is None or collection.theme_mode != "explore":
+    if not collection.has_person_themes:
         return []
     themes = (
         session.query(Theme)
@@ -203,7 +203,7 @@ def row_view(session, collection: Collection, secrets, account_by_user, audience
         library_keys=tuple(str(k) for k in collection.library_keys or []),
         audience=frozenset_or_none(ContextBuilder.subset_audience(collection, account_by_user, audience_by_collection)),
         base_theme=theme_of(session, collection),
-        explore=collection.theme_mode == "explore",
+        explore=collection.has_person_themes,
         row_id=collection.id,
     )
 

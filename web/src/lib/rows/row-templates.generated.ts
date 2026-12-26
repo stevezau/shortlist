@@ -87,6 +87,11 @@ export function generatedRowInputDefaults(): CollectionInput {
   },
   "theme_id": null,
   "theme_mode": "fixed",
+  "agent_prompt": "",
+  "agent_scope": "everyone",
+  "agent_tools": [],
+  "agent_max_steps": 10,
+  "agent_max_tokens": 150000,
   "explore_brief": "",
   "theme_days": null,
   "refresh_share": null,
@@ -346,6 +351,30 @@ export const GENERATED_AI_TEMPLATES: RowTemplate[] = [
       "enabled": true,
       "size": 15,
       "recency": 0
+    }
+  }
+];
+
+export const GENERATED_AGENT_TEMPLATES: RowTemplate[] = [
+  {
+    "id": "ai-agent",
+    "kind": "agent",
+    "emoji": "✨",
+    "title": "AI agent",
+    "summary": "The AI looks things up, then picks",
+    "blurb": "Say what the row should do. Each time it is due, the AI looks things up and makes a new list from titles your libraries hold.",
+    "highlights": [
+      "A new list every week"
+    ],
+    "values": {
+      "name": "✨ {theme}",
+      "build": "shared",
+      "theme_mode": "agent",
+      "agent_prompt": "Films and shows people are talking about right now that we already have.",
+      "agent_tools": [
+        "trending"
+      ],
+      "size": 15
     }
   }
 ];

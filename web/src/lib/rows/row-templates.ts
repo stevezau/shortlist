@@ -5,8 +5,8 @@ import {
 } from "@/lib/rows/row-templates.generated";
 import type { CollectionInput } from "@/lib/types";
 
-/** A template's kind: a row kind, or "ai" (#138), which the kind picker never offers. */
-type TemplateKind = RowKind | "ai";
+/** A template's kind: a row kind, or "ai" (#138) or "agent" (#291), which the kind picker never offers. */
+type TemplateKind = RowKind | "ai" | "agent";
 
 export interface RowTemplate {
   id: string;

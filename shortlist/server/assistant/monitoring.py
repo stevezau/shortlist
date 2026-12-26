@@ -28,7 +28,7 @@ _SKIP_GUIDANCE = {
     ),
     SkipReason.NO_ENABLED_AUDIENCE: "Enable the intended people in this row's audience before rebuilding it.",
     SkipReason.INCOMPATIBLE_SHARED_TEMPLATE: (
-        "This AI row must use per-person mode; review its template and mode before rebuilding it."
+        "This AI row must be per-person, unless it is an AI agent row for everyone; review its mode first."
     ),
 }
 

@@ -25,6 +25,7 @@ import shortlist
 from shortlist.logging_config import configure_logging, normalize_level
 from shortlist.server import auth, sso_store, whats_new
 from shortlist.server.api import (
+    agent_rows,
     ai,
     collections,
     events,
@@ -659,6 +660,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         privacy,
         runs,
         collections,
+        agent_rows,
         seasons,
         themes,
         requests,

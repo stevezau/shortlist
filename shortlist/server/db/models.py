@@ -441,6 +441,14 @@ class Collection(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
 
+    @property
+    def has_person_themes(self) -> bool:
+        """Whether each person wears a theme of their own here (`theme_history`): Explore, or an agent row
+        made for one person."""
+        if self.theme_mode == "agent":
+            return self.agent_scope == "person"
+        return self.theme_mode == "explore" and self.theme_id is not None
+
 
 class ThemeHistory(Base):
     """Which theme a row showed a person, and when; drives "avoid the last N" and the repeat cooldown."""
@@ -1295,11 +1303,12 @@ class AgentRun(Base):
     __tablename__ = "agent_runs"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    collection_id: Mapped[int] = mapped_column(ForeignKey("collections.id", ondelete="CASCADE"))
+    # NULL for a "Try it", which is about no saved row.
+    collection_id: Mapped[int | None] = mapped_column(ForeignKey("collections.id", ondelete="CASCADE"), nullable=True)
     # NULL for a list made for everyone.
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
     theme_id: Mapped[int | None] = mapped_column(ForeignKey("themes.id", ondelete="SET NULL"), nullable=True)
-    status: Mapped[str] = mapped_column(String(16))  # ok | failed | capped
+    status: Mapped[str] = mapped_column(String(16))  # running | ok | failed | capped
     cause: Mapped[str] = mapped_column(String(16))  # schedule | try | event | owner
     idea: Mapped[str] = mapped_column(Text, default="", server_default=text("''"))
     steps: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")

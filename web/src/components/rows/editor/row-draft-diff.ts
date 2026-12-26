@@ -37,6 +37,11 @@ const LABELS: Partial<Record<Key, string>> = {
   req_skip_library_keys: "Which libraries get requests",
   hide_watched: "Hide titles each person has watched",
   popular_days: "Count what people watched in",
+  agent_prompt: "What this row should do",
+  agent_scope: "Who it is for",
+  agent_tools: "What the agent can look at",
+  agent_max_steps: "Stop after",
+  agent_max_tokens: "Use at most",
 };
 
 const AI_INSTRUCTIONS_MODE: Record<CollectionInput["ai_instructions"]["mode"], string> = {

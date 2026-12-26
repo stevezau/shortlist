@@ -13,6 +13,8 @@ from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.plex_pms import is_undated, section_kind
 from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.models import (
+    LABEL_PREFIX,
+    NO_AGENT_LIST,
     SHARED_SLUG_PREFIX,
     CollectionDiff,
     MediaType,
@@ -20,6 +22,7 @@ from shortlist.engine.models import (
     RowSpec,
     SharedRowChanged,
     SkipReason,
+    TitleKey,
     UserProfile,
     UserRunReport,
     WatchedItem,
@@ -27,7 +30,8 @@ from shortlist.engine.models import (
     is_blocked,
     plex_sort,
 )
-from shortlist.engine.plex.delivery import RowDeliveryRetry, deliver_rows
+from shortlist.engine.picking.title_match import release_year
+from shortlist.engine.plex.delivery import RowDeliveryRetry, deliver_rows, remove_row_collections
 from shortlist.engine.rows.delivery import deliver_with_retry, drawn_posters, written_details
 from shortlist.engine.rows.order import apply_order
 from shortlist.engine.rows.pools import list_titles, rating_key_resolver, run_now
@@ -93,13 +97,15 @@ def _shared_row(
 ) -> UserProfile | None:
     """Build and deliver the shared row's picks (the body ``run_shared`` guards).
 
-    A row with a theme is per-person only (#138): it is skipped here, never built as an ordinary shared row.
+    A row with a theme is per-person only (#138): it is skipped here, never built as an ordinary shared row. The one
+    exception is an agent row for everyone (#291), filled from the list the agent wrote (`_agent_list`).
 
     A title only qualifies once at least ``spec.min_watchers`` distinct people in the audience have
     watched it, so no single person's viewing can reach a public row. Reasons are aggregate-framed —
     never "because you watched X", since there is no single "you".
     """
-    if spec.theme is not None:
+    agent_row = spec.agent == "everyone"
+    if not agent_row and (spec.theme is not None or spec.agent is not None):
         logger.warning("shared row '{}' has a theme, which only a per-person row can follow; skipped", spec.slug)
         user_report.status = "skipped"
         user_report.reason = SHARED_AI_ROW_REASON
@@ -112,6 +118,10 @@ def _shared_row(
         user_report.reason = "Nobody in this row's audience is enabled, so there was no history to build it from."
         user_report.reason_code = SkipReason.NO_ENABLED_AUDIENCE
         return None
+
+    if agent_row:
+        # Returns before any history is touched: an agent row for everyone reads nobody's viewing.
+        return _agent_list(ctx, spec, stored_labels, user_report, slug, order_work, on_first_row)
 
     base_resolve = rating_key_resolver(seed_index)
 
@@ -287,12 +297,129 @@ def _shared_row(
             section_picks[str(section.key)] = apply_order(
                 sec_picks, spec.pick_order, row_slug=spec.slug, user_slug="", run_day=ctx.run_day
             )
-    picks = [pick for sp in section_picks.values() for pick in sp]
-    if spec.season is not None and not picks:
+    if spec.season is not None and not any(section_picks.values()):
         who = f"{len(audience)} {'person' if len(audience) == 1 else 'people'}"
         user_report.reason = why_season_row_empty(
             ctx, spec, audience=f"has been watched by {threshold} or more of the {who} in its audience yet"
         )
+    return _deliver_shared(ctx, spec, agg, section_picks, stored_labels, user_report, slug, order_work, on_first_row)
+
+
+def _agent_list(
+    ctx: EngineContext,
+    spec: RowSpec,
+    stored_labels: dict[str, str],
+    user_report: UserRunReport,
+    slug: str,
+    order_work: list[tuple] | None,
+    on_first_row: Callable[[], None] | None,
+) -> UserProfile | None:
+    """An agent row for everyone: the agent's titles in its order, cut to size per library.
+
+    A library the list has nothing for loses this row's collection (`_leave_uncovered`). Every skip leaves what
+    is on Plex alone.
+    """
+    if spec.theme is None:
+        user_report.status = "skipped"
+        user_report.reason = NO_AGENT_LIST
+        return None
+    found = ctx.theme_titles.get(spec.theme.slug)
+    if found is None:
+        user_report.status = "skipped"
+        user_report.reason = "This row's list could not be read tonight, so the row was left as it was."
+        return None
+    items = {(int(item["id"]), media): item for media, listed in found.titles.in_library.items() for item in listed}
+    blocked = set(ctx.config.blocked_shared_seeds)
+    wanted = [
+        pick
+        for pick in spec.theme.picks
+        if TitleKey(pick.tmdb_id, pick.media) in found.own and not is_blocked(blocked, pick.tmdb_id, pick.media)
+    ]
+    targets = target_sections(ctx.delivery_sections, spec)
+    section_picks: dict[str, list[Pick]] = {}
+    for section in targets:
+        kind = section_kind(section)
+        sec_idx = ctx.section_index.get(str(section.key), {})
+        sec_picks: list[Pick] = []
+        for listed in wanted:
+            rating_key = sec_idx.get(listed.tmdb_id)
+            if listed.media is not kind or rating_key is None:
+                continue
+            item = items[(listed.tmdb_id, listed.media)]
+            sec_picks.append(
+                Pick(
+                    tmdb_id=listed.tmdb_id,
+                    rating_key=rating_key,
+                    title=str(item.get("title") or item.get("name") or ""),
+                    rank=len(sec_picks) + 1,
+                    reason=listed.reason or "",
+                    media_type=kind,
+                    collection_slug=spec.slug,
+                    section_key=str(section.key),
+                    library=getattr(section, "title", "") or "",
+                    year=release_year(item),
+                )
+            )
+            if len(sec_picks) >= spec.size:
+                break
+        if sec_picks:
+            section_picks[str(section.key)] = apply_order(
+                sec_picks, spec.pick_order, row_slug=spec.slug, user_slug="", run_day=ctx.run_day
+            )
+    if not section_picks:
+        user_report.status = "skipped"
+        user_report.reason = "None of this row's list is in its libraries, so the row was left as it was."
+        return None
+    agg = everyone_profile(slug=slug, history=[])
+    delivered = _deliver_shared(
+        ctx, spec, agg, section_picks, stored_labels, user_report, slug, order_work, on_first_row
+    )
+    if user_report.status == "ok" and found.own_complete:
+        uncovered = [s for s in targets if str(s.key) not in section_picks and ctx.section_index.get(str(s.key))]
+        _leave_uncovered(ctx, spec, uncovered, user_report, slug)
+    return delivered
+
+
+def _leave_uncovered(ctx: EngineContext, spec: RowSpec, sections: list, user_report: UserRunReport, slug: str) -> None:
+    """Remove this row's collection from libraries its new list has nothing for, as a per-person AI row does.
+
+    Delivery skips a library with no picks, which would leave the last list there under its old name. Only
+    collections under this row's own label go. The caller has ruled out reads that cannot be vouched for.
+    """
+    if not sections:
+        return
+    gone: list[tuple[str, str]] = []
+    try:
+        with ctx.write_lock:
+            removed = remove_row_collections(
+                ctx.plex,
+                label=spec.label or f"{LABEL_PREFIX}_{slug}",
+                displays=None,
+                dry_run=ctx.config.dry_run,
+                in_sections={str(section.key) for section in sections},
+                gone=gone,
+            )
+        if user_report.diff is not None:
+            user_report.diff.deleted.extend(removed)
+    finally:
+        # Also when a later library fails: what was deleted is gone, and Plex reuses its ratingKey.
+        user_report.removed_deliveries.extend({"row_slug": spec.slug, "library_key": key} for key, _ in gone)
+
+
+def _deliver_shared(
+    ctx: EngineContext,
+    spec: RowSpec,
+    agg: UserProfile,
+    section_picks: dict[str, list[Pick]],
+    stored_labels: dict[str, str],
+    user_report: UserRunReport,
+    slug: str,
+    order_work: list[tuple] | None,
+    on_first_row: Callable[[], None] | None,
+) -> UserProfile | None:
+    """Write a shared row's picks to Plex, unpromoted, and report it."""
+    cfg = ctx.config
+    picks = [pick for sp in section_picks.values() for pick in sp]
     user_report.diff = CollectionDiff()
     emit(ctx, slug, "delivering", {"picks": len(picks)})
     artist = drawn_posters(ctx, agg, picks, cfg, spec, section_picks)

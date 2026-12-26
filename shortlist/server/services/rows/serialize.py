@@ -174,7 +174,7 @@ def serialize_row(
     # An Explore row wears a different theme each period, so only a fixed row has one name to show.
     fixed_theme = (
         session.get(Theme, collection.theme_id)
-        if collection.theme_id is not None and (collection.theme_mode or "fixed") == "fixed"
+        if collection.theme_id is not None and (collection.theme_mode or "fixed") != "explore"
         else None
     )
     return {
@@ -284,6 +284,12 @@ def serialize_row(
         "ai_tokens": collection.ai_tokens or 0,
         "theme_mode": collection.theme_mode or "fixed",
         "explore_brief": collection.explore_brief or "",
+        "agent_prompt": collection.agent_prompt or "",
+        "agent_scope": collection.agent_scope or "everyone",
+        "agent_tools": list(collection.agent_tools or []),
+        "agent_max_steps": collection.agent_max_steps or 10,
+        "agent_max_tokens": collection.agent_max_tokens or 150_000,
+        "agent_changes": list(collection.agent_changes or []),
         "theme_days": collection.theme_days,
         "refresh_share": collection.refresh_share,
         "repeat_cooldown_days": collection.repeat_cooldown_days,

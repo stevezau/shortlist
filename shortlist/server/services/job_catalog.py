@@ -285,6 +285,7 @@ CATALOG: tuple[JobKind, ...] = (
             "run its course, and writes the following theme a day early so you can look at it and change "
             "it. It asks your AI provider for a theme only when one is needed, and the tokens are counted "
             "against that row."
+            "\n\nIt also makes a new list for each AI agent row that is due one."
             "\n\nIt also tops up an AI row's list once: when someone has watched most of the titles the AI "
             "named and their row has started filling with tag and genre matches, it asks the AI for about "
             "40 more titles for that theme and adds them. A theme is topped up once, ever; if the AI "

@@ -18,6 +18,7 @@ from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.models import (
+    NO_AGENT_LIST,
     Candidate,
     CollectionDiff,
     MediaType,
@@ -221,6 +222,9 @@ def run_user(
     specs = [s for s in owned if not is_muted(user, s) and cfg.should_build(s) and not s.dormant]
     # Each AI row as THIS person sees it, so the recipe, pool key and theme reads all see their theme (#138).
     specs = [s.for_person(user.slug) for s in specs]
+    # An agent row the agent has not made this person a list for builds nothing; what is on Plex stays.
+    listless = [s for s in specs if s.agent is not None and s.theme is None]
+    specs = [s for s in specs if s not in listless]
     # Rows out of season (discussion #124) build nothing, but their collections still have to be HIDDEN,
     # and promotion is where a row's `off` placement is applied — to people this returns True for. So
     # someone whose only row is out of season is still a promotion candidate; otherwise the row they had
@@ -255,7 +259,7 @@ def run_user(
         # while the persisted row kept its default "pending", so a reload showed a user stuck
         # mid-run forever.
         user_report.status = "skipped"
-        user_report.reason = why_no_rows(user, cfg)
+        user_report.reason = NO_AGENT_LIST if listless else why_no_rows(user, cfg)
         return owes_hiding
     emit(ctx, user.slug, "history", {})
     # Reuse a history the CALLER already filled, exactly as the shared-row path does. The server

@@ -459,6 +459,11 @@ class ContextBuilder:
         self._secrets = secrets
         self._bus = bus
 
+    @property
+    def library_table(self) -> LibraryTable | None:
+        """The searchable copy of the libraries, or None when this install has no file for it."""
+        return self._library_table
+
     def _connect(self, *, timeout: int | None = None, session: Session | None = None) -> _PlexConnection:
         """Connect to the linked Plex server: the one way every read and write here opens it.
 
@@ -1413,6 +1418,8 @@ class ContextBuilder:
                     seasons=list(collection.seasons or []),
                     season=season,
                     theme=self.theme_spec(session, collection),
+                    agent=collection.agent_scope if collection.theme_mode == "agent" else None,
+                    agent_tools=tuple(collection.agent_tools or ()),
                     over_time=OverTime(
                         refresh_share=collection.refresh_share,
                         repeat_cooldown_days=collection.repeat_cooldown_days,
@@ -1439,7 +1446,7 @@ class ContextBuilder:
         built before it runs simply builds with the theme the person still has. Someone with no current
         theme is left out, and the engine gives them the row's own theme.
         """
-        if collection.theme_id is None or collection.theme_mode != "explore":
+        if not collection.has_person_themes:
             return ()
         query = (
             session.query(User.slug, Theme)

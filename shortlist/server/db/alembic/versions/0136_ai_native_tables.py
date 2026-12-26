@@ -95,7 +95,7 @@ def upgrade() -> None:
 
     _create_table(
         "agent_runs",
-        _cascade("collection_id", "collections.id"),
+        _cascade("collection_id", "collections.id", nullable=True),
         _cascade("user_id", "users.id", nullable=True),
         sa.Column("theme_id", sa.Integer(), sa.ForeignKey("themes.id", ondelete="SET NULL"), nullable=True),
         sa.Column("status", sa.String(16), nullable=False),

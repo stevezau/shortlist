@@ -42,6 +42,7 @@ from shortlist.server.db.models import (
     RunSharedRow,
     SharedRowWatch,
     Theme,
+    ThemeHistory,
     User,
 )
 from shortlist.server.scheduler import crontab_trigger
@@ -165,6 +166,7 @@ def validate_row(body: CollectionIn) -> None:
             # leave the editor showing a placement that is not the one in force.
             raise RuleError(f"hub_anchor[{lib}]: set either 'row' or 'anchor', not both", safe_to_show=True)
     validate_pairing(rewatch=body.rewatch, unstarted_only=body.unstarted_only, media=body.media)
+    validate_agent(body)
     pattern = body.requests_tag_pattern.strip()
     if pattern and "{username}" not in pattern and "{name}" not in pattern:
         raise RuleError("Tag pattern needs {username} or {name} in it", safe_to_show=True)
@@ -176,6 +178,41 @@ def validate_row(body: CollectionIn) -> None:
         seasons=body.seasons,
         has_theme=body.theme_id is not None,
     )
+
+
+AGENT_PROMPT_MIN = 10
+AGENT_COLUMNS = ("agent_prompt", "agent_scope", "agent_tools", "agent_max_steps", "agent_max_tokens")
+
+
+def _end_person_themes(session: Session, collection_id: int) -> None:
+    """Stop showing the lists each person has here: they were made for what the row did before its change."""
+    entries = session.query(ThemeHistory).filter(ThemeHistory.collection_id == collection_id)
+    entries.filter(ThemeHistory.state == "next").delete(synchronize_session=False)
+    entries.filter(ThemeHistory.state == "current").update({"state": "past"}, synchronize_session=False)
+
+
+def validate_agent(body: CollectionIn) -> None:
+    """422 for an AI agent row that cannot work. ``body`` is the merged row."""
+    if body.theme_mode != "agent":
+        return
+    if len(body.agent_prompt.strip()) < AGENT_PROMPT_MIN:
+        raise RuleError(f"Say what the row should do, in at least {AGENT_PROMPT_MIN} characters.", safe_to_show=True)
+    if body.agent_scope == "everyone" and body.build != "shared":
+        raise RuleError("An AI agent row for everyone is a shared row.", safe_to_show=True)
+    if body.agent_scope == "person" and body.build != "per_person":
+        raise RuleError("An AI agent row for each person is one row per person.", safe_to_show=True)
+    if body.seasons:
+        raise RuleError("An AI row can't also follow seasons.", safe_to_show=True)
+    if body.rewatch:
+        raise RuleError("An AI row can't also be a rewatch row", safe_to_show=True)
+    if body.requests_row:
+        raise RuleError(ai_row_refusal("requests"), safe_to_show=True)
+    if body.watchlist_row:
+        raise RuleError(ai_row_refusal("watchlist"), safe_to_show=True)
+    if body.agent_scope == "everyone" and (
+        body.refresh_share is not None or body.repeat_cooldown_days is not None or body.avoid_rows
+    ):
+        raise RuleError("Those controls are for rows built per person.", safe_to_show=True)
 
 
 def ai_row_refusal(kind: str) -> str:
@@ -493,6 +530,7 @@ TITLE_MOVING_FIELDS = {
     "audience_user_ids",
     "theme_mode",
     "theme_id",
+    "agent_scope",
     "enabled",
     "fallback_name",
 }
@@ -535,7 +573,11 @@ def reject_new_person_title_clash(
         library_keys=tuple(str(k) for k in library_keys),
         audience=accounts,
         base_theme=theme,
-        explore=theme_mode == "explore",
+        explore=theme_mode == "explore"
+        or (
+            theme_mode == "agent"
+            and (body.agent_scope if "agent_scope" in sent else collection.agent_scope) == "person"
+        ),
         row_id=collection.id,
     )
     clash = title_clashes.new_person_clash(session, secrets, collection, after)
@@ -750,6 +792,7 @@ PATCHABLE_COLUMNS = (
     "library_keys",
     "theme_id",
     *EXPLORE_COLUMNS,
+    *AGENT_COLUMNS,
 )
 
 
@@ -817,6 +860,7 @@ def apply_row_patch(
             or "" for every other edit. Resolved by the caller before the preview branch.
     """
     was_requests_row = bool(collection.requests_row)  # read before the column loop overwrites it
+    was_agent = (collection.theme_mode, collection.agent_scope, collection.theme_id)
     if default_rename_to:
         SettingsStore(session, secrets).set_in_transaction("row.name_template", default_rename_to)
     elif "name" in sent and not is_default:
@@ -835,7 +879,16 @@ def apply_row_patch(
         collection.requests_early_refresh = False  # only a requests row has requests to wait for
     elif not was_requests_row and "requests_early_refresh" not in sent:
         collection.requests_early_refresh = True  # a row turned into a requests row starts on
-    if "theme_id" in sent and body.theme_id is None:
+    if "agent" in (was_agent[0], collection.theme_mode) and was_agent[:2] != (
+        collection.theme_mode,
+        collection.agent_scope,
+    ):
+        _end_person_themes(session, collection.id)
+    if collection.theme_mode == "agent":
+        # Only the agent sets an agent row's theme. A row newly one, or made for someone else, starts with none.
+        same = was_agent[:2] == ("agent", collection.agent_scope)
+        collection.theme_id = was_agent[2] if same else None
+    elif "theme_id" in sent and body.theme_id is None:
         # Without a theme the row is no longer an AI row, and these exist only on one.
         for column, default in EXPLORE_DEFAULTS.items():
             setattr(collection, column, default)
