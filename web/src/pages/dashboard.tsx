@@ -1,4 +1,4 @@
-import { FlaskConical, Play } from "lucide-react";
+import { Play } from "lucide-react";
 import { useNavigate } from "react-router";
 
 import { DashboardStatus } from "@/components/dashboard/dashboard-status";
@@ -63,16 +63,10 @@ export function DashboardPage() {
           // A failed report does not stop a run being started.
           !loading &&
           !firstRun && (
-            <>
-              <Button variant="outline" onClick={() => start(true)} loading={pending === "dry"} disabled={pending !== null}>
-                {pending !== "dry" && <FlaskConical aria-hidden="true" />}
-                Dry run
-              </Button>
-              <Button onClick={() => start(false)} loading={pending === "run"} disabled={pending !== null}>
-                {pending !== "run" && <Play aria-hidden="true" />}
-                Run now
-              </Button>
-            </>
+            <Button onClick={() => start(false)} loading={pending !== null}>
+              {pending === null && <Play aria-hidden="true" />}
+              Run now
+            </Button>
           )
         }
       />

@@ -1,3 +1,4 @@
+import { FlaskConical } from "lucide-react";
 import { useState } from "react";
 
 import { QueryBoundary } from "@/components/query-boundary";
@@ -19,14 +20,15 @@ import { readableRowName } from "@/components/rows/row-name-parts";
 
 /**
  * "Run selected rows" — since rows carry their own schedules, a manual run can target specific rows
- * rather than every one. Only enabled rows are runnable; all start selected. Emits the chosen row ids
- * (the engine's `collection_ids` scope — privacy is unaffected, only the delivery loop narrows).
+ * rather than every one, for real or as a dry run. Only enabled rows are runnable; all start selected.
+ * Emits the chosen row ids (the engine's `collection_ids` scope — privacy is unaffected, only the
+ * delivery loop narrows).
  */
 export function RunRowsDialog({
   onRun,
   isPending,
 }: {
-  onRun: (collectionIds: number[]) => void;
+  onRun: (collectionIds: number[], dryRun: boolean) => void;
   isPending: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -42,6 +44,11 @@ export function RunRowsDialog({
   const openDialog = () => {
     setUnticked(new Set());
     setOpen(true);
+  };
+
+  const run = (dryRun: boolean) => {
+    onRun(selected, dryRun);
+    setOpen(false);
   };
 
   const toggle = (id: number, on: boolean) =>
@@ -66,7 +73,7 @@ export function RunRowsDialog({
           <DialogHeader>
             <DialogTitle>Run selected rows</DialogTitle>
             <DialogDescription>
-              Rebuild only the chosen rows now.
+              Rebuild only the chosen rows now. A dry run shows what would change and writes nothing to Plex.
             </DialogDescription>
           </DialogHeader>
 
@@ -109,17 +116,15 @@ export function RunRowsDialog({
             )}
           </QueryBoundary>
 
-          <DialogFooter>
+          <DialogFooter className="gap-2 sm:gap-0">
             <Button variant="outline" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button
-              disabled={selected.length === 0}
-              onClick={() => {
-                onRun(selected);
-                setOpen(false);
-              }}
-            >
+            <Button variant="outline" disabled={selected.length === 0} onClick={() => run(true)}>
+              <FlaskConical aria-hidden="true" />
+              Dry run
+            </Button>
+            <Button disabled={selected.length === 0} onClick={() => run(false)}>
               Run {plural(selected.length, "row")}
             </Button>
           </DialogFooter>

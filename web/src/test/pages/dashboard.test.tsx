@@ -267,12 +267,11 @@ describe("the dashboard with no run yet", () => {
 });
 
 describe("the dashboard when the report fails to load", () => {
-  it("still offers Run now and Dry run", async () => {
+  it("still offers Run now", async () => {
     getReport.mockRejectedValue(new Error("boom"));
     renderDashboard();
 
     expect(await screen.findByRole("button", { name: /Run now/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Dry run/ })).toBeInTheDocument();
   });
 
   // The Impact report asks again as it mounts. Swapping it out while that is in flight looped for ever.
@@ -547,12 +546,12 @@ describe("the dashboard's Next run and Plex", () => {
 });
 
 describe("the dashboard after a run", () => {
-  it("shows the Impact report under the strip, with Run now as the one primary action", async () => {
+  it("shows the Impact report under the strip, with Run now as the only run button", async () => {
     renderDashboard();
 
     expect(await screen.findByText("impact report")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Run now$/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^Dry run$/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Dry run/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /for the first time/ })).toBeNull();
   });
 });
@@ -594,7 +593,7 @@ describe("the dashboard while the report loads", () => {
     resolve(NO_RUN);
 
     await vi.waitFor(() => expect(screen.queryByText("impact report")).not.toBeInTheDocument());
-    expect(screen.queryByRole("button", { name: "Dry run" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Dry run first/ })).toBeInTheDocument();
   });
 });
 

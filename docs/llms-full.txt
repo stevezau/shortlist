@@ -304,6 +304,9 @@ The Privacy page with its enforcement panel, a who-sees-what grid of Plex accoun
 
 ## Runs
 
+**Run selected rows** rebuilds only the rows you choose. Its **Dry run** button shows what would change and writes
+nothing to Plex.
+
 A finished run with several people opens on **Rows**, one line for each row in the run. Open a row to see who got
 it, or a shared row to see its titles. **People** shows one person at a time: their titles in order, what is new, and
 **How we picked** for the reasons. Click a title for its TMDB, IMDb and Trakt links. A run still going opens on
