@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.server.db.models import User
+from shortlist.server.db.models import Collection, Run, RunSharedRow, RunUser, SharedRowWatch, User
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.report_service import HIT_WINDOW_DAYS
 from tests.integration.api.api_runs_support import add_run, pick_row
@@ -379,7 +379,7 @@ class TestReportApi:
         """A shared row writes NO pick rows, so a title requested for the server and then watched off
         the shared row credited nothing here — the one figure that answers "was asking for this worth
         it" could not see the row most of the server actually watches from."""
-        from shortlist.server.db.models import RequestCandidate, SharedRowWatch
+        from shortlist.server.db.models import RequestCandidate
 
         with client.app.state.sessions() as session:
             uid = session.query(User).order_by(User.id).first().id
@@ -419,7 +419,7 @@ class TestReportApi:
         reports the pre-request viewing and scores it zero. Only a title watched twice tells the two
         apart.
         """
-        from shortlist.server.db.models import RequestCandidate, SharedRowWatch
+        from shortlist.server.db.models import RequestCandidate
 
         with client.app.state.sessions() as session:
             uid = session.query(User).order_by(User.id).first().id
@@ -746,6 +746,100 @@ class TestReportApi:
         ]
         # The line carries the time of the watch, not of any one delivery.
         assert recent[0]["watched_at"].startswith((now - timedelta(minutes=40)).strftime("%Y-%m-%dT%H:%M"))
+
+    def test_a_recent_watch_carries_the_name_its_row_had_for_that_person(self, client: TestClient):
+        """Two people's copies of one "Movies Like…" row are named after different watches, and each keeps their own.
+        A run with no record of the row falls back to the label that stands for everyone."""
+
+        def entry(library_key: str, title: str) -> dict:
+            return {"row_slug": "because", "library_key": library_key, "row_title": title, "picks": []}
+
+        now = datetime.now(UTC)
+        with client.app.state.sessions() as session:
+            sarah, mike = (session.query(User).filter_by(slug=slug).one().id for slug in ("sarah", "mike"))
+            session.add(
+                Collection(slug="because", name="Because", name_template="Because of {top_seed}", build="per_person")
+            )
+            run, unrecorded = add_run(session), add_run(session)
+            session.add_all(
+                [
+                    RunUser(
+                        run_id=run.id, user_id=sarah, breakdown=[entry("20", "TV Like Dark"), entry("10", "Like Dune")]
+                    ),
+                    RunUser(run_id=run.id, user_id=mike, breakdown=[entry("10", "Like Heat")]),
+                    *(
+                        pick_row(
+                            of_run,
+                            uid,
+                            tmdb_id,
+                            collection_slug="because",
+                            section_key="10",
+                            library="Movies",
+                            watched_at=now - timedelta(minutes=tmdb_id),
+                        )
+                        for of_run, uid, tmdb_id in ((run, sarah, 1), (run, mike, 2), (unrecorded, mike, 3))
+                    ),
+                ]
+            )
+            session.commit()
+
+        recent = client.get("/api/report").json()["recent"]
+        assert [(w["user_id"], w["title"], w["row"]) for w in recent] == [
+            (sarah, "T1", "Like Dune"),
+            (mike, "T2", "Like Heat"),
+            (mike, "T3", "Because of…"),
+        ]
+
+    def test_a_recent_watch_from_a_seasonal_row_names_the_season_it_was_watched_in(self, client: TestClient):
+        """The row has since moved on to New Year, and a dry run for it wrote nothing anyone could watch."""
+
+        def built(run: Run, title: str, tmdb_id: int, days_ago: float) -> RunSharedRow:
+            pick = {"tmdb_id": tmdb_id, "media_type": "movie", "title": f"T{tmdb_id}"}
+            entries = [
+                {"row_slug": "seasonal", "library_key": "20", "row_title": "Wrong library", "picks": []},
+                {"row_slug": "seasonal", "library_key": "10", "row_title": title, "picks": [pick]},
+            ]
+            return RunSharedRow(
+                run_id=run.id,
+                collection_slug="seasonal",
+                status="ok",
+                breakdown=entries,
+                delivered_at=now - timedelta(days=days_ago),
+            )
+
+        now = datetime.now(UTC)
+        with client.app.state.sessions() as session:
+            uid = session.query(User).filter_by(slug="sarah").one().id
+            session.add(Collection(slug="seasonal", name="Seasonal", name_template="{season} Movies", build="shared"))
+            christmas = add_run(session, started_at=now - timedelta(days=5))
+            dry = add_run(session, started_at=now - timedelta(days=4), dry_run=True)
+            idle = add_run(session, started_at=now - timedelta(days=3))
+            # Under way when T1 was watched, but it had not rebuilt the row yet.
+            new_year = add_run(session, started_at=now - timedelta(days=2, hours=1))
+            session.add_all(
+                [
+                    built(christmas, "Christmas Movies", 1, 5),
+                    built(dry, "Halloween Movies", 1, 4),
+                    RunSharedRow(run_id=idle.id, collection_slug="seasonal", status="skipped", breakdown=[]),
+                    built(new_year, "New Year Movies", 1, 1),
+                    *(
+                        SharedRowWatch(
+                            user_id=uid,
+                            collection_slug="seasonal",
+                            tmdb_id=tmdb_id,
+                            media_type="movie",
+                            title=f"T{tmdb_id}",
+                            watched_at=now - timedelta(days=2, minutes=tmdb_id),
+                        )
+                        for tmdb_id in (1, 2)
+                    ),
+                ]
+            )
+            session.commit()
+
+        recent = client.get("/api/report").json()["recent"]
+        # T2 is on no recorded night of the row, so it keeps the label.
+        assert [(w["title"], w["row"]) for w in recent] == [("T1", "Christmas Movies"), ("T2", "Seasonal Movies")]
 
     def test_report_sync_queues_a_real_job_so_the_ui_can_see_it(self, client: TestClient, monkeypatch):
         """The dashboard's "sync now" button. It returns immediately (202) — the sync fetches history

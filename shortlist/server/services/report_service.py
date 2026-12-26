@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import String, case, cast, func, literal, or_, select
+from sqlalchemy import String, and_, case, cast, func, literal, or_, select, tuple_
 from sqlalchemy.orm import Session
 
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE
@@ -911,6 +911,60 @@ def _title_art(session: Session, keys: set[tuple[int, str]], history_of: dict[tu
     return art
 
 
+def _delivered_name(breakdown: list[dict] | None, slug: str, library_key: str) -> str:
+    """What one person's row was called on Plex, from their run's record; "" when that is not on record."""
+    return next(
+        (
+            entry.get("row_title") or ""
+            for entry in breakdown or []
+            if entry.get("row_slug") == slug and str(entry.get("library_key")) == library_key
+        ),
+        "",
+    )
+
+
+def _shared_delivered_names(session: Session, lines: list[dict]) -> list[str]:
+    """What each shared-row line's row was called when its title was watched; "" when no run is left to say."""
+    nights = (
+        session.query(RunSharedRow.run_id, RunSharedRow.collection_slug, RunSharedRow.delivered_at)
+        .join(Run, Run.id == RunSharedRow.run_id)
+        .filter(
+            RunSharedRow.collection_slug.in_({line["_shared_slug"] for line in lines}),
+            RunSharedRow.delivered_at.isnot(None),
+            # A night it was not due records an empty list.
+            cast(RunSharedRow.breakdown, String) != "[]",
+            Run.dry_run.is_(False),
+        )
+        .order_by(RunSharedRow.run_id.desc())
+        .all()
+    )
+    # By delivery, not the run's start: the row keeps its old name on Plex until the run reaches it.
+    seen_on = [
+        next(((run, slug) for run, slug, at in nights if slug == line["_shared_slug"] and at <= line["_at"]), None)
+        for line in lines
+    ]
+    breakdowns = {
+        (run, slug): breakdown
+        for run, slug, breakdown in session.query(
+            RunSharedRow.run_id, RunSharedRow.collection_slug, RunSharedRow.breakdown
+        ).filter(tuple_(RunSharedRow.run_id, RunSharedRow.collection_slug).in_({night for night in seen_on if night}))
+    }
+    return [
+        next(
+            (
+                entry.get("row_title") or ""
+                for entry in (breakdowns.get(night) if night else None) or []
+                if any(
+                    (pick.get("tmdb_id"), pick.get("media_type")) == (line["tmdb_id"], line["media_type"])
+                    for pick in entry.get("picks") or []
+                )
+            ),
+            "",
+        )
+        for line, night in zip(lines, seen_on, strict=True)
+    ]
+
+
 def _recent_watches(session: Session, users: dict[int, User], namer: RowNamer, since: datetime | None) -> list[dict]:
     """The recent-watches feed: one line per (person, title), like every other figure here.
 
@@ -918,6 +972,10 @@ def _recent_watches(session: Session, users: dict[int, User], namer: RowNamer, s
     watch-sync stamps the same watched_at on every one of them, so the raw feed repeated a single
     watch once per delivery ("Jarrah watched Beckham" five times). Credit the newest delivery (its
     row/library label is the current one) at the latest time that person watched it.
+
+    One watch came from one row, so it carries the name that row had on Plex ("Movies Like Dune",
+    "Christmas Movies"). `namer`'s label, which has to stand for every person and season, is the
+    fallback once the run that says so is gone.
     """
     # `finished` is aggregated over the SAME group as `watched`, not read off the credited pick row.
     # The two are stamped by different passes — `watched_at` when Plex first credits the title,
@@ -966,14 +1024,18 @@ def _recent_watches(session: Session, users: dict[int, User], namer: RowNamer, s
             title=p.title,
             rating_key=p.rating_key or 0,
             year=p.year,
-            row=namer.label(p.collection_slug, p.library),
+            row=_delivered_name(breakdown, p.collection_slug, p.section_key)
+            or namer.label(p.collection_slug, p.library),
             library=p.library,
             seed_title=p.seed_title or "",
             watched_at=iso_utc(watched),
             finished_at=iso_utc(finished) if finished else None,
         )
-        for p, watched, finished in session.query(PickRow, latest.c.watched, latest.c.finished)
+        for p, watched, finished, breakdown in session.query(
+            PickRow, latest.c.watched, latest.c.finished, RunUser.breakdown
+        )
         .join(latest, PickRow.id == latest.c.pick_id)
+        .outerjoin(RunUser, and_(RunUser.run_id == PickRow.run_id, RunUser.user_id == PickRow.user_id))
         .order_by(latest.c.watched.desc())
         .all()
     ]
@@ -1005,6 +1067,7 @@ def _recent_watches(session: Session, users: dict[int, User], namer: RowNamer, s
                 rating_key=0,
                 year=None,
                 row=namer.label(w.collection_slug, ""),
+                _shared_slug=w.collection_slug,
                 library="",
                 seed_title="",
                 watched_at=iso_utc(w.watched_at),
@@ -1017,6 +1080,10 @@ def _recent_watches(session: Session, users: dict[int, User], namer: RowNamer, s
     # nothing would tell the next editor which property they had to preserve.
     feed.sort(key=lambda row: row["_at"], reverse=True)
     feed = feed[:20]
+    shared = [row for row in feed if "_shared_slug" in row]
+    if shared:
+        for row, name in zip(shared, _shared_delivered_names(session, shared), strict=True):
+            row["row"] = name or row["row"]
     # A shared-row line has no pick to take a poster key or year from; fill both from what is on record.
     unfilled = [row for row in feed if not row["rating_key"]]
     if unfilled:

@@ -1098,37 +1098,42 @@ function RecentlyWatched({ recent }: { recent: EffectivenessReport["recent"] }) 
         // watched_at (when present) is a stable, unique-enough identity for this list;
         // falling back to the index only for the rare entry missing it.
         key={`${w.username}-${w.title}-${w.watched_at ?? i}`}
-        className="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-x-3 py-2"
+        className="flex items-center gap-3 py-3"
       >
-        <TitlePoster ratingKey={w.rating_key} />
-        <div className="min-w-0 text-sm">
-          <p className="break-words font-medium text-foreground">{w.title}</p>
-          <p className="mt-0.5 break-words text-[13px] text-muted-foreground">
+        <TitlePoster ratingKey={w.rating_key} className="h-[72px] w-12 sm:h-[72px] sm:w-12" />
+        <div className="min-w-0 flex-1 text-[13px]">
+          <div className="flex items-baseline justify-between gap-3">
+            <p className="min-w-0 break-words text-sm font-medium text-foreground">{w.title}</p>
+            {/* How long ago; the full date is on hover. */}
+            {w.watched_at && (
+              <time
+                dateTime={w.watched_at}
+                title={longDateTime(w.watched_at)}
+                className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground"
+              >
+                {timeAgo(w.watched_at)}
+              </time>
+            )}
+          </div>
+          <p className="mt-1 flex min-w-0 items-center gap-2">
+            <UserAvatar name={name} userId={w.user_id ?? undefined} size="xs" />
             {/* `user_id` is null once they have left the server: the watch stays, as plain text. */}
             {w.user_id !== null ? (
               <Link
                 to={`/users/${w.user_id}?tab=watched`}
-                className="rounded-sm underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="min-w-0 truncate rounded-sm underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {name}
               </Link>
             ) : (
-              <span>{name}</span>
+              <span className="min-w-0 truncate">{name}</span>
             )}
-            , from {w.row}
+          </p>
+          <p className="mt-1 break-words text-muted-foreground">
+            From {w.row}
             {stillWatching(w) && <span className="ml-3 text-foreground">Still watching</span>}
           </p>
         </div>
-        {/* How long ago; the full date is on hover. */}
-        {w.watched_at && (
-          <time
-            dateTime={w.watched_at}
-            title={longDateTime(w.watched_at)}
-            className="whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground"
-          >
-            {timeAgo(w.watched_at)}
-          </time>
-        )}
       </li>
     );
   };
