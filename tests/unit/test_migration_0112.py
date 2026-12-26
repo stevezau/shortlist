@@ -25,7 +25,6 @@ def test_0112_adds_nullable_columns_and_downgrade_removes_them(tmp_path):
     db = tmp_path / "shortlist.db"
     with disposing_engine(make_engine(tmp_path)) as engine, Session(engine) as session:
         insert_legacy(session, User, [{"id": 1, "plex_account_id": 1, "username": "bob", "slug": "bob"}])
-        # A core insert: the ORM would also write the columns this migration adds.
         insert_legacy(session, Collection, [{"id": 500, "slug": "s", "name": "S"}])
         session.commit()
     with closing(sqlite3.connect(db)) as conn:

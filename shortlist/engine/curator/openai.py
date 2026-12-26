@@ -49,9 +49,11 @@ DEFAULT_MODEL = "gpt-6-luna"
 BASE_URL = "https://api.openai.com/v1"
 
 # The models that reason, on OpenAI itself: every gpt from version 5 on. Left at their default effort, `medium`,
-# they are slow and pricey for a list of titles. The o-series, which also reasoned, was shut down in 2026. The
-# "pro" and "chat" models are left alone: they don't take every effort, and a bounded run never retries.
-_REASONING_MODEL = re.compile(r"gpt-(?:[5-9]|\d{2,})(?:\.\d+)?(?:-(?!(?:pro|chat)\b)|$)")
+# they are slow and pricey for a list of titles. The o-series, which also reasoned, was shut down in 2026.
+_REASONING_GENERATION = re.compile(r"gpt-(?:[5-9]|\d{2,})(?:\.\d+)?(?:-|$)")
+
+# The ones in it that are sent no effort: they don't take every level, and a bounded run never retries.
+_SETS_ITS_OWN_EFFORT = re.compile(r"-(?:pro|chat|search)\b")
 
 # The ones that accept effort "none", which suits a plain completion. The larger families answer it with a 400
 # (OpenAI's reasoning guide names gpt-6 astra, gpt-6.1 sol, gpt-6.2 astra and gpt-6.2 sol), so any model not listed
@@ -155,9 +157,13 @@ class OpenAICurator(ThreadLocalTokenCounts):
         # for the life of this curator so the failed attempt is paid once, not once per user per night.
         self._schema_supported = True
 
+    def _reasoning_generation(self) -> bool:
+        """A gpt of version 5 or later on OpenAI itself, not a compatible server serving a model of that name."""
+        return self.name == "openai" and _REASONING_GENERATION.match(self._model) is not None
+
     def _reasons(self) -> bool:
-        """A reasoning model on OpenAI itself, not a compatible server serving a model of that name."""
-        return self.name == "openai" and _REASONING_MODEL.match(self._model) is not None
+        """Whether this model is sent a reasoning effort."""
+        return self._reasoning_generation() and _SETS_ITS_OWN_EFFORT.search(self._model) is None
 
     def _plain_effort(self) -> dict:
         """The effort a plain completion sends, as a request field: the lowest the model takes.
@@ -334,7 +340,7 @@ class OpenAICurator(ThreadLocalTokenCounts):
                 kwargs["max_output_tokens"] = controls.max_output_tokens
             if controls.max_native_tool_uses is not None:
                 kwargs["max_tool_calls"] = controls.max_native_tool_uses
-        if self._reasons():
+        if self._reasoning_generation():
             # A run that brought its own search budget keeps it.
             kwargs.setdefault("max_tool_calls", _MAX_SEARCH_CALLS)
         with provider_call(

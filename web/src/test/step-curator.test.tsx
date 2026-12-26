@@ -313,6 +313,10 @@ describe("StepCurator — what is saved and what stays open", () => {
     await waitFor(() => expect(key).toHaveValue("•••••"));
     expect(screen.queryByText(warning)).not.toBeInTheDocument();
 
+    putSettings.mockImplementationOnce((values: Settings) => {
+      stored(values);
+      return Promise.resolve(values);
+    });
     await userEvent.type(url, "/v1");
 
     expect(key).toHaveValue("");
@@ -320,6 +324,9 @@ describe("StepCurator — what is saved and what stays open", () => {
     await userEvent.click(screen.getByRole("button", { name: /Save & test/i }));
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
     expect(putSettings.mock.calls[0]?.[0]).toMatchObject({ "curator.api_key": "" });
+    await screen.findByText("ok");
+    await waitFor(() => expect(screen.queryByText(warning)).not.toBeInTheDocument());
+    expect(key).toHaveValue("");
   });
 
   it("shows what was just saved after Back and Next, not the settings cached before", async () => {

@@ -22,7 +22,6 @@ def test_0113_adds_a_nullable_column_and_downgrade_removes_it(tmp_path):
     command.upgrade(cfg, "0112")
     db = tmp_path / "shortlist.db"
     with disposing_engine(make_engine(tmp_path)) as engine, Session(engine) as session:
-        # A core insert: the ORM would also write the column this migration adds.
         insert_legacy(session, Collection, [{"id": 500, "slug": "s", "name": "S"}])
         for cid, mode in ((501, "firstSeason"), (502, "lastSeason"), (503, "pilot")):
             insert_legacy(

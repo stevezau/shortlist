@@ -295,7 +295,8 @@ class TestOpenAIReasoningEffort:
         assert curator._client.chat.completions.create.call_args.kwargs["reasoning_effort"] == effort
 
     @pytest.mark.parametrize(
-        "model", ["gpt-4o-mini", "gpt-4.1-mini", "gpt-5.2-pro", "gpt-5.2-chat-latest", "chatgpt-4o-latest"]
+        "model",
+        ["gpt-4o-mini", "gpt-4.1-mini", "gpt-5.2-pro", "gpt-5.2-chat-latest", "gpt-5-search-api", "chatgpt-4o-latest"],
     )
     def test_other_models_send_no_reasoning_parameter(self, model: str):
         curator = self._curator(model)
@@ -408,11 +409,11 @@ class TestOpenAIReasoningEffort:
 
 
 class TestOpenAISearchCap:
-    """Nothing else bounds what a web search costs, so a reasoning model's requests carry a cap (#198)."""
+    """Nothing else bounds what a web search costs, so every gpt from version 5 on carries a cap (#198)."""
 
     _curator = staticmethod(TestOpenAIReasoningEffort._curator)
 
-    @pytest.mark.parametrize("model", ["gpt-6-luna", "gpt-5.4-mini"])
+    @pytest.mark.parametrize("model", ["gpt-6-luna", "gpt-5.4-mini", "gpt-6-pro", "gpt-6-chat-latest"])
     def test_a_reasoning_model_is_capped_at_three_searches(self, model: str):
         curator = self._curator(model)
         curator.recommend_web(make_profile(), [], k=5)
@@ -449,7 +450,7 @@ class TestOpenAISearchCap:
 
         assert curator._client.responses.create.call_args.kwargs["max_tool_calls"] == budget
 
-    @pytest.mark.parametrize("model", ["gpt-4o-mini", "gpt-4.1-mini", "gpt-5.2-pro"])
+    @pytest.mark.parametrize("model", ["gpt-4o-mini", "gpt-4.1-mini"])
     def test_other_models_send_no_search_cap(self, model: str):
         curator = self._curator(model)
         curator.recommend_web(make_profile(), [], k=5)

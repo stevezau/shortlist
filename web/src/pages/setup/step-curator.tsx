@@ -110,6 +110,8 @@ export function StepCurator({ data, update }: StepProps) {
         // Blank is saved too: it means the sensible default, and clears another provider's model.
         ...(provider.id !== "none" ? { "curator.model": model } : {}),
       });
+      // The save removed the key its dots stood for.
+      if (addressMoved) setApiKey((key) => (key === REDACTED ? "" : key));
       if (provider.id === "none")
         return {
           ok: true,
