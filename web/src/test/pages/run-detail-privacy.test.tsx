@@ -7,6 +7,7 @@
  * hidden" off a check that did not run.
  */
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RunPrivacyCallout } from "@/components/runs/run-privacy-callout";
@@ -84,8 +85,8 @@ function run(overrides: Partial<RunDetail> = {}): RunDetail {
   });
 }
 
-function renderDetail() {
-  renderWithProviders(<RunDetailPage />, { at: "/runs/7", path: "/runs/:id" });
+function renderDetail(query = "") {
+  renderWithProviders(<RunDetailPage />, { at: `/runs/7${query}`, path: "/runs/:id" });
 }
 
 async function strip(): Promise<HTMLElement> {
@@ -158,6 +159,13 @@ describe("the run summary's Privacy cell", () => {
     renderDetail();
 
     expect(within(await strip()).getByText("4 of 4 accounts hide every row")).toBeInTheDocument();
+  });
+
+  it("speaks of one account when the run read only one", async () => {
+    getRun.mockResolvedValue(run({ privacy: MEASURED, users: run().users.slice(0, 1) }));
+    renderDetail();
+
+    expect(within(await strip()).getByText("1 of 1 account hides every row")).toBeInTheDocument();
   });
 
   it("says 'Not measured' — never a count — when the run did not measure", async () => {
@@ -327,26 +335,44 @@ describe("the privacy callout's sentences", () => {
   });
 });
 
-describe("the people list in a row", () => {
-  it("shows each person's new picks and marks the flagged one as not private", async () => {
-    getRun.mockResolvedValue(run({ privacy: { can_see_others: ["kid"], unreadable_filters: [], filters_not_enforced: [], ...VOUCHED } }));
-    renderDetail();
+describe("the people list", () => {
+  const FLAGGED = { can_see_others: ["kid"], unreadable_filters: [], filters_not_enforced: [], ...VOUCHED };
 
-    const kid = await screen.findByRole("tab", { name: /kid/ });
-    expect(kid).toHaveTextContent("+10 new");
+  it("lists every person with their new titles and marks the flagged one as not private", async () => {
+    getRun.mockResolvedValue(run({ privacy: FLAGGED }));
+    renderDetail("?tab=people");
+
+    const list = within(await screen.findByRole("tablist", { name: "People in this run" }));
+    expect(list.getAllByRole("tab")).toHaveLength(4);
+    const kid = list.getByRole("tab", { name: /kid/ });
+    expect(kid).toHaveTextContent("10 new");
     expect(within(kid).getByText("not private")).toBeInTheDocument();
-
-    const sarah = screen.getByRole("tab", { name: /sarah/ });
-    expect(sarah).toHaveTextContent("+20 new");
+    const sarah = list.getByRole("tab", { name: /sarah/ });
+    expect(sarah).toHaveTextContent("20 new");
     expect(within(sarah).queryByText("not private")).toBeNull();
   });
 
-  it("lists every person in the run, the flagged one included", async () => {
-    getRun.mockResolvedValue(run({ privacy: { can_see_others: ["kid"], unreadable_filters: [], filters_not_enforced: [], ...VOUCHED } }));
+  it("counts the flagged account on the line of a row it was built for", async () => {
+    getRun.mockResolvedValue(run({ privacy: FLAGGED }));
     renderDetail();
 
-    await screen.findByRole("tab", { name: /kid/ });
-    expect(screen.getAllByRole("tab", { name: /sarah|mike|jess|kid/ })).toHaveLength(4);
+    expect(await screen.findByRole("button", { name: /Picked for You.*1 not private/ })).toBeInTheDocument();
+  });
+
+  it("marks someone whose username is spelled in other letter case, everywhere they are named", async () => {
+    // Plex ignores case, and a slug is made from the username without being it.
+    const kid = { ...person("Kid", 10), slug: "kid-42" };
+    getRun.mockResolvedValue(run({ privacy: FLAGGED, users: [person("sarah", 20), kid] }));
+    renderDetail();
+
+    expect(await screen.findByRole("button", { name: /Picked for You.*1 not private/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Kid/ })).toHaveTextContent("not private");
+    expect(screen.getByRole("link", { name: /sarah/ })).not.toHaveTextContent("not private");
+
+    await userEvent.click(screen.getByRole("tab", { name: "People" }));
+
+    expect(screen.getByRole("tab", { name: /Kid/ })).toHaveTextContent("not private");
+    expect(screen.getByRole("tab", { name: /sarah/ })).not.toHaveTextContent("not private");
   });
 });
 

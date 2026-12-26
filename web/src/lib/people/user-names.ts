@@ -3,6 +3,11 @@ export function personName(user: { display_name?: string | null; username: strin
   return user.display_name || user.username;
 }
 
+/** Sorts people by the name shown, ignoring capitals. */
+export function byName(a: Parameters<typeof personName>[0], b: Parameters<typeof personName>[0]): number {
+  return personName(a).localeCompare(personName(b), undefined, { sensitivity: "base" });
+}
+
 /** Turn a Plex username into the name the rest of the app calls that person. */
 export type DisplayNameLookup = (username: string) => string;
 

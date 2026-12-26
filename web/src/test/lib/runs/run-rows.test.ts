@@ -6,7 +6,8 @@ import {
   rowDisplayName,
   resolveRowName,
   rowSummary,
-  rowTimeMs,
+  deliveredRowName,
+  withoutLibrary,
 } from "@/lib/runs/run-rows";
 import type { RunDetail, RunUserResult } from "@/lib/types";
 import { makeRun, makeRunUser } from "@/test/support/run-fixtures";
@@ -19,8 +20,9 @@ const breakdown = (
     row_title?: string;
     library_title?: string;
     library_key?: string;
+    added?: string[];
   }[]
-) => entries as unknown as RunUserResult["breakdown"];
+) => entries.map((entry) => ({ added: [], ...entry })) as unknown as RunUserResult["breakdown"];
 const sharedRows = (...rows: Record<string, unknown>[]) =>
   rows as unknown as RunDetail["shared_rows"];
 
@@ -74,9 +76,9 @@ describe("resolveRowName", () => {
   });
 
   it("fills the person where the page knows who it is for", () => {
-    expect(resolveRowName("{user}'s picks", { user: "Sam" })).toBe("Sam's picks");
-    expect(resolveRowName("{user}", { user: "Sam" })).toBe("Sam");
-    expect(resolveRowName("Next up for {user}", { user: "Sam" })).toBe("Next up for Sam");
+    expect(resolveRowName("{user}'s picks", { user: "Sarah" })).toBe("Sarah's picks");
+    expect(resolveRowName("{user}", { user: "Sarah" })).toBe("Sarah");
+    expect(resolveRowName("Next up for {user}", { user: "Sarah" })).toBe("Next up for Sarah");
   });
 
   it("never leaves a stray possessive when the person is unknown but named generically", () => {
@@ -211,40 +213,35 @@ describe("groupRunByRow", () => {
     expect(shared.title).toBe("👥 Popular on Home Server");
     expect(shared.libraries).toEqual(["Movies"]);
     expect(shared.people).toEqual([]);
-    expect(rowSummary(shared)).toBe("1 pick · +1 −1");
+    expect(rowSummary(shared, false)).toBe("Shared, in Movies");
   });
 
-  it("keeps a muted or out-of-audience person under the row, with the reason", () => {
-    // The row RAN; these two just weren't built for. Dropping them would hide people the operator
-    // is looking for; showing them without the reason is the wall of unexplained "skipped".
+  it("counts only the people a row is for, and the rest by reason", () => {
+    // The row RAN; these two just weren't built for. They stay in the list, but are not part of "N of M".
+    const delivered = (row_slug: string) => breakdown({ row_slug, library_title: "Movies", added: ["Dune", "Heat"] });
     const { groups } = groupRunByRow(
       run({
         users: [
-          user({ slug: "a", rows_considered: { picked: "due" } }),
-          user({
-            slug: "b",
-            status: "skipped",
-            rows_considered: { picked: "muted" },
-          }),
-          user({
-            slug: "c",
-            status: "skipped",
-            rows_considered: { picked: "not_in_audience" },
-          }),
+          user({ slug: "sarah", rows_considered: { picked: "due" }, breakdown: delivered("picked") }),
+          user({ slug: "mike", status: "skipped", rows_considered: { picked: "muted" } }),
+          user({ slug: "jess", status: "skipped", rows_considered: { picked: "not_in_audience" } }),
         ],
       }),
       CONFIG_NAMES,
     );
 
-    expect(rowCounts(groups[0]!)).toMatchObject({
-      people: 3,
+    expect(groups[0]!.people).toHaveLength(3);
+    expect(rowCounts(groups[0]!)).toEqual({
+      people: 1,
       built: 1,
-      muted: 1,
-      notInAudience: 1,
+      failed: 0,
+      added: 2,
+      leftOut: new Map([
+        ["muted", 1],
+        ["not_in_audience", 1],
+      ]),
     });
-    expect(rowSummary(groups[0]!)).toBe(
-      "1 of 3 built · 1 muted · 1 not in the audience",
-    );
+    expect(rowSummary(groups[0]!, false)).toBe("1 person, in Movies");
   });
 
   it("marks a row that sat out the run because it is out of season", () => {
@@ -270,20 +267,15 @@ describe("groupRunByRow", () => {
     const { groups } = groupRunByRow(
       run({
         users: [
-          user({ slug: "a", rows_considered: { picked: "due" } }),
-          user({
-            slug: "b",
-            status: "error",
-            error: "TMDB 401",
-            rows_considered: { picked: "due" },
-          }),
+          user({ slug: "sarah", rows_considered: { picked: "due" }, breakdown: breakdown({ row_slug: "picked" }) }),
+          user({ slug: "mike", status: "error", error: "TMDB 401", rows_considered: { picked: "due" } }),
         ],
       }),
       CONFIG_NAMES,
     );
 
-    expect(rowSummary(groups[0]!)).toBe("1 of 2 built · 1 failed");
-    expect(groups[0]!.people[1]!.result.error).toBe("TMDB 401");
+    expect(rowCounts(groups[0]!)).toMatchObject({ people: 2, built: 1, failed: 1 });
+    expect(rowSummary(groups[0]!, false)).toBe("1 of 2 people");
   });
 
   it("still places a legacy run's rows from what it delivered", () => {
@@ -308,81 +300,6 @@ describe("groupRunByRow", () => {
 
     expect(groups.map((g) => g.title)).toEqual(["✨ Picked for You"]);
     expect(notInRun).toEqual([]);
-  });
-});
-
-describe("per-row cost", () => {
-  it("gives each row its own duration instead of the person's whole-run total", () => {
-    const detail = run({
-      users: [
-        user({
-          slug: "alex",
-          duration_ms: 442000,
-          rows_considered: {
-            "picked-for-you": "due",
-            "because-you-watched": "due",
-          },
-          breakdown: breakdown(
-            {
-              row_slug: "picked-for-you",
-              library_key: "1",
-              library_title: "Movies",
-            },
-            {
-              row_slug: "because-you-watched",
-              library_key: "1",
-              library_title: "Movies",
-            },
-          ),
-          cost: {
-            setup_ms: 421000,
-            rows: {
-              "picked-for-you": { duration_ms: 12040, blocked_ms: 310 },
-              "because-you-watched": { duration_ms: 9120, blocked_ms: 880 },
-            },
-            pools: [
-              {
-                label: "movie · tmdb, llm_web",
-                tokens: 15917,
-                exa_searches: 3,
-                duration_ms: 398000,
-                rows: ["picked-for-you", "because-you-watched"],
-              },
-            ],
-          },
-        }),
-      ],
-    });
-    const { groups } = groupRunByRow(detail);
-    const picked = groups.find((g) => g.slug === "picked-for-you")!;
-    const because = groups.find((g) => g.slug === "because-you-watched")!;
-    expect(picked.people[0]!.cost?.duration_ms).toBe(12040);
-    expect(because.people[0]!.cost?.duration_ms).toBe(9120);
-  });
-
-  it("reports null cost for a legacy run rather than zero", () => {
-    const detail = run({
-      users: [
-        user({
-          slug: "alex",
-          cost: null,
-          rows_considered: { "picked-for-you": "due" },
-        }),
-      ],
-    });
-    const { groups } = groupRunByRow(detail);
-    expect(groups[0]!.people[0]!.cost).toBeNull();
-  });
-});
-
-describe("row progress wording", () => {
-  it("counts PEOPLE in the building line, since a person's rows all land together", () => {
-    const group = {
-      kind: "per_person",
-      pending: 42,
-      people: new Array(46).fill(null).map(() => ({})),
-    } as never;
-    expect(rowSummary(group)).toBe("4 of 46 people done");
   });
 });
 
@@ -432,7 +349,7 @@ describe("a run that is still going", () => {
       ["a", "not_in_audience"],
       ["b", null],
     ]);
-    expect(rowSummary(groups[0]!)).toBe("1 of 2 people done");
+    expect(rowSummary(groups[0]!, true)).toBe("Waiting to start");
   });
 
   it("draws every row the run said it would build, before anyone has finished", () => {
@@ -459,24 +376,46 @@ describe("a run that is still going", () => {
     ]);
     // Nobody done yet, so all three are still to come.
     expect(groups[0]!.pending).toBe(3);
-    expect(rowSummary(groups[0]!)).toBe("0 of 3 people done");
+    expect(rowSummary(groups[0]!, true)).toBe("Waiting to start");
+    expect(rowSummary(groups[1]!, true)).toBe("Shared, builds after everyone’s own rows");
+    expect(rowSummary(groups[1]!, false)).toBe("Shared, not built");
   });
 
-  it("counts down as people finish, then reports the finished summary", () => {
+  it("says how many it has built for so far, with no total while people are still to come", () => {
     const { groups } = groupRunByRow(
       run({
-        users: [user({ slug: "a", rows_considered: { picked: "due" } }), waiting("b"), waiting("c")],
+        users: [
+          user({
+            slug: "sarah",
+            rows_considered: { picked: "due" },
+            breakdown: breakdown({ row_slug: "picked", library_title: "Movies" }),
+          }),
+          waiting("mike"),
+          waiting("jess"),
+        ],
         stats: {
-          expected_rows: [
-            { slug: "picked", title: CONFIG_NAMES.picked, build: "per_person" },
-          ],
-          expected_users: [{ slug: "a" }, { slug: "b" }, { slug: "c" }],
+          expected_rows: [{ slug: "picked", title: CONFIG_NAMES.picked, build: "per_person" }],
         },
       } as unknown as Partial<RunDetail>),
       CONFIG_NAMES,
     );
 
-    expect(rowSummary(groups[0]!)).toBe("1 of 3 people done");
+    expect(groups[0]!.pending).toBe(2);
+    expect(rowSummary(groups[0]!, true)).toBe("Built for 1 person so far, in Movies");
+  });
+
+  it("does not call a row that has only failed so far 'waiting to start'", () => {
+    const { groups } = groupRunByRow(
+      run({
+        users: [
+          user({ slug: "sarah", status: "error", error: "Write failed", rows_considered: { picked: "due" } }),
+          waiting("mike"),
+        ],
+      }),
+      CONFIG_NAMES,
+    );
+
+    expect(rowSummary(groups[0]!, true)).toBe("Not built for anyone yet");
   });
 });
 
@@ -487,14 +426,14 @@ describe("people are visible before they finish", () => {
     // before any of them report.
     const { groups } = groupRunByRow(
       run({
-        users: [waiting("a", "Alex"), waiting("b", "Bea")],
+        users: [waiting("a", "Sarah"), waiting("b", "Mike")],
         stats: {
           expected_rows: [
             { slug: "picked", title: CONFIG_NAMES.picked, build: "per_person" },
           ],
           expected_users: [
-            { slug: "a", username: "a", display_name: "Alex" },
-            { slug: "b", username: "b", display_name: "Bea" },
+            { slug: "a", username: "a", display_name: "Sarah" },
+            { slug: "b", username: "b", display_name: "Mike" },
           ],
         },
       } as unknown as Partial<RunDetail>),
@@ -502,79 +441,119 @@ describe("people are visible before they finish", () => {
     );
 
     expect(groups[0]!.people.map((p) => p.result.display_name)).toEqual([
-      "Alex",
-      "Bea",
+      "Sarah",
+      "Mike",
     ]);
     expect(groups[0]!.people.every((p) => p.result.status === "pending")).toBe(
       true,
     );
-    expect(rowSummary(groups[0]!)).toBe("0 of 2 people done");
+    expect(groups[0]!.pending).toBe(2);
   });
 
   it("replaces a person's pending entry with their real result as it lands", () => {
     const { groups } = groupRunByRow(
       run({
-        users: [user({ slug: "a", rows_considered: { picked: "due" } }), waiting("b", "Bea")],
+        users: [user({ slug: "a", rows_considered: { picked: "due" } }), waiting("b", "Mike")],
         stats: {
           expected_rows: [
             { slug: "picked", title: CONFIG_NAMES.picked, build: "per_person" },
           ],
           expected_users: [
-            { slug: "a", username: "a", display_name: "Alex" },
-            { slug: "b", username: "b", display_name: "Bea" },
+            { slug: "a", username: "a", display_name: "Sarah" },
+            { slug: "b", username: "b", display_name: "Mike" },
           ],
         },
       } as unknown as Partial<RunDetail>),
       CONFIG_NAMES,
     );
 
-    // Alex reported; Bea is still waiting. Nobody appears twice.
-    expect(groups[0]!.people).toHaveLength(2);
-    expect(rowSummary(groups[0]!)).toBe("1 of 2 people done");
+    // Sarah reported; Mike is still waiting. Nobody appears twice.
+    expect(groups[0]!.people.map((p) => p.result.slug)).toEqual(["a", "b"]);
+    expect(groups[0]!.pending).toBe(1);
   });
 });
 
-describe("rowTimeMs — every row card states its time, not only a shared one", () => {
-  const person = (cost: { duration_ms: number; blocked_ms: number } | null, built: boolean | null = true) =>
-    ({ cost, built }) as never;
-
-  it("adds up each person's own work on a per-person row, leaving out time spent waiting on others", () => {
-    const group = {
-      kind: "per_person",
-      pending: 0,
-      shared: null,
-      people: [person({ duration_ms: 12000, blocked_ms: 2000 }), person({ duration_ms: 5000, blocked_ms: 0 })],
-    } as never;
-    expect(rowTimeMs(group)).toBe(15000);
+describe("a row's name without its library", () => {
+  it("drops the placeholder and capitalises what is left", () => {
+    expect(withoutLibrary(CONFIG_NAMES.picked)).toBe("✨ Picked for You");
+    expect(withoutLibrary("{library_name} you asked for")).toBe("You asked for");
   });
 
-  it("does not count a person the row was never built for", () => {
-    const group = {
-      kind: "per_person",
-      pending: 0,
-      shared: null,
-      people: [person({ duration_ms: 12000, blocked_ms: 0 }), person({ duration_ms: 40, blocked_ms: 0 }, false)],
-    } as never;
-    expect(rowTimeMs(group)).toBe(12000);
+  it("leaves a leading placeholder exactly as written, so it can still be put into words", () => {
+    expect(withoutLibrary("{user}'s picks")).toBe("{user}'s picks");
+    expect(withoutLibrary("✨ {user}'s {library_name} picks")).toBe("✨ {user}'s picks");
   });
 
-  it("says nothing while people are still pending — a partial sum would read as the row's time", () => {
-    const group = {
-      kind: "per_person",
-      pending: 1,
-      shared: null,
-      people: [person({ duration_ms: 12000, blocked_ms: 0 }), person(null)],
-    } as never;
-    expect(rowTimeMs(group)).toBeNull();
+  it("takes the library back out of a delivered name only where the template put it there", () => {
+    const entry = { row_title: "TV Shows you asked for", library_title: "TV Shows" };
+    expect(deliveredRowName(entry, "{library_name} you asked for")).toBe("You asked for");
+    expect(deliveredRowName(entry, "TV Shows you asked for")).toBe("TV Shows you asked for");
+    expect(deliveredRowName({ row_title: "Movies", library_title: "Movies" }, "{library_name}")).toBe("Movies");
+  });
+});
+
+describe("a themed or seasonal row", () => {
+  const themed = { themed: "{theme_emoji} {theme}", seasonal: "{season} picks" };
+  const titlesFor = (...delivered: [string, string][]) =>
+    groupRunByRow(
+      run({
+        users: delivered.map(([slug, row_title]) =>
+          user({
+            slug,
+            rows_considered: { themed: "due", seasonal: "due" },
+            breakdown: row_title
+              ? breakdown({ row_slug: "themed", row_title }, { row_slug: "seasonal", row_title })
+              : [],
+          }),
+        ),
+      }),
+      themed,
+    ).groups.map((g) => g.title);
+
+  it("is named by what was delivered when everyone got the same name", () => {
+    expect(titlesFor(["sarah", "Space Westerns"], ["mike", "Space Westerns"])).toEqual([
+      "Space Westerns",
+      "Space Westerns",
+    ]);
   });
 
-  it("says nothing on a legacy run that never measured a row", () => {
-    const group = { kind: "per_person", pending: 0, shared: null, people: [person(null, null)] } as never;
-    expect(rowTimeMs(group)).toBeNull();
+  it("keeps a stand-in name when people got different names, or nothing yet", () => {
+    expect(titlesFor(["sarah", "Space Westerns"], ["mike", "Heists"])).toEqual(["AI row", "Seasonal picks"]);
+    expect(titlesFor(["sarah", ""])).toEqual(["AI row", "Seasonal picks"]);
+  });
+});
+
+describe("the order of a run's rows", () => {
+  const shared = (slug: string) => ({ collection_slug: slug, row_title: "x", breakdown: [], picks: [] });
+
+  it("follows the owner's order, with shared rows last", () => {
+    const { groups } = groupRunByRow(
+      run({
+        users: [user({ rows_considered: { picked: "due", unlisted: "due", because: "due" } })],
+        shared_rows: sharedRows(shared("popular")),
+      }),
+      // Deliberately not alphabetical, and with the shared row first.
+      { popular: CONFIG_NAMES.popular, picked: CONFIG_NAMES.picked, because: CONFIG_NAMES.because },
+    );
+
+    expect(groups.map((g) => g.slug)).toEqual(["picked", "because", "unlisted", "popular"]);
   });
 
-  it("uses a shared row's own build time", () => {
-    const group = { kind: "shared", pending: 0, people: [], shared: { duration_ms: 570 } } as never;
-    expect(rowTimeMs(group)).toBe(570);
+  it("lists a shared row once when the run both expected and reported it", () => {
+    const { groups } = groupRunByRow(
+      run({
+        finished_at: null,
+        shared_rows: sharedRows(shared("popular")),
+        stats: {
+          users_ok: 0,
+          users_error: 0,
+          expected_rows: [{ slug: "popular", title: CONFIG_NAMES.popular, build: "shared" }],
+        } as unknown as RunDetail["stats"],
+      }),
+      CONFIG_NAMES,
+    );
+
+    expect(groups.map((g) => g.slug)).toEqual(["popular"]);
+    expect(groups[0]!.shared).not.toBeNull();
   });
 });

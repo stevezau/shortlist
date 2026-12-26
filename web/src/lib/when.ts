@@ -12,7 +12,7 @@ function midnight(date: Date): number {
 export function dayAndTime(iso: string, now: Date = new Date()): { day: string; time: string } | null {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
-  const time = date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const time = timeOfDay(iso);
   const days = Math.round((midnight(date) - midnight(now)) / 86_400_000);
   if (days === 0) return { day: "Today", time };
   if (days === 1) return { day: "Tomorrow", time };
@@ -25,6 +25,11 @@ export function dayAndTime(iso: string, now: Date = new Date()): { day: string; 
 export function dayTime(iso: string, now: Date = new Date()): string {
   const parts = dayAndTime(iso, now);
   return parts ? `${parts.day} ${parts.time}` : "—";
+}
+
+/** "02:30": a time beside its date, or on a day already named. */
+export function timeOfDay(iso: string): string {
+  return new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 
 /** "02:30:04": a run is often seconds long, so a start → finish line carries seconds. */

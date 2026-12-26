@@ -148,9 +148,9 @@ describe("personSteps", () => {
 
 describe("personStatus", () => {
   it("names the step in sentence case, and a write by its library", () => {
-    expect(personStatus("curating", { row: "Picked" })).toEqual({ text: "Choosing titles", phase: "working" });
-    expect(personStatus("delivering", { row: "Picked" })).toEqual({ text: "Waiting for Plex", phase: "waiting" });
-    expect(personStatus("delivering", { library: "TV Shows" })).toEqual({ text: "Writing to TV Shows", phase: "writing" });
+    expect(personStatus("curating", { row: "Picked" })).toBe("Choosing titles");
+    expect(personStatus("delivering", { row: "Picked" })).toBe("Waiting for Plex");
+    expect(personStatus("delivering", { library: "TV Shows" })).toBe("Writing to TV Shows");
   });
 });
 

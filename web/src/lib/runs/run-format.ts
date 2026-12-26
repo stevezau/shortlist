@@ -137,13 +137,6 @@ export function bannerListsPeople(run: RunDetail): boolean {
   );
 }
 
-/** Rank colour by tier — neutral, because amber marks the one primary action on a screen. The first
- *  ten read at full strength and lower ones recede. */
-export function rankClass(rank: number): string {
-  if (rank <= 10) return "text-foreground";
-  return "text-muted-foreground";
-}
-
 /** Plain-English names for the AI steps in an llm_tokens_by_step map. */
 const STEP_LABELS: Record<string, string> = {
   curate: "final picks",
@@ -161,58 +154,6 @@ export function tokenSteps(byStep?: Record<string, number>): string[] {
   return used
     .sort((a, b) => b[1] - a[1])
     .map(([step, n]) => `${STEP_LABELS[step] ?? step} ${n.toLocaleString()}`);
-}
-
-/** "final picks 12,340 · web search 4,100" for a by-step token map, or "" when empty. Callers wrap
- *  it in parentheses or not, whichever their sentence needs — the two previous copies differed only
- *  by that punctuation. */
-export function tokenStepBreakdown(byStep?: Record<string, number>): string {
-  return tokenSteps(byStep).join(" · ");
-}
-
-/** " · N web search(es)" when any ran, else "". Shown apart from tokens because an external search is
- * billed (or rate-limited) per REQUEST, not per token. Deliberately names no vendor: the same counter
- * serves Exa and a self-hosted SearXNG. */
-export function webSearchSummary(count?: number): string {
-  if (!count) return "";
-  return ` · ${plural(count, "web search", "web searches")}`;
-}
-
-/**
- * The breakdown behind a row's total time, as one sentence for a `title`.
- *
- * Not "25ms · 8ms waiting · shared setup 159ms", which is three numbers and two
- * engineer concepts: "waiting" is blocked on the Plex write lock, and "shared setup" is work
- * amortised across everyone in the run. Neither is something the owner acts on, and neither is
- * guessable. The total is what belongs on screen; this is what belongs behind it.
- *
- * @param durationMs This row's wall time, waiting included.
- * @param blockedMs Of that, time spent waiting for the Plex write lock.
- * @param setupMs Shared setup this row drew on, or 0/undefined when there was none. NOT part of
- *   `durationMs` — it is one cost spread over every person in the run, so adding them would count
- *   the same milliseconds once per person.
- * @param format How to render a duration, so this stays consistent with the number on screen.
- * @returns The sentence, or "" when there is nothing worth explaining.
- */
-export function rowTimingTitle(
-  durationMs: number,
-  blockedMs: number,
-  setupMs: number | undefined,
-  format: (ms: number) => string,
-): string {
-  const parts: string[] = [];
-  if (blockedMs > 0) {
-    parts.push(
-      `${format(durationMs - blockedMs)} working, ${format(blockedMs)} waiting for the Plex write lock`,
-    );
-  }
-  if (setupMs && setupMs > 0) {
-    parts.push(
-      `a further ${format(setupMs)} of setup was shared across everyone in this run`,
-    );
-  }
-  if (parts.length === 0) return "";
-  return `${format(durationMs)} for this row: ${parts.join("; ")}.`;
 }
 
 /** What the run is doing right now, and whether that is the server-wide tail. */

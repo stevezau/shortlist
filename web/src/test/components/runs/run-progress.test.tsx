@@ -1,64 +1,73 @@
 import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
 import { describe, expect, it } from "vitest";
+
 import { RunProgress } from "@/components/runs/run-progress";
 import type { RunDetail, RunLogEntry } from "@/lib/types";
+import { makeRun, makeRunUser } from "@/test/support/run-fixtures";
 
-function fixture(): RunDetail {
-  return { id: 1, status: "running", began_at: "2026-09-29T00:00:00Z", finished_at: null,
-    stats: { expected_users: [{ slug: "done" }, { slug: "failed" }, { slug: "skipped" }, { slug: "active" }] },
-    users: [{ slug: "done", username: "Alex", status: "ok", error: null },
-      { slug: "failed", username: "Sam", status: "error", error: "Plex timeout" },
-      { slug: "skipped", username: "Jess", status: "skipped", error: null },
-      { slug: "active", username: "Robin", status: "pending", error: null }],
-  } as unknown as RunDetail;
-}
-// The write line as `delivery.on_write` sends it: the row's rendered name, and what the write changes.
-const entries = [{ seq: 1, user: "active", stage: "delivering", counts: { row: "✨ Movies Picked for You", library: "Movies", adding: 20, removing: 9 } }] as RunLogEntry[];
-function show(run: RunDetail) { render(<MemoryRouter><RunProgress run={run} entries={entries} /></MemoryRouter>); }
-describe("Live run progress", () => {
-  it("shows every processed person, including distinct failures and skips, without disclosure", () => {
-    show(fixture());
-    // Three of four people, as a percentage.
-    expect(screen.getByRole("progressbar", { name: "People done" })).toHaveAttribute("aria-valuenow", "75");
-    expect(screen.getByRole("link", { name: /Alex/ })).toBeVisible();
-    expect(screen.getByRole("link", { name: /Sam · failed/ })).toBeVisible();
-    expect(screen.getByRole("link", { name: /Jess · skipped/ })).toBeVisible();
-    expect(screen.getByText("✨ Movies Picked for You")).toBeVisible();
-    // The whole line opens their row, and says what the write is doing.
-    const robin = screen.getByRole("link", { name: /^Robin/ });
-    expect(robin).toHaveAttribute("href", "/?user=active#run-rows");
-    expect(robin).toHaveTextContent("Writing to Movies");
-    expect(screen.getByText("Adding 20 titles, removing 9 titles")).toBeVisible();
+const ROSTER = ["sarah", "mike", "jess", "amy", "zoe"];
+const person = (slug: string, status: string) => makeRunUser({ slug, username: slug, display_name: slug, status });
+const running = (patch: Partial<RunDetail> = {}) =>
+  makeRun({
+    status: "running",
+    finished_at: null,
+    stats: { users_ok: 0, users_error: 0, expected_users: ROSTER.map((slug) => ({ slug })) } as never,
+    users: ROSTER.map((slug, i) => person(slug, i === 0 ? "ok" : "pending")),
+    ...patch,
   });
-  it("explains slow Plex writes only while someone is writing to Plex", () => {
-    show(fixture());
-    expect(screen.getByText("Why is this slow?")).toBeVisible();
-    // The engine removes several titles at once, so the note must not say one at a time.
-    expect(screen.getByText(/removing several titles from a row/)).not.toHaveTextContent(/one at a time/);
+const line = (user: string, stage: string) => ({ user, stage, counts: {} }) as RunLogEntry;
+const show = (run: RunDetail, entries: RunLogEntry[] = []) => render(<RunProgress run={run} entries={entries} />);
+
+describe("RunProgress", () => {
+  it("says how far it has got and names who it is on, counting the rest", () => {
+    show(running(), ROSTER.map((slug) => line(slug, "curating")));
+
+    expect(screen.getByRole("heading", { name: "Building rows" })).toBeInTheDocument();
+    expect(screen.getByText("1 of 5 people")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "People done" })).toHaveAttribute("aria-valuenow", "20");
+    expect(screen.getByText("Working on amy, jess, mike and 1 more person")).toBeInTheDocument();
   });
-  it("leaves out the slow-write explainer while nobody touches Plex", () => {
-    render(<MemoryRouter><RunProgress run={fixture()} entries={[{ seq: 1, user: "active", stage: "curating", counts: { row: "Picked" } }] as RunLogEntry[]} /></MemoryRouter>);
-    expect(screen.getByRole("link", { name: /^Robin/ })).toHaveTextContent("Choosing titles");
-    expect(screen.queryByText("Why is this slow?")).not.toBeInTheDocument();
+
+  it("says it is on the shared row once everyone is done", () => {
+    show(
+      running({
+        users: ROSTER.map((slug) => person(slug, "ok")),
+        stats: {
+          users_ok: 5,
+          users_error: 0,
+          expected_users: ROSTER.map((slug) => ({ slug })),
+          expected_rows: [{ slug: "popular", title: "Popular", build: "shared" }],
+        } as never,
+      }),
+      ROSTER.map((slug) => line(slug, "done")),
+    );
+
+    expect(screen.getByText("Building the shared row")).toBeInTheDocument();
   });
-  it("drops an unfilled placeholder from a row name that has no library to fill it", () => {
-    render(<MemoryRouter><RunProgress run={fixture()} entries={[{ seq: 1, user: "active", stage: "curating", counts: { row: "✨ {library_name} Picked for You" } }] as RunLogEntry[]} /></MemoryRouter>);
-    expect(screen.getByText("✨ Picked for You")).toBeVisible();
-    expect(screen.queryByText(/library_name/)).not.toBeInTheDocument();
+
+  it("says it is finishing up once only server-wide work is left", () => {
+    show(running(), [line("sarah", "curating"), line("Shortlist", "converged")]);
+
+    expect(screen.getByRole("heading", { name: "Finishing up" })).toBeInTheDocument();
   });
-  it("labels a queued run as waiting rather than in progress", () => {
-    const run = fixture(); run.status = "queued"; run.began_at = null; run.users = []; show(run);
-    expect(screen.getByText("Waiting to start")).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Queued" })).toBeVisible();
-    expect(screen.queryByRole("list", { name: "In progress" })).not.toBeInTheDocument();
+
+  it("says a queued run is waiting to start", () => {
+    show(running({ status: "queued", began_at: null, users: [] }));
+
+    expect(screen.getByRole("heading", { name: "Queued" })).toBeInTheDocument();
+    expect(screen.getByText("Waiting to start")).toBeInTheDocument();
   });
-  it("does not invent a denominator for older runs without a roster", () => {
-    const run = fixture();run.stats = { users_ok: 0, users_error: 0 };show(run);
+
+  it("does not invent a total for an older run without a roster", () => {
+    show(running({ stats: { users_ok: 0, users_error: 0 } }));
+
+    expect(screen.getByRole("heading", { name: "Starting" })).toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   });
-  it.each(["ok", "error", "aborted"])("does not show live progress for a finished %s run", (status) => {
-    const run = fixture();run.status = status as RunDetail["status"];run.finished_at = "2026-09-29T00:01:00Z";show(run);
-    expect(screen.queryByRole("region", { name: "Live run progress" })).not.toBeInTheDocument();
+
+  it("is gone once the run has finished", () => {
+    const { container } = show(running({ finished_at: "2026-08-18T04:24:00Z" }));
+
+    expect(container).toBeEmptyDOMElement();
   });
 });

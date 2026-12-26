@@ -304,7 +304,12 @@ The Privacy page with its enforcement panel, a who-sees-what grid of Plex accoun
 
 ## Runs
 
-A run's page opens on its rows, each with what happened for every person. In the summary strip:
+A finished run with several people opens on **Rows**, one line for each row in the run. Open a row to see who got
+it, or a shared row to see its titles. **People** shows one person at a time: their titles in order, what is new, and
+**How we picked** for the reasons. Click a title for its TMDB, IMDb and Trakt links. A run still going opens on
+**People**, with failures first and then whoever it is working on.
+
+In the summary strip:
 
 - **Result** says **OK**, **Failed**, or **OK · N warnings** when the run finished but left an account able
   to see other people's rows.
@@ -313,7 +318,7 @@ A run's page opens on its rows, each with what happened for every person. In the
   measured** means a dry run or a run that never checked. **Not fully measured** means some of the check is
   missing.
 
-A run's summary strip with Privacy and each person's progress (https://shortlistapp.dev/images/preview-run-live.webp)
+A finished run with its summary strip and one line for each row it built (https://shortlistapp.dev/images/preview-run-live.webp)
 
 While a run is going you can open a person to see each step. The **Log** tab streams the run; warnings and
 errors appear there when the run finishes or you reload. Errors have copy-for-GitHub buttons.
@@ -1459,7 +1464,7 @@ These controls are on AI rows only.
 
 A long no-repeat period or several keep-out rows can leave too few titles, and the row gets shorter or
 stops changing. When there would be nothing new to pick, Shortlist ignores both controls for that
-night, so titles can repeat. The run page then says so under that row. Shorten the days, untick a
+night, so titles can repeat. The run's **People** tab then says so on that row. Shorten the days, untick a
 row, or widen the theme's limits.
 
 ### Tuning AI cost

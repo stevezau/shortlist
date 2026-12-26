@@ -1,7 +1,6 @@
-import { Check, Circle } from "lucide-react";
+import { Check, Circle, Loader2 } from "lucide-react";
 
-import { PersonStatusIcon } from "@/components/runs/person-status-icon";
-import { personSteps } from "@/lib/runs/run-stages";
+import { deliveryPhase, personSteps } from "@/lib/runs/run-stages";
 import type { RunLogEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { clockTime } from "@/lib/when";
@@ -9,9 +8,11 @@ import { clockTime } from "@/lib/when";
 /** A person's build while it is running: each step, which one it is on, and what that step is doing. */
 export function PersonSteps({ name, entries }: { name: string; entries: RunLogEntry[] }) {
   const steps = personSteps(entries);
+  const latest = entries.at(-1);
+  const writing = latest && deliveryPhase(latest.stage, latest.counts ?? {}) === "writing";
   return (
-    <div className="space-y-3">
-      <ol aria-label={`${name}’s progress`} className="space-y-3.5 rounded-lg bg-muted/40 p-4">
+    <div className="max-w-2xl space-y-5">
+      <ol aria-label={`${name}’s progress`} className="space-y-4">
         {steps.map((step) => (
           <li
             key={step.stage}
@@ -21,7 +22,7 @@ export function PersonSteps({ name, entries }: { name: string; entries: RunLogEn
             {step.state === "done" ? (
               <Check aria-hidden="true" className="mt-0.5 size-4 text-success" />
             ) : step.state === "active" ? (
-              <PersonStatusIcon phase="working" className="mt-0.5 size-4 text-primary" />
+              <Loader2 aria-hidden="true" className="mt-0.5 size-4 animate-spin motion-reduce:animate-none" />
             ) : (
               <Circle aria-hidden="true" className="mt-0.5 size-4 text-border-strong" />
             )}
@@ -44,7 +45,11 @@ export function PersonSteps({ name, entries }: { name: string; entries: RunLogEn
           </li>
         ))}
       </ol>
-      <p className="text-sm text-muted-foreground">Their picks show here once the row is written.</p>
+      <p className="text-pretty text-sm text-muted-foreground">
+        {writing
+          ? "On a large TV library, removing several titles from a row can take a few minutes."
+          : "Their titles show here once all their rows are built."}
+      </p>
     </div>
   );
 }

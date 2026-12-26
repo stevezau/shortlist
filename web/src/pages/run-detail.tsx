@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Play } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import {
   QueryBoundary,
@@ -15,7 +15,9 @@ import { RunPhaseTimeline } from "@/components/runs/run-phase-timeline";
 import { RunPrivacyCallout } from "@/components/runs/run-privacy-callout";
 import { RunSlowPlexCallout } from "@/components/runs/run-slow-plex-callout";
 import { RunStatTiles } from "@/components/runs/run-stat-tiles";
+import { RunPeopleTab } from "@/components/runs/run-people-tab";
 import { RunRowsTab } from "@/components/runs/run-rows-tab";
+import { CommonFailure, RunFailureBanner } from "@/components/runs/run-failures";
 import { Tabs, TabPanel } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,11 +26,8 @@ import { api, apiUrl } from "@/lib/api";
 import { themedName } from "@/lib/rows/collections";
 import {
   formatDate,
-  runStatusLabel,
-  runStatusVariant,
   timeAgo,
   triggerLabel,
-  people,
 } from "@/lib/format";
 import {
   queryKeys,
@@ -39,98 +38,16 @@ import {
   useUsers,
 } from "@/lib/queries";
 import { mergeRunLog, stageBelongsToRun } from "@/lib/runs/run-log";
-import { bannerListsPeople, failuresByReason, type FailureGroup } from "@/lib/runs/run-format";
+import { groupRunByRow } from "@/lib/runs/run-rows";
+import { isTerminalStage } from "@/lib/runs/run-stages";
 import { privacyFindings } from "@/lib/runs/run-privacy";
-import { runHealth } from "@/lib/runs/run-status";
 import { isStopping } from "@/lib/runs/run-stopping";
 import { RunProgress } from "@/components/runs/run-progress";
-import { useHashScroll } from "@/lib/hooks/use-hash-scroll";
 import { useSSE } from "@/lib/sse";
 import type { RunDetail, RunLogEntry, RunUserStageEvent } from "@/lib/types";
 import { displayNameLookup, personName } from "@/lib/people/user-names";
 
-/** Says how many people, and whether it was one cause or several — the two facts that decide
- *  whether this is "one bad account" or "the server was down". */
-function peopleFailedHeadline(groups: FailureGroup[]): string {
-  const who = people(groups.reduce((n, g) => n + g.people.length, 0));
-  return groups.length > 1
-    ? `${who} didn’t get their rows, for ${groups.length} different reasons`
-    : `${who} didn’t get their rows`;
-}
-
-/** Why a run failed for a reason that belongs to no single person — a share filter Plex refused, a
- *  sweep that could not run. The reason was always recorded, but lived only in `stats.error`, which
- *  nothing rendered: the page said "Failed" and left the operator reading container logs (issue #1). */
-function RunFailureBanner({ run }: { run: RunDetail }) {
-  const blockers = run.promotion_blockers ?? [];
-  // A run can be `error` with NOTHING at run level: the failure belonged to individual people.
-  // Measured on a real server — run 4, `users_ok: 45, users_error: 1`, `stats.error` null and no
-  // blockers — so this returned null and the page announced a failed run and then explained
-  // nothing, leaving one bad account to be found by eye among forty-six.
-  const perUser = failuresByReason(run.users);
-  if (
-    run.status !== "error" ||
-    (!run.error && blockers.length === 0 && perUser.length === 0)
-  )
-    return null;
-  return (
-    <div
-      role="alert"
-      data-testid="run-failure"
-      className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm"
-    >
-      <p className="font-medium text-foreground">
-        {blockers.length > 0
-          ? "Nothing was promoted: Plex wouldn’t accept a share filter"
-          : run.error
-            ? "This run didn’t finish cleanly"
-            : peopleFailedHeadline(perUser)}
-      </p>
-      {blockers.length > 0 && (
-        <p className="text-muted-foreground">
-          Plex refused the share filter for{" "}
-          {blockers.length === 1
-            ? "this account"
-            : `${blockers.length} accounts`}
-          , so rows were built but not put on the Home screen. This keeps one person’s row from showing to another.
-        </p>
-      )}
-      {bannerListsPeople(run) ? (
-        // Grouped by reason and NAMING the people, because the whole difficulty was finding them:
-        // one failure among forty-five successes is invisible in a list of forty-six.
-        perUser.map((group) => (
-          <div key={group.raw} className="space-y-1">
-            <p className="text-muted-foreground">
-              {group.people.length === 1
-                ? group.people[0]
-                : `${group.people.length} people: ${group.people.join(", ")}`}
-            </p>
-            {group.known && <p className="text-foreground">{group.known}</p>}
-            <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-background/60 p-2.5 font-mono text-xs text-destructive-text">
-              {group.raw}
-            </pre>
-          </div>
-        ))
-      ) : (
-        // `break-words`, not `break-all`: this is usually a sentence now (an unreachable Plex is
-        // explained in words), and `break-all` splits those mid-word. A long URL still wraps.
-        <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-background/60 p-2.5 font-mono text-xs text-destructive-text">
-          {blockers.length > 0 ? blockers.join("\n") : run.error}
-        </pre>
-      )}
-    </div>
-  );
-}
-
-/** The things that differ per tab. The metrics and the failure banner are NOT tabbed: they are
- *  the answer to "how did this run go", which you want regardless of which detail you came for.
- *
- *  `rows` is the default and the primary axis, because a ROW is what a run builds. People-first
- *  would leave a SHARED row — which belongs to nobody — with nowhere to appear at all, so a run whose
- *  only work was a shared row would render as a wall of "skipped" with its actual output off screen.
- *  The person list and per-person panel live inside the row they belong to rather than as a second
- *  way of slicing the same run. */
-type RunTab = "rows" | "log";
+type RunTab = "people" | "rows" | "log";
 
 export function RunDetailPage() {
   const { id } = useParams();
@@ -163,21 +80,6 @@ function RunDetailView({ runId }: { runId: number }) {
   // Built from the run's own people first, so names still show while the users list is loading or
   // has failed; the list adds the accounts this run built nothing for.
   const displayName = displayNameLookup([...(runQuery.data?.users ?? []), ...(usersQuery.data ?? [])]);
-  // Tab and the deep-linked person both live in the URL, so a refresh, a bookmark, and the link
-  // from a person's Runs tab all land exactly where they said they would.
-  const [searchParams, setSearchParams] = useSearchParams();
-  const tab: RunTab = searchParams.get("tab") === "log" ? "log" : "rows";
-  // Deep link from a person's Recent runs, so clicking "Run #NN" from someone's page lands on
-  // their row rather than the top of a run with forty others in it.
-  const focusUser = searchParams.get("user");
-  useHashScroll(runQuery.isSuccess);
-  const setTab = (next: RunTab) => {
-    const params = new URLSearchParams(searchParams);
-    if (next === "rows") params.delete("tab");
-    else params.set("tab", next);
-    setSearchParams(params, { replace: true });
-  };
-
   // Run results carry slug/username but no user id, so map slug → id to deep-link each result to
   // its user page. Users removed from Plex since the run won't be in the map — those stay plain text.
   const idBySlug = new Map(
@@ -229,7 +131,7 @@ function RunDetailView({ runId }: { runId: number }) {
     [runId],
   );
 
-  // Keep an in-flight run's page live: refetch on every stage/finish event, and append the stage to
+  // Keep an in-flight run's page live: refetch when someone finishes, and append every stage to
   // the activity log so it scrolls in real time. Guarded on run_id — appendStage/mergeRunLog already
   // drop events for another run from the LOG, and so is the refetch, or sitting on
   // finished run #12 while run #40 streamed would refetch #12 on every one of #40's events.
@@ -241,7 +143,10 @@ function RunDetailView({ runId }: { runId: number }) {
     },
     onRunUserStage: (event) => {
       appendStage(event);
-      if (stageBelongsToRun(event, runId)) {
+      // Someone's result lands with their last stage. The steps before it are in the log line above, and reading a
+      // big run again for each of them would never stop.
+      const queued = runQuery.data?.status === "queued";
+      if (stageBelongsToRun(event, runId) && (queued || isTerminalStage(event.stage))) {
         void queryClient.invalidateQueries({ queryKey: queryKeys.run(runId) });
       }
     },
@@ -261,10 +166,11 @@ function RunDetailView({ runId }: { runId: number }) {
   // true. Live SSE stage events can still fill `liveLog` even if the initial snapshot failed, so
   // this only takes over when there is truly nothing to show.
   const logFailed = logQuery.isError && liveLog.length === 0;
-  // Who this run found could see rows that are not theirs, by lower-cased username — the people
-  // list marks them "not private". Empty for a run that did not measure: unmeasured is not flagged.
+  // Who this run found could see rows that are not theirs, by slug: both tabs mark them "not private". Empty for a
+  // run that did not measure, because unmeasured is not flagged. Plex ignores letter case in a username.
+  const findings = new Set(privacyFindings(runQuery.data?.privacy).map((name) => name.toLowerCase()));
   const notPrivate = new Set(
-    privacyFindings(runQuery.data?.privacy).map((name) => name.toLowerCase()),
+    runQuery.data?.users.filter((user) => findings.has(user.username.toLowerCase())).map((user) => user.slug),
   );
 
   return (
@@ -286,14 +192,6 @@ function RunDetailView({ runId }: { runId: number }) {
                   </Link>
                   <span className="font-normal text-faint-foreground">{" / "}</span>
                   Run #{run.id}
-                  {run.finished_at && (
-                    <Badge
-                      variant={runHealth(run).tone === "warn" ? "warning" : runStatusVariant(run.status)}
-                      className="ml-3 align-middle"
-                    >
-                      {runHealth(run).label}
-                    </Badge>
-                  )}
                 </>
               }
               // `runs.started_at` is stamped at INSERT — when the run was ASKED for, not when it
@@ -320,17 +218,19 @@ function RunDetailView({ runId }: { runId: number }) {
                   // summary's Duration cell.
                   <>
                     {triggerLabel(run.trigger)},{" "}
-                    {/* A no-break space keeps "(2h ago)" on the line with its time on a phone. */}
-                    {run.finished_at
-                      ? `finished ${formatDate(run.finished_at)}\u00a0(${timeAgo(run.finished_at)})`
-                      : `started ${formatDate(run.began_at)}\u00a0(${timeAgo(run.began_at)}), still running`}
+                    {run.finished_at ? (
+                      <>
+                        finished {formatDate(run.finished_at)}{" "}
+                        <span className="whitespace-nowrap">({timeAgo(run.finished_at)})</span>
+                      </>
+                    ) : (
+                      `started ${formatDate(run.began_at)}`
+                    )}
                   </>
                 )
               }
               actions={
                 <>
-                  {/* The finished run's result lives in the summary's Result cell. While it is still
-                      going there is no summary yet, so the status rides here. */}
                   {run.dry_run && (
                     <Badge variant="outline">
                       Dry run. Nothing was written to Plex.
@@ -344,22 +244,16 @@ function RunDetailView({ runId }: { runId: number }) {
                     </a>
                   </Button>
                   {!run.finished_at && (
-                      <>
-                        <Badge variant={run.status === "running" ? "warning" : runStatusVariant(run.status)}>
-                          {runStatusLabel(run.status)}
-                        </Badge>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          loading={cancel.isPending}
-                          disabled={cancel.isPending || isStopping(run, cancel.isSuccess)}
-                          onClick={() => cancel.mutate(run.id)}
-                          title="Finishes the current person, then stops. Everyone already done stays."
-                        >
-                          {isStopping(run, cancel.isSuccess) ? "Stopping…" : "Stop run"}
-                        </Button>
-                      </>
-                    )}
+                    <Button
+                      variant="outline"
+                      loading={cancel.isPending}
+                      disabled={cancel.isPending || isStopping(run, cancel.isSuccess)}
+                      onClick={() => cancel.mutate(run.id)}
+                      title="Finishes the current person, then stops. Everyone already done stays."
+                    >
+                      {isStopping(run, cancel.isSuccess) ? "Stopping…" : "Stop run"}
+                    </Button>
+                  )}
                   {/* Outline, not amber: a past run is a record. "Run again" sends back exactly what this run was
                       asked for; without that, the button says it runs everything. */}
                   {run.finished_at && (
@@ -418,56 +312,102 @@ function RunDetailView({ runId }: { runId: number }) {
               <RunSlowPlexCallout found={run.stats.slow_smart_collections} />
             )}
 
-            <Tabs id="run-detail"
-              value={tab}
-              onChange={setTab}
-              ariaLabel="Run detail sections"
-              options={[
-                { value: "rows", label: "Rows" },
-                {
-                  value: "log",
-                  label: liveLog.length ? `Log (${liveLog.length})` : "Log",
-                },
-              ]}
+            <CommonFailure run={run} />
+
+            <RunSections
+              run={run}
+              rowTitles={rowTitles}
+              idBySlug={idBySlug}
+              liveLog={liveLog}
+              notPrivate={notPrivate}
+              logError={logFailed ? logQuery.error : null}
+              onRetryLog={() => void logQuery.refetch()}
             />
-
-            {/* No log peek here. It duplicated the Log tab sitting one click away, and on a live
-                run it churned under the header while you were trying to read the people list —
-                the Log tab is the place to watch a run, not this one. The phase breakdown lives on
-                the Log tab too: "where the time went" is read off the log's own timings. */}
-
-            {tab === "rows" && (
-              <TabPanel id="run-detail" value="rows"><div id="run-rows" className="scroll-mt-20"><RunRowsTab
-                run={run}
-                titles={rowTitles}
-                idBySlug={idBySlug}
-                liveLog={liveLog}
-                focusUser={focusUser}
-                notPrivate={notPrivate}
-              /></div></TabPanel>
-            )}
-
-            {tab === "log" &&
-              <TabPanel id="run-detail" value="log">{logFailed ? (
-                <ErrorState
-                  error={logQuery.error}
-                  onRetry={() => void logQuery.refetch()}
-                />
-              ) : (
-                <div className="space-y-4">
-                  {run.finished_at && <RunPhaseTimeline entries={liveLog} />}
-                  <RunLogPanel
-                    runId={run.id}
-                    entries={liveLog}
-                    running={!run.finished_at}
-                    people={[...new Set(run.users.map((u) => u.slug))]}
-                    names={new Map(run.users.map((u) => [u.slug, personName(u)]))}
-                  />
-                </div>
-              )}</TabPanel>}
           </div>
         )}
       </QueryBoundary>
+    </div>
+  );
+}
+
+/** The People, Rows and Log tabs. The metrics and the failure banner are not tabbed: they are the answer to "how did
+ *  this run go", whichever detail you came for. */
+function RunSections({
+  run,
+  rowTitles,
+  idBySlug,
+  liveLog,
+  notPrivate,
+  logError,
+  onRetryLog,
+}: {
+  run: RunDetail;
+  rowTitles: Record<string, string>;
+  idBySlug: ReadonlyMap<string, number>;
+  liveLog: RunLogEntry[];
+  notPrivate: ReadonlySet<string>;
+  /** Set when the log couldn't be read and there is nothing to show in its place. */
+  logError: unknown;
+  onRetryLog: () => void;
+}) {
+  const [params, setParams] = useSearchParams();
+  const { state } = useLocation() as { state: unknown };
+  const view = groupRunByRow(run, rowTitles);
+  // Where the page opens, decided once: a run that ends while you watch someone must not switch tabs under you.
+  // A run in flight is watched by person, and a run of one person is about them.
+  const [opensOn] = useState<RunTab>(() =>
+    !run.finished_at || run.users.length === 1 || (view.groups.length === 0 && run.users.length > 0) ? "people" : "rows",
+  );
+  // One row at a time, so the list of rows stays in view. A run of one row opens on it.
+  const [openRow, setOpenRow] = useState<string | null>();
+  const open = openRow === undefined ? (view.groups.length === 1 ? (view.groups[0]?.slug ?? null) : null) : openRow;
+  const asked = params.get("tab");
+  const linkedPerson = run.users.some((user) => user.slug === params.get("user"));
+  const wanted: RunTab =
+    asked === "people" || asked === "rows" || asked === "log" ? asked : linkedPerson ? "people" : opensOn;
+  // A run asked only for shared rows has nobody in it, and neither does one still finding out who is.
+  const hasPeople = run.users.length > 0;
+  const tab = wanted === "people" && !hasPeople ? "rows" : wanted;
+  const setTab = (next: RunTab) => {
+    const search = new URLSearchParams(params);
+    search.set("tab", next);
+    // The state says how you reached the person who is open, which a look at the log does not change.
+    setParams(search, { replace: true, state });
+  };
+
+  return (
+    <div className="space-y-4">
+      <Tabs
+        id="run-detail"
+        value={tab}
+        onChange={setTab}
+        ariaLabel="Run detail sections"
+        options={[
+          ...(hasPeople ? [{ value: "people" as const, label: "People" }] : []),
+          { value: "rows", label: "Rows" },
+          { value: "log", label: "Log" },
+        ]}
+      />
+      <TabPanel id="run-detail" value={tab}>
+        {tab === "people" ? (
+          <RunPeopleTab run={run} groups={view.groups} idBySlug={idBySlug} liveLog={liveLog} notPrivate={notPrivate} />
+        ) : tab === "rows" ? (
+          <RunRowsTab run={run} view={view} open={open} onOpen={setOpenRow} notPrivate={notPrivate} />
+        ) : logError ? (
+          <ErrorState error={logError} onRetry={onRetryLog} />
+        ) : (
+          <div className="space-y-4">
+            {run.finished_at && <RunPhaseTimeline entries={liveLog} />}
+            <RunLogPanel
+              runId={run.id}
+              entries={liveLog}
+              running={!run.finished_at}
+              people={[...new Set(run.users.map((user) => user.slug))]}
+              names={new Map(run.users.map((user) => [user.slug, personName(user)]))}
+            />
+          </div>
+        )}
+      </TabPanel>
     </div>
   );
 }
