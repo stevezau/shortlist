@@ -6,11 +6,15 @@ from shortlist.server.db.models import Base
 
 #: Worth nothing without the person: a cache of what Plex knows, or the owner's settings for their rows.
 FOLLOWS_THE_PERSON_OUT = {
+    "agent_runs",
     "collection_audience",
     "collection_user_overrides",
+    "pick_offers",
+    "row_refreshes",
     "theme_history",
     "watch_sync_state",
     "watched_titles",
+    "watchlist_titles",
 }
 
 #: The only copy of what happened, or of an account as it was before Shortlist changed it.

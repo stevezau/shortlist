@@ -8,17 +8,21 @@ from fastapi.testclient import TestClient
 
 from shortlist.server.api.users import ERASED_BY_USER_ID, KEPT_BY_USER_ID
 from shortlist.server.db.models import (
+    AgentRun,
     Base,
     CollectionUserOverride,
     Event,
+    PickOffer,
     RequestCandidate,
     RestrictionSnapshotRow,
+    RowRefresh,
     Run,
     RunLogLine,
     ThemeHistory,
     User,
     WatchedTitle,
     WatchEvent,
+    WatchlistTitle,
     WatchSession,
     WatchSyncState,
 )
@@ -63,6 +67,10 @@ def _record(client: TestClient) -> int:
                         last_seen_at=now,
                     ),
                     RunLogLine(run_id=run.id, user_slug=slug, seq=account, stage="built"),
+                    AgentRun(collection_id=collection_id, user_id=user.id, status="ok", cause="schedule"),
+                    PickOffer(user_id=user.id, tmdb_id=1, media="movie", channel="email"),
+                    RowRefresh(collection_id=collection_id, user_id=user.id, status="ok"),
+                    WatchlistTitle(user_id=user.id, tmdb_id=1, media="movie"),
                     RestrictionSnapshotRow(user_id=user.id, reason="initial", filters_before={}),
                 ]
             )
@@ -137,7 +145,19 @@ class TestRemoveTakesOnlyThatPersonOffWaitingRequests:
 
 
 class TestRemoveErasesWhatWasRecordedAboutAPerson:
-    ERASED = (WatchedTitle, WatchSyncState, ThemeHistory, CollectionUserOverride, WatchEvent, WatchSession, RunLogLine)
+    ERASED = (
+        WatchedTitle,
+        WatchSyncState,
+        ThemeHistory,
+        CollectionUserOverride,
+        WatchEvent,
+        WatchSession,
+        RunLogLine,
+        AgentRun,
+        PickOffer,
+        RowRefresh,
+        WatchlistTitle,
+    )
 
     def test_their_watching_and_personal_details_go_and_nobody_elses_do(self, client: TestClient):
         uid = _record(client)

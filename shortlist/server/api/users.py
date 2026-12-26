@@ -24,13 +24,16 @@ from shortlist.server.api.offload import MAX_SEARCH_CHARS, SearchText, off_loop,
 from shortlist.server.api.serializers import UserOut, UserPickOut, pick_dict, user_dict
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
+    AgentRun,
     CollectionAudience,
     CollectionUserOverride,
     Job,
+    PickOffer,
     PickRow,
     RequestCandidate,
     RestrictionSnapshotRow,
     RowDeliverySnapshot,
+    RowRefresh,
     Run,
     RunLogLine,
     RunUser,
@@ -39,6 +42,7 @@ from shortlist.server.db.models import (
     User,
     WatchedTitle,
     WatchEvent,
+    WatchlistTitle,
     WatchSession,
     WatchStateSnapshot,
     WatchSyncState,
@@ -821,6 +825,10 @@ ERASED_BY_USER_ID = (
     WatchSyncState,
     ThemeHistory,
     CollectionUserOverride,
+    AgentRun,
+    PickOffer,
+    RowRefresh,
+    WatchlistTitle,
 )
 #: Kept: the only copy of their original share filters (plex-safety rule 2), what undoes a history transfer,
 #: and the owner's choice of who a shared row is for.
