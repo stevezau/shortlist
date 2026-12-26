@@ -17,8 +17,11 @@ QUIET_S = 10.0
 MAX_WAIT_S = 60.0
 #: More changes than this is a scan or a refresh of a whole library, which `library.index` lists in full.
 MAX_IDS = 200
+#: Such a refresh is listed once, when it has been quiet this long, or this long after it began.
+BIG_QUIET_S = 120.0
+BIG_MAX_WAIT_S = 1800.0
 #: The least time between two indexes queued because the live connection came up.
-RECONNECT_GAP = timedelta(minutes=30)
+RECONNECT_GAP = timedelta(minutes=5)
 
 _LIBRARY = "com.plexapp.plugins.library"
 _FILM_OR_SHOW = (1, 2)
@@ -58,7 +61,9 @@ class PendingChanges:
         """Seconds until `take_due` has something, or None when nothing is held."""
         if not self._ids:
             return None
-        return max(0.0, min(self._last + QUIET_S, self._first + MAX_WAIT_S) - self._clock())
+        big = sum(len(ids) for ids in self._ids.values()) > MAX_IDS
+        quiet, longest = (BIG_QUIET_S, BIG_MAX_WAIT_S) if big else (QUIET_S, MAX_WAIT_S)
+        return max(0.0, min(self._last + quiet, self._first + longest) - self._clock())
 
     def take_due(self) -> dict[str, list[int]]:
         """The changes of a finished burst, which are then forgotten; empty while it is still going."""
@@ -70,20 +75,17 @@ class PendingChanges:
         return {section: sorted(found) for section, found in ids.items()}
 
 
-def _waiting_index(session: Session, statuses: tuple[str, ...]) -> bool:
-    found = session.query(Job.id).filter(Job.kind == "library.index", Job.status.in_(statuses)).first()
-    return found is not None
-
-
-def queue_index(sessions: sessionmaker[Session], *, statuses: tuple[str, ...] = ("queued",)) -> None:
-    """Queue `library.index` unless one is already in any of `statuses`.
-
-    The default lets one wait behind a running one, which may have listed the libraries before the change.
-    """
+def index_waiting(sessions: sessionmaker[Session], statuses: tuple[str, ...] = ("queued", "running")) -> bool:
+    """Whether a `library.index` is already in any of ``statuses``."""
     with sessions() as session:
-        if _waiting_index(session, statuses):
-            return
-    jobs.enqueue(sessions, "library.index")
+        found = session.query(Job.id).filter(Job.kind == "library.index", Job.status.in_(statuses)).first()
+        return found is not None
+
+
+def queue_index(sessions: sessionmaker[Session]) -> None:
+    """Queue `library.index` unless one has yet to start. One that is running does not count: it asks for more."""
+    if not index_waiting(sessions, ("queued",)):
+        jobs.enqueue(sessions, "library.index")
 
 
 def _relist_in_session(session: Session, sections: set[str]) -> None:
@@ -104,10 +106,10 @@ def _relist_in_session(session: Session, sections: set[str]) -> None:
 def queue_index_on_connect(sessions: sessionmaker[Session]) -> None:
     """The live connection came up, so events may have been missed. A flapping socket must not queue one
     per reconnect."""
+    if index_waiting(sessions):
+        return
     since = datetime.now(UTC) - RECONNECT_GAP
     with sessions() as session:
-        if _waiting_index(session, ("queued", "running")):
-            return
         recent = session.query(Job.payload).filter(Job.kind == "library.index", Job.created_at > since)
         if any((payload or {}).get("connected") for (payload,) in recent):
             return

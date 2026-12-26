@@ -394,8 +394,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "library.similarity",
-        "Titles that are alike",
-        "Work out on this server which titles in your libraries are alike; nothing leaves the server.",
+        "Compare titles by what they are about",
+        "Works out on this server which titles in your libraries are alike.",
         SettingGroup.RECOMMENDATIONS,
         effects=(LOCAL, FUTURE_ROW),
     ),

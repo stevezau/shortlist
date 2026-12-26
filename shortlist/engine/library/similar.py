@@ -8,6 +8,7 @@ server without one must still start.
 from __future__ import annotations
 
 import threading
+import time
 from collections import Counter, OrderedDict
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
@@ -15,7 +16,7 @@ from typing import Any
 
 from loguru import logger
 
-from shortlist.engine.library.embedder import VECTOR_BYTES, Embedder
+from shortlist.engine.library.embedder import VECTOR_BYTES, Embedder, EmbedderError
 from shortlist.engine.library.meaning import text_key, title_text
 from shortlist.engine.library.table import LibraryTable, TitleRow
 from shortlist.engine.models import MediaType
@@ -23,6 +24,8 @@ from shortlist.engine.models import MediaType
 #: Under this share of vectors, an answer would leave out too much of the library to be worth giving.
 _READY_SHARE = 0.8
 _REMEMBERED_QUERIES = 64
+#: A model process that hung took two minutes to give up on, and a run may need it for every person.
+_REST_AFTER_FAILURE_S = 600.0
 #: Ranked titles read back from the table at a time, while `keep` passes some over.
 _READ_CHUNK = 200
 
@@ -55,6 +58,7 @@ class SimilarTitles:
         self._lock = threading.Lock()
         #: Searches from several threads take turns: each model process peaks near 280 MB.
         self._one_process = threading.Lock()
+        self._resting_until = 0.0
         self._snapshot: _Snapshot | None = None
         self._queries: OrderedDict[str, bytes] = OrderedDict()
         self._numpy: Any = None
@@ -153,8 +157,7 @@ class SimilarTitles:
             held = self.table.vectors_for(list(texts))
             missing = [key for key in texts if key not in held]
             if missing:
-                with self._one_process:
-                    vectors = self.embedder.embed([texts[key] for key in missing])
+                vectors = self._embed(self.embedder, [texts[key] for key in missing])
                 self.table.save_vectors(list(zip(missing, vectors, strict=True)))
         except Exception as e:
             logger.warning("similar titles: could not read {} title(s) ({}: {})", len(rows), type(e).__name__, e)
@@ -171,13 +174,22 @@ class SimilarTitles:
                     self._numpy = False
             return self._numpy or None
 
+    def _embed(self, embedder: Embedder, texts: list[str], *, query: bool = False) -> list[bytes]:
+        with self._one_process:
+            if time.monotonic() < self._resting_until:
+                raise EmbedderError("the model failed a few minutes ago")
+            try:
+                return embedder.embed(texts, query=query)
+            except EmbedderError:
+                self._resting_until = time.monotonic() + _REST_AFTER_FAILURE_S
+                raise
+
     def _query_vector(self, embedder: Embedder, words: str) -> bytes:
         with self._lock:
             if words in self._queries:
                 self._queries.move_to_end(words)
                 return self._queries[words]
-        with self._one_process:
-            vector = embedder.embed([words], query=True)[0]
+        vector = self._embed(embedder, [words], query=True)[0]
         with self._lock:
             self._queries[words] = vector
             while len(self._queries) > _REMEMBERED_QUERIES:

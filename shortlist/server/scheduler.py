@@ -46,11 +46,14 @@ TRAILERS_JOB_ID = "trailers-prepare"
 ROWS_SUGGEST_JOB_ID = "rows-suggest"
 LIBRARY_INDEX_JOB_ID = "library-index"
 JOBS_DRAIN_JOB_ID = "jobs.drain"
+LIBRARY_DRAIN_JOB_ID = "library.drain"
 JOBS_SWEEP_JOB_ID = "jobs.sweep"
 
 # The queue worker's own ticks and the early requests-row poll. A late one is caught by the next tick, so
 # recording it would only bury the misses that matter.
-_UNRECORDED_MISSES = frozenset({JOBS_DRAIN_JOB_ID, JOBS_SWEEP_JOB_ID, REQUEST_LANDINGS_JOB_ID, MOVIE_NIGHT_END_JOB_ID})
+_UNRECORDED_MISSES = frozenset(
+    {JOBS_DRAIN_JOB_ID, LIBRARY_DRAIN_JOB_ID, JOBS_SWEEP_JOB_ID, REQUEST_LANDINGS_JOB_ID, MOVIE_NIGHT_END_JOB_ID}
+)
 
 #: How long a fire waits before its one retry of a start that failed: long enough for the lock a backup or a
 #: prune holds on the database to clear.
@@ -390,13 +393,12 @@ def _privacy_sync_task(app):
 
 
 def _library_index_task(app):
+    from shortlist.server.services.library import live as library_live
+
     async def fire() -> None:
         # A first read queues itself again, and one of those waiting or running will do this tick's work.
-        with app.state.sessions() as session:
-            busy = session.query(Job.id).filter(Job.kind == "library.index", Job.status.in_(("queued", "running")))
-            if busy.first() is not None:
-                return
-        await _queue_and_drain(app, "library.index")
+        if not library_live.index_waiting(app.state.sessions):
+            await _queue_and_drain(app, "library.index")
 
     return fire
 
@@ -539,9 +541,16 @@ def _register_jobs_worker(scheduler: AsyncIOScheduler, app) -> None:
 
     async def drain():
         try:
-            await jobs.run_pending(app.state)
+            await jobs.run_pending(app.state, leave=jobs.LIBRARY_READS)
         except Exception:
             logger.exception("job worker tick failed")  # never let a bad tick kill the scheduler
+
+    async def read_libraries():
+        try:
+            for kind in sorted(jobs.LIBRARY_READS, reverse=True):  # what just changed, before a full read
+                await jobs.drain_kind(app.state, kind)
+        except Exception:
+            logger.exception("library read tick failed")
 
     async def sweep():
         try:
@@ -557,6 +566,10 @@ def _register_jobs_worker(scheduler: AsyncIOScheduler, app) -> None:
     # work queued while something else held the lock, or retries after a backoff. Ten seconds bought
     # nothing and cost a pair of scheduler log lines every ten seconds, all day.
     scheduler.add_job(drain, "interval", seconds=60, id=JOBS_DRAIN_JOB_ID, max_instances=1, replace_existing=True)
+    # Its own tick: a drain waits for what it started, and a retry must not wait out a library being read.
+    scheduler.add_job(
+        read_libraries, "interval", seconds=60, id=LIBRARY_DRAIN_JOB_ID, max_instances=1, replace_existing=True
+    )
     scheduler.add_job(sweep, "interval", minutes=5, id=JOBS_SWEEP_JOB_ID, max_instances=1, replace_existing=True)
 
 

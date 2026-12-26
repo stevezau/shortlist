@@ -31,7 +31,8 @@ Everything else is set in the app and stored in its database; see the
 ### Processor
 
 [From your library](../guides/title-sources.md#from-your-library) needs an x86-64-v2 processor (roughly 2009
-or later) or arm64. On an older one it switches itself off with a message, and everything else works.
+or later) or arm64. On an older one your titles can't be read: **Title
+sources** says so, and everything else works.
 
 ### Serving from a subpath
 

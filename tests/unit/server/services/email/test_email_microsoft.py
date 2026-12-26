@@ -76,6 +76,8 @@ def test_the_browser_gets_the_code_to_type_and_never_the_device_code(state, cloc
 
 @respx.mock
 def test_a_finished_sign_in_is_tried_on_the_mail_server_and_saved(state, clock, mail):
+    with state.sessions() as session:
+        SettingsStore(session, state.secrets).set("email.server", "mail.example.com")
     started(state, clock)
     respx.post(TOKEN).mock(return_value=tokens())
 
@@ -84,6 +86,7 @@ def test_a_finished_sign_in_is_tried_on_the_mail_server_and_saved(state, clock, 
     assert mail.opened == [("smtp-mail.outlook.com", 587, "starttls")]
     assert mail.answers == [f"user={ADDRESS}\x01auth=Bearer access-1\x01\x01"]
     assert (setting(state, "email.provider"), setting(state, "email.from_address")) == ("outlook", ADDRESS)
+    assert setting(state, "email.server") == ""
     assert json.loads(setting(state, account.MICROSOFT_KEY))["refresh_token"] == "refresh-1"
     assert microsoft.check(state)[0] == "failed"
 

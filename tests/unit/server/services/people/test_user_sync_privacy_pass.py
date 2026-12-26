@@ -51,7 +51,7 @@ def world(threaded_sessions, tmp_path, monkeypatch):
 
     drained: list[bool] = []
 
-    async def fake_run_pending(state):
+    async def fake_run_pending(state, *, leave):
         drained.append(True)
         return 0
 

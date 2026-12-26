@@ -18,7 +18,8 @@ if TYPE_CHECKING:
     from shortlist.engine.library.embedder import Embedder
     from shortlist.engine.library.table import LibraryTable, TitleRow
 
-#: Change it when the model, its dimensions or the way text is fed to it change: every vector is then made again.
+#: Change it, and `table._SCHEMA_VERSION` with it, when the model, its dimensions or the way text is fed to it
+#: change. The file is then built again with every vector new.
 _MODEL_VERSION = "mdbr-leaf-ir@4262131b:256"
 _MAX_GENRES = 2
 _MAX_CAST = 3

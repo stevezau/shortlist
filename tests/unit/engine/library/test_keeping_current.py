@@ -11,7 +11,7 @@ import pytest
 from shortlist.engine.library import reader
 from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import MediaType
-from tests.unit.engine.library.test_reader import listing, plex_client, section
+from tests.unit.engine.library.reader_support import listing, plex_client, section
 
 DAY = 86_400
 

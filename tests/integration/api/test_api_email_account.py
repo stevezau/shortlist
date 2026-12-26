@@ -125,6 +125,28 @@ def test_a_saved_password_is_never_sent_to_another_server_typed_by_the_owner(cli
     assert mail.logins == [("alex", "")]
 
 
+def test_a_kept_password_is_signed_in_with_even_when_the_user_name_was_cleared(client, mail):
+    typed = {"provider": "other", "server": "mail.example.com", "port": 587, "security": "starttls"}
+    mail.password = "secret pass"
+    assert connect(client, **typed, password="secret pass")["ok"]
+    mail.logins.clear()
+
+    assert connect(client, **typed, username="", password="")["ok"]
+
+    assert mail.logins == [(ADDRESS, "secret pass")]
+    assert stored(client, "email.username") == ADDRESS
+
+
+def test_a_provider_leaves_no_other_mail_server_beside_its_password(client, mail):
+    mail.password = "secret pass"
+    assert connect(client, provider="other", server="mail.example.com", password="secret pass")["ok"]
+    mail.password = APP_PASSWORD
+
+    assert connect(client)["ok"]
+
+    assert (stored(client, "email.server"), stored(client, "email.username")) == ("", "")
+
+
 def test_an_other_account_saves_what_the_owner_typed(client, mail):
     mail.password = "secret pass"
 
@@ -173,6 +195,21 @@ def test_the_email_can_be_switched_on_once_a_provider_is_connected(client, mail)
     connect(client)
 
     assert put(client, **wait, **{"email.enabled": True}).status_code == 200
+
+
+def test_the_email_stays_off_while_a_typed_server_is_missing_its_password(client, mail):
+    wait = {"requests.enabled": True, "requests.watchlist_mode": "wait"}
+    typed = {
+        "email.provider": "other",
+        "email.server": "mail.example.com",
+        "email.from_address": ADDRESS,
+        "email.username": "alex",
+    }
+
+    refused = put(client, **wait, **typed, **{"email.enabled": True})
+
+    assert refused.status_code == 422
+    assert put(client, **wait, **typed, **{"email.password": "p", "email.enabled": True}).status_code == 200
 
 
 def test_moving_provider_through_settings_clears_the_app_password(client, mail):

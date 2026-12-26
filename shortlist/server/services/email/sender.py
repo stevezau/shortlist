@@ -7,9 +7,11 @@ never mails anyone twice. Nothing here writes to Plex or plex.tv.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from email.message import EmailMessage
+from typing import Any
 
 from loguru import logger
 from sqlalchemy import text
@@ -104,10 +106,11 @@ class Person:
     restricted: bool
 
 
-def read_config(store: SettingsStore) -> EmailConfig:
-    provider = providers.read_provider(store.get)
-    from_address = str(store.get("email.from_address") or "").strip()
-    password = str(store.get("email.password") or "")
+def read_config(get: Callable[[str], Any], *, signed_in: bool) -> EmailConfig:
+    """The email settings ``get`` answers. ``signed_in``: a Microsoft sign-in is saved."""
+    provider = providers.read_provider(get)
+    from_address = str(get("email.from_address") or "").strip()
+    password = str(get("email.password") or "")
     preset = providers.PROVIDERS[provider] if provider in providers.PRESETS else None
     if preset:
         server = transport.MailServer(
@@ -115,25 +118,29 @@ def read_config(store: SettingsStore) -> EmailConfig:
         )
     else:
         server = transport.MailServer(
-            host=str(store.get("email.server") or "").strip(),
-            port=int(store.get("email.port")),
-            security=str(store.get("email.security")),
-            username=str(store.get("email.username") or ""),
+            host=str(get("email.server") or "").strip(),
+            port=int(get("email.port")),
+            security=str(get("email.security")),
+            username=str(get("email.username") or "") or (from_address if password else ""),
             password=password,
         )
     return EmailConfig(
-        enabled=bool(store.get("email.enabled")),
+        enabled=bool(get("email.enabled")),
         server=server,
-        from_name=str(store.get("email.from_name") or ""),
+        from_name=str(get("email.from_name") or ""),
         from_address=from_address,
-        when=str(store.get("email.when")),
-        day=int(store.get("email.day")),
-        audience=str(store.get("email.audience")),
-        count=int(store.get("email.count")),
-        mode=effective_mode(store.get),
+        when=str(get("email.when")),
+        day=int(get("email.day")),
+        audience=str(get("email.audience")),
+        count=int(get("email.count")),
+        mode=effective_mode(get),
         provider=provider,
-        signed_in=store.has_secret(account.MICROSOFT_KEY),
+        signed_in=signed_in,
     )
+
+
+def saved_config(store: SettingsStore) -> EmailConfig:
+    return read_config(store.get, signed_in=store.has_secret(account.MICROSOFT_KEY))
 
 
 def people(session: Session) -> list[Person]:
@@ -211,7 +218,7 @@ def _recently_sent(entry: dict | None, today: date) -> bool:
 
 def _still_wanted(session: Session, store: SettingsStore, person: Person) -> bool:
     """Whether this person would be sent to now. A pass takes minutes, and any switch can move meanwhile."""
-    cfg = read_config(store)
+    cfg = saved_config(store)
     now = next((p for p in people(session) if p.id == person.id), None)
     return (
         cfg.enabled
@@ -329,7 +336,7 @@ def run_email(state: State, *, dry_run: bool = False) -> dict:
     dry_run = dry_run or force_dry_run()
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
-        cfg = read_config(store)
+        cfg = saved_config(store)
         paused = bool(store.get("paused_all"))
         token = store.get("plex.token")
         sent_to = _state(store)
@@ -495,10 +502,10 @@ def send_test(state: State) -> tuple[bool, str]:
     """Send the owner one email at their own Plex address, from the saved settings. Records no offer."""
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
-        cfg = read_config(store)
+        cfg = saved_config(store)
         token = store.get("plex.token")
     if not cfg.can_send:
-        return False, "Enter the mail server and the address the email comes from, then save."
+        return False, "Connect your email account first, under Settings, Email."
     if not token:
         return False, "Plex is not connected yet."
     owner = _owner(state)
@@ -567,7 +574,7 @@ class Preview:
 def preview(state: State, user_id: int, count: int | None = None) -> Preview | None:
     """What one person would be sent, without the AI's wording and without links. None when they are unknown."""
     with state.sessions() as session:
-        cfg = read_config(SettingsStore(session, state.secrets))
+        cfg = saved_config(SettingsStore(session, state.secrets))
         user = session.get(User, user_id)
         if user is None:
             return None

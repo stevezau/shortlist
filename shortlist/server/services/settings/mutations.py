@@ -62,19 +62,12 @@ def _mail_destination(get: Callable[[str], object]) -> tuple[str, ...]:
 
 def _require_email_setup(proposed: Callable[[str], object], store: SettingsStore) -> None:
     """Refuse to switch the email on until a message could be sent and acting on it would do something."""
-    provider = providers.read_provider(proposed)
-    address = str(proposed("email.from_address") or "").strip()
+    from shortlist.server.services.email.sender import read_config
+
     if watchlists.effective_mode(proposed) == "off":
         detail = "Turn on Send Watchlist titles first, under Settings, Requests."
-    elif provider == providers.OUTLOOK or provider in providers.PRESETS:
-        signed_in = (
-            store.has_secret(account.MICROSOFT_KEY) if provider == providers.OUTLOOK else proposed("email.password")
-        )
-        if address and signed_in:
-            return
+    elif read_config(proposed, signed_in=store.has_secret(account.MICROSOFT_KEY)).connected_as is None:
         detail = "Connect your email account first, under Settings, Email."
-    elif not str(proposed("email.server") or "").strip() or not address:
-        detail = "Enter the mail server and the address the email comes from first."
     else:
         return
     raise HTTPException(status_code=422, detail=detail)

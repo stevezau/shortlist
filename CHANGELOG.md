@@ -11,10 +11,9 @@ All notable changes to this project are documented here. This project follows
 ### Added
 
 - **From your library**, a title source that finds titles you own that are like what each person watched, worked out on your server. On by default. If you saved your own list of title sources, switch it on under Settings → Defaults. ([#168](https://github.com/stevezau/shortlist/issues/168))
-- Email setup is easier: pick Gmail, Yahoo, iCloud or AOL and paste an app password, or pick Other and Shortlist looks up the mail server. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - A **trailer row** shows people titles your libraries don't have, and adding one to their Plex Watchlist asks for it. Off until you set up two trailer libraries under Settings → Requests. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Movie night together**: one row of films none of the chosen people has seen, shown only to them and removed afterwards. ([#291](https://github.com/stevezau/shortlist/issues/291))
-- Shortlist can **email people a few titles your server doesn't have**, with a button to add each to their Plex Watchlist. Off until you set it up under Settings → Email. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- Shortlist can **email people a few titles your server doesn't have**, with a button to add each to their Plex Watchlist. Pick Gmail, Yahoo, iCloud or AOL and paste an app password, or use any mail server. Off until you set it up under Settings → Email. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - The **Rows** page suggests changes once a week, such as turning off a row nobody plays from. Nothing changes until you accept. On by default; switch it off under Settings → System. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **AI agent** rows: say what you want, and every day, every 3 days or every week the AI looks things up and makes a new list from titles your libraries hold. It can also name titles to ask for. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - Titles on people's Plex Watchlists can become requests, with a weekly limit per person. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
@@ -37,6 +36,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Changed
 
+- The Docker image is about 210 MB bigger once unpacked, because it now holds the model that finds titles alike. ([#168](https://github.com/stevezau/shortlist/issues/168))
 - Every AI assistant connection is now **View only** or **Manage Shortlist**. The upgrade disconnects any other, such as one made through the API with its own permissions: connect it again under **Settings → AI assistants**.
 - Adding a row asks who gets it the same way the row editor does.
 - You stay signed in while you keep using Shortlist. A sign-in used to end after 14 days; opening Shortlist now restarts them, for up to 90 days. ([#289](https://github.com/stevezau/shortlist/issues/289))

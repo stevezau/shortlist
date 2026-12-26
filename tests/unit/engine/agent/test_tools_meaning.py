@@ -82,6 +82,16 @@ def test_every_search_filter_applies_to_the_matches_by_meaning(tmp_path):
     assert ids(box, "search_library", words="lighthouse", **FILTERS) == ["m1", "m3", "m2"]
 
 
+def test_an_answer_by_meaning_alone_says_the_words_were_not_found(tmp_path):
+    box = tools(tmp_path, FakeSimilar([FITS]))
+
+    answer = box.call("search_library", {"words": "submarines"}).text.splitlines()
+
+    assert answer[0] == "No title has those words. The closest by description:"
+    assert [line.split(" | ")[0] for line in answer[1:]] == ["m3"]
+    assert "No title has" not in box.call("search_library", {"words": "lighthouse"}).text
+
+
 def test_words_and_meaning_take_turns(tmp_path):
     box = tools(tmp_path, FakeSimilar([FITS]))
 

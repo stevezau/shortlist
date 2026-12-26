@@ -44,9 +44,9 @@ The source offers the 20 closest titles to each title a person watched. The same
 **Because you just finished** rows, **AI matches**, and the library search of
 [AI agent rows](ai.md#ai-agent-rows), which can search by a description such as "a slow, sad film about grief".
 
-A first read of 15,000 titles is about 6 minutes of work on 2 processor threads. It runs at low priority, a
-few minutes at a time, and afterwards reads only new or changed titles. The source adds nothing until 80% of
-the titles a row draws from have been read. **Title sources** shows how many are done.
+The first read of a big library takes several minutes. It runs at low priority, and later reads cover only new
+or changed titles. The source adds nothing until 80% of the titles a row draws from have been read. **Title
+sources** shows how many are done.
 
 When Plex reports a title added, changed or removed, Shortlist catches up within about a minute. The
 **Index your libraries** job on **Activity → Jobs** also checks every 6 hours, to catch anything missed.

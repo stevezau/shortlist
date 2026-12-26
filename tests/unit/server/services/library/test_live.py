@@ -79,6 +79,32 @@ class TestPendingChanges:
 
         assert changes.take_due() == {"1": list(range(12))}
 
+    def test_a_refresh_of_a_whole_library_is_due_once_when_it_is_over(self):
+        clock = Clock()
+        changes = live.PendingChanges(clock)
+        for item in range(300):
+            changes.add(entry(item))
+            clock.now += 0.2
+        for item in range(300, 320):
+            changes.add(entry(item))
+            assert changes.take_due() == {}
+            clock.now += 60
+
+        clock.now += 60
+        assert changes.take_due() == {"1": list(range(320))}
+
+    def test_a_refresh_that_never_goes_quiet_is_due_after_half_an_hour(self):
+        clock = Clock()
+        changes = live.PendingChanges(clock)
+        start, due = clock.now, []
+        for item in range(5 * 2400):
+            changes.add(entry(item))
+            clock.now += 0.2
+            if changes.take_due():
+                due.append(clock.now - start)
+
+        assert due == [pytest.approx(1800, abs=0.3)]
+
     def test_an_item_reported_again_does_not_hold_the_burst_open(self):
         clock = Clock()
         changes = live.PendingChanges(clock)
@@ -134,7 +160,7 @@ class TestQueueUpdate:
 
 
 class TestQueueIndexOnConnect:
-    def test_a_flapping_connection_queues_one_index_per_half_hour(self, threaded_sessions):
+    def test_a_flapping_connection_queues_one_index_per_five_minutes(self, threaded_sessions):
         live.queue_index_on_connect(threaded_sessions)
         with threaded_sessions() as session:
             session.query(Job).one().status = "done"
@@ -144,7 +170,7 @@ class TestQueueIndexOnConnect:
         assert len(queued(threaded_sessions)) == 1
 
         with threaded_sessions() as session:
-            session.query(Job).one().created_at = datetime.now(UTC) - timedelta(minutes=31)
+            session.query(Job).one().created_at = datetime.now(UTC) - timedelta(minutes=6)
             session.commit()
         live.queue_index_on_connect(threaded_sessions)
 

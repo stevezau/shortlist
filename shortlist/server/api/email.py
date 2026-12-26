@@ -120,7 +120,7 @@ async def email_status(request: Request) -> dict:
     def read() -> dict:
         with state.sessions() as session:
             store = SettingsStore(session, state.secrets)
-            cfg = sender.read_config(store)
+            cfg = sender.saved_config(store)
             token = store.get("plex.token")
             everyone = sender.people(session)
         found: dict[int, MailContact] = {}

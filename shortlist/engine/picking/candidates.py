@@ -53,7 +53,7 @@ from shortlist.engine.curator.base import (
     try_parse_web_titles,
 )
 from shortlist.engine.curator.openai_compatible import OLLAMA_CONTEXT_FIX
-from shortlist.engine.library.table import LibraryTable, TitleRow
+from shortlist.engine.library.table import TitleRow
 from shortlist.engine.models import MAX_ROW_SIZE, Attribution, Candidate, MediaType, Seed, UserProfile
 from shortlist.engine.picking import ai_similar, just_finished
 from shortlist.engine.picking.limits import LookupGuard
@@ -261,7 +261,6 @@ class LibrarySimilar:
     """What the ``library_similar`` source searches: which titles are alike, within one row's libraries."""
 
     similar: SimilarTitles
-    table: LibraryTable | None
     section_keys: Collection[str]
 
 
@@ -1473,15 +1472,13 @@ def _gather_library_similar(
         if not pool.named(guard, seed.media_type):
             continue
         # From any library: what a title is about does not depend on which of them this row uses.
-        got = guard.call(seed.title, partial(ai_similar.title_facts, library.table, pool.tmdb, seed))
+        got = guard.call(seed.title, partial(ai_similar.title_facts, library.similar.table, pool.tmdb, seed))
         if got:
             facts.append((seed, got[0]))
     library.similar.prepare([row for _, row in facts])
     matches: list[tuple[Seed, list[TitleRow]]] = []
     unanswered = 0
     for seed, row in facts:
-        # No rating weight: the ranking multiplies by rating later, and choosing by it here as well left rows
-        # holding far fewer titles people went on to watch.
         near = library.similar.nearest(
             row, media=seed.media_type, section_keys=library.section_keys, limit=_LIBRARY_MATCHES
         )
@@ -1490,7 +1487,7 @@ def _gather_library_similar(
         else:
             matches.append((seed, near))
     if unanswered and not matches:
-        raise _NotReady("Your library is still being read.")
+        raise _NotReady("From your library isn't ready. Check Settings, Defaults, Title sources.")
 
     wanted = {(row.tmdb_id, row.media): row for _, near in matches for row in near}
 

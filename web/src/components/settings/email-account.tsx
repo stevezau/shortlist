@@ -35,7 +35,7 @@ const PASSWORD_HINTS: Record<string, string> = {
 
 type Security = "starttls" | "tls" | "none";
 
-function Field({ id, label, children }: { id: string; label: string; children: React.ReactNode }) {
+export function Field({ id, label, children }: { id: string; label: string; children: React.ReactNode }) {
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
@@ -528,7 +528,7 @@ export function EmailAccount({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Disconnect this account?</DialogTitle>
-            <DialogDescription>The email stops until you connect an account again.</DialogDescription>
+            <DialogDescription>The email is switched off. To send again, connect an account and switch it on.</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirming(false)}>

@@ -25,6 +25,7 @@ class ByLibrary:
 
     def __init__(self) -> None:
         self.held = {"1": 10, "2": 20}
+        self.table = None
 
     def prepare(self, rows) -> None:
         pass
@@ -78,7 +79,7 @@ def test_a_row_is_left_unbuilt_while_the_library_is_being_read(ctx):
     policy.seeds_for = lambda spec: [seed(1)]
 
     assert policy.pools_for(spec) is None
-    assert "still being read" in policy.held_for_setup["one"]
+    assert "isn't ready" in policy.held_for_setup["one"]
 
 
 def gathered(ctx, **kwargs) -> tuple[list[int], dict[int, str]]:
@@ -88,7 +89,7 @@ def gathered(ctx, **kwargs) -> tuple[list[int], dict[int, str]]:
         {MediaType.MOVIE: {10: 1010, 20: 1020}, MediaType.SHOW: {}},
         sources=[SOURCE],
         web=WebSearchRequest(),
-        library=LibrarySimilar(ByLibrary(), None, {"1", "2"}),
+        library=LibrarySimilar(ByLibrary(), {"1", "2"}),
         **{"excluded_genres": set(), **kwargs},
     )
     return sorted(c.tmdb_id for c in found.in_library), {c.tmdb_id: why for c, why in found.dropped}

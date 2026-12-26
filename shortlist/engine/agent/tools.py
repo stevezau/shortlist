@@ -6,7 +6,6 @@ a web page says, can name a title of its own.
 
 from __future__ import annotations
 
-import operator
 import re
 import unicodedata
 from collections.abc import Collection, Sequence
@@ -90,35 +89,6 @@ def _number(value: object) -> bool:
 
 def _key(title: str) -> str:
     return "".join(ch for ch in title.casefold() if ch.isalnum())
-
-
-def _passes(
-    row: TitleRow,
-    *,
-    genres: Sequence[str],
-    without_genres: Sequence[str],
-    year_from: int | None,
-    year_to: int | None,
-    max_minutes: int | None,
-    min_rating: float | None,
-    added_since: int | None,
-) -> bool:
-    """`LibraryTable.search`'s filters, for titles found by meaning: a value the title lacks fails its filter."""
-    carried = {genre.casefold() for genre in row.genres.split("\n")}
-    if genres and not carried & {genre.casefold() for genre in genres}:
-        return False
-    if carried & {genre.casefold() for genre in without_genres}:
-        return False
-    return all(
-        bound is None or (value is not None and fits(value, bound))
-        for value, bound, fits in (
-            (row.year, year_from, operator.ge),
-            (row.year, year_to, operator.le),
-            (row.minutes, max_minutes, operator.le),
-            (row.rating, min_rating, operator.ge),
-            (row.added_at, added_since, operator.ge),
-        )
-    )
 
 
 def _turns(first: Sequence[TitleRow], second: Sequence[TitleRow]) -> list[TitleRow]:
@@ -366,26 +336,31 @@ class Toolbox:
         }
         limit = LINES_MAX if kind or len(self.media) == 1 else LINES_MAX // 2
         rows: list[TitleRow] = []
+        has_words = not words
         for media in [kind] if kind else self.media:
             if media not in self.media:
                 continue
             found = self._table.search(
                 words, media=media, sort=sort, limit=limit, section_keys=self._sections, keep=self._allowed, **filters
             )
+            has_words = has_words or bool(found)
             if words and sort not in SORTS and self._meaning is not None:
+                passing = self._table.passing(media=media, section_keys=self._sections, **filters)
                 matched = self._meaning.matching(
                     words,
                     media=media,
                     section_keys=self._sections,
                     limit=limit,
-                    keep=lambda row: self._allowed(row) and _passes(row, **filters),
+                    keep=lambda row, passing=passing: row.rating_key in passing and self._allowed(row),
                 )
                 if matched is not None:
                     found = _turns(found, matched)[:limit]
             rows += found
         asked = [words, *genres, *(f"no {g}" for g in without), *(str(v) for v in numbers.values()), sort]
+        # Meaning always finds something, so say when that is all there is: the library may lack what was asked for.
+        said = "" if has_words or not rows else "No title has those words. The closest by description:\n"
         return Answer(
-            self._rows(rows) or "Nothing in the library matches.",
+            said + self._rows(rows) if rows else "Nothing in the library matches.",
             one_line(", ".join(a for a in asked if a), _ASKED_MAX),
             len(rows),
         )

@@ -364,7 +364,7 @@ and **Dismiss** clears the line and the bell's alert.
 | **Sync watch history**           | Re-read everyone's watched set                  |
 | **Check and fix rows on Plex**   | Preview, then fix, rows left on the wrong shelf |
 | **Privacy sync**                 | Re-merge every share filter                     |
-| **Index your libraries**         | Read changed libraries into Shortlist's own copy |
+| **Index your libraries**         | Read changed libraries, and work out which titles are alike |
 | **Read Plex Watchlists**         | Read everyone's Watchlist, and request titles if you chose that |
 | **Suggest changes to rows**      | Check how rows are used                         |
 | **Prepare trailers**             | Add and remove the trailer row's clips          |
@@ -1228,9 +1228,9 @@ The source offers the 20 closest titles to each title a person watched. The same
 **Because you just finished** rows, **AI matches**, and the library search of
 [AI agent rows](https://shortlistapp.dev/guides/ai/#ai-agent-rows), which can search by a description such as "a slow, sad film about grief".
 
-A first read of 15,000 titles is about 6 minutes of work on 2 processor threads. It runs at low priority, a
-few minutes at a time, and afterwards reads only new or changed titles. The source adds nothing until 80% of
-the titles a row draws from have been read. **Title sources** shows how many are done.
+The first read of a big library takes several minutes. It runs at low priority, and later reads cover only new
+or changed titles. The source adds nothing until 80% of the titles a row draws from have been read. **Title
+sources** shows how many are done.
 
 When Plex reports a title added, changed or removed, Shortlist catches up within about a minute. The
 **Index your libraries** job on **Activity → Jobs** also checks every 6 hours, to catch anything missed.
@@ -3440,7 +3440,8 @@ Everything else is set in the app and stored in its database; see the
 ### Processor
 
 [From your library](https://shortlistapp.dev/guides/title-sources/#from-your-library) needs an x86-64-v2 processor (roughly 2009
-or later) or arm64. On an older one it switches itself off with a message, and everything else works.
+or later) or arm64. On an older one your titles can't be read: **Title
+sources** says so, and everything else works.
 
 ### Serving from a subpath
 

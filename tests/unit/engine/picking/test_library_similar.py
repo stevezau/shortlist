@@ -26,6 +26,7 @@ class FakeSimilar:
 
     def __init__(self, near: list[TitleRow] | None) -> None:
         self.near = near
+        self.table = None
         self.asked: list[dict] = []
         self.prepared: list[list[TitleRow]] = []
 
@@ -53,7 +54,7 @@ def tmdb(mock_tmdb):
 
 def gather(tmdb, similar, *, sources=(SOURCE,), seeds=None):
     stats = GatherStats()
-    library = None if similar is None else LibrarySimilar(similar, None, {"1"})
+    library = None if similar is None else LibrarySimilar(similar, {"1"})
     pool = gather_candidates(tmdb, seeds or [seed(1)], sources=list(sources), stats=stats, library=library)
     return {c.tmdb_id: c for c in pool}, stats
 
@@ -100,7 +101,7 @@ def test_a_title_tmdb_cannot_describe_goes_in_with_plexs_facts(tmdb, failing):
 
 
 @pytest.mark.parametrize(
-    ("similar", "why"), [(FakeSimilar(None), "still being read"), (None, "switched off")], ids=["unready", "off"]
+    ("similar", "why"), [(FakeSimilar(None), "isn't ready"), (None, "switched off")], ids=["unready", "off"]
 )
 def test_a_source_that_cannot_answer_is_unavailable_not_failed(tmdb, similar, why):
     pool, stats = gather(tmdb, similar)

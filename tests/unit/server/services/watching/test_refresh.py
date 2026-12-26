@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -21,6 +21,7 @@ from shortlist.server.db.models import (
     Run,
     User,
 )
+from shortlist.server.services.agents.lists import AgentDeps
 from shortlist.server.services.runs.pick_outcomes import session_finished
 from shortlist.server.services.watching import refresh
 
@@ -237,9 +238,8 @@ def test_finished_is_the_pick_credit_threshold(offset, finished):
     assert session_finished(offset, 100_000) is finished
 
 
-def agent_deps(state) -> SimpleNamespace:
-    unused = dict.fromkeys(("secrets", "library", "profile_for"))
-    return SimpleNamespace(sessions=state.sessions, tools=lambda: None, **unused)
+def agent_deps(state) -> AgentDeps:
+    return AgentDeps(sessions=state.sessions, secrets=None, tools=MagicMock(), library=None, profile_for=MagicMock())
 
 
 @pytest.mark.parametrize(("scope", "told"), [("everyone", None), ("person", ("Heat", 1995))])

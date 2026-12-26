@@ -474,6 +474,9 @@ def test_capture_movie_night_and_email_screenshots(shot_page: Page, app: Shortli
     _fit_viewport(page)
     _shot(page, "movie-night.webp")
 
+    app.put_settings(
+        {"email.provider": "gmail", "email.from_address": "alex@example.com", "email.password": "abcdefghijklmnop"}
+    )
     _capture(page, "/settings/email", "email.webp", wait="Add to Watchlist")
 
 

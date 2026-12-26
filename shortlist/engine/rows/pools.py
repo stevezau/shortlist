@@ -834,9 +834,7 @@ class RowPolicy(RowSeeds):
         ctx = self.ctx
         if candidates_mod.LIBRARY_SIMILAR not in self.effective_sources(spec) or ctx.similar_titles is None:
             return None
-        return candidates_mod.LibrarySimilar(
-            ctx.similar_titles, ctx.library_table, set(row_library_index_keys(ctx, spec))
-        )
+        return candidates_mod.LibrarySimilar(ctx.similar_titles, set(row_library_index_keys(ctx, spec)))
 
     def finished_source(self, spec: RowSpec, similar: SimilarLists | None) -> Callable[[Seed], list[dict]] | None:
         """The ``just_finished`` source for one gather, or None on any other row."""

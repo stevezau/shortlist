@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Collection
 
 from loguru import logger
@@ -22,10 +21,6 @@ UPDATE_VECTORS_S = 60.0
 
 VECTORS_FAILED = "What your titles are about could not be read. Word search still works; see the log."
 READ_FAILED = "The last library read failed. See the Jobs page."
-
-# Both jobs are read-only, so the queue may start them together: an index's older listing would overwrite an
-# update's newer titles, and two embedders would take twice the memory.
-_ONE_AT_A_TIME = threading.Lock()
 
 
 def _similarity_on(state) -> bool:
@@ -64,14 +59,13 @@ def run_index(state, ctx, relist: Collection[str] = ()) -> dict:
     ``relist`` names libraries to list in full whatever Plex says about them.
     """
     table = _table(ctx)
-    with _ONE_AT_A_TIME:
-        sections = content_sections(ctx.plex.sections())
-        listed = reader.refresh_library(table, ctx.plex, sections, relist=relist)
-        table.drop_sections({str(section.key) for section in sections})
-        read, problem = None, None
-        vectors_on = _similarity_on(state)
-        if vectors_on:
-            read, problem = _read_vectors(state, table, INDEX_VECTORS_S)
+    sections = content_sections(ctx.plex.sections())
+    listed = reader.refresh_library(table, ctx.plex, sections, relist=relist)
+    table.drop_sections({str(section.key) for section in sections})
+    read, problem = None, None
+    vectors_on = _similarity_on(state)
+    if vectors_on:
+        read, problem = _read_vectors(state, table, INDEX_VECTORS_S)
     # Only while it gets somewhere, or a read that always stops short would queue itself for ever.
     if read and read.done and read.left:
         live.queue_index(state.sessions)
@@ -96,19 +90,18 @@ def run_update(state, ctx, sections: dict[str, list[int]]) -> dict:
         Exception: Plex could not be read. The titles keep what they had and the job is retried.
     """
     table = _table(ctx)
-    with _ONE_AT_A_TIME:
-        held = table.section_keys()
-        wanted = {key: ids for key, ids in sections.items() if key in held}
-        if not wanted:
-            return {"detail": "Nothing to update"}
-        found = {str(section.key): section for section in content_sections(ctx.plex.sections())}
-        changed = sum(
-            reader.refresh_titles(table, ctx.plex, found[key], ids) for key, ids in wanted.items() if key in found
-        )
-        problem = None
-        vectors_on = _similarity_on(state)
-        if vectors_on:
-            _read, problem = _read_vectors(state, table, UPDATE_VECTORS_S)
+    held = table.section_keys()
+    wanted = {key: ids for key, ids in sections.items() if key in held}
+    if not wanted:
+        return {"detail": "Nothing to update"}
+    found = {str(section.key): section for section in content_sections(ctx.plex.sections())}
+    changed = sum(
+        reader.refresh_titles(table, ctx.plex, found[key], ids) for key, ids in wanted.items() if key in found
+    )
+    problem = None
+    vectors_on = _similarity_on(state)
+    if vectors_on:
+        _read, problem = _read_vectors(state, table, UPDATE_VECTORS_S)
     detail = f"Updated {count_of(changed, 'title')}"
     if problem:
         detail += f". {problem}"

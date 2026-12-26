@@ -1010,8 +1010,8 @@ class PlexClient:
 
     def section_signature(self, section: LibrarySection) -> str | None:
         """A cheap fingerprint of a section's contents for the cross-run index cache — its item count
-        plus last-updated and content-changed stamps, all already loaded on the section, plus which items
-        are Agregarr trailers. Returns None when neither count nor stamp is available, which tells the caller to scan
+        plus last-updated stamp, both already loaded on the section, plus which items are Agregarr
+        trailers. Returns None when neither count nor stamp is available, which tells the caller to scan
         rather than trust a cache.
 
         The trailers are part of it because they decide which copy the index keeps, and Agregarr labels
@@ -1024,11 +1024,6 @@ class PlexClient:
             return None
         stamp = int(updated.timestamp()) if hasattr(updated, "timestamp") else updated
         signature = f"{total}:{stamp}"
-        # Adding or removing a title moves `contentChangedAt` and not `updatedAt` (recorded on PMS 1.43.6), so
-        # without it one title out and another in goes unseen. plexapi does not read it, hence the raw XML.
-        data = getattr(section, "_data", None)
-        if isinstance(data, ET.Element) and (changed := data.get("contentChangedAt")):
-            signature += f":{changed}"
         key = getattr(section, "key", None)
         if key is not None and (trailers := self.placeholder_keys(key, section_kind(section))):
             signature += ":ph" + hashlib.sha256(",".join(map(str, sorted(trailers))).encode()).hexdigest()[:12]

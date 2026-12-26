@@ -4,7 +4,7 @@ import { Link, useParams } from "react-router";
 import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
 import { Segmented } from "@/components/fields/segmented";
-import { EmailAccount } from "@/components/settings/email-account";
+import { EmailAccount, Field } from "@/components/settings/email-account";
 import { SettingsPanel } from "@/components/settings/section-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -49,15 +49,6 @@ function changes(form: Form, saved: Form): Settings {
   return Object.fromEntries(
     (Object.keys(keys) as (keyof Form)[]).filter((key) => form[key] !== saved[key]).map((key) => keys[key]),
   ) as Settings;
-}
-
-export function Field({ id, label, children }: { id: string; label: string; children: React.ReactNode }) {
-  return (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      {children}
-    </div>
-  );
 }
 
 /** Who can't get it, in words: names only, never an address. */

@@ -136,15 +136,22 @@ def enqueue(sessions, kind: str, payload: dict | None = None, *, max_attempts: i
         return job.id
 
 
+#: These read Plex's libraries for minutes, so no request waits for one. Two never run at once: an index's older
+#: listing would overwrite an update's newer titles, and two copies of the model would take twice the memory.
+LIBRARY_READS = frozenset({"library.index", "library.update"})
+
+
 async def drain_now(state, reason: str) -> None:
     """Run whatever is queued, right now, without letting a failure reach the request.
+
+    The library reads are left for the worker's next tick.
 
     The queue is the SAFETY NET, not a delay: an operator who just changed something should see it
     take effect, and only when that is impossible (Plex down, a run mid-write) does the work fall back
     to the worker's retry-with-backoff. Nothing is lost either way — the jobs stay queued.
     """
     try:
-        await run_pending(state)
+        await run_pending(state, leave=LIBRARY_READS)
     except Exception as e:
         # Named loudly: until these succeed the excludes are stale, which is the leak direction.
         logger.warning(
@@ -279,7 +286,12 @@ async def run_now(state, kind: str, payload: dict | None = None, *, background: 
     """
     job_id = await asyncio.to_thread(enqueue, state.sessions, kind, payload)
     reason = f"{kind} was started by hand"
-    if background:
+    if kind in LIBRARY_READS:
+        reading = asyncio.create_task(drain_kind(state, kind))
+        _track_drain(_drain_lifecycle(state), reading)
+        if not background:
+            await asyncio.shield(reading)
+    elif background:
         drain_in_background(state, reason)
     else:
         await drain_now(state, reason)
@@ -408,7 +420,12 @@ def _claimable(kind: str, *, allow_writers: bool, allow_deferred: bool) -> bool:
 
 
 def _claim(
-    sessions, *, allow_writers: bool = True, allow_deferred: bool = True, only_kind: str | None = None
+    sessions,
+    *,
+    allow_writers: bool = True,
+    allow_deferred: bool = True,
+    only_kind: str | None = None,
+    leave: frozenset[str] = frozenset(),
 ) -> tuple[int, str] | None:
     """Take the oldest runnable queued job whose backoff has elapsed, atomically. Returns (id, kind).
 
@@ -422,13 +439,19 @@ def _claim(
         query = session.query(Job).filter(Job.status == "queued")
         if only_kind is not None:
             query = query.filter(Job.kind == only_kind)
+        if leave:
+            query = query.filter(Job.kind.not_in(leave))
         if query.first() is None:
             return None
         session.rollback()  # end the read, so the write transaction below starts clean
         session.execute(text("BEGIN IMMEDIATE"))
         try:
+            running = session.query(Job.id).filter(Job.kind.in_(LIBRARY_READS), Job.status == "running")
+            reading = running.first() is not None
             for job in query.order_by(Job.created_at, Job.id).all():
                 if not _claimable(job.kind, allow_writers=allow_writers, allow_deferred=allow_deferred):
+                    continue
+                if reading and job.kind in LIBRARY_READS:
                     continue
                 if job.attempts:
                     ready_at = job.finished_at or job.created_at
@@ -614,7 +637,7 @@ async def drain_kind(state, kind: str) -> int:
     return await _run_tracked_drain(state, only_kind=kind)
 
 
-async def run_pending(state) -> int:
+async def run_pending(state, *, leave: frozenset[str] = frozenset()) -> int:
     """Drain the queue. Returns how many jobs were dispatched.
 
     A drain claims what is queued, runs it and waits for those jobs, so a caller can read its job's result.
@@ -625,11 +648,13 @@ async def run_pending(state) -> int:
 
     It does not bail on `_plex_busy`: a run blocks WRITERS, not the whole queue. Backing up the
     database or re-reading the roster while a run is on is harmless.
+
+    Kinds in ``leave`` stay queued.
     """
-    return await _run_tracked_drain(state)
+    return await _run_tracked_drain(state, leave=leave)
 
 
-async def _run_tracked_drain(state, only_kind: str | None = None) -> int:
+async def _run_tracked_drain(state, only_kind: str | None = None, leave: frozenset[str] = frozenset()) -> int:
     lifecycle = _drain_lifecycle(state)
     if lifecycle.closing:
         return 0
@@ -637,7 +662,7 @@ async def _run_tracked_drain(state, only_kind: str | None = None) -> int:
     async def run() -> int:
         if lifecycle.closing:
             return 0
-        return await _drain(state, state.sessions, only_kind=only_kind)
+        return await _drain(state, state.sessions, only_kind=only_kind, leave=leave)
 
     task = asyncio.create_task(run())
     _track_drain(lifecycle, task)
@@ -776,7 +801,7 @@ async def _guarded(dispatch: Coroutine, sessions, job_id: int, kind: str) -> Non
             _strand(sessions, job_id)
 
 
-async def _drain(state, sessions, only_kind: str | None = None) -> int:
+async def _drain(state, sessions, only_kind: str | None = None, leave: frozenset[str] = frozenset()) -> int:
     lifecycle = _drain_lifecycle(state)
     lifecycle.on_this_loop()
     readers: list[tuple[int, str]] = []
@@ -798,6 +823,7 @@ async def _drain(state, sessions, only_kind: str | None = None) -> int:
                         allow_writers=not busy and not others_writing,
                         allow_deferred=not busy,
                         only_kind=only_kind,
+                        leave=leave,
                     )
                     if claimed is None:
                         break

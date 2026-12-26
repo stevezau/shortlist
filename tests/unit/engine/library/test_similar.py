@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from shortlist.engine.library import meaning
+from shortlist.engine.library.embedder import EmbedderError
 from shortlist.engine.library.similar import SimilarTitles
 from shortlist.engine.library.table import LibraryTable, TitleRow
 from shortlist.engine.models import MediaType
@@ -90,10 +91,12 @@ class TestNearest:
     def test_an_anchor_with_no_vector_is_none_until_prepared(self, films: SimilarTitles):
         gone = title(50, "Taken out", summary="A heist.")
         assert films.nearest(gone) is None
+        before = films.table.revision()
 
         films.prepare([gone, gone, ANCHOR])
 
         assert films.embedder.calls == [[meaning.title_text(gone)]]
+        assert films.table.revision() == before
         assert len(names(films.nearest(gone))) == 4
 
     def test_a_half_read_library_is_none(self, table: LibraryTable):
@@ -174,3 +177,22 @@ class TestMatching:
 
         assert films.matching("heist") is None
         films.prepare([title(50, "Taken out")])
+
+    def test_a_model_that_hung_is_left_alone_for_ten_minutes(self, films: SimilarTitles, monkeypatch):
+        now, tried = [1000.0], []
+
+        def hung(texts, **kwargs):
+            tried.append(texts)
+            raise EmbedderError("no answer for 120 seconds")
+
+        monkeypatch.setattr("shortlist.engine.library.similar.time.monotonic", lambda: now[0])
+        films.embedder.embed = hung
+
+        films.prepare([title(50, "Taken out")])
+        films.prepare([title(51, "Also taken out")])
+        assert films.matching("heist") is None
+        assert len(tried) == 1
+
+        now[0] += 601
+        assert films.matching("heist") is None
+        assert len(tried) == 2

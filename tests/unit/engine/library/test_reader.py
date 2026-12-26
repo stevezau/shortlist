@@ -4,33 +4,15 @@ from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
-from xml.etree import ElementTree as ET
 
 import pytest
 
 from shortlist.engine.library import reader
 from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import MediaType
+from tests.unit.engine.library.reader_support import listing, plex_client, section
 
 FIXTURES = Path(__file__).parents[3] / "fixtures"
-
-
-def listing(name: str) -> list:
-    root = ET.fromstring((FIXTURES / f"pms_library_listing_{name}.xml.txt").read_bytes())
-    return [SimpleNamespace(_data=element) for element in root]
-
-
-def section(items: list, *, key: str = "1", kind: str = "movie") -> MagicMock:
-    made = MagicMock(key=key, type=kind, title="Films")
-    made.all.return_value = items
-    return made
-
-
-def plex_client(signature: str | None = "4:100", trailers: frozenset[int] = frozenset()) -> MagicMock:
-    plex = MagicMock()
-    plex.section_signature.return_value = signature
-    plex.placeholder_keys.return_value = trailers
-    return plex
 
 
 class TestTitleRows:

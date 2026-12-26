@@ -140,11 +140,11 @@ class TestTableWrites:
         assert listed >= started
         assert table.listed_at("1") == listed
 
-    def test_every_write_raises_the_revision(self, table: LibraryTable):
+    def test_every_write_a_search_would_notice_raises_the_revision(self, table: LibraryTable):
         seen = [table.revision()]
         table.replace_section("1", "a", [title(1, "One")])
         seen.append(table.revision())
-        table.save_vectors([("k", b"v")])
+        table.save_vectors([(meaning.text_key(meaning.title_text(title(1, "One"))), b"v"), ("unused", b"v")])
         seen.append(table.revision())
         table.tidy_vectors(time.time() + 31 * DAY)
         seen.append(table.revision())

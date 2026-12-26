@@ -27,12 +27,3 @@ def test_many_ids_are_read_a_hundred_at_a_time(mock_plex: PlexClient):
     paths = [call.args[0] for call in mock_plex._server.fetchItems.call_args_list]
     assert [path.count(",") + 1 for path in paths] == [100, 100, 1]
     assert all(path.startswith("/library/sections/2/all?type=2&") for path in paths)
-
-
-def test_the_signature_moves_when_only_the_contents_did(mock_plex: PlexClient):
-    def signature(changed: str) -> str | None:
-        data = ET.Element("Directory", {"contentChangedAt": changed})
-        return mock_plex.section_signature(SimpleNamespace(totalSize=3, updatedAt=999, _data=data))
-
-    assert signature("100") == "3:999:100"
-    assert signature("101") != signature("100")

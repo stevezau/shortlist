@@ -17,6 +17,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import astuple, dataclass, fields, replace
 from pathlib import Path
+from typing import Any
 
 from loguru import logger
 
@@ -160,6 +161,46 @@ def _clean(text: str) -> str:
 
 def _cleaned(row: TitleRow) -> TitleRow:
     return replace(row, **{name: _clean(value) for name in _COLUMNS if isinstance(value := getattr(row, name), str)})
+
+
+def _conditions(
+    *,
+    media: MediaType | None = None,
+    section_keys: Collection[str] = (),
+    genres: Sequence[str] = (),
+    without_genres: Sequence[str] = (),
+    year_from: int | None = None,
+    year_to: int | None = None,
+    max_minutes: int | None = None,
+    min_rating: float | None = None,
+    added_since: int | None = None,
+) -> tuple[list[str], list[Any]]:
+    """`LibraryTable.search`'s filters as SQL conditions on ``titles t``, and their values."""
+    where: list[str] = []
+    values: list[Any] = []
+    if media is not None:
+        where.append("t.media = ?")
+        values.append(str(media))
+    if section_keys:
+        where.append(f"t.section_key IN ({_marks(section_keys)})")
+        values += [str(key) for key in section_keys]
+    if wanted := [_clean(genre).casefold() for genre in genres]:
+        where.append("(" + " OR ".join(["instr(t.genre_keys, ?) > 0"] * len(wanted)) + ")")
+        values += [f"\n{genre}\n" for genre in wanted]
+    for genre in without_genres:
+        where.append("instr(t.genre_keys, ?) = 0")
+        values.append(f"\n{_clean(genre).casefold()}\n")
+    for clause, bound in (
+        ("t.year >= ?", year_from),
+        ("t.year <= ?", year_to),
+        ("t.minutes <= ?", max_minutes),
+        ("t.rating >= ?", min_rating),
+        ("t.added_at >= ?", added_since),
+    ):
+        if bound is not None:
+            where.append(clause)
+            values.append(bound)
+    return where, values
 
 
 def _chunks(values: list) -> Iterator[list]:
@@ -347,7 +388,13 @@ class LibraryTable:
         now = int(time.time())
         with self._writing() as conn:
             conn.executemany("INSERT OR REPLACE INTO vectors VALUES (?, ?, ?)", [(k, v, now) for k, v in vectors])
-            self._bump(conn)
+            # A watched title no library holds has a vector too, and changes no search.
+            keys = [key for key, _ in vectors]
+            if any(
+                conn.execute(f"SELECT 1 FROM titles WHERE text_key IN ({_marks(chunk)}) LIMIT 1", chunk).fetchone()
+                for chunk in _chunks(keys)
+            ):
+                self._bump(conn)
 
     def vectors_for(self, keys: Sequence[str]) -> dict[str, bytes]:
         """The vectors held for these text keys. Never raises."""
@@ -424,8 +471,17 @@ class LibraryTable:
         match = _match_expression(words)
         if match is None or limit <= 0:
             return []
-        where: list[str] = []
-        values: list[object] = []
+        where, values = _conditions(
+            media=media,
+            section_keys=section_keys,
+            genres=genres,
+            without_genres=without_genres,
+            year_from=year_from,
+            year_to=year_to,
+            max_minutes=max_minutes,
+            min_rating=min_rating,
+            added_since=added_since,
+        )
         if match:
             source = "titles_fts JOIN titles t ON t.id = titles_fts.rowid"
             where.append("titles_fts MATCH ?")
@@ -434,29 +490,7 @@ class LibraryTable:
         else:
             source = "titles t"
             order = "t.rating DESC, t.title"
-        if media is not None:
-            where.append("t.media = ?")
-            values.append(str(media))
-        if section_keys:
-            where.append(f"t.section_key IN ({', '.join('?' * len(section_keys))})")
-            values += [str(key) for key in section_keys]
-        if wanted := [_clean(genre).casefold() for genre in genres]:
-            where.append("(" + " OR ".join(["instr(t.genre_keys, ?) > 0"] * len(wanted)) + ")")
-            values += [f"\n{genre}\n" for genre in wanted]
-        for genre in without_genres:
-            where.append("instr(t.genre_keys, ?) = 0")
-            values.append(f"\n{_clean(genre).casefold()}\n")
         order = SORTS.get(sort, order)
-        for clause, bound in (
-            ("t.year >= ?", year_from),
-            ("t.year <= ?", year_to),
-            ("t.minutes <= ?", max_minutes),
-            ("t.rating >= ?", min_rating),
-            ("t.added_at >= ?", added_since),
-        ):
-            if bound is not None:
-                where.append(clause)
-                values.append(bound)
         query = f"{_SELECT} FROM {source} {'WHERE ' + ' AND '.join(where) if where else ''} ORDER BY {order}"
         found: dict[tuple[MediaType, int], TitleRow] = {}
         try:
@@ -474,6 +508,12 @@ class LibraryTable:
             self._failed(e)
             return []
         return list(found.values())
+
+    def passing(self, **filters: Any) -> set[int]:
+        """The ratingKeys of every title that passes `search`'s filters (`_conditions`). Never raises."""
+        where, values = _conditions(**filters)
+        clause = f" WHERE {' AND '.join(where)}" if where else ""
+        return {key for (key,) in self._read(f"SELECT t.rating_key FROM titles t{clause}", values)}
 
     def get(self, keys: Sequence[int]) -> list[TitleRow]:
         """The titles with these ratingKeys, in the order asked; unknown keys are left out. Never raises."""

@@ -38,7 +38,7 @@ def connect(
     """
     chosen = providers.PROVIDERS.get(provider)
     if chosen is None or chosen.how == "sign_in":
-        return False, "Pick your email provider. Outlook connects with a Microsoft sign-in."
+        return False, "Pick your email provider."
     address, server, username = address.strip(), server.strip(), username.strip()
     if not transport.is_mail_address(address):
         return False, "Enter one email address, such as movies@example.com."
@@ -53,10 +53,11 @@ def connect(
             return False, "Check the port and the encryption."
         if len(username) > 120 or not username.isprintable():
             return False, "The user name must be one line of at most 120 characters."
-        username = username or (address if password else "")
 
     if not password:
         password = _kept_password(state, provider, address, (server, port, security))
+    if password and not username:
+        username = address
     if preset:
         if not password:
             return False, "Paste the app password."
@@ -74,7 +75,10 @@ def connect(
         "email.from_address": address,
         "email.password": password,
     }
-    if not preset:
+    if preset:
+        # No other mail server is left beside this password.
+        values |= {"email.server": "", "email.username": ""}
+    else:
         values |= {
             "email.server": server,
             "email.port": port,
@@ -121,7 +125,8 @@ def save_microsoft_in_session(session: Session, secrets, *, address: str, refres
     store.set_in_transaction(MICROSOFT_KEY, json.dumps(signin))
     store.set_in_transaction("email.provider", providers.OUTLOOK)
     store.set_in_transaction("email.from_address", address)
-    store.set_in_transaction("email.password", "")
+    for key in ("email.password", "email.server", "email.username"):
+        store.set_in_transaction(key, "")
     add_audit(session, "email.connect", "info", provider=providers.OUTLOOK)
 
 

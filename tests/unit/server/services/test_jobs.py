@@ -315,6 +315,32 @@ class TestAJobQueuedDuringADrainStillRuns:
 
         assert _job(state.sessions, late).status == "done"
 
+    @pytest.mark.parametrize("kind", ["library.index", "library.update"])
+    def test_a_request_leaves_a_library_read_for_the_worker(self, state, kind):
+        jobs._HANDLERS[kind] = lambda st, payload: {}
+        jobs._HANDLERS["backup.take"] = lambda st, payload: {}
+        read, other = jobs.enqueue(state.sessions, kind), jobs.enqueue(state.sessions, "backup.take")
+
+        asyncio.run(jobs.drain_now(state, "a row was edited"))
+        assert (_job(state.sessions, read).status, _job(state.sessions, other).status) == ("queued", "done")
+
+        drain(state)
+        assert _job(state.sessions, read).status == "done"
+
+    @pytest.mark.parametrize("background", [False, True])
+    def test_a_library_read_started_by_hand_runs_at_once(self, state, background):
+        jobs._HANDLERS["library.index"] = lambda st, payload: {"detail": "3 titles"}
+
+        async def start() -> int:
+            report = await jobs.run_now(state, "library.index", background=background)
+            if not background:
+                assert report.status == "done"
+            await asyncio.wait_for(asyncio.gather(*jobs._drain_lifecycle(state).tasks), timeout=10)
+            await jobs.shutdown_background(state)
+            return report.id
+
+        assert _job(state.sessions, asyncio.run(start())).status == "done"
+
     def test_a_long_job_holds_up_neither_reads_nor_the_request_that_queued_one(self, state):
         """A writer in progress must not delay a backup or a notification, and a second writer stays queued."""
         started, release = threading.Event(), threading.Event()
@@ -3387,6 +3413,23 @@ class TestLibraryIndexJob:
 
         assert table.section_keys() == {"1"}
         assert "0 titles" in result["detail"]
+
+    @pytest.mark.parametrize("kind", ["library.index", "library.update"])
+    def test_one_waits_for_the_other_to_finish(self, state, kind):
+        jobs._HANDLERS[kind] = lambda st, payload: {}
+        with state.sessions() as session:
+            session.add(Job(kind="library.index", status="running", payload={}))
+            session.commit()
+        job_id = jobs.enqueue(state.sessions, kind)
+
+        drain(state)
+        assert (_job(state.sessions, job_id).status, _job(state.sessions, job_id).attempts) == ("queued", 0)
+
+        with state.sessions() as session:
+            session.query(Job).filter_by(status="running").delete()
+            session.commit()
+        drain(state)
+        assert _job(state.sessions, job_id).status == "done"
 
     def test_a_library_that_cannot_be_read_fails_the_job(self, app_sessions, tmp_path):
         films = MagicMock(key="1", type="movie", title="Films")

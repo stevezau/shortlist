@@ -29,6 +29,7 @@ function show(settings: Settings = {}) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return { client };
 }
 
 const status = (values: object = {}) => ({ enabled: true, titles: 15072, ready: 9100, problem: null, ...values });
@@ -54,11 +55,11 @@ describe("Title sources: From your library", () => {
   });
 
   it("says nothing once every title is read", async () => {
+    const { client } = show();
+    await screen.findByText(/Reading your library/);
     getLibraryStatus.mockResolvedValue(status({ ready: 15072 }));
-    show();
-    await waitFor(() => expect(getLibraryStatus).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(screen.queryByText(/Reading your library/)).not.toBeInTheDocument();
+    await client.refetchQueries({ queryKey: ["library", "status"] });
+    await waitFor(() => expect(screen.queryByText(/Reading your library/)).not.toBeInTheDocument());
   });
 
   it("saves the switch, and locks the source with a reason while it is off", async () => {
