@@ -25,7 +25,7 @@ from shortlist.engine.models import (
     WatchedItem,
     is_blocked,
 )
-from shortlist.engine.rows.pools import RowPolicy
+from shortlist.engine.rows.pools import RowPolicy, rating_key_resolver
 from shortlist.engine.watching.history import distinct_recent
 
 #: Room for the most titles a row can ask for (200), which the other tools' limit would cut.
@@ -73,11 +73,10 @@ def viewer_of(
     keys = [item.rating_key for item in profile.rated_history if item.tmdb_id is None and item.rating_key]
     by_rating_key = {row.rating_key: row.tmdb_id for row in table.get(keys)}
 
-    def resolve(item: WatchedItem) -> int | None:
-        return by_rating_key.get(item.rating_key) if item.rating_key else None
+    resolve = rating_key_resolver(by_rating_key)
 
-    # RowPolicy is delivery's own reading of a watch record. Outside a run there is no Discover read and no config;
-    # the share is on the spec, so none is asked for.
+    # RowPolicy is delivery's own reading of a watch record. The share is on the spec, so no config is asked for.
+    # Discover is read only during a run: a title the owner watched only there is dropped at delivery instead.
     policy = RowPolicy(
         ctx=cast(EngineContext, SimpleNamespace(discover_watched=None)),
         user=profile,

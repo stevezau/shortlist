@@ -610,6 +610,7 @@ class FakePlexState:
         An episode also leaves a play on its SHOW's row, which un-scrobbling the episode does not clear.
         """
         self.scrobble(account_id, rating_key)
+        self.history.append(FakeHistoryEntry(account_id, rating_key, int(time.time())))
         show = self.item(self.item(rating_key).grandparent_rating_key or 0)
         if show is None:
             return
@@ -1971,6 +1972,10 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         rows = [
             h for h in state.history if (account_id is None or h.account_id == int(account_id)) and h.viewed_at >= since
         ]
+        if of := request.query_params.get("metadataItemID"):
+            # One film's plays, or those of a show's episodes (`pms_trailer_clip_plays.json`).
+            wanted = {int(of)} | {episode.rating_key for episode in state.episodes_of(int(of))}
+            rows = [h for h in rows if h.rating_key in wanted]
         rows.sort(key=lambda h: h.viewed_at, reverse=True)
         start, size = _page(request, len(rows))
         page = rows[start : start + size]

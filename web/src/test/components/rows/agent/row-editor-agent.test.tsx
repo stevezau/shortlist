@@ -390,6 +390,17 @@ describe("RowEditor: an AI agent row's starting ideas", () => {
 
     expect(screen.queryAllByRole("button", { name: /^What we’re missing/ })).toHaveLength(offered);
   });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])("offers Someone in the news only with web search set up (%s)", async (web_search_available, offered) => {
+    api.getAgentStatus.mockResolvedValue({ ...STATUS, web_search_available });
+    open(null);
+    await screen.findByRole("list", { name: "Starting ideas" });
+
+    expect(screen.queryAllByRole("button", { name: /^Someone in the news/ })).toHaveLength(offered);
+  });
 });
 
 describe("RowEditor: what an AI agent row can look at", () => {

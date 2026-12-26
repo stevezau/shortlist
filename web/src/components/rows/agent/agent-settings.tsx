@@ -214,7 +214,7 @@ export function AgentSettings({
           <Source
             id={`${id}-popular`}
             name="What people here watch"
-            hint="What two or more people here watched this month. Nobody is named."
+            hint="What two or more people here watched in the last 30 days. Nobody is named."
           >
             {toolSwitch("popular", "What people here watch")}
           </Source>

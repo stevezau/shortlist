@@ -195,7 +195,7 @@ To make one:
 
 <figure class="shot">
   <img src="{{ '/images/agent-row.webp' | relative_url }}" width="1440" height="1180" loading="lazy"
-       alt="The AI agent page: the request in words, who it is for, what the agent can look at, and a tried list of eight films with what it looked up.">
+       alt="The AI agent page: the request in words, who it is for, what it can look at, and a tried list of eight films with what it looked up.">
   <figcaption><strong>Add a row → AI agent</strong> after <strong>Try it</strong>.</figcaption>
 </figure>
 
@@ -217,7 +217,7 @@ Under **Change something**, say what to do differently. It applies from the next
 changes are kept. If a list fails, the reason shows there and on **Activity → Errors**. The run pages'
 **How we picked** shows what the AI looked up.
 
-On a list for each person, titles they have blocked are left out before the AI chooses. So are titles they have
+On a list for each person, their blocked titles and excluded genres are left out before the AI chooses. So are titles they have
 watched, unless the row's **Already-watched titles** setting allows some.
 
 The agent is only offered titles inside the row's year and running-time limits. A minimum rating applies
@@ -240,7 +240,7 @@ To give these rows their own model, set **Model for AI agent rows** under **Sett
 - **Similar titles**: titles in your library that are like one it names.
 - **What people here watch**: titles two or more people watched in the last 30 days. Nobody is named.
 - **Trending charts**: what is popular on TMDB today and this week.
-- **Web search**: up to 20 searches a list, through the search provider under **Settings → Connections** (Exa,
+- **Web search**: at most 6 searches a list, or as many as you set (up to 20), through the search provider under **Settings → Connections** (Exa,
   SearXNG or Keenable). On a list for each person, a search can name titles that person watched, never the person.
 
 ### How a row changes over time

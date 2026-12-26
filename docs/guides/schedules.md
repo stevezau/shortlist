@@ -52,7 +52,7 @@ audience finishes something. It is off by default.
 - **Genres**: any, only the ones you pick, or all except the ones you pick.
 - **From**: the libraries this row uses, ones you choose, or any library.
 - **Only if it was in this row**: a title from anywhere else changes nothing.
-- **At most once every**: 10 minutes, 1 hour, 6 hours or a day. A shared row can refresh at most once an
+- **At most once every**: 10 minutes, 1 hour, 6 hours or a day. An AI agent row starts at 12 hours. A shared row can refresh at most once an
   hour, so a quick change doesn't point to who watched.
 
 On a row with both films and shows, a film updates only the film libraries and a show only the show libraries.

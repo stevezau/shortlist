@@ -768,24 +768,21 @@ class PlexClient:
             if e.get("parentIndex") == season
         )
 
-    def played_in(self, section_key: str | int, media_type: MediaType) -> set[int]:
-        """The films or shows of one library that this client's account has a play, or a play position, on.
+    def plays_in(self, section_key: str | int, media_type: MediaType) -> dict[int, tuple[int, int]]:
+        """What this client's account has played in one library, as ``{rating key: (plays, last played)}``.
 
-        A show counts when its own row says played or any of its episodes does: Plex keeps the show's `viewCount`
-        apart from the episode's.
+        A show is read from its own row, whose count Plex keeps apart from its episodes'.
 
         Raises:
             SectionNotShared: The account cannot open the library.
         """
-        played, started = {"unwatched": 0}, {"viewOffset>": 0}
-        movie = media_type is MediaType.MOVIE
-        reads = [(1, played), (1, started)] if movie else [(2, played), (4, played), (4, started)]
-        found: set[int] = set()
-        for plex_type, params in reads:
-            rows, _complete = self._leaf_rows(section_key, plex_type, self._token, params)
-            owner = "grandparentRatingKey" if plex_type == 4 else "ratingKey"
-            found |= {int(key) for el in rows if (key := el.get(owner))}
-        return found
+        rows, _complete = self._leaf_rows(
+            section_key, 1 if media_type is MediaType.MOVIE else 2, self._token, {"unwatched": 0}
+        )
+        return {
+            int(el.get("ratingKey") or 0): (int(el.get("viewCount") or 0), _watch_stamp(el.get("lastViewedAt")))
+            for el in rows
+        }
 
     def close(self) -> None:
         """Close the HTTP connections this client holds, for a client used once and dropped."""
@@ -2568,7 +2565,9 @@ class PlexClient:
             }
         return out
 
-    def play_history(self, *, since: datetime | None = None, limit: int = 20000) -> list[PlayEvent]:
+    def play_history(
+        self, *, since: datetime | None = None, limit: int = 20000, rating_key: int | None = None
+    ) -> list[PlayEvent]:
         """Every play the SERVER recorded, newest first, as the admin — one call for all users.
 
         This is `/status/sessions/history/all`, the durable log Shortlist never read. It is the only
@@ -2587,6 +2586,7 @@ class PlexClient:
                 incremental read is genuinely incremental rather than a sort-and-stop.
             limit: Stop after this many events. A backstop for a first read with no cursor, which
                 would otherwise pull six years of history in one go.
+            rating_key: Only plays of this film, or of this show's episodes (`pms_trailer_clip_plays.json`).
 
         Returns:
             Newest first, so a caller that hits `limit` keeps the RECENT end rather than 2020's.
@@ -2604,6 +2604,8 @@ class PlexClient:
         params: dict[str, object] = {"sort": "viewedAt:desc"}
         if since is not None:
             params["viewedAt>"] = int(since.timestamp())
+        if rating_key is not None:
+            params["metadataItemID"] = rating_key
         # BOTH container headers or nothing: `X-Plex-Container-Size` alone is IGNORED by this PMS and the
         # server returns the entire log (101,604 rows, ~40 MB, on a request that asked for 1,000; live-probed
         # 2026-08-23). Sending Start as well makes it honour both and fill in `totalSize`.
@@ -2620,6 +2622,8 @@ class PlexClient:
         if rows_read >= limit:
             logger.warning("play history stopped at its limit of {} rows, so any older plays were not read", limit)
         rejected.warn(self._warned_future_stamps, "play history", "play history")
+        if rating_key is not None:  # a server that ignores the filter returns the whole log
+            out = [event for event in out if rating_key in (event.rating_key, event.show_rating_key)]
         return out[:limit]
 
     @staticmethod

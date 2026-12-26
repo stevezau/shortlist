@@ -437,11 +437,16 @@ class Toolbox:
         words = telling_words(anchor)
         matched: list[TitleRow] = []
         if words:
-            matched = self._table.search(words, limit=LINES_MAX, section_keys=self._sections, keep=self._allowed)
+            matched = self._table.search(
+                words,
+                limit=LINES_MAX,
+                section_keys=self._sections,
+                keep=lambda row: row.media in self.media and self._allowed(row),
+            )
         rows: dict[tuple[MediaType, int], TitleRow] = {}
         for turn in zip_longest(suggested, matched):
             for row in turn:
-                if row is not None and row.media in self.media:
+                if row is not None:
                     rows.setdefault((row.media, row.tmdb_id), row)
         rows.pop((anchor.media, anchor.tmdb_id), None)
         listed = list(rows.values())[:LINES_MAX]
@@ -467,6 +472,13 @@ class Toolbox:
             found.setdefault((MediaType(title["media"]), title["tmdb_id"]), title)
         return list(found.values())
 
+    def _genres_of(self, hit: dict, media: MediaType) -> set[str]:
+        """The genre names of a TMDB search result, read only when the person leaves some out."""
+        if self._tmdb is None or self._viewer is None or not self._viewer.excluded_genres:
+            return set()
+        names = self._tmdb.genre_names(media)
+        return {names.get(genre, "").casefold() for genre in hit.get("genre_ids") or []}
+
     def _wanted(self, entry: object) -> dict | None:
         if not isinstance(entry, dict) or self._tmdb is None:
             return None
@@ -483,7 +495,9 @@ class Toolbox:
         if self._table.by_tmdb(media, [tmdb_id]):
             return None
         if (viewer := self._viewer) is not None and (
-            is_blocked(viewer.blocked, tmdb_id, media) or (tmdb_id, media) in viewer.hidden
+            is_blocked(viewer.blocked, tmdb_id, media)
+            or (tmdb_id, media) in viewer.hidden
+            or viewer.excluded_genres & self._genres_of(hit, media)
         ):
             return None
         return {

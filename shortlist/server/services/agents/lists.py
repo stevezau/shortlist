@@ -28,7 +28,7 @@ from shortlist.server.db.models import AgentRun, Collection, Theme, WatchlistTit
 from shortlist.server.services.agents import records
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.people.person_row_overrides import base_row_values
-from shortlist.server.services.requests.watchlists import file_waiting
+from shortlist.server.services.requests.filing import file_waiting
 from shortlist.server.services.runs.context_builder import make_search_client, saved_curator
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.similar_titles import popular_recent

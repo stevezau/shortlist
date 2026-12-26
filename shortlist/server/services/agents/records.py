@@ -120,11 +120,6 @@ def last_lists(session: Session, collection_id: int, user_id: int | None, limit:
     ]
 
 
-def last_list(session: Session, collection_id: int, user_id: int | None) -> LastList | None:
-    """The newest of `last_lists`, or None."""
-    return next(iter(last_lists(session, collection_id, user_id, 1)), None)
-
-
 def save_film_list(session: Session, collection_id: int, name: str, picks: list[dict]) -> None:
     """Keep the films a movie night's owner was shown; every run checks each of them again before using it."""
     titles = [

@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { DiscardDialog } from "@/components/rows/editor/discard-dialog";
-import { AGENT_IDEAS, agentIdeaPatch, describeScopeChange, type AgentIdea } from "@/lib/rows/agent";
+import { AGENT_IDEAS, agentIdeaPatch, describeScopeChange, offeredIdeas, type AgentIdea } from "@/lib/rows/agent";
 import type { AgentStatus, Collection, CollectionInput } from "@/lib/types";
 
 /**
@@ -32,7 +32,7 @@ export function AgentIdeas({
     <div className="space-y-1.5">
       <h3 className="text-sm font-medium">Starting ideas</h3>
       <ul aria-label="Starting ideas" className="grid gap-1.5 sm:grid-cols-2">
-        {AGENT_IDEAS.filter((idea) => status.requests_on || !idea.askMissing).map((idea) => (
+        {offeredIdeas(status).map((idea) => (
           <li key={idea.title} className="min-w-0">
             <button
               type="button"

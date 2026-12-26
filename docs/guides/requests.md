@@ -370,6 +370,11 @@ Shortlist checks every 30 minutes. It reads your own list and your friends' list
 through Overseerr if they have signed in to it. A hidden list looks the same as an empty one, and the Requests page names who it can't read. They can change this in Plex under
 Privacy.
 
+## Titles from AI agent rows
+
+With **Also ask for titles you don't have** on, an [AI agent row](ai.md#ai-agent-rows) adds up to 10 titles a list
+to the Requests page, where they wait for you. **Try it** shows them without adding them.
+
 ## Trailer rows
 
 A trailer row shows each person films and shows your libraries don't have. Adding one to their Plex
@@ -396,8 +401,8 @@ preparation has moved the trailers.
 
 Plex counts a clip played to the end as watching the real film or show. Shortlist marks it unwatched again for
 that person, usually within a minute, so the real title doesn't arrive already watched. It leaves the title
-alone if they had watched it before, or if your libraries already have it. While a row run is going, the reset
-waits for the run to end.
+alone if they had watched it before, on this server or another one, or if your libraries already have it. While a
+row run is going, the reset waits for the run to end. The play stays if the person isn't on the Users page.
 
 Keep real films and shows out of the trailer libraries. If Shortlist finds one, it takes its clips out of that
 library, removes the row there, and treats it as an ordinary library.

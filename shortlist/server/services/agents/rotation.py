@@ -38,7 +38,7 @@ def agent_targets(sessions) -> list[tuple[int, int | None]]:
 
 def _due(session: Session, collection: Collection, user_id: int | None, now: datetime) -> bool:
     if user_id is None:
-        last = records.last_list(session, collection.id, None)
+        last = next(iter(records.last_lists(session, collection.id, None, 1)), None)
         made_at = None if last is None or collection.theme_id is None else last.made_at
     else:
         made_at = session.scalars(

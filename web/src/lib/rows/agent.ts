@@ -32,6 +32,8 @@ export interface AgentIdea {
   days: number;
   history: number;
   askMissing: boolean;
+  /** A tool the request is nothing without: the idea is offered only where it works. */
+  needs?: AgentTool;
 }
 
 export const AGENT_IDEAS: readonly AgentIdea[] = [
@@ -74,6 +76,7 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
     days: 3,
     history: 50,
     askMissing: false,
+    needs: "web",
   },
   {
     title: "From their Watchlist",
@@ -111,6 +114,13 @@ export function toolAvailable(tool: AgentTool, status: AgentStatus): boolean {
     case "watchlist":
       return true;
   }
+}
+
+/** The ideas this install can carry out. */
+export function offeredIdeas(status: AgentStatus): AgentIdea[] {
+  return AGENT_IDEAS.filter(
+    (idea) => (status.requests_on || !idea.askMissing) && (!idea.needs || toolAvailable(idea.needs, status)),
+  );
 }
 
 /** Everything a starting idea fills in. */

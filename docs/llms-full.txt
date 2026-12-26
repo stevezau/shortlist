@@ -1352,7 +1352,7 @@ audience finishes something. It is off by default.
 - **Genres**: any, only the ones you pick, or all except the ones you pick.
 - **From**: the libraries this row uses, ones you choose, or any library.
 - **Only if it was in this row**: a title from anywhere else changes nothing.
-- **At most once every**: 10 minutes, 1 hour, 6 hours or a day. A shared row can refresh at most once an
+- **At most once every**: 10 minutes, 1 hour, 6 hours or a day. An AI agent row starts at 12 hours. A shared row can refresh at most once an
   hour, so a quick change doesn't point to who watched.
 
 On a row with both films and shows, a film updates only the film libraries and a show only the show libraries.
@@ -1572,7 +1572,7 @@ To make one:
 4. Click **Add row**. Then open the row and click **Make a new list now**, or wait for the **Pick new row
    themes** job. The row appears in Plex the next time it builds.
 
-The AI agent page: the request in words, who it is for, what the agent can look at, and a tried list of eight films with what it looked up.
+The AI agent page: the request in words, who it is for, what it can look at, and a tried list of eight films with what it looked up.
 Add a row → AI agent after Try it.
 
 The settings:
@@ -1593,7 +1593,7 @@ Under **Change something**, say what to do differently. It applies from the next
 changes are kept. If a list fails, the reason shows there and on **Activity → Errors**. The run pages'
 **How we picked** shows what the AI looked up.
 
-On a list for each person, titles they have blocked are left out before the AI chooses. So are titles they have
+On a list for each person, their blocked titles and excluded genres are left out before the AI chooses. So are titles they have
 watched, unless the row's **Already-watched titles** setting allows some.
 
 The agent is only offered titles inside the row's year and running-time limits. A minimum rating applies
@@ -1616,7 +1616,7 @@ To give these rows their own model, set **Model for AI agent rows** under **Sett
 - **Similar titles**: titles in your library that are like one it names.
 - **What people here watch**: titles two or more people watched in the last 30 days. Nobody is named.
 - **Trending charts**: what is popular on TMDB today and this week.
-- **Web search**: up to 20 searches a list, through the search provider under **Settings → Connections** (Exa,
+- **Web search**: at most 6 searches a list, or as many as you set (up to 20), through the search provider under **Settings → Connections** (Exa,
   SearXNG or Keenable). On a list for each person, a search can name titles that person watched, never the person.
 
 ### How a row changes over time
@@ -2029,6 +2029,11 @@ Shortlist checks every 30 minutes. It reads your own list and your friends' list
 through Overseerr if they have signed in to it. A hidden list looks the same as an empty one, and the Requests page names who it can't read. They can change this in Plex under
 Privacy.
 
+## Titles from AI agent rows
+
+With **Also ask for titles you don't have** on, an [AI agent row](https://shortlistapp.dev/guides/ai/#ai-agent-rows) adds up to 10 titles a list
+to the Requests page, where they wait for you. **Try it** shows them without adding them.
+
 ## Trailer rows
 
 A trailer row shows each person films and shows your libraries don't have. Adding one to their Plex
@@ -2055,8 +2060,8 @@ preparation has moved the trailers.
 
 Plex counts a clip played to the end as watching the real film or show. Shortlist marks it unwatched again for
 that person, usually within a minute, so the real title doesn't arrive already watched. It leaves the title
-alone if they had watched it before, or if your libraries already have it. While a row run is going, the reset
-waits for the run to end.
+alone if they had watched it before, on this server or another one, or if your libraries already have it. While a
+row run is going, the reset waits for the run to end. The play stays if the person isn't on the Users page.
 
 Keep real films and shows out of the trailer libraries. If Shortlist finds one, it takes its clips out of that
 library, removes the row there, and treats it as an ordinary library.
@@ -4820,9 +4825,10 @@ It depends on the AI features you use:
 - [AI rows](https://shortlistapp.dev/guides/ai/#an-ai-row): your description and instructions, the current theme (name, genres,
   tags, rules and titles), the names of recent themes, and recent titles when the theme is written for
   one person.
-- [AI agent rows](https://shortlistapp.dev/guides/ai/#ai-agent-rows): what you asked for and your changes, titles from your
-  libraries and, for a list for each person, the titles they watched recently. A web search can name one of
-  those titles.
+- [AI agent rows](https://shortlistapp.dev/guides/ai/#what-an-ai-agent-can-look-at): what you asked for and your changes, and titles from
+  your libraries. For a list for each person, also what they watched (when, how much, how often and their
+  ratings), the genres they watch most and, if you turn it on, titles on their Watchlist. A web search can name
+  a title they watched.
 - AI matches: one watched title at a time, and titles from your libraries.
 - [Movie night](https://shortlistapp.dev/guides/rows/#movie-night-together): the mood you typed and the films that qualify, never
   who is watching.
@@ -4835,7 +4841,7 @@ It depends on the AI features you use:
   using `{user}`, `{top_seed}` or a person's own theme is not sent: the AI draws the artwork and
   Shortlist adds the words itself.
 
-Names of people, account IDs, email addresses and the dates or times something was watched are not sent.
+Names of people, account IDs and email addresses are not sent. Only AI agent rows send when something was watched.
 
 ## What if I uninstall?
 

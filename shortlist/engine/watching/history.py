@@ -180,9 +180,9 @@ class ShareTokenWatchSource:
         one play would otherwise mark the film watched and seed recommendations from it, and the S00E00
         trailer of a show not yet on the server would read as the whole show finished.
 
-        Every play on a placeholder is dropped, whatever its date: Plex does not carry a title's earlier watch
-        onto a placeholder (a trailer edition and an S00E00 placeholder both read unwatched), so there is no
-        real watch on one to keep. A real watch of a title since deleted is kept by the watch cache instead.
+        Every play on a placeholder is dropped, whatever its date. With Plex Pass a trailer edition keeps a watch
+        state of its own; without it, it takes on the film's (`pms_trailer_clip_plays.json`). Either way a real
+        watch of a title since deleted is kept by the watch cache instead.
 
         Coverage is unchanged: a dropped play is one we chose not to count, not one we failed to read, so
         the cache may still delete what a complete read leaves out — which is how a trailer play already

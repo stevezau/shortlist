@@ -13,6 +13,7 @@ from shortlist.server.db.session import make_engine, run_migrations
 from shortlist.server.services import jobs
 from shortlist.server.services.trailers import files, played
 from shortlist.server.services.watching.stream import WatchStream, _Live
+from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import disposing_engine
 from tests.fakes.fake_plex import FakeMovie
 from tests.integration.engine.engine_vs_fake_support import _fake_servers as _fake_servers
@@ -192,10 +193,10 @@ def test_safe_mode_writes_nothing_and_records_what_it_would_do(app):
     assert [audit["dry_run"] for audit in _audits(app)] == [True]
 
 
-def test_the_daily_pass_resets_a_play_and_a_play_position_the_listener_missed(app):
+def test_the_daily_pass_resets_the_plays_the_listener_missed(app):
     (_, account), (_, other), *_ = _people(app)
     clip, show = _clip(app, FILM).rating_key, _clip(app, SHOW).rating_key
-    app.server.set_progress(account, clip, 4000)
+    app.server.play(account, clip)
     app.server.play(other, _episode(app))
 
     app.prepare()
@@ -252,28 +253,92 @@ def test_a_show_counts_as_played_by_its_own_row_after_its_episode_is_unscrobbled
     plex, _ = clients(app.server, app.pms_url)
     theirs = plex.as_account(f"server-{account}")
     show = _clip(app, SHOW).rating_key
-    assert theirs.played_in(TV, MediaType.SHOW) == set()
+    assert theirs.plays_in(TV, MediaType.SHOW) == {}
 
     app.server.play(account, _episode(app))
     app.server.unscrobble(account, _episode(app))
 
-    assert theirs.played_in(TV, MediaType.SHOW) == {show}
+    assert theirs.plays_in(TV, MediaType.SHOW)[show][0] == 1
     theirs.close()
     plex.close()
 
 
-@pytest.mark.parametrize(("plays", "reset"), [(1, True), (2, False)])
-def test_someone_switched_off_is_reset_only_when_the_clip_is_all_they_played(app, plays, reset):
-    """Shortlist keeps no history for them, so a second play may be of the real title."""
+@pytest.mark.parametrize("enabled", [True, False])
+@pytest.mark.parametrize("opened", [True, False])
+def test_a_watch_from_before_the_clip_is_never_wiped(app, enabled, opened):
+    """The clip shows a watch of the title from before it left the server (`pms_trailer_clip_plays.json`)."""
     user_id, account = _people(app)[0]
     with app.state.sessions() as session:
-        session.get(User, user_id).enabled = False
+        session.get(User, user_id).enabled = enabled
         session.commit()
     clip = _clip(app, FILM).rating_key
-    for _ in range(plays):
+    app.server.scrobble(account, clip)
+    if opened:
         app.server.play(account, clip)
     _close(app, account, clip)
 
     _run_jobs(app)
+    app.prepare()
 
-    assert len(_audits(app)) == int(reset)
+    assert app.server.leaf_view(account, clip) == (1 + opened, 0)
+    assert _audits(app) == []
+
+
+def test_a_watch_on_another_server_after_a_reset_is_never_wiped(app):
+    (_, account), *_ = _people(app)
+    clip = _clip(app, FILM).rating_key
+    app.server.play(account, clip)
+    app.server.history[-1].viewed_at -= 30
+    app.server.leaf_watched_at[(account, clip)] -= 30
+    app.prepare()
+    assert app.server.leaf_view(account, clip) == (0, 0)
+
+    # Plex syncs a watch made elsewhere: a count and a date here, and nothing in this server's log.
+    app.server.scrobble(account, clip)
+    app.server.leaf_watched_at[(account, clip)] += 3600
+    app.prepare()
+    assert app.server.leaf_view(account, clip) == (1, 0)
+
+    # Then the clip again: two plays counted and two in the log, one of which the reset already took back.
+    app.server.play(account, clip)
+    app.prepare()
+    assert app.server.leaf_view(account, clip) == (2, 0)
+
+
+def test_a_clip_played_twice_before_anyone_looked_is_reset(app):
+    (_, account), *_ = _people(app)
+    clip = _clip(app, FILM).rating_key
+    app.server.play(account, clip)
+    app.server.play(account, clip)
+
+    app.prepare()
+
+    assert app.server.leaf_view(account, clip) == (0, 0)
+
+
+def test_a_real_copy_put_in_the_trailer_library_is_left_alone(app):
+    (_, account), *_ = _people(app)
+    clip = _clip(app, FILM).rating_key
+    film = FakeMovie(REAL_FILM, "Far Away", 2024, 1_800_000_000, FILM, 7.0, guid=f"plex://movie/{FILM}")
+    film.file = "/data/trailers/films/Far Away (2024)/Far Away (2024).mkv"
+    app.server.add_item(int(FILMS), film)
+    app.server.play(account, clip)
+    _close(app, account, clip)
+
+    _run_jobs(app)
+
+    assert app.server.leaf_view(account, clip) == (1, 0)
+
+
+def test_nothing_is_written_while_shortlist_is_paused(app):
+    (_, account), *_ = _people(app)
+    clip = _clip(app, FILM).rating_key
+    app.server.play(account, clip)
+    _close(app, account, clip)
+    with app.state.sessions() as session:
+        SettingsStore(session, app.state.secrets).set("paused_all", True)
+        session.commit()
+
+    _run_jobs(app)
+
+    assert app.server.leaf_view(account, clip) == (1, 0)

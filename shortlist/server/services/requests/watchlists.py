@@ -18,7 +18,6 @@ from sqlalchemy import or_, select, text
 from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
-from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.plex_watchlist import (
     FAILED,
     KNOWN,
@@ -58,6 +57,7 @@ from shortlist.server.services.requests.actions import (
     recently_refused_requests,
     request_configs_by_row,
 )
+from shortlist.server.services.requests.filing import Key, candidate, missing_title
 from shortlist.server.services.requests.send import send_inbox_requests
 from shortlist.server.services.requests.title_state import handled_titles, once_held, owned_titles
 from shortlist.server.settings_store import WATCHLIST_STATE_KEY, SettingsStore
@@ -69,9 +69,6 @@ _SENDING = ("send_suggested", "send_all")
 _WEEK = timedelta(days=7)
 #: How long a title the app turned down waits before this feature asks again.
 _RETRY_AFTER = timedelta(hours=24)
-
-#: ``(media, tmdb id)``, the pair a title is stored under.
-Key = tuple[str, int]
 
 
 @dataclass(frozen=True)
@@ -129,7 +126,10 @@ def _needed(session: Session, mode: str) -> bool:
     if mode != "off":
         return True
     wanted = or_(Collection.watchlist_row, Collection.trailer_row)
-    return session.query(Collection.id).filter(Collection.enabled, wanted).first() is not None
+    if session.query(Collection.id).filter(Collection.enabled, wanted).first() is not None:
+        return True
+    agents = session.query(Collection.agent_tools).filter(Collection.enabled, Collection.theme_mode == "agent")
+    return any("watchlist" in (tools or []) for (tools,) in agents)
 
 
 def _people(session: Session) -> list[_Person]:
@@ -294,35 +294,6 @@ def _listed(session: Session, people: list[_Person]) -> dict[Key, list[tuple[_Pe
     return out
 
 
-def _missing_title(tmdb, key: Key, year: int | None, wanted_by: dict) -> MissingTitle | None:
-    """The title as the inbox files it, or None when TMDB could not say what it is. ``year`` stands in for a
-    date TMDB lacks; ``wanted_by`` is the fields that say who wants it."""
-    media, tmdb_id = MediaType(key[0]), key[1]
-    try:
-        details = tmdb.details(tmdb_id, media)
-    except Exception as e:
-        logger.warning("requests: TMDB {} could not be read ({})", tmdb_id, describe_error(e))
-        return None
-    name = details.get("title") or details.get("name")
-    if not name:
-        logger.info("requests: TMDB {} has no title, left out of Requests", tmdb_id)
-        return None
-    date = str(details.get("release_date") or details.get("first_air_date") or "")
-    return MissingTitle(
-        tmdb_id=tmdb_id,
-        title=name,
-        media_type=media,
-        year=int(date[:4]) if date[:4].isdigit() else year,
-        rating=float(details.get("vote_average") or 0.0),
-        vote_count=int(details.get("vote_count") or 0),
-        imdb_id=details.get("imdb_id") or "",
-        poster_path=details.get("poster_path") or "",
-        overview=details.get("overview") or "",
-        language=details.get("original_language") or "",
-        **wanted_by,
-    )
-
-
 def _wanted_by(cfg: RequestConfig, wanting: list[tuple[_Person, WatchlistTitle]]) -> dict:
     """The fields of a filed title that say who has it listed."""
     return {
@@ -334,36 +305,6 @@ def _wanted_by(cfg: RequestConfig, wanting: list[tuple[_Person, WatchlistTitle]]
             for person, _ in wanting
         ],
     }
-
-
-def _candidate(title: MissingTitle) -> RequestCandidate:
-    return RequestCandidate(
-        tmdb_id=title.tmdb_id,
-        media_type=title.media_type.value,
-        title=title.title,
-        year=title.year,
-        imdb_id=title.imdb_id,
-        poster_path=title.poster_path,
-        overview=title.overview,
-        rating=title.rating,
-        vote_count=title.vote_count,
-        language=title.language,
-        demand=title.demand,
-        tags=sorted(title.tags),
-        wanters=sorted(title.wanters),
-        why=[
-            {
-                "user": w.user,
-                "row": w.row,
-                "seed": "",
-                "source": w.source,
-                "row_slug": w.row_slug,
-                "account_id": w.account_id,
-            }
-            for w in title.why
-        ],
-        status="pending",
-    )
 
 
 def _request(state: State, people: list[_Person], mode: str, failed: set[int]) -> tuple[int, int, str]:
@@ -398,7 +339,7 @@ def _file(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
         title
         for key, wanting in listed.items()
         if key not in skip
-        and (title := _missing_title(tmdb, key, wanting[0][1].year, _wanted_by(cfg, wanting))) is not None
+        and (title := missing_title(tmdb, key, wanting[0][1].year, _wanted_by(cfg, wanting))) is not None
     ]
     wanted = drop_what_apps_have(cfg, tmdb, titles) if titles else []
     excluded = sum(1 for title in wanted if title.excluded)
@@ -423,81 +364,11 @@ def _file(state: State, cfg: RequestConfig, tmdb, listed: dict, owned: set[Key],
             wanting = [entry for entry in listed[key] if entry[0].id in eligible]
             if title.excluded or key in on_file or not wanting:
                 continue
-            session.add(_candidate(replace(title, **_wanted_by(cfg, wanting))))
+            session.add(candidate(replace(title, **_wanted_by(cfg, wanting))))
             filed.add(key)
             added += 1
         store.set_in_transaction(WATCHLIST_STATE_KEY, {**_state(store), "filed": sorted(filed)})
         session.commit()
-    return added
-
-
-def file_waiting(state: State, *, collection_id: int, user_id: int | None, titles: list[dict]) -> int:
-    """Put titles an AI agent row asked for on the Requests page, waiting for the owner. Nothing is ever sent.
-
-    The same checks as a Watchlist title: sent, declined, owned, once held, already listed and excluded titles are
-    left out.
-
-    Args:
-        state: The app state.
-        collection_id: The row that asked, named as the reason.
-        user_id: The person its list was for, recorded as the one who wants it; None for a row for everyone.
-        titles: Each with tmdb_id, media and year.
-
-    Returns:
-        How many were added.
-    """
-    cfg, tmdb = state.run_service.build_requests_context()
-    if cfg is None:
-        logger.info("agent row {}: requests are off, so {} titles were not filed", collection_id, len(titles))
-        return 0
-    asked: dict[Key, int | None] = {(str(t["media"]), int(t["tmdb_id"])): t.get("year") for t in titles}
-    owned = owned_titles(state, asked)
-    if owned is None:
-        logger.warning("agent row {}: the libraries could not be read, so nothing was filed", collection_id)
-        return 0
-    with state.sessions() as session:
-        row = session.get(Collection, collection_id)
-        user = None if user_id is None else session.get(User, user_id)
-        if row is None or (user_id is not None and user is None):
-            return 0
-        slug = row.slug
-        why = RequestWhy(
-            user.username if user else "",
-            row.name,
-            row_slug=slug,
-            account_id=user.plex_account_id if user else 0,
-        )
-        wanted_by = {
-            "demand": 1,
-            "tags": {user.slug} if user and cfg.auto_user_tag else set(),
-            "wanters": {user.username} if user else set(),
-            "why": [why],
-        }
-        skip = owned | handled_titles(session) | once_held(session, asked)
-        skip |= {(m, t) for m, t in session.query(RequestCandidate.media_type, RequestCandidate.tmdb_id)}
-    found = [
-        title
-        for key, year in asked.items()
-        if key not in skip and (title := _missing_title(tmdb, key, year, wanted_by)) is not None
-    ]
-    wanted = drop_what_apps_have(cfg, tmdb, found) if found else []
-
-    added = 0
-    with state.sessions() as session:
-        session.execute(text("BEGIN IMMEDIATE"))
-        if not SettingsStore(session, state.secrets).get("requests.enabled"):
-            return 0
-        # Read again: the lookups above take time, and a run may have filed or sent one meanwhile.
-        on_file = {(m, t) for m, t in session.query(RequestCandidate.media_type, RequestCandidate.tmdb_id)}
-        for title in wanted:
-            if title.excluded or (title.media_type.value, title.tmdb_id) in on_file:
-                continue
-            candidate = _candidate(title)
-            candidate.row_slug = slug
-            session.add(candidate)
-            added += 1
-        session.commit()
-    logger.info("agent row {}: added {} of {} titles to Requests", collection_id, added, len(titles))
     return added
 
 

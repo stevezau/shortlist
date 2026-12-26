@@ -216,6 +216,18 @@ class TestRecording:
 
         assert _listed(world, "alex") == {}
 
+    @pytest.mark.parametrize(("tools", "listed"), [(["watchlist"], {1}), (["trending"], set())])
+    def test_an_agent_row_that_looks_at_watchlists_has_them_read(self, world, tools, listed):
+        world.mode("off")
+        with world.sessions() as session:
+            session.add(Collection(slug="ai", name="AI", enabled=True, theme_mode="agent", agent_tools=tools))
+            session.commit()
+        world.lists[ALEX] = [1]
+
+        _run(world)
+
+        assert set(_listed(world, "alex")) == listed
+
     def test_a_watchlist_row_alone_reads_but_files_nothing(self, world):
         world.mode("off")
         with world.sessions() as session:

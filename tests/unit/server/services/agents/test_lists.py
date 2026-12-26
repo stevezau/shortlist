@@ -28,7 +28,7 @@ from shortlist.server.db.models import (
     WatchlistTitle,
 )
 from shortlist.server.services.agents import lists, records, rotation
-from shortlist.server.services.requests import watchlists
+from shortlist.server.services.requests import filing
 from shortlist.server.settings_store import SettingsStore
 from tests.conftest import make_profile, make_watched
 from tests.unit.engine.agent.support import SIX, ScriptedCurator, build, calls, library_table, search
@@ -429,7 +429,7 @@ def wants(*names: str) -> ScriptedCurator:
 
 def asking(sessions, tmp_path, monkeypatch, curator, *, owned=(), requests_on=True):
     """Deps whose saved lists can file titles, with auto-send switched on everywhere it can be."""
-    monkeypatch.setattr(watchlists, "owned_titles", lambda _state, keys: set(owned) & set(keys))
+    monkeypatch.setattr(filing, "owned_titles", lambda _state, keys: set(owned) & set(keys))
     with sessions() as s:
         store = SettingsStore(s, Secrets())
         store.set("requests.enabled", requests_on)
@@ -443,7 +443,7 @@ def asking(sessions, tmp_path, monkeypatch, curator, *, owned=(), requests_on=Tr
         run_service=SimpleNamespace(build_requests_context=lambda: (cfg, _Tmdb())),
     )
     made = deps(sessions, tmp_path, curator)
-    tools = lists.AgentTools(curator=curator, tmdb=_Tmdb(), file_missing=partial(watchlists.file_waiting, state))
+    tools = lists.AgentTools(curator=curator, tmdb=_Tmdb(), file_missing=partial(filing.file_waiting, state))
     return replace(made, tools=lambda: tools)
 
 

@@ -106,6 +106,7 @@ import {
   type RowKindContext,
   type RowFill,
 } from "@/lib/rows/row-kinds";
+import { TOP_SEED } from "@/lib/placeholders";
 import { sharedGapPatch, triggersForMedia } from "@/lib/rows/triggers";
 import { nextRunWords, titlesChangeWords } from "@/lib/rows/row-schedule-words";
 import { sentenceCaseHighlights, type RowTemplate } from "@/lib/rows/row-templates";
@@ -1301,7 +1302,7 @@ export function RowEditor({
                   input={draft}
                   set={set}
                   rowId={collection?.id ?? null}
-                  seedNamed={namesASeed(draft, kindCtx)}
+                  seedNamed={namesASeed(draft, kindCtx) || (draft.description ?? "").includes(TOP_SEED)}
                 />
               )}
 

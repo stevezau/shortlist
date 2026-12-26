@@ -127,6 +127,18 @@ def test_similar_titles_takes_tmdbs_suggestions_and_the_librarys_words(tmp_path)
     assert tools.call("similar_titles", {"like": "Nowhere (1900)"}).is_error
 
 
+def test_similar_titles_on_a_film_row_is_not_crowded_out_by_shows(tmp_path):
+    table = library_table(tmp_path)
+    keeper = "A lighthouse keeper alone at sea."
+    shows = [TitleRow("2", 600 + n, 600 + n, MediaType.SHOW, f"Keeper {n}", summary=keeper) for n in range(40)]
+    films_ = [TitleRow("2", 700 + n, 700 + n, MediaType.MOVIE, f"Beacon {n}", summary=keeper) for n in range(3)]
+    table.replace_section("2", "sig", [*shows, *films_])
+
+    tools = Toolbox(table, media=(MediaType.MOVIE,), similar=True)
+
+    assert ids(tools.call("similar_titles", {"like": "Beacon 0"}).text) == ["m701", "m702"]
+
+
 def tmdb_knows(*titles: tuple[int, str, int]) -> MagicMock:
     tmdb = MagicMock()
     tmdb.search_all.side_effect = lambda name, media: [
@@ -137,7 +149,7 @@ def tmdb_knows(*titles: tuple[int, str, int]) -> MagicMock:
     return tmdb
 
 
-def asked_for(missing: object, tmp_path, **kwargs):
+def asked_for(missing: object, tmp_path, *, genres: dict[int, list[int]] | None = None, **kwargs):
     build_with = calls(
         (
             "build_row",
@@ -145,6 +157,10 @@ def asked_for(missing: object, tmp_path, **kwargs):
         )
     )
     tmdb = tmdb_knows((900, "Heat", 1995), (901, "Ran", 1985), (3, "Film 3", 2003), (902, "Vertigo", 1958))
+    if genres:
+        found = tmdb.search_all.side_effect
+        tmdb.search_all.side_effect = lambda *a: [hit | {"genre_ids": genres.get(hit["id"], [])} for hit in found(*a)]
+        tmdb.genre_names.return_value = {27: "Horror", 18: "Drama"}
     tools = films(tmp_path, tmdb=tmdb, trending=False, ask_missing=True, **kwargs)
     return run_agent(
         ScriptedCurator(search(), build_with), tools, system="s", message="m", max_steps=4, max_tokens=10_000
@@ -179,6 +195,14 @@ def test_missing_titles_that_cannot_be_asked_for_are_dropped(tmp_path):
     result = asked_for(listed, tmp_path, viewer=viewer)
 
     assert (result.status, result.missing) == ("ok", [])
+
+
+def test_a_missing_title_in_a_genre_they_leave_out_is_dropped(tmp_path):
+    viewer = Viewer(excluded_genres=frozenset({"horror"}))
+
+    result = asked_for([want("Heat"), want("Ran", 1985)], tmp_path, viewer=viewer, genres={900: [27], 901: [18]})
+
+    assert [title["title"] for title in result.missing] == ["Ran"]
 
 
 def test_the_rows_years_apply_to_a_missing_title(tmp_path):

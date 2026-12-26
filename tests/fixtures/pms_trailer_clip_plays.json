@@ -1,0 +1,76 @@
+{
+  "server": "PMS 1.43.6.11212, a throwaway server with no account and no Plex Pass",
+  "accountID 1": "the owner's local id",
+  "film_watched_then_deleted_and_its_clip_then_played_once": {
+    "clip": {
+      "ratingKey": "16",
+      "guid": "plex://movie/5d7768254de0ee001fcc83a5",
+      "type": "movie",
+      "title": "Alien",
+      "viewCount": 2,
+      "lastViewedAt": 1798317100
+    },
+    "log": [
+      {
+        "ratingKey": "16",
+        "type": "movie",
+        "accountID": 1,
+        "viewedAt": 1798317100
+      }
+    ]
+  },
+  "show_clip_played_once": {
+    "show": {
+      "ratingKey": "1",
+      "guid": "local://1",
+      "type": "show",
+      "title": "Severance",
+      "viewCount": 1,
+      "lastViewedAt": 1798317081,
+      "leafCount": 1,
+      "viewedLeafCount": 1
+    },
+    "log": [
+      {
+        "ratingKey": "3",
+        "grandparentKey": "/library/metadata/1",
+        "type": "episode",
+        "accountID": 1,
+        "viewedAt": 1798317081
+      }
+    ]
+  },
+  "after_unscrobble": {
+    "film_clip": {
+      "ratingKey": "16",
+      "guid": "plex://movie/5d7768254de0ee001fcc83a5",
+      "type": "movie",
+      "title": "Alien"
+    },
+    "show": {
+      "ratingKey": "1",
+      "guid": "local://1",
+      "type": "show",
+      "title": "Severance",
+      "leafCount": 1,
+      "viewedLeafCount": 0
+    },
+    "film_log": [
+      {
+        "ratingKey": "16",
+        "type": "movie",
+        "accountID": 1,
+        "viewedAt": 1798317100
+      }
+    ],
+    "show_log": [
+      {
+        "ratingKey": "3",
+        "grandparentKey": "/library/metadata/1",
+        "type": "episode",
+        "accountID": 1,
+        "viewedAt": 1798317081
+      }
+    ]
+  }
+}

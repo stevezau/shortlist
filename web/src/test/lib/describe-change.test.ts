@@ -561,6 +561,14 @@ describe("describeChange — the variants inside a scope", () => {
     ).toBe("Would merge 7 group labels into the share filter");
   });
 
+  it.each([
+    [false, "Trailer marked unwatched"],
+    [true, "Trailer would be marked unwatched"],
+  ])("names the person and the title when a played trailer is reset (dry run %s)", (dry_run, change) => {
+    const reset = event("trailers.unwatch", { username: "sarah", title: "Heat", dry_run });
+    expect(describeChange(reset)).toEqual({ who: "sarah", what: "Heat", change });
+  });
+
   it("describes a trim and an undone trim", () => {
     const fields = { filterMovies: { before: "label!=shortlist_sarah,shortlist_kid", after: "label!=shortlist_sarah" } };
     const trim = event("run.privacy_sync", { step: "trim", dry_run: false, username: "jess", fields });

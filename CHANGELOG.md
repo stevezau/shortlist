@@ -14,7 +14,7 @@ All notable changes to this project are documented here. This project follows
 - **Movie night together**: one row of films none of the chosen people has seen, shown only to them and removed afterwards. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - Shortlist can **email people a few titles your server doesn't have**, with a button to add each to their Plex Watchlist. Off until you set it up under Settings → Email. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - The **Rows** page suggests changes once a week, such as turning off a row nobody plays from. Nothing changes until you accept. On by default; switch it off under Settings → System. ([#291](https://github.com/stevezau/shortlist/issues/291))
-- **AI agent** rows: say what you want, and and on the days you pick the AI looks things up and makes a new list from titles your libraries hold. It can also name titles to ask for. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- **AI agent** rows: say what you want, and every day, every 3 days or every week the AI looks things up and makes a new list from titles your libraries hold. It can also name titles to ask for. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - Titles on people's Plex Watchlists can become requests, with a weekly limit per person. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **From your watchlist** rows no longer need Overseerr for you or your Plex friends. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - A row can **Refresh when someone watches** a film, an episode, a season or a show. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))

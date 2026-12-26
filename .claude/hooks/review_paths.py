@@ -190,6 +190,7 @@ OPUS_SAFETY_PATHS = (
     "shortlist/server/services/jobs.py",
     "shortlist/server/services/job_catalog.py",
     "shortlist/server/services/people/user_sync.py",
+    "shortlist/server/services/trailers/played.py",
     "shortlist/server/services/watching/cache.py",
     "shortlist/server/services/watching/events.py",
     "shortlist/server/services/watching/identity.py",
