@@ -15,6 +15,7 @@ from cryptography.fernet import InvalidToken
 from loguru import logger
 from sqlalchemy.orm import Session
 
+from shortlist.engine.models import DEFAULT_DISPLAY_LANGUAGE
 from shortlist.server.db.models import Setting
 from shortlist.server.schedule_defaults import DEFAULT_CRONS as _DEFAULT_CRONS
 
@@ -98,6 +99,7 @@ DEFAULTS: dict[str, Any] = {
     # Also tag each request with the WANTING PERSON'S slug, so the owner can tell in Sonarr/Radarr
     # who a title was added for. Off by default; a row may override it either way.
     "requests.auto_user_tag": False,
+    "requests.display_language": DEFAULT_DISPLAY_LANGUAGE,  # what request cards are shown in; matches nothing
     # (per-row schedules replaced the old global `schedule.cron` — each row carries its own cron on
     # the collections table; see Collection.schedule and shortlist/server/scheduler.py)
     # Master switch for Shortlist touching the Recommended-shelf ORDER. False -> never reorder the

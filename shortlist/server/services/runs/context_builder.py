@@ -1700,6 +1700,7 @@ class ContextBuilder:
             auto_min_demand=int(store.get("requests.auto_min_demand")),
             auto_min_rating=float(store.get("requests.auto_min_rating")),
             auto_user_tag=bool(store.get("requests.auto_user_tag")),
+            display_language=store.get("requests.display_language") or DEFAULTS["requests.display_language"],
             sonarr_monitor=store.get("requests.sonarr.monitor") or DEFAULTS["requests.sonarr.monitor"],
             season_count=int(store.get("requests.season_count") or DEFAULTS["requests.season_count"]),
             hold_movies=_hold_filter(store, "requests.hold_"),

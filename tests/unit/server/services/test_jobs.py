@@ -781,6 +781,8 @@ class TestHandlers:
             "notify.send",
             # Reads the libraries, writes only Shortlist's own database (#138).
             "themes.rotate",
+            # Reads TMDB, writes only the request cards in Shortlist's own database (#303).
+            "requests.card_text",
             # RunService owns the run's Plex lock; the other two never write Plex.
             "assistant.run",
             "assistant.request_send",

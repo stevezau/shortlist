@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass
 from itertools import zip_longest
 from typing import ClassVar, Protocol
 from urllib.parse import urlencode
@@ -11,7 +13,7 @@ from urllib.parse import urlencode
 from loguru import logger
 
 from shortlist.engine.clients import http_retry
-from shortlist.engine.models import MediaType
+from shortlist.engine.models import DEFAULT_DISPLAY_LANGUAGE, MediaType
 from shortlist.engine.picking.title_match import release_year, title_words
 from shortlist.engine.threads import map_in_context
 
@@ -79,6 +81,43 @@ class NullCache:
 
     def set(self, key: str, value: str, ttl_s: int) -> None:
         return None
+
+
+@dataclass(frozen=True)
+class CardText:
+    """What a request card shows of a title, in one language. A field TMDB has nothing for is empty."""
+
+    title: str
+    overview: str
+    poster_path: str
+
+
+def _written_in_latin(text: str) -> bool:
+    return all(unicodedata.name(ch, "").startswith("LATIN") for ch in text if ch.isalpha())
+
+
+def _card_title(data: dict, language: str, english: str) -> str:
+    """The title to show for ``language`` from a title read with its translations.
+
+    TMDB's own ``title`` in another language is the original title when nobody translated it, whatever script
+    that is in, and a translation's title is blank both then and when it equals the original
+    (tests/fixtures/tmdb_card_text.json). A blank one is read as "equals the original" when the original is in
+    Latin letters: "La casa de papel" is the Brazilian title too. TMDB does not fall back between regions.
+    """
+    code, _, region = language.partition("-")
+    translations = [t for t in (data.get("translations") or {}).get("translations") or [] if t.get("iso_639_1") == code]
+    exact = [t for t in translations if t.get("iso_3166_1") == region]
+
+    def translated(entries: list[dict]) -> str:
+        names = ((t.get("data") or {}).get("title") or (t.get("data") or {}).get("name") for t in entries)
+        return next((name for name in names if name), "")
+
+    original = data.get("original_title") or data.get("original_name") or ""
+    if title := translated(exact):
+        return title
+    if original and (data.get("original_language") == code or (exact and _written_in_latin(original))):
+        return original
+    return translated(translations) or english
 
 
 class TmdbClient:
@@ -232,6 +271,54 @@ class TmdbClient:
         """
         kind = _kind(media_type)
         return self._get(f"/{kind}/{tmdb_id}", params={"append_to_response": "credits"})
+
+    def card_text(self, tmdb_id: int, media_type: MediaType, language: str) -> CardText | None:
+        """A title's name, synopsis and poster as a request card shows them in ``language`` (``"de-DE"``).
+
+        Each field falls back to English on its own. Only the three resolved fields are cached: the raw reply
+        with every translation runs to tens of kilobytes.
+
+        Returns:
+            None when TMDB no longer has the title.
+
+        Raises:
+            TmdbError: TMDB did not answer, so nothing is known.
+        """
+        data = self.details(tmdb_id, media_type)
+        if not data:
+            return None
+        english = CardText(
+            data.get("title") or data.get("name") or "", data.get("overview") or "", data.get("poster_path") or ""
+        )
+        if language == DEFAULT_DISPLAY_LANGUAGE:
+            return english
+        kind = _kind(media_type)
+        key = f"tmdb:card_text:{kind}/{tmdb_id}?language={language}"
+        if cached := self._cache.get(key):
+            return CardText(**json.loads(cached))
+        code = language.partition("-")[0]
+        params = {"language": language, "append_to_response": "translations,images", "include_image_language": code}
+        localized = self._fetch(f"/{kind}/{tmdb_id}", params)
+        text = english
+        if localized:
+            # The reply's own synopsis, else one from another region of the language.
+            overview = localized.get("overview") or next(
+                (
+                    t["data"]["overview"]
+                    for t in (localized.get("translations") or {}).get("translations") or []
+                    if t.get("iso_639_1") == code and (t.get("data") or {}).get("overview")
+                ),
+                "",
+            )
+            # With no poster in the language, `poster_path` is one in some other language.
+            has_poster = bool((localized.get("images") or {}).get("posters"))
+            text = CardText(
+                _card_title(localized, language, english.title),
+                overview or english.overview,
+                (has_poster and localized.get("poster_path")) or english.poster_path,
+            )
+        self._cache.set(key, json.dumps(asdict(text)), CACHE_TTL_S)
+        return text
 
     def list_item(self, tmdb_id: int, media_type: MediaType) -> dict | None:
         """One title in the shape a TMDB list gives it, or None when TMDB no longer has it.

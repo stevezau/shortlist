@@ -35,6 +35,7 @@ from shortlist.engine.clients.mdblist import (
 from shortlist.engine.clients.seerr import SeerrClient, SeerrError, SeerrNotSentError, SeerrRefusedError
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.models import (
+    DEFAULT_DISPLAY_LANGUAGE,
     OTHER_LANGUAGE_BAR_GAP,
     ArrTarget,
     Candidate,
@@ -48,6 +49,7 @@ from shortlist.engine.models import (
     SeerrTarget,
     TitleKey,
 )
+from shortlist.engine.picking.limits import LookupGuard
 from shortlist.engine.requests.alloc import allocate
 from shortlist.engine.requests.holds import held_detail, hold_reason
 from shortlist.engine.requests.show_seasons import tmdb_request_seasons, tmdb_season_airing
@@ -619,11 +621,12 @@ def _split_rows(
     """
     auto_by_row: list[tuple[str, list[MissingTitle]]] = []
     hold_memo: dict[TitleKey, str] = {}
+    card_guard = LookupGuard()  # one for the run, so a TMDB outage isn't waited out again for every row
     for slug, cfg, qualifying in gated:
         survivors = [m for m in qualifying if m.key in kept_keys]
         report.considered += len(survivors)
         report.considered_by_row[slug] = len(survivors)
-        _enrich(tmdb, survivors)
+        _enrich(tmdb, survivors, cfg.display_language, card_guard)
         # Both routes end at Sonarr for a show: the *seerr passes it on by TVDB id, and deletes it when
         # it has none (see `_request_one_seerr`).
         no_tvdb = _shows_without_tvdb(tmdb, survivors) if cfg.target == "overseerr" or cfg.sonarr else set()
@@ -818,7 +821,7 @@ def _holds(
     return held
 
 
-def _enrich(tmdb: TmdbClient, titles: list[MissingTitle]) -> None:
+def _enrich(tmdb: TmdbClient, titles: list[MissingTitle], display_language: str, card_guard: LookupGuard) -> None:
     """Fill the inbox's IMDb deep-link, poster and synopsis for titles that survived the Arr drop.
 
     Deliberately after `_apply_arr_state`, not before — enriching first paid a TMDB detail call per
@@ -845,6 +848,24 @@ def _enrich(tmdb: TmdbClient, titles: list[MissingTitle]) -> None:
                 m.overview = tmdb.overview(m.tmdb_id, m.media_type)
             except Exception as e:  # never fail the run for a paragraph of text
                 logger.debug("synopsis lookup for {!r} failed: {}", m.title, e)
+    if display_language != DEFAULT_DISPLAY_LANGUAGE:
+        _translate(tmdb, titles, display_language, card_guard)
+
+
+def _translate(tmdb: TmdbClient, titles: list[MissingTitle], language: str, guard: LookupGuard) -> None:
+    """Put each title's card text into ``language``. One that can't be read keeps its English, marked unread."""
+    unread = 0
+    for m in titles:
+        got = guard.call(f"{m.media_type} {m.tmdb_id}", lambda m=m: tmdb.card_text(m.tmdb_id, m.media_type, language))
+        if got is None:
+            m.text_unread = True
+            unread += 1
+        elif text := got[0]:
+            m.title = text.title or m.title
+            m.overview = text.overview or m.overview
+            m.poster_path = text.poster_path or m.poster_path
+    if unread:
+        logger.warning("requests: {} title(s) left in English, TMDB could not be read ({})", unread, guard.reason)
 
 
 @dataclass

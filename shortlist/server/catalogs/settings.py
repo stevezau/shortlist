@@ -151,6 +151,11 @@ def _setting(
     )
 
 
+_REWRITES_CARDS = _effect(
+    Effect.LOCAL_CONFIG,
+    EffectTiming.IMMEDIATE,
+    "Rewrites the title, description and poster of the requests already listed.",
+)
 _RATING_SOURCE_OPTIONS = _options(
     ("tmdb", *(source for source in RATING_SOURCES if source != "tmdb")),
     {"tmdb": "TMDB", "imdb": "IMDb", "trakt": "Trakt", "tomatoes": "Rotten Tomatoes", "metacritic": "Metacritic"},
@@ -888,6 +893,14 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Whether Radarr or Sonarr requests also receive the wanting person's Shortlist slug as a tag.",
         SettingGroup.REQUESTS,
         effects=(LOCAL, FUTURE_REQUEST),
+    ),
+    _setting(
+        "requests.display_language",
+        "Request card language",
+        "The language of each request card's title, description and poster, as a code such as de-DE; English "
+        "where TMDB has no translation. Changes nothing about what is requested or matched.",
+        SettingGroup.REQUESTS,
+        effects=(LOCAL, _REWRITES_CARDS),
     ),
     _setting(
         "requests.overseerr.url",

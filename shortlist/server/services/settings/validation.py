@@ -243,6 +243,12 @@ def _is_object(value: object) -> str | None:
     return None if isinstance(value, dict) else "must be an object"
 
 
+def _display_language(value: object) -> str | None:
+    if isinstance(value, str) and re.fullmatch(r"[a-z]{2}-[A-Z]{2}", value):
+        return None
+    return "must be a language and region code, such as de-DE or pt-BR"
+
+
 def _cron(value: object) -> str | None:
     """A schedule the scheduler can read. None resets it; blank is "off" or "the built-in time" by key."""
     if value is None:
@@ -458,6 +464,7 @@ VALIDATORS = {
     "notify.webhook.enabled": _is_bool,
     "privacy.hide_shared_from_disabled": _is_bool,
     "requests.auto_user_tag": _is_bool,
+    "requests.display_language": _display_language,
     "rows.manage_shelf_order": _is_bool,
     "setup.completed": _is_bool,
     "setup.state": _is_object,

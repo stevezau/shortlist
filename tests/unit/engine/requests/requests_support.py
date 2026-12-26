@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from shortlist.engine.clients.arr import ArrError
 from shortlist.engine.clients.mdblist import MdbListRateLimitError, MdbListUnavailableError
+from shortlist.engine.clients.tmdb import CardText, TmdbError
 from shortlist.engine.models import (
     ArrTarget,
     Candidate,
@@ -144,8 +145,13 @@ class FakeTmdb:
         overviews: dict[int, str] | None = None,
         overview_raises: bool = False,
         details: dict | Exception | None = None,
+        card_texts: dict[int, CardText] | None = None,
+        card_text_raises: bool | set[int] = False,
     ):
         self._details = details
+        self._card_texts = card_texts or {}
+        self._card_text_raises = card_text_raises
+        self.card_text_calls: list[tuple[int, str]] = []
         self._tvdb = tvdb or {}
         self._raise_on = raise_on
         self._imdb = imdb or {}
@@ -155,6 +161,13 @@ class FakeTmdb:
         self._overview_raises = overview_raises
         self.poster_calls: list[int] = []  # every tmdb_id a poster was actually looked up for
         self.overview_calls: list[int] = []  # and every one a synopsis was looked up for
+
+    def card_text(self, tmdb_id: int, media_type: MediaType, language: str) -> CardText | None:
+        self.card_text_calls.append((tmdb_id, language))
+        raises = self._card_text_raises
+        if raises is True or (raises and tmdb_id in raises):
+            raise TmdbError("TMDB API error HTTP 503")
+        return self._card_texts.get(tmdb_id)
 
     def tvdb_id(self, tmdb_id: int, media_type: MediaType) -> int | None:
         if self._raise_on == tmdb_id:

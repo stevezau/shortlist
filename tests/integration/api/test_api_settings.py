@@ -13,7 +13,8 @@ from shortlist.engine.clients.arr import ArrError
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.engine.curator.base import CuratorError
 from shortlist.server.api.settings import _TESTED_SERVICE
-from shortlist.server.db.models import Setting, User
+from shortlist.server.db.models import Job, Setting, User
+from shortlist.server.services import job_catalog, jobs
 from shortlist.server.services.settings.connection_checks import TESTABLE_SERVICES
 from shortlist.server.settings_store import PRIVATE_KEYS, REDACTED_PLACEHOLDER, SECRET_KEYS, SettingsStore
 from tests.integration.api.api_plex_support import stand_in_plex_client
@@ -22,6 +23,40 @@ from tests.log_support import captured_messages
 
 def _web_search_fails(self, profile, seeds, k, **_kwargs):
     raise CuratorError("BadRequestError")
+
+
+class TestRequestCardLanguage:
+    def _queued(self, client: TestClient) -> list[int]:
+        """The attempts each queued rewrite is allowed."""
+        with client.app.state.sessions() as session:
+            return [job.max_attempts for job in session.query(Job).filter(Job.kind == "requests.card_text")]
+
+    def test_only_a_language_and_region_code_is_accepted(self, client: TestClient):
+        assert client.put("/api/settings", json={"values": {"requests.display_language": "de-DE"}}).status_code == 200
+        for refused in ("de", "german", "de-DE\n"):
+            resp = client.put("/api/settings", json={"values": {"requests.display_language": refused}})
+            assert resp.status_code == 422, f"{refused!r} was accepted"
+
+    # The privacy setting queues a share-filter pass, and a save that changes only that waits for it.
+    @pytest.mark.parametrize("alongside", [{}, {"privacy.hide_shared_from_disabled": False}])
+    def test_a_change_queues_the_rewrite_once_without_waiting_for_it(
+        self, client: TestClient, monkeypatch, alongside: dict
+    ):
+        drained: list[str] = []
+
+        async def awaited(state, reason):
+            drained.append("awaited")
+
+        monkeypatch.setattr(jobs, "drain_now", awaited)
+        monkeypatch.setattr(jobs, "drain_in_background", lambda state, reason: drained.append("background"))
+        change = {"values": {"requests.display_language": "de-DE", **alongside}}
+
+        assert client.put("/api/settings", json=change).status_code == 200
+        assert client.put("/api/settings", json=change).status_code == 200
+
+        # Nothing else queues it again, so it has to outlast a TMDB outage.
+        assert self._queued(client) == [job_catalog.CARD_TEXT_ATTEMPTS]
+        assert drained == ["background"]
 
 
 class TestSettingsValidation:

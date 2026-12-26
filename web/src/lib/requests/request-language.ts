@@ -110,3 +110,37 @@ export const COMMON_LANGUAGES: readonly string[] = [
   "ko",
   "zh",
 ];
+
+/** Mirrors `DEFAULT_DISPLAY_LANGUAGE` in `shortlist/engine/models.py`. */
+export const DEFAULT_DISPLAY_LANGUAGE = "en-US";
+
+const DISPLAY_LANGUAGE_CODES = [
+  "en-US", "ar-SA", "bg-BG", "ca-ES", "cs-CZ", "da-DK", "de-DE", "el-GR", "es-ES", "es-MX", "et-EE",
+  "fi-FI", "fr-FR", "fr-CA", "he-IL", "hi-IN", "hr-HR", "hu-HU", "id-ID", "it-IT", "ja-JP", "ko-KR",
+  "lt-LT", "lv-LV", "nl-NL", "no-NO", "pl-PL", "pt-PT", "pt-BR", "ro-RO", "ru-RU", "sk-SK", "sl-SI",
+  "sr-RS", "sv-SE", "th-TH", "tr-TR", "uk-UA", "vi-VN", "zh-CN", "zh-HK", "zh-TW",
+];
+
+function displayName(type: "language" | "region", code: string): string {
+  try {
+    return new Intl.DisplayNames("en", { type, fallback: "none" }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/** "German", but "French (Canada)" where the list offers several regions of one language. */
+export function displayLanguageLabel(code: string): string {
+  const [language = "", region = ""] = code.split("-");
+  const name = displayName("language", language);
+  const severalRegions = DISPLAY_LANGUAGE_CODES.filter((c) => c.startsWith(`${language}-`)).length > 1;
+  return severalRegions && region ? `${name} (${displayName("region", region)})` : name;
+}
+
+/** The request card languages offered: English first, the rest by label. */
+export const DISPLAY_LANGUAGES: readonly string[] = [
+  DEFAULT_DISPLAY_LANGUAGE,
+  ...DISPLAY_LANGUAGE_CODES.filter((code) => code !== DEFAULT_DISPLAY_LANGUAGE).sort((a, b) =>
+    displayLanguageLabel(a).localeCompare(displayLanguageLabel(b), "en"),
+  ),
+];

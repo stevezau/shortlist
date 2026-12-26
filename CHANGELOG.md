@@ -20,6 +20,7 @@ All notable changes to this project are documented here. This project follows
 - **Clear errors** on the Activity page empties the Errors tab and the bell. Nothing is deleted, and cleared errors can be shown again. Failed background jobs can be dismissed on the Jobs tab.
 - Anyone with their own Plex profile picture now shows it beside their name. The others keep their initials.
 - A run now says when an AI row set aside its don't-repeat or keep-out rules because nothing new was left.
+- **Show titles in** under Settings → Requests shows each request's title, description and poster in the language you pick, with English where TMDB has no translation. ([#303](https://github.com/stevezau/shortlist/issues/303))
 
 ### Changed
 

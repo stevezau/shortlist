@@ -79,6 +79,7 @@ _SHIPPED = {
     "requests.auto_min_rating",
     "requests.auto_send",
     "requests.auto_user_tag",
+    "requests.display_language",
     "requests.enabled",
     "requests.hold_except_companies",
     "requests.hold_except_min_rating",

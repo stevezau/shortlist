@@ -30,6 +30,7 @@ from shortlist.server.services.settings.connection_choices import (
     read_curator_models,
 )
 from shortlist.server.services.settings.mutations import (
+    SettingsMutation,
     ai_key_moves,
     apply_settings_in_session,
     plan_settings_in_session,
@@ -165,7 +166,7 @@ async def put_settings(
     values = await asyncio.to_thread(checked)
     await _reject_a_different_server(state, values)
 
-    def save() -> tuple[bool, tuple[dict, ...], dict]:
+    def save() -> tuple[bool, SettingsMutation, dict]:
         with state.sessions() as session:
             mutation = plan_settings_in_session(session, state.secrets, values, resets=resets)
             apply_settings_in_session(session, state.secrets, mutation)
@@ -175,11 +176,14 @@ async def put_settings(
             if mutation.steps:
                 job = queue_convergence_in_session(session, list(mutation.steps), domain="settings")
             session.commit()
-            return job is not None, mutation.steps, SettingsStore(session, state.secrets).all_public()
+            return job is not None, mutation, SettingsStore(session, state.secrets).all_public()
 
-    needs_drain, steps, result = await asyncio.to_thread(save)
-    apply_local_steps(state, steps)
-    if needs_drain:
+    needs_drain, mutation, result = await asyncio.to_thread(save)
+    apply_local_steps(state, mutation.steps)
+    if "requests.display_language" in mutation.changed:
+        # Two TMDB reads per listed request, and `drain_now` waits for every queued job, whatever else changed.
+        jobs.drain_in_background(state, "request card language changed")
+    elif needs_drain:
         await jobs.drain_now(state, "settings changed")
     return result
 

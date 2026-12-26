@@ -1617,6 +1617,14 @@ Three people wanting the same title make one entry, and more demand ranks it hig
 Radarr or Sonarr is never added again. A dry run sends nothing. **Activity → Changes on Plex** lists
 each run's requests.
 
+#### Show requests in your language
+
+**Settings → Requests → Requests page → Show titles in** sets the language of each card's title,
+description and poster. Where TMDB has nothing in that language, from any region, you get English. A
+title TMDB lists there under its original name keeps that name. Cards already listed are rewritten in
+the background when you save, after any run in progress. The page's search finds the title shown. It
+doesn't change what is requested or matched.
+
 ### Why is a title still waiting?
 
 To be sent on its own, a title has to clear both **Send automatically when wanted by** (3 people by
@@ -2831,6 +2839,7 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 | `requests.language_mode` | `any` | How a title's original language is treated. `any` is one bar for everything. `prefer`: other languages must clear `requests.min_rating_other` to auto-send, and below it they wait in the inbox. `only`: other languages are never requested, and those titles are dropped. |
 | `requests.preferred_languages` | `["en"]` | ISO 639-1 codes counted as preferred (TMDB's `original_language`). Not read while the mode is `any`. An empty list in `only` mode requests nothing. A title whose language is unknown (only a non-TMDB source such as Trakt produces one) counts as preferred. |
 | `requests.min_rating_other` | unset | Auto-send floor for a title not in a preferred language, when the mode is `prefer`. Unset (`null`) follows `requests.min_rating` + 1.5, so a 6.0 server starts at 7.5 and an 8.0 server at 9.5. Set a number to pin it. `0` lets every title through. |
+| `requests.display_language` | `en-US` | Language of the title, description and poster on the Requests page, as a language and region code such as `de-DE` or `pt-BR`. English where TMDB has nothing in that language, from any region. Display only: it changes nothing about what is requested or matched. See [Requests](https://shortlistapp.dev/guides/requests/#show-requests-in-your-language). |
 | `requests.min_votes` | `100` | Vote-count floor on the chosen source. |
 | `requests.min_demand` | `1` | Request only titles wanted by at least N distinct people within one row. Counted per row, so a title one person wants in three rows counts 1 in each. |
 | `requests.min_year` | `0` | `0` is no lower bound; otherwise request only titles from this year or later (a show is judged by its first-air year). |
@@ -2884,7 +2893,7 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | `run.concurrency` | `4` | How many people a run processes at once (1-16). Only history, candidate and AI reads overlap; every Plex and plex.tv write stays serial. 1 runs people one at a time. |
 | `runs.retention` | `3` | Months of run history to keep. After each run, anything older is deleted (runs, per-person traces, activity logs and finished background jobs; the newest job of each kind is kept). Picks and current delivery records are kept, so watched-pick counts, watch tracking and Plex row cleanup continue. Play history (every account's plays) is kept for this long or six months, whichever is longer. `0` keeps run history for ever, and play history for six months. |
 | `events.retention` | `0` (forever) | Months of the audit trail (`events`) to keep (0-24). `0` never prunes. Set from Settings → System → "Change log kept". |
-| `jobs.max_parallel_readonly` | `3` | How many background jobs that write nothing to Plex or plex.tv may run at once (1-8), for example a backup or a webhook alert. Jobs that do write are always exclusive and never overlap a run; `sync.users` is one, because it renames collections. `sync.history` writes nothing but also waits for a run to finish. Set 1 if your PMS objects to the concurrency. |
+| `jobs.max_parallel_readonly` | `3` | How many background jobs that write nothing to Plex or plex.tv may run at once (1-8), for example a backup or a webhook alert. Jobs that do write are always exclusive and never overlap a run; `sync.users` is one, because it renames collections. `sync.history` and `requests.card_text` write nothing but also wait for a run to finish. Set 1 if your PMS objects to the concurrency. |
 | `backup.cron` | `""` (daily 03:00) | Automatic database backup, written to `/config/backups`. |
 | `backup.max_keep` | `10` | How many database backups to keep on disk (1-100), including manual and pre-upgrade ones. Older ones are deleted, except that the copy made before the latest upgrade is kept for 7 days. |
 | `plex.orphan_confirm_delay_s` | `30` | Seconds between the two independent reads that must both find a Shortlist collection unlabelled before Shortlist may delete it as an orphan (0-300). A single empty read never deletes anything. |

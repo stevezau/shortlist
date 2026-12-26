@@ -317,6 +317,23 @@ class TestPersistRequestQueue:
             assert by_id[2].status == "sent" and by_id[2].demand == 1
 
 
+class TestAnUnreadCardLanguage:
+    @pytest.mark.parametrize(("unread", "kept"), [(True, "Deutsch"), (False, "English")])
+    def test_the_stored_text_survives_only_when_it_could_not_be_read(self, app_sessions, unread, kept):
+        def text(word: str, **kw) -> MissingTitle:
+            return _title(1, title=word, overview=word, poster_path=f"/{word}.jpg", **kw)
+
+        with app_sessions() as s:
+            persist_request_queue(s, 1, _report([text("Deutsch")]))
+            s.commit()
+        with app_sessions() as s:
+            persist_request_queue(s, 2, _report([text("English", text_unread=unread)]))
+            s.commit()
+        with app_sessions() as s:
+            row = s.query(RequestCandidate).one()
+            assert (row.title, row.overview, row.poster_path) == (kept, kept, f"/{kept}.jpg")
+
+
 class TestWhatALaterRunKeeps:
     """A pending row resurfaced by a later run: what that run does not know must not be blanked."""
 
