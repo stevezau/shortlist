@@ -388,7 +388,13 @@ def _backoff_for(kind: str) -> tuple[int, ...]:
     return (entry.backoff_s if entry else ()) or _BACKOFF_S
 
 
-def _claimable(kind: str, *, allow_writers: bool, allow_history: bool) -> bool:
+# Read-only kinds that still wait for a run to finish. `sync.history`: the run refreshes history itself and both
+# saturate the same PMS endpoints, so running them together is pure waste. `requests.card_text`: a run started before
+# the language changed files its titles in the old one when it ends, so the rewrite has to come after it.
+_WAITS_FOR_A_RUN = {"sync.history", "requests.card_text"}
+
+
+def _claimable(kind: str, *, allow_writers: bool, allow_deferred: bool) -> bool:
     """May a job of this kind START right now?
 
     Filtered at CLAIM time rather than after, so a job we cannot run is never marked `running` and
@@ -396,13 +402,11 @@ def _claimable(kind: str, *, allow_writers: bool, allow_history: bool) -> bool:
     """
     if writes_plex(kind):
         return allow_writers
-    # `sync.history` is read-only but is deferred during a run anyway: the run refreshes history
-    # itself and both saturate the same PMS endpoints, so running them together is pure waste.
-    return allow_history or kind != "sync.history"
+    return allow_deferred or kind not in _WAITS_FOR_A_RUN
 
 
 def _claim(
-    sessions, *, allow_writers: bool = True, allow_history: bool = True, only_kind: str | None = None
+    sessions, *, allow_writers: bool = True, allow_deferred: bool = True, only_kind: str | None = None
 ) -> tuple[int, str] | None:
     """Take the oldest runnable queued job whose backoff has elapsed, atomically. Returns (id, kind).
 
@@ -422,7 +426,7 @@ def _claim(
         session.execute(text("BEGIN IMMEDIATE"))
         try:
             for job in query.order_by(Job.created_at, Job.id).all():
-                if not _claimable(job.kind, allow_writers=allow_writers, allow_history=allow_history):
+                if not _claimable(job.kind, allow_writers=allow_writers, allow_deferred=allow_deferred):
                     continue
                 if job.attempts:
                     ready_at = job.finished_at or job.created_at
@@ -692,7 +696,7 @@ async def _execute(state, sessions, job_id: int, kind: str) -> None:
         return
     # Asked again here because a run may have started since the claim, and nothing is awaited between
     # this and the handler. Writers are re-checked in `_run_writer`, under the lock.
-    if not writes_plex(kind) and not _claimable(kind, allow_writers=False, allow_history=not _plex_busy(state)):
+    if not writes_plex(kind) and not _claimable(kind, allow_writers=False, allow_deferred=not _plex_busy(state)):
         await _off_loop(_release, sessions, job_id)
         return
     # A handler that declares `job_id` gets its own row id, to tie what it saves to this job across
@@ -790,7 +794,7 @@ async def _drain(state, sessions, only_kind: str | None = None) -> int:
                         _claim,
                         sessions,
                         allow_writers=not busy and not others_writing,
-                        allow_history=not busy,
+                        allow_deferred=not busy,
                         only_kind=only_kind,
                     )
                     if claimed is None:
@@ -1241,6 +1245,14 @@ def _backup_take(state, payload: dict) -> dict:
     if path is None:
         return {"path": "", "detail": "No database to back up yet"}
     return {"path": str(path), "detail": f"Backed up to {path.name}"}
+
+
+@handler("requests.card_text")
+def _requests_card_text(state, payload: dict) -> dict:
+    """Put the listed request cards into the owner's language. Not started during a run (`_WAITS_FOR_A_RUN`)."""
+    from shortlist.server.services.requests.card_text import rewrite_card_text
+
+    return {"detail": rewrite_card_text(state)}
 
 
 @handler("watch.reconcile")

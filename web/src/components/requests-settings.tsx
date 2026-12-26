@@ -18,11 +18,14 @@ import type { RatingSource } from "@/lib/requests/rating-sources";
 import { RATING_LABELS, RATING_SOURCES } from "@/lib/requests/rating-sources";
 import {
   COMMON_LANGUAGES,
+  DEFAULT_DISPLAY_LANGUAGE,
+  DISPLAY_LANGUAGES,
   LANGUAGE_MODE_HINTS,
   LANGUAGE_MODE_LABELS,
   LANGUAGE_MODES,
   OTHER_LANGUAGE_BAR_GAP,
   asLanguageMode,
+  displayLanguageLabel,
   languageName,
   otherLanguageBar,
   type LanguageMode,
@@ -96,6 +99,7 @@ interface RequestsForm {
   autoMinRating: number;
   tag: string;
   autoUserTag: boolean;
+  displayLanguage: string;
 }
 
 /** A rating exception above the top of the scale is held to it. 0 or less is left as typed: the box says
@@ -166,6 +170,7 @@ function readForm(settings: Settings): RequestsForm {
     autoMinRating: settingNumber(settings, "requests.auto_min_rating", 8),
     tag: settingString(settings, "requests.tag", "shortlist"),
     autoUserTag: settingBool(settings, "requests.auto_user_tag"),
+    displayLanguage: settingString(settings, "requests.display_language", DEFAULT_DISPLAY_LANGUAGE),
   };
 }
 
@@ -469,6 +474,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
       "requests.auto_min_rating": form.autoMinRating,
       "requests.tag": form.tag.trim(),
       "requests.auto_user_tag": form.autoUserTag,
+      "requests.display_language": form.displayLanguage,
     };
     return values;
   });
@@ -490,6 +496,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
   const autoRatingId = useId();
   const tagId = useId();
   const autoUserTagId = useId();
+  const displayLanguageId = useId();
   const ratingLabel = RATING_LABELS[form.ratingSource];
   // MDBList reports a vote count only for the audience-scored sources; the engine's rating gate
   // skips the vote floor for the two critic scores (`VOTE_SOURCES` in clients/mdblist.py).
@@ -1140,6 +1147,34 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                       </p>
                     )}
                 </div>
+              </div>
+            </fieldset>
+
+            <fieldset className="space-y-4">
+              <legend className="w-full border-t pt-5 font-medium">Requests page</legend>
+              <div className="space-y-2">
+                <Label htmlFor={displayLanguageId} className="block">
+                  Show titles in
+                </Label>
+                <Select
+                  id={displayLanguageId}
+                  className="sm:w-72"
+                  value={form.displayLanguage}
+                  onChange={(e) => set({ displayLanguage: e.target.value })}
+                >
+                  {/* A code saved through the API may not be offered here, and must still show. */}
+                  {!DISPLAY_LANGUAGES.includes(form.displayLanguage) && (
+                    <option value={form.displayLanguage}>{displayLanguageLabel(form.displayLanguage)}</option>
+                  )}
+                  {DISPLAY_LANGUAGES.map((code) => (
+                    <option key={code} value={code}>
+                      {displayLanguageLabel(code)}
+                    </option>
+                  ))}
+                </Select>
+                <p className="text-sm text-muted-foreground">
+                  Covers the title, description and poster, with English where TMDB has no translation.
+                </p>
               </div>
             </fieldset>
           </div>

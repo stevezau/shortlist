@@ -27,6 +27,12 @@ RUN_PROMOTE_BACKOFF_S = (30, 60, 120, 300, 600, *([900] * 7))
 RUN_PROMOTE_ATTEMPTS = len(RUN_PROMOTE_BACKOFF_S) + 1
 
 
+# `requests.card_text` is queued only by a change of language, so once it gives up the cards stay in the old one. It
+# keeps trying for about four and a half hours of a TMDB outage. Attempts are sized as for notify.
+CARD_TEXT_BACKOFF_S = (30, 300, 1800, 3600, 10800)
+CARD_TEXT_ATTEMPTS = len(CARD_TEXT_BACKOFF_S) + 1
+
+
 @dataclass(frozen=True)
 class JobKind:
     """What a job kind IS, for the Jobs page — the catalogue an operator browses.
@@ -243,6 +249,20 @@ CATALOG: tuple[JobKind, ...] = (
             "Also runs after every row build. The timer covers servers whose rows have no schedule "
             "or are paused in Settings → System → Run speed, which have no builds to trigger it."
         ),
+    ),
+    JobKind(
+        kind="requests.card_text",
+        label="Translate the request cards",
+        description=(
+            "Rewrites the title, description and poster of the requests already listed after you change "
+            "“Show titles in” in Settings → Requests. It reads TMDB and changes nothing on Plex. It waits for a "
+            "run in progress to finish."
+        ),
+        manual=False,
+        writes_plex=False,  # TMDB reads and the local database
+        backoff_s=CARD_TEXT_BACKOFF_S,
+        later_success_clears_failure=True,
+        trigger="Queued when you change “Show titles in” in Settings → Requests.",
     ),
     JobKind(
         kind="themes.rotate",

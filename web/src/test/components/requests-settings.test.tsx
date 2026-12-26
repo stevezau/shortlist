@@ -201,6 +201,26 @@ describe("RequestsSettings", () => {
     );
   });
 
+  it("shows the saved card language and saves a new one", async () => {
+    renderPanel({ "requests.enabled": true, "requests.display_language": "de-DE" });
+    const select = await screen.findByLabelText("Show titles in");
+    expect(select).toHaveValue("de-DE");
+
+    await userEvent.selectOptions(select, "fr-CA");
+
+    await waitFor(() =>
+      expect(putSettings.mock.calls.at(-1)?.[0]).toMatchObject({
+        "requests.display_language": "fr-CA",
+      }),
+    );
+  });
+
+  it("still shows a saved card language the list does not offer", async () => {
+    renderPanel({ "requests.enabled": true, "requests.display_language": "de-AT" });
+
+    expect(await screen.findByLabelText("Show titles in")).toHaveValue("de-AT");
+  });
+
   it("saves an upper year bound and warns when the range can match nothing", async () => {
     renderPanel({ "requests.enabled": true });
 

@@ -120,13 +120,15 @@ def _why_json(why) -> list[dict]:
 
 def _refresh_pending(row: RequestCandidate, m) -> None:
     """Update a still-pending inbox row with what this run now knows about the title."""
-    row.title = m.title
+    if not m.text_unread:
+        row.title = m.title
     row.year = m.year
     row.imdb_id = m.imdb_id or row.imdb_id  # keep a known id if a later run couldn't re-fetch it
     # Same rule as imdb_id, and it is also what backfills rows queued before 0044: the first run to
     # re-surface the title fills the artwork in.
-    row.poster_path = m.poster_path or row.poster_path
-    row.overview = m.overview or row.overview  # same rule again — and the backfill for pre-0071 rows
+    if not m.text_unread:
+        row.poster_path = m.poster_path or row.poster_path
+        row.overview = m.overview or row.overview  # same rule again — and the backfill for pre-0071 rows
     row.rating = m.rating
     row.vote_count = m.vote_count
     # Same keep-what-we-know rule as imdb_id above, and the backfill for rows queued before 0085: a

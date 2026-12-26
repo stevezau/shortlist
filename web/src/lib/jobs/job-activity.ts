@@ -30,7 +30,8 @@ export function isInFlight(job: Job): boolean {
  * three seconds all day.
  *
  * It also re-reads what a watch-history copy or undo changes once that job has finished: the request
- * that queued it can be answered (timed out, or "Plex is busy") long before the work is done.
+ * that queued it can be answered (timed out, or "Plex is busy") long before the work is done. The same
+ * goes for the Requests page once its cards have been rewritten in another language.
  */
 export function useJobActivity() {
   const queryClient = useQueryClient();
@@ -59,6 +60,14 @@ export function useJobActivity() {
     void queryClient.invalidateQueries({ queryKey: queryKeys.users });
     void queryClient.invalidateQueries({ queryKey: queryKeys.watchSnapshots });
   }, [finishedCopies, queryClient]);
+
+  const finishedCards = (activity.data ?? [])
+    .filter((job) => job.kind === "requests.card_text" && !isInFlight(job))
+    .map((job) => job.id)
+    .join();
+  useEffect(() => {
+    if (finishedCards) void queryClient.invalidateQueries({ queryKey: queryKeys.requests });
+  }, [finishedCards, queryClient]);
 
   return activity;
 }

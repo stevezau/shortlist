@@ -18,6 +18,7 @@ All notable changes to this project are documented here. This project follows
 - The errors alert opens a new **Errors** tab on the Activity page that lists what it counted.
 - A finished run has **Run again**, which repeats the same people, rows and dry-run setting.
 - A run now says when an AI row set aside its don't-repeat or keep-out rules because nothing new was left.
+- **Show titles in** under Settings → Requests shows each request's title, description and poster in the language you pick, with English where TMDB has no translation. ([#303](https://github.com/stevezau/shortlist/issues/303))
 
 ### Changed
 

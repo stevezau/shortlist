@@ -79,6 +79,7 @@ SETTING_VALUES = {
     "requests.auto_min_rating": 8.5,
     "requests.tag": "sdk-reviewed",
     "requests.auto_user_tag": True,
+    "requests.display_language": "de-DE",
     "requests.overseerr.request_as_user_id": 12,
     "requests.radarr.quality_profile_id": 2,
     "requests.radarr.root_folder": "/synthetic/movies",
