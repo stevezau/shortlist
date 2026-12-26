@@ -1096,11 +1096,11 @@ describe("ImpactReport — titles shown as titles", () => {
     expect(within(line).queryByRole("link", { name: /on TMDB/ })).toBeNull();
   });
 
-  it("puts the figures first, then the titles, then the people, with Requests last", async () => {
+  it("puts the figures first, then Requests, then the titles, then the people", async () => {
     renderReport();
 
     await screen.findByRole("list", { name: "Recently watched from Shortlist" });
-    const wanted = ["Impact", "Watches per week", "Most watched", "Who’s watching", "Recently watched", "Requests"];
+    const wanted = ["Impact", "Requests", "Watches per week", "Most watched", "Who’s watching", "Recently watched"];
     const order = screen
       .getAllByRole("heading")
       .map((h) => h.textContent)

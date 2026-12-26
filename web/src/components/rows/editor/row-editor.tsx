@@ -1,6 +1,6 @@
 import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { MutationAlert } from "@/components/mutation-alert";
@@ -262,8 +262,9 @@ export function RowEditor({
   const [aiRow] = useState(() => isAiRow(input) || template?.kind === "ai");
   // The list built or edited here and not saved yet; it is saved, as a theme, with the row.
   const [pendingTheme, setPendingTheme] = useState<PendingTheme | null>(null);
-  // Text, or an AI answer nobody has kept yet, in the AI section's own boxes. Save doesn't take it.
-  const [aiUnfinished, setAiUnfinished] = useState(false);
+  // How many of the AI section's own boxes hold text, or an AI answer nobody has kept. Save doesn't take those.
+  const [aiUnfinished, setAiUnfinished] = useState(0);
+  const onUnfinished = useCallback((delta: 1 | -1) => setAiUnfinished((count) => count + delta), []);
   // Tokens this edit's AI calls have spent. Charged to the row and its theme when the list is saved.
   const [tokensSpent, setTokensSpent] = useState(0);
   // A new row's theme is saved before the row, so a row save that fails can't make a second theme.
@@ -320,9 +321,9 @@ export function RowEditor({
     mustNotUse: string[];
   } | null>(null);
   const guard = useLeaveGuard(
-    unsaved || pendingRename !== null || aiUnfinished || (!collection && hasDraftChanged(input, untouched)),
+    unsaved || pendingRename !== null || aiUnfinished > 0 || (!collection && hasDraftChanged(input, untouched)),
   );
-  // Every navigation the editor makes itself goes through these.
+  // For leaving once there is nothing left to lose. Cancel isn't one of them, so on an edited new row it asks.
   const close = () => {
     guard.allowLeave();
     onClose();
@@ -916,7 +917,7 @@ export function RowEditor({
                       pending={pendingTheme}
                       tokensSpent={tokensSpent}
                       onPending={setPendingTheme}
-                      onUnfinished={setAiUnfinished}
+                      onUnfinished={onUnfinished}
                       onSpent={(tokens) => setTokensSpent((total) => total + tokens)}
                       onChange={set}
                       focusBrief={template?.id === "describe-a-row" && !collection}

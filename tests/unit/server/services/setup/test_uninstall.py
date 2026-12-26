@@ -678,7 +678,7 @@ class TestUninstallSurvivesADepartedUser:
         r = client.post("/api/system/uninstall", json={"dry_run": True})
 
         assert r.status_code == 500
-        assert r.json()["detail"] == "The preview stopped: PMS is away. Nothing was changed."
+        assert r.json()["detail"] == ("The preview stopped: PMS is away. Nothing was changed. You can try again.")
 
     def test_a_uninstall_that_dies_partway_still_records_what_it_changed(self, client: TestClient, monkeypatch):
         """Rule 10: every write is auditable. The audit events were written AFTER the whole job, so an
@@ -697,3 +697,6 @@ class TestUninstallSurvivesADepartedUser:
         assert summary[0].message["collections_deleted"] == []
         assert [c["title"] for c in summary[0].message["collections_unconfirmed"]] == ["✨ Picked for You"]
         assert "PMS refused the delete" in summary[0].message["stopped_by"]
+        # The page gets the plain message; the exception's class name stays in the audit row and the log.
+        assert ": PMS refused the delete. Your rows are switched off." in r.json()["detail"]
+        assert "RuntimeError" not in r.json()["detail"]

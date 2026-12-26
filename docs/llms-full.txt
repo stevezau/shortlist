@@ -382,8 +382,8 @@ The log file always records full detail, whatever level you set in Settings → 
 
 ### Changes on Plex
 
-Every write Shortlist made to your server, newest first, with dry runs marked. Select a line to see the
-recorded change.
+Every write Shortlist made to your server, newest first, with dry runs marked. Uninstall previews are left
+out. Select a line to see the recorded change.
 
 The Activity page on its Changes on Plex tab, listing each write to Plex (https://shortlistapp.dev/images/preview-activity.webp)
 
@@ -3615,7 +3615,7 @@ The list returns only claims with status `outcome_unknown`. Release accepts `out
 ## Events and notifications
 
 - `GET /api/events` is an SSE stream.
-- `GET /api/events/log?scope=&scope_prefix=&plex_writes=&errors=&include_cleared=&limit=&before_id=` (`limit` 1-1000, default 200) -> `[{id, ts, level, scope, message}]`, the audit feed. `before_id` is a cursor, since events are appended while you read. `scope_prefix` matches scopes that start with it (case-insensitive on SQLite). `plex_writes=true` keeps only the scopes that record a write to Plex or plex.tv, dry-run previews included (they carry `message.dry_run: true`). Uninstall previews are the exception: they are recorded, but only listed without `plex_writes`. `errors=true` keeps only the errors recorded outside a run that no other alert covers, which is what the bell's error alert counts, leaving out any you have cleared unless `include_cleared=true`. Filters combine.
+- `GET /api/events/log?scope=&scope_prefix=&plex_writes=&errors=&include_cleared=&limit=&before_id=` (`limit` 1-1000, default 200) -> `[{id, ts, level, scope, message}]`, the audit feed. `before_id` is a cursor, since events are appended while you read. `scope_prefix` matches scopes that start with it (case-insensitive on SQLite). `plex_writes=true` keeps only the scopes that record a write to Plex or plex.tv, including those of a dry run (they carry `message.dry_run: true`) but leaving out uninstall previews. `errors=true` keeps only the errors recorded outside a run that no other alert covers, which is what the bell's error alert counts, leaving out any you have cleared unless `include_cleared=true`. Filters combine.
 - `POST /api/events/errors/clear {through_id}` -> `{cleared_through_id}` hides the errors up to that event id from `errors=true` and the bell. Send the newest id you have seen. Nothing is deleted, and the mark only moves up.
 - `GET /api/events/errors/cleared` -> `{cleared_through_id, hidden}`: `hidden` is true while clearing is leaving any error out of the list.
 - `GET /api/notifications` -> `{items[]}`. `POST /api/notifications/dismiss {id}` dismisses one alert.

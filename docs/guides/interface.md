@@ -148,8 +148,8 @@ The log file always records full detail, whatever level you set in Settings → 
 
 ### Changes on Plex
 
-Every write Shortlist made to your server, newest first, with dry runs marked. Select a line to see the
-recorded change.
+Every write Shortlist made to your server, newest first, with dry runs marked. Uninstall previews are left
+out. Select a line to see the recorded change.
 
 <div class="preview-gallery">
   <figure><a href="{{ '/images/preview-activity.webp' | relative_url }}"><img src="{{ '/images/preview-activity.webp' | relative_url }}" alt="The Activity page on its Changes on Plex tab, listing each write to Plex" loading="lazy"></a></figure>

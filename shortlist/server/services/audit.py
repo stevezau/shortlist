@@ -74,6 +74,8 @@ def actor_of(auth: dict | None, request) -> dict:
 #: run persister and by every job that runs the privacy pass without persisting a run; read by the bell.
 RESTRICTION_RESTORED_SCOPE = "privacy.restriction_restored"
 
+UNINSTALL_SCOPES = ("uninstall.user", "system.uninstall")
+
 #: Every audit scope that records a write to Plex or plex.tv — what `GET /api/events/log?plex_writes=true`
 #: returns for the Activity page's "Changes on Plex". Literals rather than imports from their writers:
 #: most are inline strings at the write site, and `tests/unit/server/services/test_plex_write_scopes.py` fails if any
@@ -122,8 +124,7 @@ PLEX_WRITE_SCOPES: frozenset[str] = frozenset(
         # Shelf placement a job does outside a run (jobs.py, `_audit_hub_orderings`).
         "shelf.order",
         "shelf.unplaced",
-        "uninstall.user",
-        "system.uninstall",
+        *UNINSTALL_SCOPES,
         RESTRICTION_RESTORED_SCOPE,
     )
 )
@@ -133,9 +134,7 @@ def plex_write_filters() -> tuple[ColumnElement[bool], ...]:
     """The events "Changes on Plex" lists. An uninstall preview is recorded (rule 10) but left out: the
     Uninstall page asks for one every time it opens."""
     # `IS true`, so a message with no `dry_run` stays listed rather than comparing as NULL.
-    preview = and_(
-        Event.scope.in_(("uninstall.user", "system.uninstall")), Event.message["dry_run"].as_boolean().is_(True)
-    )
+    preview = and_(Event.scope.in_(UNINSTALL_SCOPES), Event.message["dry_run"].as_boolean().is_(True))
     return (Event.scope.in_(PLEX_WRITE_SCOPES), ~preview)
 
 

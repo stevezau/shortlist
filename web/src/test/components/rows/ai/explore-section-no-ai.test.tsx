@@ -28,7 +28,7 @@ it("says why no other theme can be picked without an AI provider", async () => {
   const saved = fullCollection({ id: 9, theme_mode: "explore" });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <ExploreSection input={{ ...blankInput(), theme_mode: "explore" }} collection={saved} onChange={() => {}} />
+      <ExploreSection input={{ ...blankInput(), theme_mode: "explore" }} collection={saved} onChange={() => {}} onUnfinished={() => {}} />
     </QueryClientProvider>,
   );
 

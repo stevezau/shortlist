@@ -34,11 +34,20 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api, apiErrorMessage } from "@/lib/api";
 import { buildLabel, settingBool } from "@/lib/format";
 import { privacyNeedsAttention, usePrivacyGlance } from "@/lib/privacy/privacy-attention";
-import { useCollections, useSession, useSettings, useUsers, useVersion } from "@/lib/queries";
+import {
+  queryKeys,
+  useCollections,
+  useRequestsWaiting,
+  useSession,
+  useSettings,
+  useUsers,
+  useVersion,
+} from "@/lib/queries";
 import { clearCachedReports } from "@/lib/report-cache";
 import { useJobToasts } from "@/lib/hooks/use-job-toasts";
 import { useRailCollapsed } from "@/lib/hooks/use-rail-collapsed";
 import { selectedVerticalClass } from "@/lib/selected";
+import { useSSE } from "@/lib/sse";
 import { COFFEE_URL, DOCS_URL, STAR_URL } from "@/lib/support";
 import { toast, Toaster } from "sonner";
 
@@ -79,12 +88,19 @@ function useNavBadges() {
   const users = useUsers();
   const privacy = usePrivacyGlance();
   const settings = useSettings();
+  const requestsWaiting = useRequestsWaiting();
+  const queryClient = useQueryClient();
+  // A run is what puts titles in the inbox, and it can finish while any page is open.
+  useSSE({ onRunFinished: () => void queryClient.invalidateQueries({ queryKey: queryKeys.requests }) });
+  const requestsOff = settings.data !== undefined && !settingBool(settings.data, "requests.enabled");
   return {
     rowsCount: rows.data?.length,
     usersCount: users.data?.length,
     privacyAttention: privacyNeedsAttention(privacy.data),
     // Only once the answer is in: a dimmed item that brightens a second later reads as a glitch.
-    requestsOff: settings.data !== undefined && !settingBool(settings.data, "requests.enabled"),
+    requestsOff,
+    // Something to act on, unlike the totals beside Rows and Users, so none waiting shows nothing.
+    requestsWaiting: requestsOff ? 0 : (requestsWaiting.data ?? 0),
   };
 }
 
@@ -211,6 +227,7 @@ export function NavBody({ collapsed = false }: { collapsed?: boolean }) {
   const counts: Partial<Record<NavKey, number | undefined>> = {
     rows: badges.rowsCount,
     users: badges.usersCount,
+    requests: badges.requestsWaiting || undefined,
   };
 
   return (
@@ -225,7 +242,14 @@ export function NavBody({ collapsed = false }: { collapsed?: boolean }) {
           const attention = key === "privacy" && badges.privacyAttention;
           // The dot and the dimming are visual, so the name carries them. A label rather than
           // sr-only text: accessible-name engines disagree on the space before a nested span.
-          const announced = attention ? `${label} (needs attention)` : dimmed ? `${label} (off)` : undefined;
+          const waiting = key === "requests" && count !== undefined;
+          const announced = attention
+            ? `${label} (needs attention)`
+            : dimmed
+              ? `${label} (off)`
+              : waiting
+                ? `${label} (${count} awaiting approval)`
+                : undefined;
           return (
             <div key={to}>
               <NavLink
@@ -258,7 +282,10 @@ export function NavBody({ collapsed = false }: { collapsed?: boolean }) {
                     {count !== undefined && (
                       <span
                         aria-hidden="true"
-                        className="absolute -right-2.5 -top-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-elevated px-1 text-[10px] font-semibold text-muted-foreground"
+                        className={cn(
+                          "absolute -right-2.5 -top-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-elevated px-1 text-[10px] font-semibold",
+                          waiting ? "text-warning" : "text-muted-foreground",
+                        )}
                       >
                         {count}
                       </span>
@@ -272,7 +299,13 @@ export function NavBody({ collapsed = false }: { collapsed?: boolean }) {
                       <span aria-hidden="true" className="ml-auto size-2 shrink-0 rounded-full bg-warning" />
                     )}
                     {count !== undefined && (
-                      <span aria-hidden="true" className="ml-auto text-xs font-normal text-muted-foreground">
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "ml-auto text-xs",
+                          waiting ? "font-semibold text-warning" : "font-normal text-muted-foreground",
+                        )}
+                      >
                         {count}
                       </span>
                     )}

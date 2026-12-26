@@ -24,10 +24,11 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getVersion: vi.fn<typeof ApiModule.api.getVersion>().mockResolvedValue(versionInfo()),
       getPrivacyStatus: () => getPrivacyStatus(),
       getSettings: () => getSettings(),
-      // The nav counts both on first render; unmocked they are two real requests that fail. Left
+      // The nav counts these on first render; unmocked they are real requests that fail. Left
       // unanswered, so no item carries a count here (nav-badges.test.tsx covers the counts).
       listCollections: () => new Promise(() => {}),
       getUsers: () => new Promise(() => {}),
+      listRequestsPage: () => new Promise(() => {}),
     },
   };
 });

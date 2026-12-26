@@ -63,8 +63,8 @@ export type RunRowGroup = {
   slug: string;
   /** The row's name with its placeholders stripped: one stable string for sorting and prose. */
   title: string;
-  /** The row's configured name as-is, for `RowName` to put its placeholders into words. A themed or seasonal
-   *  row has the name it was delivered under. */
+  /** The row's configured name as-is, for `RowName` to put its placeholders into words. Where `isNamedByRun`,
+   *  it says only "theme" or "season": show `title`. */
   template: string;
   /** How many people this row still has to get through — 0 once everyone is done. */
   pending: number;

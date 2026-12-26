@@ -40,6 +40,8 @@ All notable changes to this project are documented here. This project follows
 - A row's page has its section menu across the top, so the settings get the full width.
 - Leaving a row's page with unsaved changes now asks first.
 - The dashboard no longer has **Worth a look**, and **Most watched** sits under the chart.
+- **Requests** sits just below **Impact** on the dashboard.
+- The menu shows how many requests are awaiting approval.
 - **How we picked** starts with the picks. The steps behind them open when you click them.
 - Run pages, run lists, the Rows page and the dashboard load faster on large histories.
 - Screen reader and keyboard use is better across rows, runs, settings and the people lists.

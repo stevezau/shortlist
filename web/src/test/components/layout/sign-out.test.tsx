@@ -22,6 +22,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       // Never answers: these tests are not about the privacy count.
       getPrivacyStatus: vi.fn<typeof ApiModule.api.getPrivacyStatus>(() => new Promise(() => {})),
       getSettings: vi.fn<typeof ApiModule.api.getSettings>().mockResolvedValue({}),
+      listRequestsPage: () => new Promise(() => {}),
       logout: () => logout(),
     },
   };
