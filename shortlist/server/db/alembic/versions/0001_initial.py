@@ -3,7 +3,7 @@
 The single baseline migration. The 28 incremental migrations that built the schema up to here were
 squashed into this one before the first release (nothing was released, so no upgrade path from them is
 needed). A fresh install starts here. Later schema changes are normal incremental migrations after this,
-and tests/unit/test_migrations.py guards that the migrated schema matches the models.
+and tests/unit/server/db/test_migrations.py guards that the migrated schema matches the models.
 
 Idempotent by design (project rule): SQLite auto-commits DDL, so a crash mid-migration can leave a
 half-built schema. Every ``create_table`` is guarded by existence and the default-row seed is guarded

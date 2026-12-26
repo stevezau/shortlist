@@ -10,8 +10,8 @@ from types import MappingProxyType
 
 import shortlist
 from shortlist.engine.clients.http_retry import redact
-from shortlist.server.services import plex_reachability
 from shortlist.server.services.redaction import describe_failure, redact_all
+from shortlist.server.services.setup import plex_reachability
 
 #: Copy blocks are pasted into Discord, Reddit and GitHub, all of which mangle or truncate wide
 #: text. Everything rendered here stays inside this many columns.

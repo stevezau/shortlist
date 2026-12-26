@@ -1,0 +1,20 @@
+"""`docs/llms.txt` lists the pages by hand, so a new page in the site's nav can be left out of it."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from scripts import build_llms_full
+
+LLMS_TXT = Path(__file__).resolve().parents[3] / "docs" / "llms.txt"
+
+
+def test_every_nav_page_is_listed() -> None:
+    urls = build_llms_full._nav_urls(build_llms_full._load_config())
+    assert urls, "no nav read from _config.yml"
+    index = LLMS_TXT.read_text()
+
+    # The list writes each page as Liquid, without the nav's trailing slash.
+    missing = [url for url in urls if f"'{url.rstrip('/') or '/'}' | absolute_url" not in index]
+
+    assert not missing, f"pages in the nav that llms.txt does not list: {missing}"

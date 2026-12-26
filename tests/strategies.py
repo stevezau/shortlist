@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from hypothesis import strategies as st
 
-from shortlist.engine.privacy import FilterCondition, serialize_filter
+from shortlist.engine.plex.privacy import FilterCondition, serialize_filter
 
 # Raw filter values. `,` `|` `=` `!` really are syntax and never appear inside a value — but `&` is
 # NOT in that list: it is a separator in Plex Web's dialect and an ordinary character in a label

@@ -21,7 +21,7 @@ extend-select = ["TID251"]
 # Registers the jobs that run approved assistant work, and prunes its records.
 "services/jobs.py" = ["TID251"]
 # Executes an assistant run.
-"services/run_service.py" = ["TID251"]
+"services/runs/service.py" = ["TID251"]
 
 [lint.flake8-tidy-imports.banned-api]
 "shortlist.server.assistant".msg = "The core never imports the optional assistant package. Put shared code in services/ or db/."

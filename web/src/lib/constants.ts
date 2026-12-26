@@ -4,7 +4,7 @@
  * `MIN_ROW_SIZE`/`MAX_ROW_SIZE` in shortlist/engine/models.py, which all three of its validators
  * (`row.size`, `CollectionIn.size`, `RowOverridePatch.row_size`) import rather than restate.
  *
- * These two are the authority's mirror, not a second opinion: `tests/unit/test_web_constant_parity.py`
+ * These two are the authority's mirror, not a second opinion: `tests/unit/repo/test_web_constant_parity.py`
  * reads this file and fails if either side moves alone. The candidate pool (`EngineConfig.candidates_pre_rank`)
  * is twice the ceiling, not equal to it, so a row at the maximum still has candidates to spare on a refresh.
  */
@@ -26,7 +26,7 @@ export const MIN_TITLE_YEAR = 1850;
 export const MAX_TITLE_YEAR = 2200;
 export const MAX_REQUESTS_PER_RUN = 100;
 
-/** The longest row name and request tag pattern the server takes (`row_editing.py`'s `max_length`). */
+/** The longest row name and request tag pattern the server takes (`rows/editing.py`'s `max_length`). */
 export const ROW_NAME_MAX = 255;
 export const TAG_PATTERN_MAX = 128;
 
@@ -145,7 +145,7 @@ export const RECENCY_DEFAULT = 50;
 /**
  * Years of age that halve a title's weight at full strength.
  *
- * MUST equal `RECENCY_HALF_LIFE_YEARS` in shortlist/engine/ranking.py. The strip under the slider
+ * MUST equal `RECENCY_HALF_LIFE_YEARS` in shortlist/engine/picking/ranking.py. The strip under the slider
  * tells the owner what trade the setting is making, so a drift here means the UI advertises ranking
  * the engine is not doing. `recency.test.ts` pins both curves to the engine's own numbers.
  */
@@ -154,8 +154,8 @@ export const RECENCY_HALF_LIFE_YEARS = 8;
 /**
  * The older-lean boost: at -100 a title of age `a` scores `1 + OLDER_BOOST_MAX * (1 - exp(-a / OLDER_BOOST_YEARS))`.
  *
- * MUST equal `OLDER_BOOST_MAX` and `OLDER_BOOST_YEARS` in shortlist/engine/ranking.py;
- * `tests/unit/test_web_constant_parity.py` fails if either side moves alone.
+ * MUST equal `OLDER_BOOST_MAX` and `OLDER_BOOST_YEARS` in shortlist/engine/picking/ranking.py;
+ * `tests/unit/repo/test_web_constant_parity.py` fails if either side moves alone.
  */
 export const OLDER_BOOST_MAX = 0.5;
 export const OLDER_BOOST_YEARS = 40;

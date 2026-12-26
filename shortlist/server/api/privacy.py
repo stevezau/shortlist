@@ -32,8 +32,8 @@ from shortlist.server.auth import require_owner
 from shortlist.server.db.models import RestrictionSnapshotRow, User, iso_utc
 from shortlist.server.run_measurements import findings_by_username, newest_measurement
 from shortlist.server.schema_base import PassthroughModel
-from shortlist.server.services import privacy_status
-from shortlist.server.services.linked_server import linked_server
+from shortlist.server.services.people import privacy_status
+from shortlist.server.services.setup.linked_server import linked_server
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/privacy", tags=["privacy"], dependencies=[Depends(require_owner)])
@@ -298,7 +298,7 @@ def _enforcement(session) -> dict:
     alert.
     """
     newest = newest_measurement(session, "filters_not_enforced")
-    # Selected from its OWN newest measurement. The two flags are independent — `run_persistence` writes
+    # Selected from its OWN newest measurement. The two flags are independent — `runs.persistence` writes
     # `unhideable_rows` on `report.unhideable_measured` and `filters_not_enforced` on
     # `report.filters_enforcement_measured` — so they routinely land on different nights. On the first run on
     # any server the enforcement spot-check reads the PRE-write roster and measures nothing, while the 422 that

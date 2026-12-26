@@ -44,7 +44,7 @@ dependencies = [
     "anyio>=4.0",
     "mcp==2.3.0",
     "Authlib==1.9.11",
-    # The PMS notification socket (`watch_stream`). google-genai also pulls it into the lock, but it is declared
+    # The PMS notification socket (`watching.stream`). google-genai also pulls it into the lock, but it is declared
     # here because we import it directly: a transitive dependency that another package stops needing would break
     # the only source of partial-watch data.
     # >=14, not >=13: `websockets.connect` only became the asyncio client in 14.0. On 13.x it is the
@@ -77,7 +77,7 @@ dev = [
     # Local commit guard: runs the same ruff check + ruff format CI enforces, so a format slip is
     # caught at `git commit`, not in GitHub. Activate once per clone with `pre-commit install`.
     "pre-commit>=3.7",
-    # scripts/build_llms_full.py reads the docs' YAML and tests/unit/test_workflow_policy.py the workflows'.
+    # scripts/build_llms_full.py reads the docs' YAML and tests/unit/repo/test_workflow_policy.py the workflows'.
     "pyyaml>=6.0",
     # Type-check ratchet on shortlist/engine (see [tool.basedpyright] and ci.yml's lint job).
     "basedpyright>=1.40",

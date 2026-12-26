@@ -17,12 +17,12 @@ from unittest.mock import MagicMock
 import pytest
 
 from shortlist.engine.clients.plex_pms import PLACEHOLDER_LABEL, PlexClient
-from shortlist.engine.history import ShareTokenWatchSource
 from shortlist.engine.models import MediaType, UserProfile, UserType
+from shortlist.engine.watching.history import ShareTokenWatchSource
 from shortlist.server.db.models import User
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.sse import EventBus
-from shortlist.server.services.watch_sync import WatchSync
+from shortlist.server.services.watching.sync import WatchSync
 from tests.db_helpers import disposing_engine
 from tests.fakes.fake_plex import FakeHistoryEntry, FakeMovie, FakePlexState, make_fake_plex, seed_state
 from tests.uvicorn_thread import UvicornThread

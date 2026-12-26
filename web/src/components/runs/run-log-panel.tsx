@@ -1,7 +1,7 @@
 import { Download } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { Segmented } from "@/components/segmented";
+import { Segmented } from "@/components/fields/segmented";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,7 +15,7 @@ import {
   matchesLogFilter,
   STAGE_LABELS,
   type LogFilter,
-} from "@/lib/run-stages";
+} from "@/lib/runs/run-stages";
 import type { RunLogEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { clockTime } from "@/lib/when";

@@ -5,7 +5,7 @@ from datetime import datetime
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.engine import seasons
+from shortlist.engine.themes import seasons
 
 
 @pytest.mark.parametrize("preset_key", [preset.key for preset in seasons.PRESETS])
@@ -31,7 +31,7 @@ def test_every_preset_saves_its_defaults_and_only_removes_itself_from_the_catalo
 
 
 def test_month_season_saves_normalised_and_reports_leap_year_windows(client: TestClient, monkeypatch) -> None:
-    monkeypatch.setattr("shortlist.server.services.context_builder.local_now", lambda: datetime(2028, 2, 15))
+    monkeypatch.setattr("shortlist.server.services.runs.context_builder.local_now", lambda: datetime(2028, 2, 15))
     result = client.post(
         "/api/seasons",
         json={

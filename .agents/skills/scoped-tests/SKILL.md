@@ -12,8 +12,8 @@ may run its one test as often as needed.
 ## Pick the files
 
 1. Test files you changed: run them.
-2. For each changed module `shortlist/<area>/<name>.py`, look for `tests/unit/test_<name>.py` and
-   `tests/unit/test_<name>_*.py`. Run what exists.
+2. For each changed module `shortlist/<area>/<name>.py`, look in `tests/unit/<area>/`, for
+   `test_<name>.py` and `test_*_<name>*.py` first. Run what covers the change.
 3. If nothing matches by name, find the tests that import the module:
    `rg -l "from shortlist\.<area>\.<name> import|import shortlist\.<area>\.<name>" tests/`.
 4. Web changes: `pnpm -C web test -- <path or name filter>`, plus `pnpm -C web lint` and

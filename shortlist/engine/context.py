@@ -26,8 +26,6 @@ from shortlist.engine.clients.search import WebSearchProvider
 from shortlist.engine.clients.tmdb import Cache, NullCache, TmdbClient
 from shortlist.engine.clients.trakt import TraktClient
 from shortlist.engine.curator import Curator
-from shortlist.engine.discover_watched import DiscoverWatched
-from shortlist.engine.history import HistorySource
 from shortlist.engine.models import (
     EngineConfig,
     MediaType,
@@ -38,15 +36,17 @@ from shortlist.engine.models import (
     WriteEvent,
     WrittenDetails,
 )
-from shortlist.engine.over_time import PickHistory
-from shortlist.engine.privacy import SnapshotStore
-from shortlist.engine.seasons import SeasonTitles
-from shortlist.engine.themes import ThemeTitles
+from shortlist.engine.picking.over_time import PickHistory
+from shortlist.engine.plex.privacy import SnapshotStore
+from shortlist.engine.themes.seasons import SeasonTitles
+from shortlist.engine.themes.themes import ThemeTitles
+from shortlist.engine.watching.discover_watched import DiscoverWatched
+from shortlist.engine.watching.history import HistorySource
 
 if TYPE_CHECKING:
-    from shortlist.engine.requests import AcquisitionGuard, Refusal
-    from shortlist.engine.requests_row import RequestLedger
-    from shortlist.engine.watchlist_row import WatchlistLedger
+    from shortlist.engine.requests.missing import AcquisitionGuard, Refusal
+    from shortlist.engine.rows.requested import RequestLedger
+    from shortlist.engine.rows.watchlist import WatchlistLedger
 
 
 class FlushDebt(Protocol):
@@ -226,7 +226,7 @@ class EngineContext:
     # by a later auto-send. Empty for direct engine runs, which have no inbox.
     handled_requests: set[TitleKey] = field(default_factory=set)
     # Titles a send was refused for lately in a way that will repeat, each with why: they sit out
-    # auto-send for a while instead of taking a slot every night (`requests.STANDING_REFUSALS`).
+    # auto-send for a while instead of taking a slot every night (`requests.missing.STANDING_REFUSALS`).
     refused_requests: dict[TitleKey, Refusal] = field(default_factory=dict)
     acquisition_guard: AcquisitionGuard | None = None
     # MDBList client (cache-backed) for the chosen non-TMDB rating source; None when neither the
@@ -262,7 +262,7 @@ class EngineContext:
     # Day number of this run (date.toordinal()), the phase for refresh rotation so a row shifts
     # day to day but is reproducible within a day. Set at the start of run(); 0 disables rotation.
     run_day: int = 0
-    # When this run started, the clock the idle hold measures against (`row_cadence.held_for_idle`): is
+    # When this run started, the clock the idle hold measures against (`rows.cadence.held_for_idle`): is
     # this row older than its ceiling, and has its owner watched anything since it was built. Set at
     # the start of run() beside `run_day`; None on direct engine calls, which — exactly like
     # `run_day = 0` — means "never hold", so a library caller keeps the plain cadence.

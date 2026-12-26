@@ -15,7 +15,7 @@ import {
 import { type ComponentProps, useState } from "react";
 import { useSearchParams } from "react-router";
 
-import { CronPicker } from "@/components/cron-picker";
+import { CronPicker } from "@/components/fields/cron-picker";
 import { ActivityFeed } from "@/components/jobs/activity-feed";
 import { BackupPanel } from "@/components/jobs/backup-panel";
 import {
@@ -35,8 +35,8 @@ import { RowSchedules } from "@/components/jobs/row-schedules";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { plural } from "@/lib/format";
-import { driftFindings } from "@/lib/job-drift";
-import { queuedReason, useRunActive, useWritesPlex } from "@/lib/job-activity";
+import { driftFindings } from "@/lib/jobs/job-drift";
+import { queuedReason, useRunActive, useWritesPlex } from "@/lib/jobs/job-activity";
 import {
   queryKeys,
   useBuiltInScheduleLabel,

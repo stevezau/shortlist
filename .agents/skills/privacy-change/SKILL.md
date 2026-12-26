@@ -28,10 +28,10 @@ A wrong change can show one person's row to someone else, and nothing checks it 
    row.
 5. Write the tests with the code (`.claude/rules/testing.md`):
    - Filter parse, merge and serialize code gets hypothesis property tests, with the round trip as the property.
-     Examples are in `tests/unit/test_privacy.py` and `tests/unit/test_privacy_filter_semantics.py`.
+     Examples are in `tests/unit/engine/plex/test_privacy.py` and `tests/unit/engine/plex/test_privacy_filter_semantics.py`.
    - Flow tests use `tests/fakes/fake_plex.py`. A new PMS or plex.tv response shape needs a recorded fixture in
      `tests/fixtures/`.
-   - Assert the order of writes with the pattern in `tests/unit/test_pipeline_privacy_order.py`.
+   - Assert the order of writes with the pattern in `tests/unit/engine/test_pipeline_privacy_order.py`.
 6. Run the scoped tests (`scoped-tests` skill), then a dry run on the dev server (`bash scripts/devrun.sh`).
    Never run against a real Plex server, production config or port 5959. If a live probe seems needed, stop and
    ask the owner.

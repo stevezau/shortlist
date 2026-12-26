@@ -257,7 +257,7 @@ def _seed_history(app: ShortlistApp) -> None:
     from sqlalchemy.orm import Session
 
     from shortlist.server.db.models import PickRow, utcnow
-    from shortlist.server.services.watch_stream import STREAM_CONNECTED_KEY
+    from shortlist.server.services.watching.stream import STREAM_CONNECTED_KEY
     from shortlist.server.settings_store import SettingsStore
 
     now = utcnow()
@@ -351,7 +351,7 @@ def _seed_requests(app: ShortlistApp) -> None:
 
 
 #: Three more row DEFINITIONS for rows.png, copied verbatim from the production templates in
-#: web/src/lib/row-templates.ts (`because-you-watched`, `seen-it-already`, `popular-here`) so the
+#: web/src/lib/rows/row-templates.ts (`because-you-watched`, `seen-it-already`, `popular-here`) so the
 #: shot shows templates people can actually pick, not an invented fixture shape. The shared one is
 #: there for its badge, not its picks: this page lists row DEFINITIONS and nothing runs after they
 #: are created — which matters, because sarah's and mike's watch sets are disjoint by fixture

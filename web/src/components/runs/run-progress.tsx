@@ -4,13 +4,13 @@ import { Link } from "react-router";
 import { RowName } from "@/components/rows/row-name";
 import { PersonStatusIcon } from "@/components/runs/person-status-icon";
 import { ProgressBar } from "@/components/ui/progress-bar";
-import { rowDisplayName } from "@/lib/run-rows";
+import { rowDisplayName } from "@/lib/runs/run-rows";
 import { formatDuration, people } from "@/lib/format";
-import { currentPhase, inFlight, peopleProgress } from "@/lib/run-format";
-import { personStatus, sentenceCase, writeChange } from "@/lib/run-stages";
+import { currentPhase, inFlight, peopleProgress } from "@/lib/runs/run-format";
+import { personStatus, sentenceCase, writeChange } from "@/lib/runs/run-stages";
 import type { RunDetail, RunLogEntry } from "@/lib/types";
-import { useLiveClock } from "@/lib/use-live-clock";
-import { personName } from "@/lib/user-names";
+import { useLiveClock } from "@/lib/hooks/use-live-clock";
+import { personName } from "@/lib/people/user-names";
 import { cn } from "@/lib/utils";
 import { clockTime } from "@/lib/when";
 

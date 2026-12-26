@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { MutationAlert } from "@/components/mutation-alert";
 import { ErrorState } from "@/components/query-boundary";
 import { FakePlexRow } from "@/components/fake-plex-row";
-import { RowSizeField } from "@/components/row-size-field";
+import { RowSizeField } from "@/components/fields/row-size-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";

@@ -16,10 +16,10 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 
 from shortlist import __version__
+from shortlist.server.assistant.adapters.settings import SettingsAdapter
+from shortlist.server.assistant.adapters.theme import ThemeAdapter
 from shortlist.server.assistant.changes import ChangeService
 from shortlist.server.assistant.guides import SERVER_INSTRUCTIONS
-from shortlist.server.assistant.settings_adapter import SettingsAdapter
-from shortlist.server.assistant.theme_adapter import ThemeAdapter
 from shortlist.server.assistant.tools import register_tools
 from shortlist.server.assistant_auth.runtime import AssistantAuthSettings, build_assistant_auth_runtime
 from shortlist.server.services.local_effects import apply_local_steps
@@ -41,12 +41,12 @@ def settings_from_environment(environ: dict[str, str], *, base_path: str) -> Ass
 
 def build_change_service(state) -> ChangeService:
     """Wire the closed domain registry; each adapter has a strict typed intent."""
-    from shortlist.server.assistant.maintenance_adapter import MaintenanceAdapter
+    from shortlist.server.assistant.adapters.maintenance import MaintenanceAdapter
+    from shortlist.server.assistant.adapters.request import RequestAdapter
+    from shortlist.server.assistant.adapters.row import RowAdapter
+    from shortlist.server.assistant.adapters.run import ConfiguredRunAdapter
+    from shortlist.server.assistant.adapters.setup import SetupAdapter
     from shortlist.server.assistant.people_seasons import PeopleAdapter, SeasonsAdapter
-    from shortlist.server.assistant.request_adapter import RequestAdapter
-    from shortlist.server.assistant.row_adapter import RowAdapter
-    from shortlist.server.assistant.run_adapter import ConfiguredRunAdapter
-    from shortlist.server.assistant.setup_adapter import SetupAdapter
 
     adapters = [
         SettingsAdapter(state.secrets),

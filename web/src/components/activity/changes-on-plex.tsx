@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { useEventNames } from "@/components/activity/use-event-names";
 import { MutationAlert } from "@/components/mutation-alert";
 import { EmptyState, ErrorState } from "@/components/query-boundary";
-import { Segmented } from "@/components/segmented";
+import { Segmented } from "@/components/fields/segmented";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,7 +36,7 @@ import {
   type NameLookup,
 } from "@/lib/describe-change";
 import { triggerLabel, people, plural } from "@/lib/format";
-import { useJobLabels } from "@/lib/job-activity";
+import { useJobLabels } from "@/lib/jobs/job-activity";
 import {
   usePlexChanges,
   useRuns,

@@ -23,17 +23,17 @@ editing it later changes fresh installs only. The rules are in the docstring of
    it, so it also runs when the column it fills is already there.
    `tests/integration/test_migration_recovery.py` stops each revision just before its stamp, and re-runs each one
    over its own schema.
-4. Update the ORM model in the same change. `tests/unit/test_migrations.py::TestTheMigratedSchemaMatchesTheORM`
+4. Update the ORM model in the same change. `tests/unit/server/db/test_migrations.py::TestTheMigratedSchemaMatchesTheORM`
    fails on any drift.
 5. If the migration rewrites rows (`execute`, `bulk_insert`), write a test that builds its parent revision
    (`upgrade_to` or `command.upgrade` with the revision spelled out), seeds rows in the shape the product really
    writes, upgrades and asserts. Settings are stored as `{"v": value}`: seed them with
    `tests/migration_helpers.py::write_setting`.
-   `tests/unit/test_migration_freeze.py::test_every_data_migration_has_a_test_that_starts_from_its_parent`
+   `tests/unit/repo/test_migration_freeze.py::test_every_data_migration_has_a_test_that_starts_from_its_parent`
    enforces the parent revision; it cannot check the seeded shape or the assertions.
 6. Stamp it: `python scripts/check_migration_freeze.py --write`. The pre-commit hook refuses the commit without
    it.
-7. Run `pytest tests/unit/test_migrations.py tests/unit/test_migration_freeze.py -q`.
+7. Run `pytest tests/unit/server/db/test_migrations.py tests/unit/repo/test_migration_freeze.py -q`.
 
 ## Fixing a migration that already exists
 

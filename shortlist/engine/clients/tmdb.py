@@ -12,8 +12,8 @@ from loguru import logger
 
 from shortlist.engine.clients import http_retry
 from shortlist.engine.models import MediaType
+from shortlist.engine.picking.title_match import release_year, title_words
 from shortlist.engine.threads import map_in_context
-from shortlist.engine.title_match import release_year, title_words
 
 API = "https://api.themoviedb.org/3"
 CACHE_TTL_S = 7 * 24 * 3600  # design: (tmdb_id, endpoint) cached 7 days

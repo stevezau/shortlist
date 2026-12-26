@@ -15,7 +15,7 @@ import {
   useUsers,
 } from "@/lib/queries";
 import { Select } from "@/components/ui/select";
-import { personName } from "@/lib/user-names";
+import { personName } from "@/lib/people/user-names";
 import type { User } from "@/lib/types";
 
 /**

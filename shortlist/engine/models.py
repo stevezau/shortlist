@@ -13,10 +13,10 @@ from urllib.parse import unquote
 
 from loguru import logger
 
-from shortlist.engine.web_guidance import AiInstructions
+from shortlist.engine.picking.web_guidance import AiInstructions
 
 if TYPE_CHECKING:
-    from shortlist.engine.themes import ThemeSpec
+    from shortlist.engine.themes.themes import ThemeSpec
 
 
 class SkipReason(StrEnum):
@@ -203,7 +203,7 @@ class WatchedItem:
         "watched"). Of the thresholds available this is the strictest and the least arguable, and it
         is already the wording the user page shows per title ("3 of 12 episodes" / "finished").
 
-        Deliberately NOT the engine's already-seen bar (`row_watched.watched_titles`, effectively 3
+        Deliberately NOT the engine's already-seen bar (`rows.watched.watched_titles`, effectively 3
         episodes or 15%): that one answers "engaged enough not to recommend this again?", which is a
         different question with a legitimately looser answer.
 
@@ -327,7 +327,7 @@ class Candidate:
     # response and used only by the request gate. Empty means UNKNOWN, not English: `merge()` builds
     # candidates from a non-TMDB source's own fields and never sees a TMDB payload, so Trakt titles
     # arrive without one. The gate treats unknown as preferred — see `is_preferred_language`
-    # in engine/requests.py (and `_language_allowed`, its base-gate wrapper).
+    # in engine/requests/missing.py (and `_language_allowed`, its base-gate wrapper).
     language: str = ""
     # False until a TMDB item has described it: a title only Trakt named carries Trakt's genre words and no rating.
     described: bool = True
@@ -440,7 +440,7 @@ class Pick:
     # untouched on every reuse night. Deliberately not `PickRow.created_at`, which is re-stamped
     # every run because a carried-forward row is re-persisted under the new run: that says "last
     # delivered", and the idle hold needs "last decided". None on picks written before this existed,
-    # which reads as "unknown" and falls back to the plain cadence (`row_cadence.held_for_idle`).
+    # which reads as "unknown" and falls back to the plain cadence (`rows.cadence.held_for_idle`).
     built_at: datetime | None = None
     # The watch this library's row was BUILT from: the newest of the row's seeds in this library's media
     # type, stamped on every pick of a row named after a seed. The `{top_seed}` title falls back to it
@@ -707,7 +707,7 @@ class RowSpec:
     # unwatched candidates even 1.0 yields a mostly-unwatched row. A row named "Happy to see again"
     # needs the opposite preference, which is this flag.
     #
-    # Its finished titles come from the person's own HISTORY (`row_picking._rewatch_candidates`), never from
+    # Its finished titles come from the person's own HISTORY (`rows.picking._rewatch_candidates`), never from
     # the similar-titles pool: that pool only holds a finished title when a different watch's search
     # happens to name it, so a person with hundreds of finished films got a row of two (issue #114).
     rewatch: bool = False
@@ -715,7 +715,7 @@ class RowSpec:
     # old favourites rather than last night's film. 0 = no cooldown.
     rewatch_cooldown_days: int = 30
     # Shows only: drop any series this person has STARTED, however little of it. Stricter than the
-    # normal watched filter, which only drops shows they have FINISHED (`row_watched.watched_titles`) — one they
+    # normal watched filter, which only drops shows they have FINISHED (`rows.watched.watched_titles`) — one they
     # are three episodes into is otherwise still eligible. This is what makes "a series to start" true.
     # Meaningless for movies (a movie with any view is already finished), so it applies to shows only.
     unstarted_only: bool = False
@@ -776,7 +776,7 @@ class RowSpec:
     # entirely. Grouped into one dataclass rather than a dozen flat fields for the reason directly
     # above. Only per-person rows can carry these: a shared row is built from titles people have
     # already WATCHED, which are by definition already on the server, so it surfaces nothing missing
-    # to request (see `_shared_row`, and `row_demand.record_demand` being reached only from `_warm_start`).
+    # to request (see `_shared_row`, and `rows.demand.record_demand` being reached only from `_warm_start`).
     request_overrides: RequestOverrides | None = None
     # How many of this person's most recent watches this row may be built from, of which ONE (per media
     # type) is chosen each run — the row cycles a step a day rather than sitting on their newest watch
@@ -862,7 +862,7 @@ class RowSpec:
     muted_accounts: set[int] = field(default_factory=set)
 
     def is_for(self, plex_account_id: int) -> bool:
-        """Whether this row's audience includes the account. Says nothing about muting (`row_settings.wants_row`)."""
+        """Whether this row's audience includes the account. Says nothing about muting (`rows.settings.wants_row`)."""
         return in_audience(self.audience, plex_account_id)
 
     def for_person(self, user_slug: str) -> RowSpec:
@@ -1327,7 +1327,7 @@ class RequestOverrides:
     season_count: int | None = None
     # Keys of the row's libraries whose titles this row must NOT request (#169). An exclusion list so a
     # library added to Plex later is on by default. It has no global and `resolve_request_config` does not
-    # read it: `row_demand.record_demand` applies it, where demand is produced.
+    # read it: `rows.demand.record_demand` applies it, where demand is produced.
     skip_library_keys: tuple[str, ...] = ()
 
 
@@ -1398,7 +1398,7 @@ class MissingTitle:
     # returned HTTP 503"), so a FAILED auto-send is queued back to the inbox with the reason visible
     # instead of vanishing and silently retrying every night, OR the threshold that kept it waiting
     # ("rated below 7.5, your minimum for automatic sending"). Both answer the inbox's one question; `send_failed`
-    # says which, and a failure outranks a note when merging (`run_persistence._refresh_pending`).
+    # says which, and a failure outranks a note when merging (`runs.persistence._refresh_pending`).
     detail: str = ""
     # A show's resolved TheTVDB id, cached once (Sonarr keys on TVDB) so the arr-presence check and
     # the eventual send don't each pay a separate TMDB lookup. None until resolved / for movies.
@@ -1422,7 +1422,7 @@ class MissingTitle:
 
 
 #: What a send did with one title. The request claim records anything but the skips it knows as an uncertain
-#: send, so a new value needs a decision there too (``requests._REQUEUED_SKIPS``).
+#: send, so a new value needs a decision there too (``requests.missing._REQUEUED_SKIPS``).
 RequestStatus = Literal[
     "requested",
     "would_request",
@@ -1574,13 +1574,13 @@ DEFAULT_ROW_TEMPLATE = "✨ {library_name} Picked for You"
 
 # How large a row may be. THE definition — the server's three size validators (`row.size`, a row's
 # own `size`, a per-user `row_size`) all import these rather than restating 5 and 40, and web mirrors
-# them as ROW_SIZE_MIN/ROW_SIZE_MAX (pinned by tests/unit/test_web_constant_parity.py). Duplicating
+# them as ROW_SIZE_MIN/ROW_SIZE_MAX (pinned by tests/unit/repo/test_web_constant_parity.py). Duplicating
 # the maximum is how the pool cap below silently stopped clearing it.
 MIN_ROW_SIZE = 5
 MAX_ROW_SIZE = 40
 
 # The bounds more than one of the settings validators, the settings catalog, the row API, themes and the web
-# mirror (pinned by tests/unit/test_web_constant_parity.py).
+# mirror (pinned by tests/unit/repo/test_web_constant_parity.py).
 #: Recent watches the AI web search looks up.
 MIN_RECENT_COUNT, MAX_RECENT_COUNT = 1, 25
 #: Long-time favourites, and older watches, it looks up on top of those.
@@ -1616,7 +1616,7 @@ class EngineConfig:
     # Twice the ceiling because that is what a refresh actually needs: it keeps ~2/3 of the row and
     # must find the rest among candidates NOT already in it, with slack left for watched-filtering.
     # Only a sort and a slice over a list already in memory — the gather happened before this, and
-    # MDBList ratings are fetched per PICK (row_picking.py), so a larger pool costs no extra API calls.
+    # MDBList ratings are fetched per PICK (rows/picking.py), so a larger pool costs no extra API calls.
     candidates_pre_rank: int = MAX_ROW_SIZE * 2
     # How many of a person's most recent watched titles the web-search source searches per row (one
     # cached Exa search each). Row-overridable via RowSpec.recent_count.
@@ -1662,7 +1662,7 @@ class EngineConfig:
     # applied at the per-person seed derivation only.
     dislike_threshold: float | None = 2.0
     # Cap on already-watched titles in a row, as a fraction of the row. 0.0 (default): all fresh —
-    # drop every finished title (a movie you watched, or a show `row_watched.watched_titles` counts as finished;
+    # drop every finished title (a movie you watched, or a show `rows.watched.watched_titles` counts as finished;
     # one only just started stays eligible). 1.0: no filtering. Between:
     # at most that fraction of the row may be things already finished. Overridable per row.
     watched_pct: float = 0.0
@@ -1681,7 +1681,7 @@ class EngineConfig:
     #
     # The pair is deliberately two numbers, not one: `refresh_days` is "is it this row's night?",
     # this is "is there anything new to say?". Only when BOTH allow it does a row re-pick. See
-    # `row_cadence.held_for_idle` for why the ceiling is a ceiling and not a freeze.
+    # `rows.cadence.held_for_idle` for why the ceiling is a ceiling and not a freeze.
     idle_hold_days: int = 0
     # How much a title's release date counts when ranking it: 0.0 (default) = ignore age entirely,
     # which is how this ranked before the setting existed; 1.0 = every ~8 years of age halves a
@@ -1693,7 +1693,7 @@ class EngineConfig:
     # The product does not: `settings_store` defaults `recommendations.recency` to 0.5 for every
     # install, existing servers included, and each row adopts it on its next refresh night.
     recency: float = 0.0
-    # Which candidate sources to pool (see engine/candidates.py). Empty/default = TMDB similar only,
+    # Which candidate sources to pool (see engine/picking/candidates.py). Empty/default = TMDB similar only,
     # preserving legacy behaviour; owners widen recall by enabling more.
     candidate_sources: list[str] = field(default_factory=lambda: ["tmdb_similar"])
     # Which backend the llm_web source searches with — exactly one: 'native' (the provider's own
@@ -2209,7 +2209,7 @@ class RunReport:
     # see other people's rows. The read-back proves plex.tv STORED our exclusions; this asks whether
     # Plex ACTS on them.
     #
-    # Written by `pipeline._verify_filters_enforced`, persisted by `run_persistence` and read by both
+    # Written by `pipeline._verify_filters_enforced`, persisted by `runs.persistence` and read by both
     # the "Plex is ignoring the privacy filter" notification and `GET /api/privacy/status`. Read it
     # beside `filters_enforcement_measured`, never alone: empty means "nothing exposed" ONLY when
     # that flag says a check actually ran.

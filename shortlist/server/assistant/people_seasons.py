@@ -9,6 +9,7 @@ from pydantic import ConfigDict, Field, model_validator
 from pydantic.json_schema import SkipJsonSchema
 from sqlalchemy import and_, select
 
+from shortlist.server.assistant.adapters.theme import title_refusals
 from shortlist.server.assistant.changes import (
     AccessRequirements,
     DomainPlan,
@@ -18,24 +19,23 @@ from shortlist.server.assistant.changes import (
 )
 from shortlist.server.assistant.contracts import StrictModel
 from shortlist.server.assistant.snapshots import audience_ids, configuration_dependencies, table_snapshot
-from shortlist.server.assistant.theme_adapter import title_refusals
 from shortlist.server.db.models import (
     Collection,
     Theme,
     ThemeHistory,
 )
-from shortlist.server.services import context_builder
-from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
-from shortlist.server.services.person_row_overrides import (
+from shortlist.server.services.people.person_changes import apply_person_in_session, prepare_person_in_session
+from shortlist.server.services.people.person_row_overrides import (
     RowOverridePatch,
     apply_person_row_override_in_session,
     prepare_person_row_override_in_session,
 )
-from shortlist.server.services.person_up_next import apply_up_next_in_session, prepare_up_next_in_session
-from shortlist.server.services.season_changes import apply_season_in_session, prepare_season_in_session
-from shortlist.server.services.season_models import DateRuleIO, PickIO, SeasonIn
-from shortlist.server.services.theme_models import CollectionIO, TagIO
-from shortlist.server.services.user_models import BlockSeedBody, UserPatch, UserPrefs
+from shortlist.server.services.people.person_up_next import apply_up_next_in_session, prepare_up_next_in_session
+from shortlist.server.services.people.user_models import BlockSeedBody, UserPatch, UserPrefs
+from shortlist.server.services.runs import context_builder
+from shortlist.server.services.themes.season_changes import apply_season_in_session, prepare_season_in_session
+from shortlist.server.services.themes.season_models import DateRuleIO, PickIO, SeasonIn
+from shortlist.server.services.themes.theme_models import CollectionIO, TagIO
 
 
 class PersonBlockedSeed(BlockSeedBody):
@@ -137,7 +137,7 @@ class PeopleAdapter:
 
     @contextmanager
     def transaction_lock(self, normalized_intent: dict):
-        from shortlist.server.services.theme_rotation import target_lock
+        from shortlist.server.services.themes.theme_rotation import target_lock
 
         body = PeopleIntent.model_validate(normalized_intent)
         with ExitStack() as locks:

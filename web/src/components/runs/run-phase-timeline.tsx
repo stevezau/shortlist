@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDuration } from "@/lib/format";
-import { STAGE_LABELS, TAIL_STAGES } from "@/lib/run-stages";
+import { STAGE_LABELS, TAIL_STAGES } from "@/lib/runs/run-stages";
 import type { RunLogEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
 

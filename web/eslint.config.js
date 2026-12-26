@@ -91,7 +91,7 @@ export default tseslint.config(
   {
     // The one number box and the hook's own test. The hold's rating box is left live: it answers a bad
     // number with a message instead of raising it to the minimum, which would send almost every match.
-    files: ["src/components/number-input.tsx", "src/components/request-holds-field.tsx", "src/test/use-number-buffer.test.tsx"],
+    files: ["src/components/fields/number-input.tsx", "src/components/fields/request-holds-field.tsx", "src/test/lib/hooks/use-number-buffer.test.tsx"],
     rules: {
       "no-restricted-syntax": "off",
     },

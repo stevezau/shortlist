@@ -29,7 +29,7 @@ from shortlist.server.db.models import (
     User,
 )
 from shortlist.server.services.audit import Level, add_audit
-from shortlist.server.services.plex_reachability import log_failure
+from shortlist.server.services.setup.plex_reachability import log_failure
 
 
 def add_event(session: Session, scope: str, level: Level, run_id: int | None, *, dry_run: bool | None = None, **fields):

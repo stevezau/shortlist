@@ -254,7 +254,7 @@ def _reset_shared_apps():
 @pytest.fixture(autouse=True)
 def _forget_scanned_libraries():
     """Library scans are memoised in the process; one test's library must not answer another's."""
-    from shortlist.server.services import library_index
+    from shortlist.server.services.themes import library_index
 
     def forget() -> None:
         with library_index._memo_lock:
@@ -388,6 +388,6 @@ def no_share_filter_waits(monkeypatch) -> None:
     jobs a test does not wait for. Autouse in tests/integration and tests/e2e.
     """
     monkeypatch.setattr(
-        "shortlist.server.services.context_builder.EngineConfig",
+        "shortlist.server.services.runs.context_builder.EngineConfig",
         partial(EngineConfig, filter_flush_gap_s=0.0, filter_apply_wait_s=0.0),
     )

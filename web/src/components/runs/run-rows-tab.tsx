@@ -11,14 +11,14 @@ import { Link } from "react-router";
 import { PickList } from "@/components/pick-list";
 import { RowName } from "@/components/rows/row-name";
 import { LIBRARY_NAME } from "@/lib/placeholders";
-import { Segmented } from "@/components/segmented";
+import { Segmented } from "@/components/fields/segmented";
 import { FailureDetails } from "@/components/runs/failure-details";
 import { LiveStateBadge } from "@/components/runs/person-status-icon";
 import { UserPanel } from "@/components/runs/user-panel";
 import { UserTabs } from "@/components/runs/user-tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { bannerListsPeople, failuresByReason, startedLatest } from "@/lib/run-format";
+import { bannerListsPeople, failuresByReason, startedLatest } from "@/lib/runs/run-format";
 import { formatDuration, runStatusLabel, runStatusVariant, plural } from "@/lib/format";
 import {
   groupRunByRow,
@@ -28,7 +28,7 @@ import {
   rowTimeMs,
   type RunRowGroup,
   type RunRowPerson,
-} from "@/lib/run-rows";
+} from "@/lib/runs/run-rows";
 import type {
   RunDetail,
   RunLibraryBreakdown,

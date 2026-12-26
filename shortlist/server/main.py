@@ -54,11 +54,11 @@ from shortlist.server.db.session import make_engine, make_session_factory, run_m
 from shortlist.server.scheduler import build_scheduler
 from shortlist.server.services import backup as backups
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.linked_server import linked_server
-from shortlist.server.services.run_service import RunService, missed_by_restart, unpromoted_by_restart
-from shortlist.server.services.secrets import SecretBox, write_secret_file
+from shortlist.server.services.runs.service import RunService, missed_by_restart, unpromoted_by_restart
+from shortlist.server.services.settings.secrets import SecretBox, write_secret_file
+from shortlist.server.services.setup.linked_server import linked_server
 from shortlist.server.services.sse import EventBus, close_on_stop_signals
-from shortlist.server.services.watch_stream import WatchStream
+from shortlist.server.services.watching.stream import WatchStream
 from shortlist.server.settings_store import SECRET_KEYS, SettingsStore, UnreadableSecret
 
 WEB_DIST = Path(__file__).parent.parent.parent / "web" / "dist"
@@ -192,7 +192,7 @@ def _open_database_and_wire_state(app: FastAPI, config_dir: Path) -> tuple[dict 
     app.state.run_service = RunService(sessions, bus, secret_box)
     # Handed back so a finished run can drain the queue it was blocking, instead of the jobs
     # waiting out the worker's next 60s tick. Set after construction because `run_pending` needs
-    # the whole state (handlers reach for `run_service`, `secrets`, `sessions`), and that state
+    # the whole state (handlers reach for `runs.service`, `secrets`, `sessions`), and that state
     # is not complete until this line.
     app.state.run_service.state = app.state
     app.state.started_at = datetime.now(UTC)
@@ -372,7 +372,7 @@ def _recover_from_previous_process(
     # a restart is never retried by anything, because no run revisits a disabled user.
     from shortlist.server.assistant.run_spend import recover_assistant_run_calls
     from shortlist.server.services.jobs import recover_stale
-    from shortlist.server.services.request_actions import recover_abandoned_request_dispatches
+    from shortlist.server.services.requests.actions import recover_abandoned_request_dispatches
 
     recover_stale(sessions, boot=True)
     recover_abandoned_request_dispatches(sessions)  # after `recover_stale`: it reads which jobs are still open

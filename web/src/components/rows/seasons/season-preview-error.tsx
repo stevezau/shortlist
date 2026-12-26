@@ -2,7 +2,7 @@ import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
 import { ApiError, ERROR_CODE, apiErrorMessage } from "@/lib/api";
-import { needsSetup } from "@/lib/season-draft";
+import { needsSetup } from "@/lib/seasons/season-draft";
 
 const LINK =
   "rounded-sm font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";

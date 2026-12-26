@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   # Resolving can build a package from source, which runs that package's code. So this job holds no write token
-  # and hands over one file (tests/unit/test_workflow_policy.py).
+  # and hands over one file (tests/unit/repo/test_workflow_policy.py).
   compile:
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -40,8 +40,12 @@ from shortlist.server.scheduler import next_run, rebuild_schedule
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import job_catalog, log_reader
 from shortlist.server.services.audit import actor_of, add_audit
-from shortlist.server.services.connection_choices import read_libraries, read_library_anchor_choices, saved_plex_client
-from shortlist.server.services.uninstall import UninstallStopped, uninstall_server
+from shortlist.server.services.settings.connection_choices import (
+    read_libraries,
+    read_library_anchor_choices,
+    saved_plex_client,
+)
+from shortlist.server.services.setup.uninstall import UninstallStopped, uninstall_server
 from shortlist.server.settings_store import SettingsStore, UnreadableSecret
 
 _TOKEN_CREATED_KEY = "api.token_created_at"
@@ -172,7 +176,7 @@ async def image_provider(request: Request) -> dict:
     """Whether the configured AI provider can generate poster images, with a plain-English reason if not. The
     row editor uses it to enable the "Generate" poster option.
     """
-    from shortlist.server.services.poster_service import image_provider_status
+    from shortlist.server.services.rows.poster_service import image_provider_status
 
     with request.app.state.sessions() as session:
         store = SettingsStore(session, request.app.state.secrets)
@@ -344,8 +348,8 @@ async def owned_collections_audit(request: Request) -> dict:
     """
     # Per-person rows share one label per user, so orphaning is user-level. Shared collections are 1:1 with their
     # slug (rule 10).
-    from shortlist.engine.marker import marker_account, strip_marker
     from shortlist.engine.models import SHARED_LABEL_PREFIX, is_shared_label
+    from shortlist.engine.plex.marker import marker_account, strip_marker
 
     state = request.app.state
 

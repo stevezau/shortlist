@@ -9,7 +9,7 @@ Generated rather than hand-written, and committed rather than built by Jekyll, f
 - GitHub Pages only runs its allow-listed plugins, so there is nowhere to hook a build step.
 - Doing it in Liquid means `page.content` inside a loop over `site.pages`, whose render order
   Jekyll does not promise — the output would depend on which pages happened to be converted first.
-- A committed artifact can be diffed in review, and `tests/unit/test_llms_full.py` fails the build
+- A committed artifact can be diffed in review, and `tests/unit/repo/test_llms_full.py` fails the build
   if a docs edit lands without regenerating it, so it cannot rot silently.
 
 Run after any docs change:

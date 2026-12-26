@@ -39,7 +39,7 @@ def newest_run_with(session: Session, key: str) -> Run | None:
 class Measurement(NamedTuple):
     """One privacy reading, from whichever of a run or a privacy sync took it last."""
 
-    #: The measured keys as `Run.stats` stores them (`run_persistence.privacy_measurements`).
+    #: The measured keys as `Run.stats` stores them (`runs.persistence.privacy_measurements`).
     stats: dict
     measured_at: datetime
     #: Which of the two took it: exactly one is set.

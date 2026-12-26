@@ -1,0 +1,164 @@
+"""Catalog-backed settings plans with closed field and effect coverage."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from pydantic import Field, JsonValue
+from sqlalchemy import select
+
+from shortlist.server.assistant.changes import AccessRequirements, DomainPlan, DomainResult, EffectIntent
+from shortlist.server.assistant.contracts import StrictModel
+from shortlist.server.assistant.generation import destinations_in_use, paid_generation_access
+from shortlist.server.assistant.snapshots import column_values, settings_revision, snapshot
+from shortlist.server.assistant_auth import Capability
+from shortlist.server.catalogs.models import ResetBehavior, ValueType
+from shortlist.server.catalogs.settings import get_setting_definition
+from shortlist.server.db.models import Collection, User
+from shortlist.server.services.settings.mutations import apply_settings_in_session, prepare_settings_in_session
+from shortlist.server.settings_store import DEFAULTS, SettingsStore
+
+
+class SettingsIntent(StrictModel):
+    values: dict[str, JsonValue] = Field(
+        default_factory=dict,
+        max_length=64,
+        description=(
+            "Non-secret setting values, keyed by exact names from describe_settings. Unspecified fields are preserved."
+        ),
+    )
+    resets: list[str] = Field(
+        default_factory=list,
+        max_length=64,
+        description="Fields to remove from saved configuration so the current built-in default is inherited.",
+    )
+
+
+def validate_assistant_values(intent: SettingsIntent) -> None:
+    """Deny unknown fields, secret inputs and JSON type coercion before any mutation."""
+    if not intent.values and not intent.resets:
+        raise ValueError("Choose at least one setting to change or reset.")
+    for key in set(intent.values) | set(intent.resets):
+        try:
+            definition = get_setting_definition(key)
+        except KeyError:
+            raise ValueError(f"Unknown setting: {key}") from None
+        if definition.secret or not definition.assistant_writable:
+            raise ValueError(f"{key} must be managed directly in the owner's browser.")
+        if key in intent.resets and definition.reset_behavior != ResetBehavior.RESTORE_DEFAULT:
+            raise ValueError(f"{key} does not support restoring an inherited default.")
+        if key not in intent.values:
+            continue
+        value = intent.values[key]
+        if value is None:
+            if not definition.nullable:
+                raise ValueError(f"{key} does not accept null; use resets to restore its default.")
+            continue
+        valid = {
+            ValueType.BOOLEAN: lambda value=value: type(value) is bool,
+            ValueType.INTEGER: lambda value=value: type(value) is int,
+            ValueType.NUMBER: lambda value=value: type(value) in (int, float),
+            ValueType.STRING: lambda value=value: isinstance(value, str) and len(value) <= 16_000,
+            ValueType.STRING_LIST: lambda value=value: (
+                isinstance(value, list) and len(value) <= 200 and all(isinstance(v, str) for v in value)
+            ),
+            ValueType.INTEGER_LIST: lambda value=value: (
+                isinstance(value, list) and len(value) <= 200 and all(type(v) is int for v in value)
+            ),
+            ValueType.OBJECT: lambda value=value: isinstance(value, dict),
+        }[definition.value_type]()
+        if not valid:
+            raise ValueError(f"{key} requires {definition.value_type.value}.")
+        if definition.options:
+            options = [option.value for option in definition.options]
+            selected = value if definition.value_type in {ValueType.STRING_LIST, ValueType.INTEGER_LIST} else [value]
+            if any(item not in options for item in selected):
+                raise ValueError(f"{key} is not one of the catalog's supported options.")
+        if definition.range is not None and not definition.range.contains(value):
+            raise ValueError(f"{key} is outside its supported range.")
+
+
+class SettingsAdapter:
+    kind = "configuration"
+
+    def __init__(self, secrets) -> None:
+        self.secrets = secrets
+
+    def prepare(self, session, intent: dict) -> DomainPlan:
+        body = SettingsIntent.model_validate(intent)
+        validate_assistant_values(body)
+        mutation = prepare_settings_in_session(session, self.secrets, body.values, resets=tuple(body.resets))
+        keys = set(body.values) | set(body.resets)
+        definitions = [get_setting_definition(key) for key in sorted(keys)]
+        capabilities = {Capability.CONFIG_WRITE.value}
+        for definition in definitions:
+            capabilities.update(cap.value for cap in definition.required_capabilities)
+        groups = {definition.group.value for definition in definitions}
+        global_effects = bool(groups - {"system"})
+        rows = list(session.scalars(select(Collection))) if global_effects else []
+        people = tuple(session.scalars(select(User.id).where(User.removed_at.is_(None)))) if global_effects else ()
+        # Source snapshots stay privileged; only their hashes leave this method.
+        dependencies = {
+            "settings": settings_revision(session),
+            "rows": snapshot(column_values(row) for row in rows),
+            "people": snapshot(people),
+        }
+        store = SettingsStore(session, self.secrets)
+
+        def proposed(key: str):
+            if key in mutation.resets:
+                return DEFAULTS[key]
+            return mutation.values[key] if key in mutation.values else store.get(key)
+
+        proposed_settings = SimpleNamespace(get=proposed)
+        # A saved key or address makes a service configured, not used: the approval names each host
+        # that this change starts sending prompts or search queries to.
+        destinations = sorted(destinations_in_use(proposed_settings) - destinations_in_use(store))
+        # Every row that inherits the global sources starts searching the web with AI, as if each had been edited.
+        if "llm_web" in (proposed("candidates.sources") or ()) and "llm_web" not in (
+            store.get("candidates.sources") or ()
+        ):
+            paid_capabilities, paid_destinations = paid_generation_access(proposed_settings, web_search=True)
+            capabilities.update(paid_capabilities)
+            destinations.extend(sorted(paid_destinations - set(destinations)))
+        recurring_external = bool(capabilities & {Capability.AI_GENERATE.value, Capability.REQUESTS_SEND.value})
+        effects = (
+            (EffectIntent("assistant.converge", {"domain": "settings", "steps": list(mutation.steps)}, "settings"),)
+            if mutation.steps
+            else ()
+        )
+        return DomainPlan(
+            normalized_intent=body.model_dump(mode="json"),
+            dependencies=dependencies,
+            requirements=AccessRequirements(
+                capabilities=tuple(sorted(capabilities)),
+                row_ids=tuple(row.id for row in rows),
+                person_ids=people,
+                setting_groups=tuple(sorted(groups)),
+                destination_ids=tuple(destinations),
+                library_keys=tuple(sorted({str(key) for row in rows for key in row.library_keys or []})),
+                dynamic_rows=global_effects,
+                dynamic_audience=global_effects,
+                dynamic_libraries=any(not row.library_keys for row in rows),
+                requires_approval=bool(destinations) or recurring_external,
+            ),
+            effects=effects,
+            summary={
+                "description": "Update selected settings and apply what follows from them.",
+                "configuration_diff": mutation.changed,
+                "declared_effects": [
+                    effect.model_dump(mode="json") for definition in definitions for effect in definition.effects
+                ],
+                "recurring_policy": "Saved settings and schedules persist after this connection expires.",
+                "recurring_external_effects": recurring_external,
+                "quota_policy": "Recurring provider and download work has no cap and needs approval."
+                if recurring_external
+                else None,
+            },
+        )
+
+    def apply(self, session, intent: dict) -> DomainResult:
+        body = SettingsIntent.model_validate(intent)
+        mutation = prepare_settings_in_session(session, self.secrets, body.values, resets=tuple(body.resets))
+        apply_settings_in_session(session, self.secrets, mutation)
+        return DomainResult(result={"changed_keys": sorted(mutation.changed)}, audit_diff=mutation.changed)

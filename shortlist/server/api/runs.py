@@ -42,7 +42,7 @@ from shortlist.server.services.redaction import known_identifiers, redact_all
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.report_service import runs_that_built
 from shortlist.server.services.retention import delete_runs
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.settings.secrets import SecretBox
 
 router = APIRouter(prefix="/runs", tags=["runs"], dependencies=[Depends(require_owner)])
 
@@ -70,7 +70,7 @@ def _measured_names(stats: dict, key: str) -> list[str] | None:
 def _run_privacy(run: Run) -> dict | None:
     """The privacy facts a run persisted, or None when it never reached the point of measuring them.
 
-    `run_persistence` writes `unhideable_rows` only when the run actually measured, so its absence
+    `runs.persistence` writes `unhideable_rows` only when the run actually measured, so its absence
     means "not measured" — which must never read as an empty, all-clear finding. A dry run reaches
     the privacy loop and records the key, but it built no rows, so its finding is no all-clear either.
     """

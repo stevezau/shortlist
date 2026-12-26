@@ -1,7 +1,7 @@
-import { exposureSentence, rowsNotHidden } from "@/lib/privacy-attention";
+import { exposureSentence, rowsNotHidden } from "@/lib/privacy/privacy-attention";
 import { usePrivacyStatus } from "@/lib/queries";
 import type { User } from "@/lib/types";
-import { personName } from "@/lib/user-names";
+import { personName } from "@/lib/people/user-names";
 
 /**
  * How many rows this account can see that are not theirs, with the evidence it rests on.

@@ -18,8 +18,8 @@ from shortlist.server.assistant.discovery import revision_token
 from shortlist.server.assistant_auth import AuthorizationDenied, Capability, ResourceSelection, require_authorized
 from shortlist.server.assistant_auth.repository import require_current_grant_in_session
 from shortlist.server.db.models import CacheRow, Setting
-from shortlist.server.services.connection_checks import READ_ONLY_PROBES, probe_read_only_connection
-from shortlist.server.services.linked_server import linked_server
+from shortlist.server.services.settings.connection_checks import READ_ONLY_PROBES, probe_read_only_connection
+from shortlist.server.services.setup.linked_server import linked_server
 from shortlist.server.settings_store import SettingsStore
 
 ConnectionKind = Literal[

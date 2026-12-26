@@ -22,9 +22,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { settingBool } from "@/lib/format";
-import { SEND_BATCH, skippedLines } from "@/lib/request-batches";
-import { type ArrView, requestReadiness } from "@/lib/requests";
-import type { BatchedSend, BatchSendProgress } from "@/lib/use-batched-send";
+import { SEND_BATCH, skippedLines } from "@/lib/requests/request-batches";
+import { type ArrView, requestReadiness } from "@/lib/requests/requests";
+import type { BatchedSend, BatchSendProgress } from "@/lib/hooks/use-batched-send";
 import type {
   useClearRequests,
   useRequestAgain,
@@ -38,7 +38,7 @@ import {
   useSettings,
 } from "@/lib/queries";
 import type { RequestCandidate } from "@/lib/types";
-import type { DisplayNameLookup } from "@/lib/user-names";
+import type { DisplayNameLookup } from "@/lib/people/user-names";
 import { cn } from "@/lib/utils";
 
 type SendMutation = ReturnType<typeof useSendRequests>;

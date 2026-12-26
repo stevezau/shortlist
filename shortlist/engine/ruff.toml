@@ -1,7 +1,7 @@
 # The engine is a pure library: it never imports the server (AGENTS.md, "Architecture contract").
 extend = "../../pyproject.toml"
 # Resolve first-party imports from the repo root, as the root config does. Left at the default (this folder),
-# shortlist/engine/requests.py makes the `requests` library look first-party and the import sort disagrees.
+# the folder shortlist/engine/requests/ makes the `requests` library look first-party and the import sort disagrees.
 src = ["../.."]
 
 [lint]

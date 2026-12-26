@@ -18,8 +18,8 @@ import pytest
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, Request, expect
 
-from shortlist.engine.delivery import row_marker, strip_marker
-from shortlist.engine.privacy import group_excludes
+from shortlist.engine.plex.delivery import row_marker, strip_marker
+from shortlist.engine.plex.privacy import group_excludes
 from tests.e2e.conftest import ShortlistApp, block_plex_popup, group_code_of, split_exclude_filter
 from tests.fakes.fake_plex import DEMO_MOVIES, DEMO_SHOWS, FakePlexState
 

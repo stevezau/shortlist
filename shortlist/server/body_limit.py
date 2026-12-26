@@ -11,7 +11,7 @@ from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from shortlist.server.services.poster_service import MAX_UPLOAD_BYTES
+from shortlist.server.services.rows.poster_service import MAX_UPLOAD_BYTES
 
 #: A poster upload is the largest body any route accepts; the rest is room for the multipart boundaries and headers.
 MAX_BODY_BYTES = MAX_UPLOAD_BYTES + 64 * 1024

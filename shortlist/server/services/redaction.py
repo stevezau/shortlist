@@ -27,7 +27,7 @@ from shortlist.server.net_guard import is_loopback
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
-    from shortlist.server.services.secrets import SecretBox
+    from shortlist.server.services.settings.secrets import SecretBox
 
 HOST = "<host>"
 MACHINE_ID = "<machine-id>"
@@ -191,7 +191,7 @@ def _configured_hosts(session: Session, secrets: SecretBox) -> dict[str, str]:
     nothing about the owner's network. A secret URL (the webhook) that this `secret.key` cannot decrypt is
     left out rather than stopping the export.
     """
-    from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
+    from shortlist.server.services.settings.validation import FETCHED_URL_KEYS
     from shortlist.server.settings_store import SECRET_KEYS, SettingsStore
 
     store = SettingsStore(session, secrets)

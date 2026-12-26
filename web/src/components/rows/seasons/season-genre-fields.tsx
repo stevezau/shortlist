@@ -2,7 +2,7 @@ import { useId } from "react";
 
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { MAX_EXCLUDED_GENRES, TMDB_MOVIE_GENRES, genreName } from "@/lib/season-draft";
+import { MAX_EXCLUDED_GENRES, TMDB_MOVIE_GENRES, genreName } from "@/lib/seasons/season-draft";
 
 import { ChosenItem } from "./season-search";
 

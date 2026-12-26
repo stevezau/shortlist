@@ -1,11 +1,11 @@
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { QueryBoundary } from "@/components/query-boundary";
-import { RowEditor, type NewRowAnswers } from "@/components/rows/row-editor";
+import { RowEditor, type NewRowAnswers } from "@/components/rows/editor/row-editor";
 import { Skeleton } from "@/components/ui/skeleton";
-import { findRowTemplate } from "@/lib/row-templates";
+import { findRowTemplate } from "@/lib/rows/row-templates";
 import { useCollections, useUsers } from "@/lib/queries";
-import { useHashScroll } from "@/lib/use-hash-scroll";
+import { useHashScroll } from "@/lib/hooks/use-hash-scroll";
 
 /**
  * The add/edit-a-row screen.

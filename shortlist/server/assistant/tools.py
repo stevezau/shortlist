@@ -22,6 +22,13 @@ from pydantic import Field, ValidationError, model_validator
 from sqlalchemy import text
 
 from shortlist.engine.models import MAX_TITLE_YEAR, MIN_TITLE_YEAR
+from shortlist.server.assistant.adapters.maintenance import MaintenanceIntent
+from shortlist.server.assistant.adapters.request import RequestIntent
+from shortlist.server.assistant.adapters.row import RowIntent
+from shortlist.server.assistant.adapters.run import ConfiguredRunIntent
+from shortlist.server.assistant.adapters.settings import SettingsIntent
+from shortlist.server.assistant.adapters.setup import ThemeRowIntent
+from shortlist.server.assistant.adapters.theme import ThemeIntent
 from shortlist.server.assistant.changes import ChangeError
 from shortlist.server.assistant.connections import ConnectionInput, ConnectionService, ConnectionStatusInput
 from shortlist.server.assistant.contracts import (
@@ -35,19 +42,12 @@ from shortlist.server.assistant.contracts import (
     ToolResult,
 )
 from shortlist.server.assistant.discovery import DiscoveryService
-from shortlist.server.assistant.maintenance_adapter import MaintenanceIntent
 from shortlist.server.assistant.monitoring import MonitoringService
 from shortlist.server.assistant.people_seasons import PeopleIntent, SeasonsIntent
 from shortlist.server.assistant.policy import AuthGrantPolicy
-from shortlist.server.assistant.request_adapter import RequestIntent
-from shortlist.server.assistant.row_adapter import RowIntent
-from shortlist.server.assistant.run_adapter import ConfiguredRunIntent
-from shortlist.server.assistant.settings_adapter import SettingsIntent
-from shortlist.server.assistant.setup_adapter import ThemeRowIntent
-from shortlist.server.assistant.theme_adapter import ThemeIntent
 from shortlist.server.assistant_auth import AuthorizationDenied, Capability, require_authorized
 from shortlist.server.assistant_auth.verifier import resolve_mcp_principal
-from shortlist.server.services.rule_error import RuleError
+from shortlist.server.services.rows.rule_error import RuleError
 
 
 class GuideInput(StrictModel):
@@ -683,7 +683,7 @@ def register_tools(server: MCPServer, state) -> None:
         read_only=False,
     )
     async def cancel_operation(request: OperationInput) -> ToolResult:
-        from shortlist.server.assistant.run_adapter import (
+        from shortlist.server.assistant.adapters.run import (
             audit_assistant_cancellation,
             authorize_assistant_cancellation,
             stop_assistant_run,
@@ -726,7 +726,7 @@ def register_tools(server: MCPServer, state) -> None:
         ),
     )
     def get_run_report(request: ObjectInput) -> ToolResult:
-        from shortlist.server.assistant.run_adapter import get_assistant_run_report
+        from shortlist.server.assistant.adapters.run import get_assistant_run_report
         from shortlist.server.db.models import Run
 
         who = principal()

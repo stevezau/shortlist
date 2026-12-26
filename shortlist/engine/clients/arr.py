@@ -21,7 +21,7 @@ from loguru import logger
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.keyed_api import AppError, KeyedApiClient, NotSentError, RefusedError
 from shortlist.engine.models import SONARR_MONITOR_MODES, ArrTarget, RequestStatus
-from shortlist.engine.show_seasons import aired_sonarr_seasons, describe_seasons, pick_season_numbers
+from shortlist.engine.requests.show_seasons import aired_sonarr_seasons, describe_seasons, pick_season_numbers
 
 
 def sanitize_tag(label: str | None) -> str:

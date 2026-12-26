@@ -23,8 +23,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useUsers } from "@/lib/queries";
 import type { User } from "@/lib/types";
-import { userState } from "@/lib/user-state";
-import { personName } from "@/lib/user-names";
+import { userState } from "@/lib/people/user-state";
+import { personName } from "@/lib/people/user-names";
 
 function SectionHeading({ children }: { children: ReactNode }) {
   return <h2 className="text-lg font-semibold">{children}</h2>;

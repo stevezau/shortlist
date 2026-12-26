@@ -11,6 +11,8 @@ from shortlist.engine.curator.base import (
     parse_web_titles,
 )
 from shortlist.engine.models import UserProfile
+from shortlist.engine.picking.taste import TastePrompt
+from shortlist.engine.picking.web_guidance import Guidance
 from shortlist.engine.provider_calls import (
     PROVIDER_MAX_RETRIES,
     ProviderCall,
@@ -18,8 +20,6 @@ from shortlist.engine.provider_calls import (
     ProviderCallRefused,
     provider_call,
 )
-from shortlist.engine.taste import TastePrompt
-from shortlist.engine.web_guidance import Guidance
 
 # An ALIAS, not a pinned model, and that is the whole point. This was `gemini-2.5-flash` until it
 # started answering `404 NOT_FOUND: This model is no longer available to new users` — so every new

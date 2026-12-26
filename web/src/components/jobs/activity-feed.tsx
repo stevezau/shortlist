@@ -4,13 +4,13 @@ import { useState } from "react";
 
 import { JobOutcomeRow } from "@/components/jobs/job-history";
 import { QueryBoundary } from "@/components/query-boundary";
-import { Segmented } from "@/components/segmented";
+import { Segmented } from "@/components/fields/segmented";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
-import { isInFlight } from "@/lib/job-activity";
-import { jobStatusTone } from "@/lib/job-status";
+import { isInFlight } from "@/lib/jobs/job-activity";
+import { jobStatusTone } from "@/lib/jobs/job-status";
 import { queryKeys } from "@/lib/queries";
 import type { Job, JobCatalogEntry } from "@/lib/types";
 

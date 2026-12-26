@@ -8,9 +8,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
 import { formatDate, timeAgo } from "@/lib/format";
-import { isInFlight } from "@/lib/job-activity";
-import { fieldRows } from "@/lib/job-fields";
-import { jobDuration, jobStatusLabel, jobStatusTone } from "@/lib/job-status";
+import { isInFlight } from "@/lib/jobs/job-activity";
+import { fieldRows } from "@/lib/jobs/job-fields";
+import { jobDuration, jobStatusLabel, jobStatusTone } from "@/lib/jobs/job-status";
 import type { Job } from "@/lib/types";
 import { cn } from "@/lib/utils";
 

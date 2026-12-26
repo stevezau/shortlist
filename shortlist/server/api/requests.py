@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.tmdb import TmdbError
 from shortlist.engine.models import HoldFilter, MediaType, TitleKey
-from shortlist.engine.request_holds import held_by, is_story_film, match_exception, match_hold
+from shortlist.engine.requests.holds import held_by, is_story_film, match_exception, match_hold
 from shortlist.engine.threads import map_in_context
 from shortlist.server.api.offload import MIN_SEARCH_CHARS, off_loop, tmdb_or_503
 from shortlist.server.auth import BrowserOwnerDep, require_owner
@@ -30,14 +30,13 @@ from shortlist.server.db.models import Collection, RequestCandidate, User, iso_u
 from shortlist.server.db.session import title_contains
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
-from shortlist.server.services.plex_reachability import log_failure
-from shortlist.server.services.request_actions import (
+from shortlist.server.services.requests.actions import (
     UNSETTLED_CLAIM_STATUSES,
     SentService,
     apply_inbox_action,
     sent_services,
 )
-from shortlist.server.services.request_send import (
+from shortlist.server.services.requests.send import (
     ArrReach,
     RowSourceState,
     SendRefused,
@@ -45,7 +44,8 @@ from shortlist.server.services.request_send import (
     fetch_request_statuses,
     send_inbox_requests,
 )
-from shortlist.server.services.row_views import row_display_name
+from shortlist.server.services.rows.views import row_display_name
+from shortlist.server.services.setup.plex_reachability import log_failure
 
 router = APIRouter(prefix="/requests", tags=["requests"], dependencies=[Depends(require_owner)])
 
@@ -807,7 +807,7 @@ def acquisition_claims(
 ) -> dict:
     """Show the uncertain acquisition outcomes the owner must check."""
     from shortlist.server.db.assistant_models import AssistantRequestDispatch
-    from shortlist.server.services.request_actions import acquisition_review_token
+    from shortlist.server.services.requests.actions import acquisition_review_token
 
     with request.app.state.sessions() as session:
         rows = (
@@ -847,7 +847,7 @@ def release_acquisition_claim(
 ) -> dict:
     """Release an exact terminal claim after the owner has checked the remote destination."""
     from shortlist.server.db.assistant_models import AssistantRequestDispatch
-    from shortlist.server.services.request_actions import acquisition_review_token
+    from shortlist.server.services.requests.actions import acquisition_review_token
 
     with request.app.state.sessions() as session:
         session.execute(text("BEGIN IMMEDIATE"))

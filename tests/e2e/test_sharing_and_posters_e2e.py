@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 from playwright.sync_api import Page, expect
 
-from shortlist.engine.privacy import group_excludes, remove_label_excludes
+from shortlist.engine.plex.privacy import group_excludes, remove_label_excludes
 from tests.e2e.conftest import ShortlistApp, build_real_rows, group_code_of
 from tests.fakes.fake_plex import FakeUser
 

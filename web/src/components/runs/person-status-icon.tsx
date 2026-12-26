@@ -1,7 +1,7 @@
 import { Clock3, Loader2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import type { PersonPhase } from "@/lib/run-stages";
+import type { PersonPhase } from "@/lib/runs/run-stages";
 import { cn } from "@/lib/utils";
 
 /** The mark beside a person's live status: a dot while writing to Plex, a clock while waiting for

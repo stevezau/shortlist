@@ -2,20 +2,20 @@ import { Film, Inbox, Tv } from "lucide-react";
 import { type ReactNode, useId } from "react";
 import { useLocation, useNavigate } from "react-router";
 
-import { ArrFilingFields } from "@/components/arr-filing-fields";
-import { NumberPresets } from "@/components/number-presets";
-import { RequestHoldsField } from "@/components/request-holds-field";
+import { ArrFilingFields } from "@/components/fields/arr-filing-fields";
+import { NumberPresets } from "@/components/fields/number-presets";
+import { RequestHoldsField } from "@/components/fields/request-holds-field";
 import { SaveStatus } from "@/components/save-status";
-import { Segmented } from "@/components/segmented";
-import { ShowSeasonsControl } from "@/components/show-seasons-control";
+import { Segmented } from "@/components/fields/segmented";
+import { ShowSeasonsControl } from "@/components/fields/show-seasons-control";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import type { RatingSource } from "@/lib/rating-sources";
-import { RATING_LABELS, RATING_SOURCES } from "@/lib/rating-sources";
+import type { RatingSource } from "@/lib/requests/rating-sources";
+import { RATING_LABELS, RATING_SOURCES } from "@/lib/requests/rating-sources";
 import {
   COMMON_LANGUAGES,
   LANGUAGE_MODE_HINTS,
@@ -26,29 +26,29 @@ import {
   languageName,
   otherLanguageBar,
   type LanguageMode,
-} from "@/lib/request-language";
-import { readLanguages, readOptionalNumber, requestReadiness } from "@/lib/requests";
-import { NumberInput } from "@/components/number-input";
+} from "@/lib/requests/request-language";
+import { readLanguages, readOptionalNumber, requestReadiness } from "@/lib/requests/requests";
+import { NumberInput } from "@/components/fields/number-input";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import { useSettingsForm } from "@/lib/autosave";
 import { settingBool, settingNumber, settingString } from "@/lib/format";
-import { readHolds, writeHolds, type HoldDraft, type HoldMedia } from "@/lib/request-holds";
+import { readHolds, writeHolds, type HoldDraft, type HoldMedia } from "@/lib/requests/request-holds";
 import { useSeerrOptions } from "@/lib/queries";
 import {
   autoSendBarsMatchGuardrails,
   describeRequestFlow,
-} from "@/lib/request-flow";
+} from "@/lib/requests/request-flow";
 import { selectedClass } from "@/lib/selected";
-import type { SonarrMonitor } from "@/lib/sonarr-monitor";
-import { asSeasonCount, asSonarrMonitor } from "@/lib/sonarr-monitor";
-import { hasMdblist } from "@/lib/sources";
+import type { SonarrMonitor } from "@/lib/requests/sonarr-monitor";
+import { asSeasonCount, asSonarrMonitor } from "@/lib/requests/sonarr-monitor";
+import { hasMdblist } from "@/lib/rows/sources";
 import type { Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const MAX_PER_RUN = [3, 5, 10];
 const MAX_PER_RUN_LABEL = "Most to send automatically in one run";
 
-// The server's bounds (`settings_validation.py`). One value out of range refuses the whole save, so no
+// The server's bounds (`settings/validation.py`). One value out of range refuses the whole save, so no
 // box hands the form one.
 const MAX_PER_RUN_LIMIT = 100;
 const MAX_RATING = 10;
@@ -1093,7 +1093,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                   />
                   {/* Deliberately not "whose picks it appears in": a missing title can never BE
                       anyone's pick (`filter_candidates` drops everything the library lacks). The
-                      count is the people Shortlist considered it for — `row_demand.record_demand`. */}
+                      count is the people Shortlist considered it for — `rows.demand.record_demand`. */}
                   <p className="text-sm text-muted-foreground">
                     Minimum people it must match before Shortlist requests it. 1 = anyone.
                   </p>

@@ -7,8 +7,8 @@ believes it.
 
 from __future__ import annotations
 
-from shortlist.engine import group_labels
-from shortlist.engine.privacy import row_groups_of
+from shortlist.engine.plex import group_labels
+from shortlist.engine.plex.privacy import row_groups_of
 from tests.integration import group_labels_support as trim
 from tests.log_support import captured_messages
 

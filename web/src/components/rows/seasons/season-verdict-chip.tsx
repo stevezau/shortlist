@@ -1,5 +1,5 @@
 import { badgeVariants } from "@/components/ui/badge";
-import type { SeasonVerdict } from "@/lib/season-verdict";
+import type { SeasonVerdict } from "@/lib/seasons/season-verdict";
 import { cn } from "@/lib/utils";
 
 /** A season's verdict for this row (#137 D10), as a chip: amber when the row won't fill or will look

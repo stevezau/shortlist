@@ -7,7 +7,7 @@ because neither picture is a Shortlist screen.
     SHOTS_DIR=docs/images .venv/bin/python -m pytest tests/e2e/test_marketing_assets.py -m e2e --no-cov -n0
 
 - `plex-picked-for-you.jpg` is NOT captured here. It needs no browser and no Plex, so it lives in
-                      `tests/unit/test_hero_image.py` — which also means its checks run on every
+                      `tests/unit/repo/test_hero_image.py` — which also means its checks run on every
                       commit rather than only when someone regenerates it. Its source screenshot is
                       `assets/plex-shelf-source.jpg`.
 - `two-account.webp`   two accounts' Plex Home hubs, side by side, read through their OWN server

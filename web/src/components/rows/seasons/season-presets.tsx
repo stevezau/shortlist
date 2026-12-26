@@ -10,10 +10,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { useSeasonPresets, useSeasonPreview } from "@/lib/queries";
-import { previewInput } from "@/lib/season-draft";
+import { previewInput } from "@/lib/seasons/season-draft";
 import { selectedClass, unselectedClass } from "@/lib/selected";
-import { ruleLabel, timingLabel } from "@/lib/seasons";
-import type { SeasonRow } from "@/lib/season-verdict";
+import { ruleLabel, timingLabel } from "@/lib/seasons/seasons";
+import type { SeasonRow } from "@/lib/seasons/season-verdict";
 import type { SeasonPreset } from "@/lib/types";
 
 import { SeasonFilmCount } from "./season-film-count";

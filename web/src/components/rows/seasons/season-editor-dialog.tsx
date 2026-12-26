@@ -33,11 +33,11 @@ import {
   ruleProblem,
   seasonBody,
   type SeasonDraft,
-} from "@/lib/season-draft";
-import { titleNoun, type SeasonRow } from "@/lib/season-verdict";
-import { addDays, longDate, weekdayDate } from "@/lib/seasons";
+} from "@/lib/seasons/season-draft";
+import { titleNoun, type SeasonRow } from "@/lib/seasons/season-verdict";
+import { addDays, longDate, weekdayDate } from "@/lib/seasons/seasons";
 import type { Season, SeasonPreset, SeasonPreviewInput } from "@/lib/types";
-import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { cn } from "@/lib/utils";
 
 import { SeasonCollectionPicker } from "./season-collection-picker";

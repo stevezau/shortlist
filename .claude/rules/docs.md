@@ -37,7 +37,7 @@ python scripts/build_llms_full.py
 
 `docs/llms-full.txt` is every page's text in one file, for AI agents that would otherwise crawl
 every page. GitHub Pages runs only its allow-listed plugins, so nothing builds it at deploy time — it is
-committed, and `tests/unit/test_llms_full.py` fails if it drifts from `docs/`.
+committed, and `tests/unit/repo/test_llms_full.py` fails if it drifts from `docs/`.
 
 ## After a release (any CHANGELOG.md change that adds a dated version heading)
 
@@ -49,16 +49,7 @@ python scripts/build_feed.py
 ```
 
 `docs/feed.xml` is an Atom feed of the newest 20 releases, built from CHANGELOG.md for the same reason
-as llms-full: nothing on GitHub Pages can build it. `tests/unit/test_feed.py` fails if it drifts.
-
-## After a website change has deployed
-
-Tell Bing and the other IndexNow engines the pages changed (no account needed; the key file is
-`docs/<key>.txt`):
-
-```bash
-python scripts/indexnow_ping.py
-```
+as llms-full: nothing on GitHub Pages can build it. `tests/unit/repo/test_feed.py` fails if it drifts.
 
 ## Breaking Changes
 

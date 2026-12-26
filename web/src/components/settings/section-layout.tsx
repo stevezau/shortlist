@@ -14,7 +14,7 @@ import { Select } from "@/components/ui/select";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import { selectedClass, unselectedClass } from "@/lib/selected";
-import { useScrollSpy } from "@/lib/use-scroll-spy";
+import { useScrollSpy } from "@/lib/hooks/use-scroll-spy";
 import { cn } from "@/lib/utils";
 
 /** Below the sticky "Jump to" bar on a phone, or near the top of the window beside the jump list. */

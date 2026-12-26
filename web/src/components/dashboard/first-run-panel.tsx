@@ -4,10 +4,10 @@ import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
 import { UserAvatar } from "@/components/user-avatar";
 import { plural } from "@/lib/format";
-import { nameList } from "@/lib/run-privacy";
+import { nameList } from "@/lib/runs/run-privacy";
 import type { User } from "@/lib/types";
 import { dayTime } from "@/lib/when";
-import { personName } from "@/lib/user-names";
+import { personName } from "@/lib/people/user-names";
 
 /** Faces shown before the rest are summed up in words. */
 const FACES = 6;

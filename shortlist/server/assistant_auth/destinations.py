@@ -38,7 +38,7 @@ def provider_destination(store: SettingsStore) -> str:
 
 def configured_destinations(session: Session) -> frozenset[str]:
     """The exact endpoints of the supported services that are configured now."""
-    from shortlist.server.services.request_actions import service_destination
+    from shortlist.server.services.requests.actions import service_destination
     from shortlist.server.settings_store import SettingsStore
 
     store = SettingsStore(session)

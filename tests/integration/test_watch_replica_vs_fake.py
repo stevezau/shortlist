@@ -20,7 +20,7 @@ import pytest
 
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.models import MediaType
-from shortlist.engine.watch_replica import build_plan
+from shortlist.engine.watching.replica import build_plan
 from tests.fakes.fake_plex import FakeHistoryEntry, FakeMovie, FakePlexState, make_fake_plex, seed_state
 from tests.uvicorn_thread import UvicornThread
 
@@ -293,7 +293,7 @@ class TestReplicatingOverRealHttp:
     def test_an_unreachable_key_is_skipped_rather_than_raising(self, pms):
         """A target with narrower library sharing 404s. One of those must not abandon the run."""
         _state, client, _ = pms
-        from shortlist.engine.watch_replica import OpKind, WriteOp
+        from shortlist.engine.watching.replica import OpKind, WriteOp
 
         op = WriteOp(kind=OpKind.MARK, rating_key=999_999_999, media_type="movie", view_count=1, scrobbles=1)
 

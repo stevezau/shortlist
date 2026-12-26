@@ -3,7 +3,7 @@ import { MutationAlert } from "@/components/mutation-alert";
 import { Button } from "@/components/ui/button";
 import { WatchingAccountLink } from "@/components/watching-account-link";
 import { useNotifications } from "@/lib/queries";
-import { OWNER_SHELF_NOTE_ID, useRetireOwnerNotices } from "@/lib/use-retire-owner-notices";
+import { OWNER_SHELF_NOTE_ID, useRetireOwnerNotices } from "@/lib/hooks/use-retire-owner-notices";
 
 /**
  * The one caveat that comes with owning the server: Plex cannot hide anyone's row from the admin

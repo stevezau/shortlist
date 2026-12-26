@@ -10,8 +10,9 @@ from fastapi.testclient import TestClient
 
 from shortlist.server import scheduler as scheduler_mod
 from shortlist.server.db.models import PickRow, Run, User
-from shortlist.server.services import jobs, pick_outcomes, report_cache, report_service
-from shortlist.server.services.watch_stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY
+from shortlist.server.services import jobs, report_cache, report_service
+from shortlist.server.services.runs import pick_outcomes
+from shortlist.server.services.watching.stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
 
 

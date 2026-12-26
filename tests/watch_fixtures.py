@@ -21,7 +21,7 @@ from shortlist.server.db.models import (
     User,
     WatchSession,
 )
-from shortlist.server.services.delivery_snapshots import record_snapshots
+from shortlist.server.services.rows.delivery_snapshots import record_snapshots
 
 
 def live_row(session, user_id, slug, library):

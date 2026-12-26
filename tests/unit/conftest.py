@@ -14,9 +14,9 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import EngineConfig
+from shortlist.server.assistant.adapters.request import RequestAdapter
+from shortlist.server.assistant.adapters.setup import SetupAdapter
 from shortlist.server.assistant.changes import ChangeService
-from shortlist.server.assistant.request_adapter import RequestAdapter
-from shortlist.server.assistant.setup_adapter import SetupAdapter
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
@@ -27,14 +27,14 @@ from shortlist.server.db.session import (
     run_migrations,
 )
 from shortlist.server.services import jobs
-from shortlist.server.services.run_service import RunService
-from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.runs.service import RunService
+from shortlist.server.services.settings.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 from tests.conftest import make_watched
 from tests.db_helpers import app_memory_sessions, create_schema, disposing_engine, memory_sessions
 from tests.engine_context import engine_context
-from tests.unit.assistant_fixtures import candidate
-from tests.unit.delivery_support import _section
+from tests.unit.engine.plex.delivery_support import _section
+from tests.unit.server.assistant.assistant_fixtures import candidate
 
 
 @pytest.fixture

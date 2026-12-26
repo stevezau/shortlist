@@ -12,14 +12,14 @@ from shortlist.engine.curator.base import (
     parse_web_titles,
 )
 from shortlist.engine.models import UserProfile
+from shortlist.engine.picking.taste import TastePrompt
+from shortlist.engine.picking.web_guidance import Guidance
 from shortlist.engine.provider_calls import (
     PROVIDER_MAX_RETRIES,
     ProviderCall,
     ProviderCallGuard,
     provider_call,
 )
-from shortlist.engine.taste import TastePrompt
-from shortlist.engine.web_guidance import Guidance
 
 # A cheap tier is plenty for a web-search title lookup.
 #
@@ -32,7 +32,7 @@ from shortlist.engine.web_guidance import Guidance
 #
 # Must match `defaultModel` for "anthropic" in web/src/lib/providers.ts — the wizard WRITES its copy
 # into `curator.model`, so a disagreement means two different defaults depending on how you set up.
-# Pinned by tests/unit/test_curator_defaults.py.
+# Pinned by tests/unit/engine/curator/test_curator_defaults.py.
 DEFAULT_MODEL = "claude-haiku-4-5"
 
 # The provider's own API. A bounded run is pinned to it, and the server names it as the destination to approve.

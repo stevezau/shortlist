@@ -15,8 +15,8 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import String, case, cast, func, literal, or_, select
 from sqlalchemy.orm import Session
 
-from shortlist.engine import placeholders
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE
+from shortlist.engine.rows import placeholders
 from shortlist.server.db.models import (
     DEFAULT_SLUG,
     Collection,
@@ -32,10 +32,10 @@ from shortlist.server.db.models import (
     WatchSession,
     iso_utc,
 )
-from shortlist.server.services.context_builder import BUILT_FOR
-from shortlist.server.services.pick_outcomes import HIT_WINDOW_DAYS
 from shortlist.server.services.report_cache import current_generation, get_cached_report, store_report
-from shortlist.server.services.watch_stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY
+from shortlist.server.services.runs.context_builder import BUILT_FOR
+from shortlist.server.services.runs.pick_outcomes import HIT_WINDOW_DAYS
+from shortlist.server.services.watching.stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
 
 _PLACEHOLDER = re.compile(r"\{[^}]+\}")
@@ -359,7 +359,7 @@ def _viewing_share(session: Session, since: datetime | None) -> dict:
 
     A watch is dated by `source_viewed_at` when it has one. A history transfer scrobbles every title
     "now" and keeps the true date there, and 2,000 titles watched today would bury the real ones. A
-    transferred title watched again takes Plex's newer date at the next sync (`watch_cache._upsert`).
+    transferred title watched again takes Plex's newer date at the next sync (`watching.cache._upsert`).
 
     `from_rows` is taken INSIDE `watched`: a pick the live listener credited before the nightly sync has
     recorded the watch would otherwise count as more than all of it. It reads as "a title their row gave
@@ -637,7 +637,7 @@ def _playback_state(
     play and never moves, so settling from it would report "gave up" on someone who resumed tonight. On a real
     server 92% of resumes happen within an hour and 96% within six: the clock restarts on every touch.
     """
-    from shortlist.server.services.watch_events import title_keys, tmdb_by_rating_key
+    from shortlist.server.services.watching.events import title_keys, tmdb_by_rating_key
 
     query = session.query(
         WatchSession.plex_account_id,
@@ -1030,7 +1030,7 @@ def cached_effectiveness(session: Session, window: str, *, next_watch_sync: str 
     """:func:`effectiveness`, served from the short-lived cache when a fresh result exists.
 
     `next_watch_sync` comes from the scheduler (this layer has no app state), and the live-listener status
-    from the settings table; both are added to ``watch_sync`` on every request, never cached.
+    from the settings table; both are added to ``watching.sync`` on every request, never cached.
     """
     if window not in WINDOWS:
         window = DEFAULT_WINDOW

@@ -5,7 +5,7 @@ links to that version's GitHub release and carries its CHANGELOG section as plai
 `[Unreleased]` section never appears.
 
 Generated and committed for the same reason as `docs/llms-full.txt`: GitHub Pages runs only its
-allow-listed plugins, so nothing can build this at deploy time. `tests/unit/test_feed.py` fails if the
+allow-listed plugins, so nothing can build this at deploy time. `tests/unit/repo/test_feed.py` fails if the
 committed file drifts from CHANGELOG.md. Run after every release:
 
     python scripts/build_feed.py

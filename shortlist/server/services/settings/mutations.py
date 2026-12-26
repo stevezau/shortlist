@@ -1,0 +1,180 @@
+"""Transaction-owned settings mutations shared by the browser and assistants.
+
+Validation and the consequence list are computed before writes. Callers persist
+that list in the jobs outbox and commit once; no network I/O belongs here.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from fastapi import HTTPException
+from loguru import logger
+from sqlalchemy import event
+from sqlalchemy.orm import Session
+
+from shortlist.server.db.models import DEFAULT_SLUG, Collection
+from shortlist.server.schedule_defaults import DEFAULT_CRONS
+from shortlist.server.services.rows import title_clashes
+from shortlist.server.services.settings.validation import (
+    audit_change,
+    check_settings_change,
+    settings_diff,
+    stored_value,
+)
+from shortlist.server.services.setup.plex_reachability import describe_address
+from shortlist.server.settings_store import DEFAULTS, REDACTED_PLACEHOLDER, SECRET_KEYS, SettingsStore
+
+
+@dataclass(frozen=True)
+class SettingsMutation:
+    values: dict
+    resets: tuple[str, ...]
+    changed: dict
+    steps: tuple[dict, ...]
+
+
+def _ai_key_destination(get: Callable[[str], object]) -> tuple[str, str]:
+    """Where the saved AI key may be sent: the provider, plus the server address for a self-hosted one."""
+    provider = str(get("curator.provider") or DEFAULTS["curator.provider"]).lower()
+    if provider != "openai_compatible":
+        return provider, ""
+    url = str(get("curator.openai_base_url") or "")
+    return provider, url.strip().rstrip("/")
+
+
+def ai_key_moves(saved: Callable[[str], object], proposed: Callable[[str], object]) -> bool:
+    """Whether ``proposed`` settings would send the saved AI key to another provider or address."""
+    return _ai_key_destination(proposed) != _ai_key_destination(saved)
+
+
+def prepare_settings_in_session(
+    session: Session, secrets, values: dict, *, resets: tuple[str, ...] = ()
+) -> SettingsMutation:
+    """Validate a complete update and derive ordered effects without changing any row.
+
+    The assistant's way in. It checks no address: an assistant may set none (`validate_assistant_values`).
+    """
+    checked = check_settings_change(SettingsStore(session, secrets), values, resets)
+    return plan_settings_in_session(session, secrets, checked, resets=resets)
+
+
+def plan_settings_in_session(
+    session: Session, secrets, values: dict, *, resets: tuple[str, ...] = ()
+) -> SettingsMutation:
+    """The effects of an update that `check_settings_change` has already passed. Changes no row."""
+    # These validators also serve the existing browser's connection/probe forms.
+    from shortlist.server.services.convergence import (
+        cache_invalidate_step,
+        log_configure_step,
+        privacy_sync_step,
+        row_rename_step,
+        schedule_rebuild_step,
+    )
+
+    store = SettingsStore(session, secrets)
+    normalized = {}
+    reset_keys = set(resets)
+    for key, value in values.items():
+        if key in SECRET_KEYS and value == REDACTED_PLACEHOLDER:
+            continue
+        if value is None and key in DEFAULT_CRONS:
+            reset_keys.add(key)
+        else:
+            normalized[key] = value
+
+    def proposed(key: str):
+        return DEFAULTS.get(key) if key in reset_keys else normalized.get(key, store.get(key))
+
+    # A saved AI key belongs to the provider and address it was saved for. Moving either without bringing a key
+    # clears it, so it is never sent to the new one. `has_secret` first: it never decrypts.
+    if (
+        not normalized.get("curator.api_key")
+        and "curator.api_key" not in reset_keys
+        and store.has_secret("curator.api_key")
+        and ai_key_moves(store.get, proposed)
+    ):
+        normalized["curator.api_key"] = ""
+
+    changed = settings_diff(store, normalized)
+    for key in reset_keys:
+        if store.has_row(key):
+            # A schedule's stored default is blank, which also reads as "off"; record the time it goes back to.
+            built_in = DEFAULT_CRONS.get(key, DEFAULTS.get(key))
+            changed[key] = {**audit_change(key, stored_value(store, key), built_in), "reset": True}
+
+    ai_server_keys = {"curator.provider", "curator.openai_base_url"}
+    if (
+        ai_server_keys & (set(normalized) | reset_keys)
+        and proposed("curator.provider") == "openai_compatible"
+        and not str(proposed("curator.openai_base_url") or "").strip()
+    ):
+        raise HTTPException(
+            status_code=422, detail="Enter the server URL to use a local or OpenAI-compatible AI provider."
+        )
+
+    default_row = session.query(Collection).filter_by(slug=DEFAULT_SLUG).first()
+    old_name = str(store.get("row.name_template") or "")
+    new_name = str(proposed("row.name_template") or "")
+    if new_name and new_name != old_name:
+        clashes = title_clashes.rows_titled_from(
+            session,
+            new_name,
+            secrets=secrets,
+            exclude_slug=DEFAULT_SLUG,
+            build="per_person",
+            media=default_row.media if default_row else "both",
+            library_keys=default_row.library_keys if default_row else [],
+        )
+        if clashes:
+            raise HTTPException(
+                status_code=422, detail="The proposed row name conflicts with another row in the same library."
+            )
+
+    steps = []
+    if bool(proposed("privacy.hide_shared_from_disabled")) != bool(store.get("privacy.hide_shared_from_disabled")):
+        steps.append(privacy_sync_step("the shared-row privacy setting changed"))
+    if proposed("privacy.group_labels") != store.get("privacy.group_labels"):
+        steps.append(privacy_sync_step("the group labels setting changed"))
+    if new_name != old_name:
+        steps.append(
+            row_rename_step(
+                DEFAULT_SLUG,
+                build=default_row.build if default_row else "per_person",
+                new_template=new_name,
+                old_template=old_name,
+                scope="settings.rename",
+            )
+        )
+    if set(changed) & set(DEFAULT_CRONS):
+        steps.append(schedule_rebuild_step())
+    if "log.level" in changed:
+        steps.append(log_configure_step(proposed("log.level")))
+    if set(changed) & {"plex.url", "plex.token"}:
+        steps.append(cache_invalidate_step())
+    return SettingsMutation(normalized, tuple(sorted(reset_keys)), changed, tuple(steps))
+
+
+def apply_settings_in_session(session: Session, secrets, mutation: SettingsMutation) -> None:
+    """Apply a validated change, leaving commit and durable consequences to the caller."""
+    store = SettingsStore(session, secrets)
+    for key, value in mutation.values.items():
+        store.set_in_transaction(key, value)
+    for key in mutation.resets:
+        store.unset_in_transaction(key)
+    if "plex.url" in mutation.changed:
+        description = describe_address(str(store.get("plex.url") or ""))
+        pending = True
+
+        def after_commit(_session: Session) -> None:
+            if pending:
+                logger.info("settings: the Plex address is now {}", description)
+
+        def after_rollback(_session: Session) -> None:
+            nonlocal pending
+            pending = False
+
+        # The caller owns the transaction; a rolled-back proposal must not announce a new address.
+        event.listen(session, "after_commit", after_commit, once=True)
+        event.listen(session, "after_rollback", after_rollback, once=True)

@@ -233,7 +233,7 @@ class TestTheRealSyncStampsTheRightColumn:
 
         from shortlist.server.db.models import Run, User
         from shortlist.server.db.session import make_engine
-        from shortlist.server.services.watch_events import RowMembership
+        from shortlist.server.services.watching.events import RowMembership
         from tests.watch_fixtures import personal_delivery
 
         engine = make_engine(app.config_dir)

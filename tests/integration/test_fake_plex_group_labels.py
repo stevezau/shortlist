@@ -9,7 +9,7 @@ import pytest
 
 from shortlist.engine.clients.plex_pms import PlexClient
 from tests.fakes.fake_plex import FakeCollection, FakePlexState, FakeUser, make_fake_plex, make_fake_plextv
-from tests.unit.clients_support import FIXTURES
+from tests.unit.engine.clients.clients_support import FIXTURES
 from tests.uvicorn_thread import UvicornThread
 
 GROUP = "shortlistgroup_3_1"

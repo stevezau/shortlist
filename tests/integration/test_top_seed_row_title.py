@@ -26,9 +26,9 @@ from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.context import EngineContext
 from shortlist.engine.curator import NullCurator
-from shortlist.engine.delivery import strip_marker
 from shortlist.engine.models import EngineConfig, MediaType, RowSpec, UserProfile, UserType, WatchedItem
 from shortlist.engine.pipeline import run as engine_run
+from shortlist.engine.plex.delivery import strip_marker
 from tests.conftest import NOW, MemorySnapshotStore
 from tests.fakes.fake_plex import (
     make_fake_plex,

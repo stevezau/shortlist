@@ -2,9 +2,9 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
-import { MAX_SEEDS_LABEL } from "@/components/max-seeds-field";
-import { HistoryMixField, HISTORY_MIX_HELP, HISTORY_MIX_LABEL } from "@/components/history-mix-field";
-import { RECENT_COUNT_LABEL } from "@/components/recent-count-field";
+import { MAX_SEEDS_LABEL } from "@/components/fields/max-seeds-field";
+import { HistoryMixField, HISTORY_MIX_HELP, HISTORY_MIX_LABEL } from "@/components/fields/history-mix-field";
+import { RECENT_COUNT_LABEL } from "@/components/fields/recent-count-field";
 import { AiWebSearchCard } from "@/components/settings/ai-web-search-card";
 import { RefreshDaysField } from "@/components/settings/refresh-days-field";
 import { IdleHoldField } from "@/components/settings/idle-hold-field";
@@ -12,7 +12,7 @@ import { InlineKeyField } from "@/components/settings/inline-key-field";
 import { RecencySlider } from "@/components/settings/recency-slider";
 import { WatchedSlider } from "@/components/settings/watched-slider";
 import { SettingDisclosure } from "@/components/settings/setting-disclosure";
-import { NumberInput } from "@/components/number-input";
+import { NumberInput } from "@/components/fields/number-input";
 import { countModified, useModifiedMarks } from "@/components/settings/modified-marks";
 import { ModifiedBadge, ModifiedDefault } from "@/components/settings/modified";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
@@ -33,16 +33,16 @@ import {
   COLD_START_HINTS,
   COLD_START_LABELS,
   COLD_STARTS,
-} from "@/lib/cold-start";
+} from "@/lib/rows/cold-start";
 import { useBuiltinWebPrompt } from "@/lib/queries";
 import {
   asRatingSource,
   RATING_LABELS,
   RATING_SOURCES,
-} from "@/lib/rating-sources";
+} from "@/lib/requests/rating-sources";
 import { useSettingsForm } from "@/lib/autosave";
 import { plural } from "@/lib/format";
-import { recencySeed } from "@/lib/row-globals";
+import { recencySeed } from "@/lib/rows/row-globals";
 import {
   IDLE_HOLD_DAYS_DEFAULT,
   REFRESH_DAYS_DEFAULT,
@@ -55,9 +55,9 @@ import {
   MIN_MIN_HISTORY,
   MIN_RECENT_COUNT,
 } from "@/lib/constants";
-import { mixModeLine } from "@/lib/history-mix";
+import { mixModeLine } from "@/lib/rows/history-mix";
 import { useSettingDefaults } from "@/lib/queries";
-import { globalSources, hasTrakt, SOURCES } from "@/lib/sources";
+import { globalSources, hasTrakt, SOURCES } from "@/lib/rows/sources";
 import type { Settings, WebPromptPreview } from "@/lib/types";
 
 // Every source except AI web search — that one gets its own card (its toggle plus what it costs;

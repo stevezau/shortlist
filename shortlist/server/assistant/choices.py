@@ -11,13 +11,13 @@ from shortlist.server.assistant.discovery import paginate
 from shortlist.server.assistant.reads import service_errors
 from shortlist.server.assistant_auth import Capability, ResourceSelection, require_authorized
 from shortlist.server.assistant_auth.destinations import provider_destination
-from shortlist.server.services.connection_choices import (
+from shortlist.server.services.runs.context_builder import curator_kwargs
+from shortlist.server.services.settings.connection_choices import (
     configured_arr_connection,
     read_arr_choices,
     read_curator_models,
     read_library_anchor_choices,
 )
-from shortlist.server.services.context_builder import curator_kwargs
 from shortlist.server.settings_store import SettingsStore
 
 ChoiceKind = Literal["plex_anchors", "radarr", "sonarr", "curator_models"]

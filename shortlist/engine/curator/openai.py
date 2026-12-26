@@ -15,18 +15,18 @@ from shortlist.engine.curator.base import (
     parse_web_titles,
 )
 from shortlist.engine.models import UserProfile
+from shortlist.engine.picking.taste import TastePrompt
+from shortlist.engine.picking.web_guidance import Guidance
 from shortlist.engine.provider_calls import (
     PROVIDER_MAX_RETRIES,
     ProviderCall,
     ProviderCallGuard,
     provider_call,
 )
-from shortlist.engine.taste import TastePrompt
-from shortlist.engine.web_guidance import Guidance
 
 # Must match `defaultModel` for "openai" in web/src/lib/providers.ts, which the wizard writes into
 # `curator.model` — this constant only applies when that setting is blank. Pinned by
-# tests/unit/test_curator_defaults.py, which fails if this and the SPA disagree (they once did, so
+# tests/unit/engine/curator/test_curator_defaults.py, which fails if this and the SPA disagree (they once did, so
 # clearing the Model field silently changed which model ran).
 #
 # `gpt-6-luna`, because OpenAI shuts gpt-4o-mini and gpt-4.1-mini down on 14 Jan 2027 and names it

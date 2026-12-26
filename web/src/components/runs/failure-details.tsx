@@ -1,6 +1,6 @@
 import { CopyButton } from "@/components/copy-button";
 import { githubIssueSnippet } from "@/lib/github";
-import { friendlyError, type FailedRowKind } from "@/lib/run-format";
+import { friendlyError, type FailedRowKind } from "@/lib/runs/run-format";
 import type { RunDetail, RunUserResult } from "@/lib/types";
 
 type Failure = Pick<RunUserResult, "slug" | "status" | "shareable_error"> & { error: string };

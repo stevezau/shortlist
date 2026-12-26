@@ -10,7 +10,7 @@ model's have to be conservative: a value outside the set here describes the sche
 whereas on a real response model it would fail serialization and 500 the endpoint.
 
 Each model names the event it documents. Keep them in step with the publishers:
-``services/run_service.py``, ``services/user_sync.py``, ``services/watch_sync.py``, ``services/jobs.py`` and
+``services/runs/service.py``, ``services/people/user_sync.py``, ``services/watching/sync.py``, ``services/jobs.py`` and
 ``api/system.py``'s uninstall handler.
 """
 

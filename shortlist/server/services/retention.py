@@ -20,7 +20,7 @@ from shortlist.server.db.models import (
     WatchEvent,
     WatchSession,
 )
-from shortlist.server.services.run_outcomes import run_outcome_status, run_usages
+from shortlist.server.services.runs.outcomes import run_outcome_status, run_usages
 
 #: Watch history is kept this long, or for `runs.retention` when that is longer; "keep runs forever" (0) still
 #: prunes it here. It is the one table here that grows with the whole server's viewing rather than with

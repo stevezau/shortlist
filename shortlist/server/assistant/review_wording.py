@@ -15,8 +15,8 @@ from sqlalchemy.orm import Session
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.catalogs.settings import get_settings_catalog
 from shortlist.server.db.models import Collection, RequestCandidate, User
-from shortlist.server.services.row_views import row_display_name
-from shortlist.server.services.settings_validation import SECRET_CLEARED
+from shortlist.server.services.rows.views import row_display_name
+from shortlist.server.services.settings.validation import SECRET_CLEARED
 from shortlist.server.settings_store import SECRET_KEYS
 
 CAPABILITY_WORDS: dict[str, str] = {

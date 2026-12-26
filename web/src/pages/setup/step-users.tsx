@@ -18,7 +18,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { api } from "@/lib/api";
-import { SYNC_QUEUED_REASON } from "@/lib/user-sync";
+import { SYNC_QUEUED_REASON } from "@/lib/people/user-sync";
 import type { User, UserPatch } from "@/lib/types";
 import {
   queryKeys,
@@ -26,8 +26,8 @@ import {
   useSetAllUsersEnabled,
   useUsers,
 } from "@/lib/queries";
-import { personName } from "@/lib/user-names";
-import { profileBlocksRows } from "@/lib/user-state";
+import { personName } from "@/lib/people/user-names";
+import { profileBlocksRows } from "@/lib/people/user-state";
 import type { StepProps } from "@/pages/setup/step-props";
 
 /** Why this person has no row, said under their name so a switched-off switch is never a mystery. */

@@ -65,7 +65,7 @@ class MdbListClient:
         self._timeout = timeout
         # Lookups that actually cost an API call. The daily quota is spent here and NOWHERE else — a
         # cached title is answered from SQLite — so this, not the number of titles inspected, is what
-        # a caller rationing the free tier has to budget against. See `requests._gate_by_source`.
+        # a caller rationing the free tier has to budget against. See `requests.missing._gate_by_source`.
         self.live_lookups = 0
         # Counts transport, HTTP and unreadable-reply failures. Once open the client stops calling MDBList for
         # the rest of its life, which is one run. Measured: MDBList went down mid-run on 2026-09-04, every
@@ -124,7 +124,7 @@ class MdbListClient:
 
         Re-stamps the TTL on what is already stored; it never fetches, so it costs no quota and
         cannot change a stored score. For a caller that has just judged a title far short of its bar
-        and does not want to pay to re-ask soon — see ``requests._gate_by_source``. A title with
+        and does not want to pay to re-ask soon — see ``requests.missing._gate_by_source``. A title with
         nothing cached is left alone (there is no verdict to hold on to).
         """
         key = _cache_key(tmdb_id, media_type)

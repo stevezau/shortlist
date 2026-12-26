@@ -14,7 +14,7 @@ import { ProgressBar } from "@/components/ui/progress-bar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiErrorMessage, streamRename, type RenameEvent } from "@/lib/api";
 import { ROW_NAME_MAX } from "@/lib/constants";
-import { toInput } from "@/lib/collections";
+import { toInput } from "@/lib/rows/collections";
 import { TOP_SEED } from "@/lib/placeholders";
 import {
   useCollections,
@@ -23,8 +23,8 @@ import {
   useSettings,
   useUsers,
 } from "@/lib/queries";
-import { maxSeedsSeed } from "@/lib/row-globals";
-import { effectiveMaxSeeds, namedRowSeeds } from "@/lib/row-kinds";
+import { maxSeedsSeed } from "@/lib/rows/row-globals";
+import { effectiveMaxSeeds, namedRowSeeds } from "@/lib/rows/row-kinds";
 import type { Collection, CollectionBody, User } from "@/lib/types";
 
 /**

@@ -20,23 +20,23 @@ from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import actor_of, add_audit
-from shortlist.server.services.connection_checks import TESTABLE_SERVICES, probe_connection
-from shortlist.server.services.connection_choices import (
+from shortlist.server.services.local_effects import apply_local_steps
+from shortlist.server.services.settings.connection_checks import TESTABLE_SERVICES, probe_connection
+from shortlist.server.services.settings.connection_choices import (
     AppNotConfigured,
     configured_arr_connection,
     configured_seerr_connection,
     read_arr_choices,
     read_curator_models,
 )
-from shortlist.server.services.linked_server import SWITCH_SERVERS_HELP, linked_server, read_machine_id
-from shortlist.server.services.local_effects import apply_local_steps
-from shortlist.server.services.plex_reachability import PlexUnreachable, error_text
-from shortlist.server.services.settings_mutations import (
+from shortlist.server.services.settings.mutations import (
     ai_key_moves,
     apply_settings_in_session,
     plan_settings_in_session,
 )
-from shortlist.server.services.settings_validation import check_settings_change, reject_blocked_urls
+from shortlist.server.services.settings.validation import check_settings_change, reject_blocked_urls
+from shortlist.server.services.setup.linked_server import SWITCH_SERVERS_HELP, linked_server, read_machine_id
+from shortlist.server.services.setup.plex_reachability import PlexUnreachable, error_text
 from shortlist.server.settings_store import (
     DEFAULTS,
     PRIVATE_KEYS,
@@ -380,7 +380,7 @@ async def curator_models(request: Request, body: CuratorModelsRequest | None = N
     and the model can be typed. `disabled` means there is no AI provider to ask.
     """
     # Only the exception class is logged, since an SDK can embed the key in error text.
-    from shortlist.server.services.context_builder import curator_kwargs
+    from shortlist.server.services.runs.context_builder import curator_kwargs
 
     body = body or CuratorModelsRequest()
     # The SSRF guard runs when these URLs are SAVED, and this endpoint fetches one WITHOUT saving it

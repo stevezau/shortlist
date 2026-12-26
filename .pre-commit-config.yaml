@@ -1,5 +1,5 @@
 repos:
-  # The same ruff as ci.yml's lint job installs (tests/unit/test_workflow_policy_pins.py holds them equal): another
+  # The same ruff as ci.yml's lint job installs (tests/unit/repo/test_workflow_policy_pins.py holds them equal): another
   # version can format differently, so the hook would pass what GitHub fails.
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.16.6

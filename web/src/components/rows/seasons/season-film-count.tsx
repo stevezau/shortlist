@@ -1,6 +1,6 @@
 import { Skeleton } from "@/components/ui/skeleton";
-import { previewInput } from "@/lib/season-draft";
-import { seasonVerdict, titleNoun, type SeasonRow } from "@/lib/season-verdict";
+import { previewInput } from "@/lib/seasons/season-draft";
+import { seasonVerdict, titleNoun, type SeasonRow } from "@/lib/seasons/season-verdict";
 import { useSeasonPreview } from "@/lib/queries";
 import type { Season, SeasonPreset } from "@/lib/types";
 

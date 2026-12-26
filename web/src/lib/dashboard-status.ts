@@ -1,5 +1,5 @@
 import { runElapsedMs } from "@/lib/format";
-import { runHealth, type RunHealth } from "@/lib/run-status";
+import { runHealth, type RunHealth } from "@/lib/runs/run-status";
 import type { Run, ScheduleResponse } from "@/lib/types";
 
 /** The newest run that finished as OK or Failed — the same run `/api/report`'s `last_status` reads. */

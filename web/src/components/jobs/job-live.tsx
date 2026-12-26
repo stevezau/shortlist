@@ -15,8 +15,8 @@ import {
 import { ProgressBar } from "@/components/ui/progress-bar";
 import type { api } from "@/lib/api";
 import { plural, people } from "@/lib/format";
-import { SYNC_QUEUED_REASON } from "@/lib/user-sync";
-import { driftFindings } from "@/lib/job-drift";
+import { SYNC_QUEUED_REASON } from "@/lib/people/user-sync";
+import { driftFindings } from "@/lib/jobs/job-drift";
 import type { SyncFinishedEvent, SyncProgressEvent } from "@/lib/types";
 
 // What is happening, or just happened, because you pressed a job's button. The bodies of the

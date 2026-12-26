@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from pydantic import JsonValue
 
-from shortlist.engine.candidates import KNOWN_SOURCES, SEARCH_PROVIDERS
 from shortlist.engine.clients.mdblist import KNOWN_SOURCES as RATING_SOURCES
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.engine.models import (
@@ -28,6 +27,7 @@ from shortlist.engine.models import (
     REQUEST_TARGETS,
     SONARR_MONITOR_MODES,
 )
+from shortlist.engine.picking.candidates import KNOWN_SOURCES, SEARCH_PROVIDERS
 from shortlist.logging_config import LOG_LEVELS
 from shortlist.server.catalogs.models import (
     EFFECT_CAPABILITIES,

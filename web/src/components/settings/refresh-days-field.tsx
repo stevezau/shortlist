@@ -2,7 +2,7 @@ import {
   MAX_REFRESH_DAYS,
   refreshDaysDescription,
 } from "@/lib/constants";
-import { NumberInput } from "@/components/number-input";
+import { NumberInput } from "@/components/fields/number-input";
 import { selectedClass } from "@/lib/selected";
 import { cn } from "@/lib/utils";
 

@@ -183,7 +183,7 @@ def clear_deleted_rows(
             .all()
         ):
             per_slug[slug_] = per_slug.get(slug_, 0) + n
-        # `row_editing.unique_slug` never hands a new row a slug these picks still name, but a delete of a live
+        # `rows.editing.unique_slug` never hands a new row a slug these picks still name, but a delete of a live
         # row's picks must not rest on a rule in another module.
         live_slug = select(Collection.id).where(Collection.slug == PickRow.collection_slug)
         deleted = (

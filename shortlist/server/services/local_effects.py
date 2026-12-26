@@ -34,7 +34,7 @@ def apply_local_step(state, step: dict) -> dict:
         configure_logging(step["payload"]["level"])
         return {"level": step["payload"]["level"]}
     if kind == "cache.invalidate":
-        from shortlist.server.services.connection_choices import invalidate_plex_reads
+        from shortlist.server.services.settings.connection_choices import invalidate_plex_reads
 
         invalidate_plex_reads(state)
         return {"invalidated": True}

@@ -15,11 +15,11 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import Field
 from sqlalchemy import select
 
-import shortlist.server.services.context_builder as context_builder
-from shortlist.engine import seasons as seasons_mod
+import shortlist.server.services.runs.context_builder as context_builder
 from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.models import MediaType
-from shortlist.engine.seasons import (
+from shortlist.engine.themes import seasons as seasons_mod
+from shortlist.engine.themes.seasons import (
     PRESET_TAG_NAMES,
     PRESETS,
     CollectionRef,
@@ -31,10 +31,10 @@ from shortlist.server.auth import require_owner
 from shortlist.server.db.models import SeasonDef
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs
-from shortlist.server.services.library_index import library_index, row_sections
-from shortlist.server.services.season_catalogue import load_catalogue, rule_from_body
-from shortlist.server.services.season_models import DateRuleIO, SeasonIn, SeasonSourcesIO
-from shortlist.server.services.season_rules import (
+from shortlist.server.services.themes.library_index import library_index, row_sections
+from shortlist.server.services.themes.season_catalogue import load_catalogue, rule_from_body
+from shortlist.server.services.themes.season_models import DateRuleIO, SeasonIn, SeasonSourcesIO
+from shortlist.server.services.themes.season_rules import (
     month_windows,
     rows_by_season,
     season_view,
@@ -222,7 +222,7 @@ async def delete_season(slug: str, request: Request) -> Response:
 
 async def _save_season(state, action: str, *, slug: str | None = None, body=None) -> dict | None:
     from shortlist.server.services.convergence import queue_convergence_in_session
-    from shortlist.server.services.season_changes import (
+    from shortlist.server.services.themes.season_changes import (
         SeasonMutation,
         apply_season_in_session,
         prepare_season_in_session,

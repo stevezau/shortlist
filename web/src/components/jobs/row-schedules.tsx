@@ -2,11 +2,11 @@ import { CalendarClock, Clock } from "lucide-react";
 import { Link } from "react-router";
 
 import { Skeleton } from "@/components/ui/skeleton";
-import { themedName } from "@/lib/collections";
+import { themedName } from "@/lib/rows/collections";
 import { describeCron } from "@/lib/cron";
 import { timeUntil, plural } from "@/lib/format";
 import { useCollections, useSchedule } from "@/lib/queries";
-import { resolveRowName } from "@/lib/run-rows";
+import { resolveRowName } from "@/lib/runs/run-rows";
 
 /**
  * The rows that build on a timer, listed alongside the jobs that do.

@@ -22,15 +22,15 @@ from typing import Literal
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
-from shortlist.engine.placeholders import names_a_seed
+from shortlist.engine.rows.placeholders import names_a_seed
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Event, Job, PickRow, Run, RunSharedRow, User
 from shortlist.server.run_measurements import Measurement, newest_measurement, newest_run_with, privacy_findings
 from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE, SCHEDULE_MISSED_SCOPE
 from shortlist.server.services import job_catalog
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE, service_error_filters
-from shortlist.server.services.context_builder import BUILT_FOR
-from shortlist.server.services.watch_stream import STREAM_DOWN_ALERT_MINUTES, STREAM_DOWN_SINCE_KEY
+from shortlist.server.services.runs.context_builder import BUILT_FOR
+from shortlist.server.services.watching.stream import STREAM_DOWN_ALERT_MINUTES, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
 from shortlist.server.text import join_names
 from shortlist.server.version_check import check_for_update
@@ -568,7 +568,7 @@ def _usable_fallback(row) -> bool:
 def _row_display_name(name: str) -> str:
     """A row's configured name with its ``{placeholder}`` segments removed.
 
-    The SPA's ``rowDisplayName`` (``web/src/lib/run-rows.ts``), on this side of the wire and for the
+    The SPA's ``rowDisplayName`` (``web/src/lib/runs/run-rows.ts``), on this side of the wire and for the
     same reason: a row is stored as a TEMPLATE, so an alert that quotes the name verbatim reads
     "Because you watched {top_seed} won't be built for…" — braces and all, in a sentence otherwise
     written for a person. Rendering the template instead is no good either; the whole point of this

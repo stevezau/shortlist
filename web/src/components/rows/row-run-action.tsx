@@ -19,7 +19,7 @@ import type { Collection } from "@/lib/types";
  * elsewhere.
  *
  * Scoping is safe by construction: the run narrows only the DELIVERY loop, while the leak-safe
- * privacy pass still covers every account (`run_service.start_run`), so rows this run doesn't
+ * privacy pass still covers every account (`runs.service.start_run`), so rows this run doesn't
  * build stay hidden from everyone they aren't for.
  */
 export function RowRunAction({

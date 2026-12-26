@@ -21,9 +21,9 @@ from shortlist.server.api.offload import off_loop
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import Collection, Theme
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
-from shortlist.server.services import theme_store
-from shortlist.server.services.library_index import library_index
-from shortlist.server.services.theme_author import (
+from shortlist.server.services.themes import theme_store
+from shortlist.server.services.themes.library_index import library_index
+from shortlist.server.services.themes.theme_author import (
     BUILD_SYSTEM_GUIDANCE,
     BUILD_SYSTEM_MECHANICS,
     PREVIEW_MAX_DETAILS,
@@ -31,7 +31,7 @@ from shortlist.server.services.theme_author import (
     author_theme,
     diff_themes,
 )
-from shortlist.server.services.theme_models import (
+from shortlist.server.services.themes.theme_models import (
     CollectionIO,
     RulesIO,
     TagIO,
@@ -43,8 +43,8 @@ from shortlist.server.services.theme_models import (
     row_view,
     spec_view,
 )
-from shortlist.server.services.theme_rotation import authoring_tools
-from shortlist.server.services.theme_store import PAUSED, pick_titles, spec_from_row
+from shortlist.server.services.themes.theme_rotation import authoring_tools
+from shortlist.server.services.themes.theme_store import PAUSED, pick_titles, spec_from_row
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/themes", tags=["themes"], dependencies=[Depends(require_owner)])

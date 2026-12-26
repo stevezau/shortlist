@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { QueryBoundary, EmptyState } from "@/components/query-boundary";
-import { Segmented } from "@/components/segmented";
+import { Segmented } from "@/components/fields/segmented";
 import { TitlePoster } from "@/components/title-poster";
 import { WatchRating } from "@/components/user-detail/watch-rating";
 import { Select } from "@/components/ui/select";
@@ -14,7 +14,7 @@ import { timeAgo, plural } from "@/lib/format";
 import { useBlockSeed, useUserWatched } from "@/lib/queries";
 import { blockedSeeds, isSeedBlocked } from "@/lib/types";
 import type { User, WatchedPage } from "@/lib/types";
-import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { watchDepth } from "@/lib/watch-depth";
 import { libraryOptions } from "@/lib/watched-libraries";
 

@@ -12,9 +12,9 @@ import pytest
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import EngineConfig, RowSpec
 from tests.engine_context import engine_context
-from tests.unit.delivery_support import _labelling_plex_mock
+from tests.unit.engine.plex.delivery_support import _labelling_plex_mock
 
-TEMPLATES_TS = Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "row-templates.generated.ts"
+TEMPLATES_TS = Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "rows" / "row-templates.generated.ts"
 
 
 #: Every template in the gallery. Kept here so a NEW template cannot be added without either

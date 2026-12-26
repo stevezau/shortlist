@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { TitlePoster } from "@/components/title-poster";
-import { provenanceLabel } from "@/lib/pick-provenance";
+import { provenanceLabel } from "@/lib/runs/pick-provenance";
 import type { Pick } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { coarseHitArea } from "@/lib/hit-area";

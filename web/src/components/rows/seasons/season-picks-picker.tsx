@@ -1,10 +1,10 @@
 import { useId, useRef, useState } from "react";
 
 import { badgeVariants } from "@/components/ui/badge";
-import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { useLibrarySearch } from "@/lib/queries";
-import { MAX_PICKS } from "@/lib/season-draft";
-import { titleNoun, type SeasonRow } from "@/lib/season-verdict";
+import { MAX_PICKS } from "@/lib/seasons/season-draft";
+import { titleNoun, type SeasonRow } from "@/lib/seasons/season-verdict";
 import type { SeasonPick } from "@/lib/types";
 
 import { ChosenItem, SearchResultRow, SeasonSearch } from "./season-search";

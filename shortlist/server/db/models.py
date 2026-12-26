@@ -86,7 +86,8 @@ class User(Base):
     """A person on the server.
 
     **FK cascade policy for everything keyed to a user.** The question is what a row is worth without the
-    person. `tests/unit/test_user_delete_policy.py` pins the answer per table, so a new one has to pick a side.
+    person. `tests/unit/server/db/test_user_delete_policy.py` pins the answer per table, so a new one has to pick
+    a side.
 
     * ``ondelete="CASCADE"`` — rows that mean nothing without them. `watched_titles` and `watch_sync_state`
       are a CACHE of what the PMS already knows, rebuilt by one full read. `collection_audience`,
@@ -302,7 +303,7 @@ class Collection(Base):
     # REBUILDS, this is when people can SEE it. A row can rebuild nightly and show on Fridays.
     # There is no way to spell "never" — `enabled` already means that.
     show_days: Mapped[list] = mapped_column(JSON, default=list, nullable=False, server_default="[]")
-    # The seasons this row follows (discussion #124), as `engine/seasons.py` slugs in calendar order.
+    # The seasons this row follows (discussion #124), as `engine/themes/seasons.py` slugs in calendar order.
     # [] -> not a seasonal row. The two day counts are how early and how late it shows each season.
     seasons: Mapped[list] = mapped_column(JSON, default=list, nullable=False, server_default="[]")
     season_lead_days: Mapped[int] = mapped_column(Integer, default=30, nullable=False, server_default="30")
@@ -727,7 +728,7 @@ class PickRow(Base):
     recipe: Mapped[str | None] = mapped_column(String(128), nullable=True, default=None)
     # When this row's CONTENTS were last chosen. Distinct from `created_at` below, which is stamped on
     # every run because a carried-forward row is re-persisted each time: that one says "last
-    # delivered", this one says "last decided". The idle hold (`row_cadence.held_for_idle`) measures both
+    # delivered", this one says "last decided". The idle hold (`rows.cadence.held_for_idle`) measures both
     # the row's age and "have they watched anything since" against it, so a stamp that moved with
     # delivery would make the ceiling unreachable. NULL on picks written before 0086 — read as
     # "unknown", which falls back to the plain refresh cadence.
@@ -749,7 +750,7 @@ class PickRow(Base):
     # A movie has no middle state, so this is stamped with the same value as `watched_at`. A series
     # gets it only once every episode is watched — the wording the user page already uses. It is
     # deliberately NOT the engine's "already seen" bar: that one is `min(80%, max(3, 15%))` episodes
-    # (`row_watched.watched_titles`), which answers "engaged enough not to re-recommend?", a different
+    # (`rows.watched.watched_titles`), which answers "engaged enough not to re-recommend?", a different
     # question from "did they finish it?". Two thresholds, on purpose.
     finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True, index=True)
     # The furthest they got, 0-100, from `watch_sessions`. Denormalised so the report does not join
@@ -953,7 +954,7 @@ class WatchedTitle(Base):
     # timestamp, i.e. an arbitrary order. Recommendations quietly become noise.
     #
     # So the transfer writes the true date HERE, and everything asking "how recently?" reads it first. It holds
-    # while Plex's date is the copy's own write: `watch_cache._upsert` clears it when Plex reports a newer one.
+    # while Plex's date is the copy's own write: `watching.cache._upsert` clears it when Plex reports a newer one.
     # A row whose two dates are equal is one Plex was never told of (versions 1.2 to 1.7 could copy without
     # scrobbling), which no read can return, so a sync never drops it.
     source_viewed_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
@@ -1011,7 +1012,7 @@ class RunLogLine(Base):
     seq: Mapped[int] = mapped_column(Integer)
     ts: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     # The user slug, or "Shortlist" for the server-wide phases. Blank only on a line the run's own work
-    # logged at WARNING/ERROR (`run_log.capture_warnings`): a log record names no person.
+    # logged at WARNING/ERROR (`runs.log.capture_warnings`): a log record names no person.
     user_slug: Mapped[str] = mapped_column(String(255), default="")
     stage: Mapped[str] = mapped_column(String(64), default="")
     counts: Mapped[dict] = mapped_column(JSON, default=dict)

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { QueryBoundary, EmptyState } from "@/components/query-boundary";
-import { Segmented } from "@/components/segmented";
+import { Segmented } from "@/components/fields/segmented";
 import { CopyButton } from "@/components/copy-button";
 import { DownloadButton } from "@/components/download-button";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import { api } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { useLogs } from "@/lib/queries";
 import type { LogLine, LogPage } from "@/lib/types";
-import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import { cn } from "@/lib/utils";
 
 // No TRACE: the rotating file sink these lines are read from is opened at DEBUG

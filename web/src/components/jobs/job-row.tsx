@@ -6,7 +6,7 @@ import { JobHistory } from "@/components/jobs/job-history";
 import { Button } from "@/components/ui/button";
 import { timeAgo, timeUntil } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { jobDuration } from "@/lib/job-status";
+import { jobDuration } from "@/lib/jobs/job-status";
 import type { JobCatalogEntry } from "@/lib/types";
 
 /**

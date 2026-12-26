@@ -1,4 +1,4 @@
-import { RECENT_COUNT_LABEL } from "@/components/recent-count-field";
+import { RECENT_COUNT_LABEL } from "@/components/fields/recent-count-field";
 import { Switch } from "@/components/ui/switch";
 import {
   hasCurator,
@@ -7,7 +7,7 @@ import {
   hasNativeWebSearch,
   hasSearxng,
   webSearchProvider,
-} from "@/lib/sources";
+} from "@/lib/rows/sources";
 import type { Settings } from "@/lib/types";
 
 /** How the chosen backend reads on screen. */

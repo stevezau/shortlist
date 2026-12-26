@@ -116,7 +116,7 @@ How to write it:
   https://github.com/stevezau/shortlist/issues/12 or https://github.com/stevezau/shortlist/pull/34 or
   https://github.com/stevezau/shortlist/discussions/56. No other links, not even to other pages of the repository.
 - Inline code only for one plain identifier (letters, digits and underscores) such as `build_row`, or a path
-  under shortlist/, web/ or docs/ such as `shortlist/engine/rows.py:12`. Never write a dotted setting key or a
+  under shortlist/, web/ or docs/ such as `shortlist/engine/rows/personal.py:12`. Never write a dotted setting key or a
   bare file name, in code or out of it. Name a setting by its menu path, written Settings \u2192 Requests.
 - No code blocks, commands, @mentions, HTML, images, ampersands, square or angle brackets, em or en dashes.
 

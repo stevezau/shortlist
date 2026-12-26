@@ -2,7 +2,7 @@
 
 ``run()`` reads top to bottom as the ordered sequence of phases it is: build the library indexes,
 sweep unhidable rows, deliver every row UNPROMOTED, merge every share filter, promote, then request.
-Row construction itself lives in ``rows.py``, ``shared_rows.py`` and the ``row_*.py`` modules;
+Row construction itself lives in ``rows/personal.py``, ``rows/shared.py`` and the ``row_*.py`` modules;
 this module owns only the ordering and the privacy
 guarantees that depend on it."""
 
@@ -18,16 +18,10 @@ import requests
 from loguru import logger
 from plexapi.collection import Collection
 
-import shortlist.engine.rows as rows
-from shortlist.engine import filter_flush, group_labels, row_cadence, shared_rows
-from shortlist.engine import requests as requests_mod
+import shortlist.engine.rows.personal as rows
 from shortlist.engine.clients.http_retry import describe_error, redact
 from shortlist.engine.clients.plextv import FilterWriteRefused, PlexTvUser
 from shortlist.engine.context import EngineContext, emit
-from shortlist.engine.delivery import is_name_freeing_helper, row_marker, sweep_broken_rows
-from shortlist.engine.discover_watched import DiscoverWatched, read_discover_watched
-from shortlist.engine.indexes import build_indexes
-from shortlist.engine.marker import log_title
 from shortlist.engine.models import (
     LABEL_PREFIX,
     SHARED_SLUG_PREFIX,
@@ -49,8 +43,11 @@ from shortlist.engine.models import (
     is_shared_label,
     owner_labels,
 )
-from shortlist.engine.placeholders import names_a_seed
-from shortlist.engine.privacy import (
+from shortlist.engine.plex import filter_flush, group_labels
+from shortlist.engine.plex.delivery import is_name_freeing_helper, row_marker, sweep_broken_rows
+from shortlist.engine.plex.indexes import build_indexes
+from shortlist.engine.plex.marker import log_title
+from shortlist.engine.plex.privacy import (
     RESTRICTED_FILTER_FIELDS,
     FilterParseError,
     FilterWriteUnconfirmed,
@@ -65,18 +62,23 @@ from shortlist.engine.privacy import (
     unhidden_rows_visible_to,
     voids_owner_restriction,
 )
-from shortlist.engine.request_config import resolve_request_config
-from shortlist.engine.row_settings import is_muted
-from shortlist.engine.row_targets import target_sections
-from shortlist.engine.row_titles import render_row_name, resolve_row_template
+from shortlist.engine.plex.shelf_order import live_delivered_keys, order_phase
+from shortlist.engine.requests import missing as requests_mod
+from shortlist.engine.requests.config import resolve_request_config
+from shortlist.engine.rows import cadence as row_cadence
+from shortlist.engine.rows import shared as shared_rows
+from shortlist.engine.rows.placeholders import names_a_seed
+from shortlist.engine.rows.settings import is_muted
+from shortlist.engine.rows.targets import target_sections
+from shortlist.engine.rows.titles import render_row_name, resolve_row_template
 from shortlist.engine.run_inputs import (
     load_request_ledger,
     load_season_titles,
     load_theme_titles,
     load_watchlist_ledger,
 )
-from shortlist.engine.shelf_order import live_delivered_keys, order_phase
 from shortlist.engine.threads import map_in_context
+from shortlist.engine.watching.discover_watched import DiscoverWatched, read_discover_watched
 
 #: How many accounts of one type the filter-enforcement spot-check may try before giving up.
 _ENFORCEMENT_SPOT_CHECK_ATTEMPTS = 3
@@ -483,7 +485,7 @@ def _deliver_phase(
     # every shared account's Collections tab — collection mode "hide" does not cover that tab (measured,
     # tests/fixtures/pms_collections_tab_filter_visibility.json) — and the end-of-run merge waits for
     # every later person's delivery, an hour or more on a large library. So it is merged from inside the
-    # same hold of the write lock that wrote it (`row_delivery.deliver_row`). A row that already existed was
+    # same hold of the write lock that wrote it (`rows.delivery.deliver_row`). A row that already existed was
     # excluded by an earlier merge.
     already_on_server = set(stored_labels)
     early_merges = {"stopped": False}
@@ -1383,7 +1385,7 @@ def built_seasons(ctx: EngineContext, report: RunReport | None = None) -> dict[t
     keeps last season's collection — its title and its films (#137 C-1). Promotion hides a collection whose
     answer here is not tonight's season (`_unless_built_for_another_season`).
 
-    Three sources, later ones winning: the season part of the stored picks' recipe (`row_cadence.recipe_season`),
+    Three sources, later ones winning: the season part of the stored picks' recipe (`rows.cadence.recipe_season`),
     the delivery ledger's record, and — given ``report`` — what THIS run delivered or removed, laid over the
     ledger in the order `live_delivered_keys` replays it. The recipe covers PER-PERSON collections delivered
     before the ledger recorded seasons (0096); a shared row stores no picks recipe, so its deliveries from
@@ -1867,7 +1869,7 @@ def converge_phase(
             return False  # not ours (rule 4)
 
         # A DISABLED shared row's collection is retired the same way. `retired_rows` only
-        # covers PER-PERSON rows (`row_delivery` filters `not s.shared`), so switching a shared row
+        # covers PER-PERSON rows (`rows.delivery` filters `not s.shared`), so switching a shared row
         # off left its collection claiming Friends' Home and the Recommended shelf for ever.
         # Non-owners stop seeing it (their filter excludes any label the config no longer
         # declares shared) but the OWNER has no filter, so it sat on their server unchanged.

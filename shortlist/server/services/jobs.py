@@ -36,13 +36,13 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.delivery import FREED_NAME_HELPER_KEY
-from shortlist.engine.marker import row_marker
 from shortlist.engine.models import LABEL_PREFIX
+from shortlist.engine.plex.delivery import FREED_NAME_HELPER_KEY
+from shortlist.engine.plex.marker import row_marker
 from shortlist.server.db.models import Job, WatchStateSnapshot, iso_utc
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.audit import add_audit, audit_restored_restrictions, write_audit
-from shortlist.server.services.plex_reachability import log_failure
+from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.task_drain import finish_tasks
 from shortlist.server.settings_store import DetachedSettings, SettingsStore
 
@@ -924,10 +924,10 @@ def _sync_check(state, payload: dict) -> dict:
     disabled, deselected or caught by a run that died keeps its flags indefinitely. Clearing
     own-home is monotonically private, so this needs no privacy gate.
     """
-    from shortlist.engine.indexes import build_indexes
     from shortlist.engine.models import RunReport
     from shortlist.engine.pipeline import converge_phase
-    from shortlist.engine.shelf_order import order_phase
+    from shortlist.engine.plex.indexes import build_indexes
+    from shortlist.engine.plex.shelf_order import order_phase
 
     report = RunReport(started_at=datetime.now(UTC))
     ctx, dry_run = _job_context(state, payload)
@@ -1035,7 +1035,7 @@ def _audit_runless_pass(state, report, dry_run: bool, kind: str) -> None:
     (`_record_writes`). Committed in its own session, as `write_audit` is, so the record survives a raise later
     in the job.
     """
-    from shortlist.server.services.run_persistence import audit_server_writes
+    from shortlist.server.services.runs.persistence import audit_server_writes
 
     with state.sessions() as session:
         audit_server_writes(session, report, dry_run=dry_run, job=kind)
@@ -1066,7 +1066,7 @@ def _privacy_sync(state, payload: dict) -> dict:
     far more often than rows are built, which is when a position changes. `sync.check` repairs a
     broken shelf on demand.
     """
-    from shortlist.server.services.run_persistence import privacy_measurements
+    from shortlist.server.services.runs.persistence import privacy_measurements
 
     ctx, dry_run = _job_context(state, payload)
     report = _merge_filters(state, ctx, dry_run, "privacy.sync", "reporting the filters as merged")
@@ -1177,7 +1177,7 @@ async def _sync_users(state, payload: dict) -> dict:
 
     Idempotent — it upserts from whatever plex.tv currently says.
     """
-    from shortlist.server.services.user_sync import PlexNotConnected, sync_users_from_state
+    from shortlist.server.services.people.user_sync import PlexNotConnected, sync_users_from_state
 
     try:
         result = await sync_users_from_state(state)
@@ -1211,7 +1211,7 @@ async def _sync_history(state, payload: dict) -> dict:
     for the length of the run. The job stays queued and the next
     drain picks it up.
     """
-    from shortlist.server.services.watch_sync import plex_is_connected
+    from shortlist.server.services.watching.sync import plex_is_connected
 
     # A state, not a failure, as in `_sync_users`: `sync_watched` returns quietly on it, which read as done.
     counts = await state.run_service.sync_watched() if plex_is_connected(state.sessions) else None
@@ -1266,8 +1266,8 @@ def _watch_reconcile(state, payload: dict) -> dict:
     and the nightly sync reaches the same conclusion later from the same records. Waiting instead
     would mean an 88-minute run silently swallowing every partial watch made during it.
     """
-    from shortlist.server.services.pick_outcomes import reconcile_from_events
     from shortlist.server.services.report_cache import invalidate_report_cache
+    from shortlist.server.services.runs.pick_outcomes import reconcile_from_events
 
     changed = reconcile_from_events(state.sessions)
     if changed:
@@ -1284,7 +1284,7 @@ def _themes_rotate(state, payload: dict) -> dict:
     Authoring needs an AI provider, a TMDB key and a connected Plex. Without one, no theme changes: every
     person who needed one keeps theirs and gets an event saying why, and the next pass tries again.
     """
-    from shortlist.server.services.theme_rotation import (
+    from shortlist.server.services.themes.theme_rotation import (
         authoring_tools,
         call_once,
         rotate_themes,
@@ -1357,10 +1357,10 @@ def _maintenance_prune(state, payload: dict) -> dict:
     it after a crash simply finds nothing left to delete.
     """
     from shortlist.server.assistant.retention import prune_assistant_state
-    from shortlist.server.services.poster_service import prune_generated
     from shortlist.server.services.report_cache import invalidate_report_cache
     from shortlist.server.services.retention import prune_events, prune_expired_cache, prune_runs
-    from shortlist.server.services.theme_store import prune_rotated_themes
+    from shortlist.server.services.rows.poster_service import prune_generated
+    from shortlist.server.services.themes.theme_store import prune_rotated_themes
 
     with state.sessions() as session:
         store = SettingsStore(session)
@@ -1433,7 +1433,7 @@ def _user_cleanup(state, payload: dict) -> dict:
     the bug: if Plex was down at the moment of disabling, nothing ever revisited them, because no
     run touches a disabled user."""
     from shortlist.server.db.models import User
-    from shortlist.server.services.collection_reconcile import forget_user_deliveries, remove_and_record
+    from shortlist.server.services.rows.collection_reconcile import forget_user_deliveries, remove_and_record
 
     slug = payload["slug"]
     ctx, dry_run = _job_context(state, payload, plex_only=True)
@@ -1512,9 +1512,9 @@ def _promotion_of(state, slug: str) -> tuple[UserProfile, dict, dict] | None:
     """
     from shortlist.engine.pipeline import identity_map
     from shortlist.server.db.models import Delivery, User
-    from shortlist.server.services.context_builder import ContextBuilder
-    from shortlist.server.services.pick_history import latest_delivered
-    from shortlist.server.services.user_profiles import user_profile
+    from shortlist.server.services.people.user_profiles import user_profile
+    from shortlist.server.services.runs.context_builder import ContextBuilder
+    from shortlist.server.services.runs.pick_history import latest_delivered
 
     with state.sessions() as session:
         user = session.query(User).filter_by(slug=slug).first()
@@ -1684,7 +1684,7 @@ def _removals_left_behind(state, payload: dict) -> list[tuple[set[int] | None, s
         RuntimeError: Plex listed no libraries, so what was left behind is still unknown and the job retries.
     """
     from shortlist.server.db.models import Collection
-    from shortlist.server.services.library_index import row_sections
+    from shortlist.server.services.themes.library_index import row_sections
 
     with state.sessions() as session:
         row = session.query(Collection).filter_by(slug=payload["slug"]).first()
@@ -1710,7 +1710,7 @@ def _removals_still_owed(state, payload: dict) -> list[tuple[set[int] | None, se
     labels and every account's exclude stays.
     """
     from shortlist.server.db.models import Collection, CollectionAudience, CollectionUserOverride, User
-    from shortlist.server.services.library_index import row_sections
+    from shortlist.server.services.themes.library_index import row_sections
 
     if payload.get("left_scope") is not None:
         return _removals_left_behind(state, payload)
@@ -1763,7 +1763,7 @@ def _row_reconcile(state, payload: dict) -> dict:
     revisit them. `reconcile_row_removal` is removal-only and re-reads the server each time, so
     replaying it after a crash is safe.
     """
-    from shortlist.server.services.collection_reconcile import reconcile_row_removal
+    from shortlist.server.services.rows.collection_reconcile import reconcile_row_removal
 
     slug = payload["slug"]
     requested = bool(payload.get("dry_run", False))
@@ -1820,10 +1820,10 @@ def _watching_account_transfer(state, payload: dict, job_id: int | None = None) 
     re-applying what already landed. The rewatch counts are the case that would break under a naive
     replay, and `WriteOp.scrobbles` carries the shortfall precisely so they do not.
     """
-    from shortlist.engine.history import ShareTokenWatchSource
+    from shortlist.engine.watching.history import ShareTokenWatchSource
     from shortlist.server.db.models import User
-    from shortlist.server.services.user_profiles import user_profile
-    from shortlist.server.services.watching_account import PlexStoppedAnswering, transfer_watch_history
+    from shortlist.server.services.people.user_profiles import user_profile
+    from shortlist.server.services.people.watching_account import PlexStoppedAnswering, transfer_watch_history
 
     to_user_id = int(payload["to_user_id"])
     ctx, dry_run = _job_context(state, payload, plex_only=True)
@@ -1915,7 +1915,7 @@ def _watching_account_undo(state, payload: dict, job_id: int | None = None) -> d
     planning against a state it no longer describes.
     """
     from shortlist.server.db.models import User
-    from shortlist.server.services.watching_account import TransferReport, undo_refusal, undo_transfer
+    from shortlist.server.services.people.watching_account import TransferReport, undo_refusal, undo_transfer
 
     snapshot_id = int(payload["snapshot_id"])
     with state.sessions() as session:
@@ -2014,10 +2014,10 @@ def _rows_visibility(state, payload: dict) -> dict:
     kill switch it did not honour would be a kill switch in name only.
     """
     from shortlist.engine.pipeline import built_seasons, identity_map, promote_shared_row, promote_user_rows
-    from shortlist.engine.row_settings import row_shown_today
+    from shortlist.engine.rows.settings import row_shown_today
     from shortlist.server.db.models import Collection, Delivery
-    from shortlist.server.services.context_builder import local_now
-    from shortlist.server.services.season_catalogue import load_catalogue
+    from shortlist.server.services.runs.context_builder import local_now
+    from shortlist.server.services.themes.season_catalogue import load_catalogue
 
     requested = bool(payload.get("dry_run", False))
     now = local_now()
@@ -2186,13 +2186,13 @@ from shortlist.server.services import convergence as _convergence  # noqa: E402,
 
 @handler("assistant.run")
 async def _assistant_run(state, payload: dict) -> dict:
-    from shortlist.server.assistant.run_adapter import dispatch_assistant_run
+    from shortlist.server.assistant.adapters.run import dispatch_assistant_run
 
     return await dispatch_assistant_run(state, payload)
 
 
 @handler("assistant.request_send")
 async def _assistant_request_send(state, payload: dict, *, job_id: int) -> dict:
-    from shortlist.server.assistant.request_adapter import dispatch_assistant_requests
+    from shortlist.server.assistant.adapters.request import dispatch_assistant_requests
 
     return await dispatch_assistant_requests(state, payload, job_id=job_id)

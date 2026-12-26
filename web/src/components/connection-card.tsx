@@ -3,7 +3,7 @@ import { ExternalLink, PlugZap, Trash2, TriangleAlert } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
-import { Segmented } from "@/components/segmented";
+import { Segmented } from "@/components/fields/segmented";
 import { Badge } from "@/components/ui/badge";
 import { TestResult } from "@/components/test-result";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ import {
   CardContent,
   CardHeader,
 } from "@/components/ui/card";
-import { ModelField } from "@/components/model-field";
+import { ModelField } from "@/components/fields/model-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -24,7 +24,7 @@ import { api } from "@/lib/api";
 import { SAVE_FAILED_MESSAGE, settingString } from "@/lib/format";
 import { KEY_LEFT_BEHIND, savedKeyLeftBehind } from "@/lib/providers";
 import { useCuratorModels, useResetSettings, useSaveSettings } from "@/lib/queries";
-import { useDebouncedValue } from "@/lib/use-debounced-value";
+import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import type { Settings, TestableService } from "@/lib/types";
 import { cn } from "@/lib/utils";
 

@@ -1,8 +1,8 @@
 import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
-import { cannotHide, exposureSentence, nobodyChecked, rowsNotHidden } from "@/lib/privacy-attention";
-import { nameList } from "@/lib/run-privacy";
+import { cannotHide, exposureSentence, nobodyChecked, rowsNotHidden } from "@/lib/privacy/privacy-attention";
+import { nameList } from "@/lib/runs/run-privacy";
 import type { PrivacyStatus } from "@/lib/types";
 
 /**

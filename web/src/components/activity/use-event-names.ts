@@ -1,10 +1,10 @@
 import { useMemo } from "react";
 
-import { themedName } from "@/lib/collections";
+import { themedName } from "@/lib/rows/collections";
 import type { NameLookup } from "@/lib/describe-change";
 import { useCollections, useUsers } from "@/lib/queries";
-import { rowDisplayName } from "@/lib/run-rows";
-import { personName } from "@/lib/user-names";
+import { rowDisplayName } from "@/lib/runs/run-rows";
+import { personName } from "@/lib/people/user-names";
 
 /** The display names `describeChange` puts in its sentences, from the rows and people the app already has. */
 export function useEventNames(): NameLookup {

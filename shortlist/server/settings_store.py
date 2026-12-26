@@ -136,7 +136,7 @@ DEFAULTS: dict[str, Any] = {
     # Sent only when the value is set; the value is a SECRET_KEY.
     "notify.webhook.auth_header_name": "Authorization",
     "notify.webhook.auth_header_value": "",
-    # Which candidate sources feed recommendations (engine/candidates.py). More = wider recall.
+    # Which candidate sources feed recommendations (engine/picking/candidates.py). More = wider recall.
     "candidates.sources": ["tmdb_similar", "tmdb_discover"],
     # Which backend the web-search (llm_web) source searches with. Exactly one, always:
     #   'native'  — the curator provider's own web-search tool (Claude/GPT/Gemini only)
@@ -362,8 +362,8 @@ PRIVATE_KEYS = {
     "sso.client_id",
     "sso.client_secret",
     SSO_CONNECTION_KEY,
-    # Bookkeeping the sync and the first boot keep for themselves (`services/watch_sync.py`,
-    # `services/watch_events.py`, `seed_from_env`).
+    # Bookkeeping the sync and the first boot keep for themselves (`services/watching/sync.py`,
+    # `services/watching/events.py`, `seed_from_env`).
     "report.watch_synced_at",
     "report.watch_full_at",
     "setup.env_seeded",
