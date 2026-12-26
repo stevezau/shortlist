@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock
 
 import pytest
 
+from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.models import MediaType
 from shortlist.engine.watching.history import ShareTokenWatchSource
 from shortlist.server.db.models import Event, Job, TrailerFile, User, WatchedTitle
@@ -299,13 +302,57 @@ def test_a_watch_on_another_server_after_a_reset_is_never_wiped(app):
     app.prepare()
     assert app.server.leaf_view(account, clip) == (1, 0)
 
-    # Then the clip again: two plays counted and two in the log, one of which the reset already took back.
+    # Then the clip again: two plays counted and two in the log, one of them already taken back.
     app.server.play(account, clip)
     app.prepare()
     assert app.server.leaf_view(account, clip) == (2, 0)
 
 
-def test_a_clip_played_twice_before_anyone_looked_is_reset(app):
+def test_a_reset_that_never_reached_plex_is_tried_again(app, monkeypatch):
+    (_, account), *_ = _people(app)
+    clip = _clip(app, FILM).rating_key
+    app.server.play(account, clip)
+    with monkeypatch.context() as broken:
+        broken.setattr(PlexClient, "unscrobble_as", MagicMock(side_effect=TimeoutError("slow")))
+        app.prepare()
+    assert app.server.leaf_view(account, clip) == (1, 0)
+
+    app.prepare()
+
+    assert app.server.leaf_view(account, clip) == (0, 0)
+
+
+def test_the_owners_own_play_is_reset(app):
+    """The server logs the owner under its local id 1, never their plex.tv one."""
+    user_id, _account = _people(app)[0]
+    local_id = app.server.owner_pms_account_id
+    with app.state.sessions() as session:
+        user = session.get(User, user_id)
+        user.plex_account_id, user.user_type = app.server.owner_account_id, "owner"
+        session.commit()
+    clip = _clip(app, FILM).rating_key
+    app.server.play(local_id, clip)
+
+    app.prepare()
+
+    assert app.server.leaf_view(local_id, clip) == (0, 0)
+
+
+def test_one_persons_plays_never_stand_in_for_anothers(app):
+    (_, account), (_, other), *_ = _people(app)
+    clip = _clip(app, FILM).rating_key
+    app.server.scrobble(account, clip)
+    app.server.play(other, clip)
+
+    app.prepare()
+
+    assert app.server.leaf_view(account, clip) == (1, 0)
+    assert app.server.leaf_view(other, clip) == (0, 0)
+
+
+def test_a_clip_with_two_plays_is_left_because_one_could_be_real(app):
+    """Clip played, marked unwatched by hand, the title watched on another server, clip played again: Plex counts
+    two and the log holds two, the same as two plays of the clip."""
     (_, account), *_ = _people(app)
     clip = _clip(app, FILM).rating_key
     app.server.play(account, clip)
@@ -313,7 +360,21 @@ def test_a_clip_played_twice_before_anyone_looked_is_reset(app):
 
     app.prepare()
 
-    assert app.server.leaf_view(account, clip) == (0, 0)
+    assert app.server.leaf_view(account, clip) == (2, 0)
+
+
+def test_a_play_logged_in_another_library_is_not_the_clips(app, monkeypatch):
+    (_, account), *_ = _people(app)
+    clip = _clip(app, FILM).rating_key
+    app.server.play(account, clip)
+    real = PlexClient.play_history
+    monkeypatch.setattr(
+        PlexClient, "play_history", lambda *a, **k: [replace(play, section_key="999") for play in real(*a, **k)]
+    )
+
+    app.prepare()
+
+    assert app.server.leaf_view(account, clip) == (1, 0)
 
 
 def test_a_real_copy_put_in_the_trailer_library_is_left_alone(app):

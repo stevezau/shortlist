@@ -1607,3 +1607,19 @@ describe("the on/off switch's Try again", () => {
     expect(updateCollection.mock.calls[1]?.[1]).toEqual({ ...toInput(current), enabled: false });
   });
 });
+
+describe("RowEditor: a row that names a title someone watched", () => {
+  const triggers = [
+    { event: "finished_film", genres: [], genre_rule: "only", libraries: [], any_library: false, in_row: false },
+  ] as Collection["triggers"];
+
+  it.each([
+    ["Picks for you", 1],
+    ["Because of {top_seed}", 0],
+  ])("says one side updates at a time only when the description names no title (%s)", async (description, lines) => {
+    renderRowEditor({ collection: row({ description, triggers, media: "both" }) });
+    await screen.findByText("At most once every");
+
+    expect(screen.queryAllByText(/A film updates only the film side/)).toHaveLength(lines);
+  });
+});

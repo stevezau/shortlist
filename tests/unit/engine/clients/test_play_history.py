@@ -14,10 +14,11 @@ attribute on episodes, and duplicate rows for one play.
 
 from __future__ import annotations
 
+import json
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -281,3 +282,32 @@ class TestAFuturePlayIsNotAPlay:
         assert [e.rating_key for e in events] == [4]
         assert len(lines) == 1
         assert "2 watch date(s)" in lines[0]
+
+
+class TestOneTitle:
+    LOG = json.loads((Path(__file__).resolve().parents[3] / "fixtures" / "pms_trailer_clip_plays.json").read_text())
+
+    def _server(self, rows: list[dict]):
+        videos = "".join(f'<Video title="x" {" ".join(f'{k}="{v}"' for k, v in row.items())}/>' for row in rows)
+        return MagicMock(return_value=_response(f'<MediaContainer totalSize="{len(rows)}">{videos}</MediaContainer>'))
+
+    @pytest.mark.parametrize(
+        ("recorded", "of", "library"),
+        [
+            (LOG["film_played_then_deleted"]["its_clip_after_one_play"], "clip", "1"),
+            (LOG["show_clip_played_once"], "show", "2"),
+        ],
+        ids=["film", "show"],
+    )
+    def test_only_that_titles_plays_are_asked_for_and_returned(self, client, recorded, of, library):
+        rating_key = int(recorded[of]["ratingKey"])
+        other = {"historyKey": "/h/0", "ratingKey": "99", "type": "movie", "accountID": 1, "viewedAt": 1798317000}
+        get = self._server([*recorded["log"], other])
+
+        with patch("shortlist.engine.clients.plex_pms.http_retry.get", get):
+            events = client.play_history(rating_key=rating_key)
+
+        assert get.call_args.kwargs["params"]["metadataItemID"] == rating_key
+        (play,) = events
+        assert (play.plex_account_id, play.section_key) == (1, library)
+        assert play.viewed_at.timestamp() == recorded[of]["lastViewedAt"]

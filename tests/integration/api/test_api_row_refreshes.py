@@ -9,7 +9,13 @@ from shortlist.server.db.models import RowRefresh, Run, User
 
 def test_triggers_and_the_gap_round_trip_through_create_and_patch(client: TestClient):
     plain = client.post("/api/collections", json={"name": "Plain"}).json()
-    trigger = {"event": "finished_film", "genres": ["Crime"], "libraries": ["1"]}
+    trigger = {
+        "event": "finished_film",
+        "genres": ["Crime"],
+        "genre_rule": "except",
+        "libraries": ["1"],
+        "in_row": True,
+    }
 
     patched = client.patch(
         f"/api/collections/{plain['id']}", json={"name": "Plain", "triggers": [trigger], "trigger_gap_minutes": 30}
@@ -18,8 +24,20 @@ def test_triggers_and_the_gap_round_trip_through_create_and_patch(client: TestCl
 
     assert (plain["triggers"], plain["trigger_gap_minutes"]) == ([], None)
     assert patched.status_code == 200, patched.json()
-    assert (patched.json()["triggers"], patched.json()["trigger_gap_minutes"]) == ([trigger], 30)
-    assert created.json()["triggers"] == [{"event": "finished_show", "genres": [], "libraries": []}]
+    assert (patched.json()["triggers"], patched.json()["trigger_gap_minutes"]) == (
+        [trigger | {"any_library": False}],
+        30,
+    )
+    assert created.json()["triggers"] == [
+        {
+            "event": "finished_show",
+            "genres": [],
+            "genre_rule": "only",
+            "libraries": [],
+            "any_library": False,
+            "in_row": False,
+        }
+    ]
 
 
 def test_an_unknown_event_is_refused(client: TestClient):

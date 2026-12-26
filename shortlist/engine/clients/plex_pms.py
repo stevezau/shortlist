@@ -98,6 +98,8 @@ class PlayEvent:
     viewed_at: datetime
     #: Plex's own row id, unique per event — the dedupe key, since the log repeats itself.
     history_key: str | None
+    #: The library it was played in. The row keeps it after the title is deleted.
+    section_key: str = ""
 
 
 @dataclass(frozen=True)
@@ -771,7 +773,8 @@ class PlexClient:
     def plays_in(self, section_key: str | int, media_type: MediaType) -> dict[int, tuple[int, int]]:
         """What this client's account has played in one library, as ``{rating key: (plays, last played)}``.
 
-        A show is read from its own row, whose count Plex keeps apart from its episodes'.
+        A show is read from its own row, whose count Plex keeps apart from its episodes'. A play stopped part-way
+        is not in it: a clip is too short for Plex to keep a position.
 
         Raises:
             SectionNotShared: The account cannot open the library.
@@ -2657,6 +2660,7 @@ class PlexClient:
             media_type=el.get("type") or "",
             viewed_at=datetime.fromtimestamp(viewed_at, tz=UTC),
             history_key=el.get("historyKey") or None,
+            section_key=el.get("librarySectionID") or "",
         )
 
     def watched_titles(
