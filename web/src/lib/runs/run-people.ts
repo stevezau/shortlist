@@ -1,13 +1,8 @@
 import { joinList } from "@/lib/format";
-import { personName } from "@/lib/people/user-names";
+import { byName } from "@/lib/people/user-names";
 import { startedLatest } from "@/lib/runs/run-format";
-import { deliveredRowName, type RowDecision, type RunRowGroup } from "@/lib/runs/run-rows";
+import { DECISION_TEXT, deliveredRowName, type RowDecision, type RunRowGroup } from "@/lib/runs/run-rows";
 import type { RunDetail, RunLibraryBreakdown, RunLogEntry, RunUserResult } from "@/lib/types";
-
-/** Sorts people by the name shown, ignoring capitals. */
-export function byName(a: RunUserResult, b: RunUserResult): number {
-  return personName(a).localeCompare(personName(b), undefined, { sensitivity: "base" });
-}
 
 /** One heading in a run's people list, and who is under it. */
 export type PeopleGroup = { label: string; people: RunUserResult[] };
@@ -73,14 +68,6 @@ export function personRows(
   });
 }
 
-const MISSED: Record<RowDecision, (rows: string) => string> = {
-  not_in_audience: (rows) => `Not in the audience for ${rows}.`,
-  muted: (rows) => `Muted for them: ${rows}.`,
-  not_due: (rows) => `Not due: ${rows}.`,
-  out_of_season: (rows) => `Out of season: ${rows}.`,
-  due: (rows) => `Not built: ${rows}.`,
-};
-
 /** Which of the run's rows a finished person got nothing from, and why, in a sentence for each reason. */
 export function missedRows(
   result: RunUserResult,
@@ -96,6 +83,6 @@ export function missedRows(
   }
   return {
     decisions: new Set(byReason.keys()),
-    text: [...byReason].map(([reason, rows]) => MISSED[reason](joinList(rows))).join(" "),
+    text: [...byReason].map(([reason, rows]) => DECISION_TEXT[reason].forPerson(joinList(rows))).join(" "),
   };
 }

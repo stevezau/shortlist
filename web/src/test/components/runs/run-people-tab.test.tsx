@@ -60,7 +60,7 @@ describe("RunPeopleTab", () => {
     expect(shown()).toBe("mike");
   });
 
-  it("opens on the person the address asks for, and on the usual one if it asks for nobody here", () => {
+  it("opens on the person the address asks for", () => {
     show([person("jess"), failed("mike")], "/?user=jess");
     expect(shown()).toBe("jess");
   });
@@ -119,6 +119,17 @@ describe("RunPeopleTab", () => {
     await userEvent.click(tab);
 
     expect(screen.getByRole("tabpanel")).toHaveFocus();
+  });
+
+  it("moves focus back to them in the list when the list returns", async () => {
+    show([person("jess"), person("mike")], "/?user=mike");
+    const back = screen.getByRole("button", { name: "All people" });
+    // Hidden by a phone's class once nobody is chosen.
+    screen.getByRole("tabpanel").style.display = "none";
+
+    await userEvent.click(back);
+
+    expect(screen.getByRole("tab", { name: /mike/ })).toHaveFocus();
   });
 
   it("shows no list for a run of one person", () => {

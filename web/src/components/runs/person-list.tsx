@@ -50,7 +50,7 @@ export function PersonList({
   users: RunUserResult[];
   /** Each started person's newest log line while the run is going; undefined once it has finished. */
   live: Map<string, RunLogEntry> | undefined;
-  /** Lower-cased usernames this run found could see rows that are not theirs. */
+  /** Slugs of the people this run found could see rows that are not theirs. */
   notPrivate: ReadonlySet<string>;
   selected: string;
   onSelect: (slug: string) => void;
@@ -136,7 +136,7 @@ export function PersonList({
                     </span>
                   )}
                 </span>
-                {notPrivate.has(person.username.toLowerCase()) && (
+                {notPrivate.has(person.slug) && (
                   <span className="shrink-0 text-xs font-medium text-warning">not private</span>
                 )}
                 {person.error !== null ? (

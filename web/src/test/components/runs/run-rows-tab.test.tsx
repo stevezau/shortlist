@@ -199,6 +199,18 @@ describe("RunRowsTab — a shared row", () => {
     expect(screen.queryByRole("group", { name: "Library" })).not.toBeInTheDocument();
   });
 
+  it("counts its new titles on its line", () => {
+    shared({ breakdown: [makeEntry({ added: ["Dune"], picks: [makePick({ title: "Dune" })] })] });
+
+    expect(line(/Popular/)).toHaveTextContent("1 new");
+  });
+
+  it("shows the titles of a run that did not record them by library", () => {
+    shared({ breakdown: [], picks: [makePick({ title: "Heat" })] });
+
+    expect(screen.getByText("Heat")).toBeInTheDocument();
+  });
+
   it("switches between libraries", async () => {
     shared({
       breakdown: [

@@ -52,6 +52,7 @@ describe("PersonPanel — why there is nothing to show", () => {
     show({ status: "error", error: "TMDB 401 Unauthorized", picks: [makePick()] });
 
     expect(screen.getByRole("alert")).toHaveTextContent("TMDB 401 Unauthorized");
+    expect(screen.getByText("Failed")).toBeInTheDocument();
     expect(screen.queryByText("Sicario")).not.toBeInTheDocument();
   });
 

@@ -9,16 +9,15 @@ import { FailureDetails } from "@/components/runs/failure-details";
 import { RowPicks } from "@/components/runs/row-picks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { people, plural } from "@/lib/format";
-import { personName } from "@/lib/people/user-names";
-import { byName } from "@/lib/runs/run-people";
+import { plural } from "@/lib/format";
+import { byName, personName } from "@/lib/people/user-names";
 import {
+  DECISION_TEXT,
   isFor,
   newTitles,
   rowCounts,
   rowSummary,
   withoutLibrary,
-  type RowDecision,
   type RunRowGroup,
   type RunRowPerson,
   type RunRowsView,
@@ -27,13 +26,6 @@ import type { RunDetail, RunSharedRowResult } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const NOTE = "max-w-2xl text-pretty text-sm text-muted-foreground";
-
-const LEFT_OUT: Partial<Record<RowDecision, (count: number) => string>> = {
-  not_in_audience: (count) => `${people(count)} ${count === 1 ? "isn’t" : "aren’t"} in its audience.`,
-  muted: (count) => `Muted for ${people(count)}.`,
-  not_due: (count) => `Not due for ${people(count)}.`,
-  out_of_season: (count) => `Out of season for ${people(count)}.`,
-};
 
 /** One person in a row's list, linking to this row on their own panel. */
 function RowPersonLink({ person, slug, exposed }: { person: RunRowPerson; slug: string; exposed: boolean }) {
@@ -69,7 +61,7 @@ function RowPeople({ group, notPrivate }: { group: RunRowGroup; notPrivate: Read
       (a, b) =>
         Number(b.result.error !== null) - Number(a.result.error !== null) || byName(a.result, b.result),
     );
-  const leftOut = [...rowCounts(group).leftOut].map(([reason, count]) => LEFT_OUT[reason]?.(count));
+  const leftOut = [...rowCounts(group).leftOut].map(([reason, count]) => DECISION_TEXT[reason].forRow?.(count));
   return (
     <div className="space-y-3">
       {reached.length > 0 ? (
@@ -79,7 +71,7 @@ function RowPeople({ group, notPrivate }: { group: RunRowGroup; notPrivate: Read
               <RowPersonLink
                 person={person}
                 slug={group.slug}
-                exposed={notPrivate.has(person.result.username.toLowerCase())}
+                exposed={notPrivate.has(person.result.slug)}
               />
             </li>
           ))}
@@ -159,7 +151,7 @@ function RowLine({
   const counts = rowCounts(group);
   const added = counts.added + newTitles(shared?.breakdown ?? []);
   const exposed = group.people.filter(
-    (person) => isFor(person) && notPrivate.has(person.result.username.toLowerCase()),
+    (person) => isFor(person) && notPrivate.has(person.result.slug),
   ).length;
   const failed = shared ? (shared.status === "error" ? "Failed" : "") : counts.failed > 0 ? `${counts.failed} failed` : "";
   // Nothing to open until the shared build, or someone the row is for, has reported.
@@ -248,7 +240,7 @@ export function RunRowsTab({
   /** The one row that is open. The page holds it, so Back from a person finds the row they were in still open. */
   open: string | null;
   onOpen: (slug: string | null) => void;
-  /** Lower-cased usernames this run found could see rows that are not theirs. */
+  /** Slugs of the people this run found could see rows that are not theirs. */
   notPrivate: ReadonlySet<string>;
 }) {
   const { groups, notInRun } = view;

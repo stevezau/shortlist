@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useLocation, useNavigate } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, onTestFinished } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
@@ -243,6 +243,36 @@ describe("RunDetailPage — getting about a run", () => {
     expect(address()).toContain("user=sarah");
   });
 
+  it("still goes back to the list after a look at the log", async () => {
+    getRun.mockResolvedValue(pairRun());
+    renderBrowsed("?tab=people");
+    await userEvent.click(await screen.findByRole("tab", { name: /sarah/ }));
+
+    await userEvent.click(screen.getByRole("tab", { name: "Log" }));
+    await userEvent.click(screen.getByRole("tab", { name: "People" }));
+    await userEvent.click(screen.getByRole("button", { name: "All people" }));
+    expect(address()).toBe("?tab=people");
+
+    // Only a step back leaves somewhere to go forward to.
+    await userEvent.click(screen.getByRole("button", { name: "Browser forward" }));
+    expect(address()).toContain("user=sarah");
+  });
+
+  it("keeps the focus on the tabs when arrowing to People with someone open on a phone", async () => {
+    const phone = document.createElement("style");
+    phone.textContent = ".hidden { display: none; }";
+    document.head.append(phone);
+    onTestFinished(() => phone.remove());
+    getRun.mockResolvedValue(pairRun());
+    renderBrowsed("?tab=log&user=sarah");
+    await userEvent.click(await screen.findByRole("tab", { name: "Log" }));
+
+    await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+
+    expect(screen.getByRole("tab", { name: "People", selected: true })).toHaveFocus();
+    expect(screen.getByRole("tabpanel", { name: "sarah" })).toBeVisible();
+  });
+
   it("stays on People after All people when a link opened the person", async () => {
     getRun.mockResolvedValue(pairRun());
     renderBrowsed("?user=sarah");
@@ -251,6 +281,14 @@ describe("RunDetailPage — getting about a run", () => {
 
     expect(await openTab()).toHaveAccessibleName("People");
     expect(address()).toBe("?tab=people");
+  });
+
+  it("links the person on screen to their own page", async () => {
+    getUsers.mockResolvedValue([{ id: 5, slug: "mike", username: "mike", display_name: "mike" }]);
+    getRun.mockResolvedValue(pairRun());
+    renderDetail("?user=mike");
+
+    expect(await screen.findByRole("link", { name: "mike" })).toHaveAttribute("href", "/users/5");
   });
 
   it("opens a run of one row on it, and lets it be closed", async () => {
@@ -347,32 +385,6 @@ describe("RunDetailPage — one person's result", () => {
     await userEvent.click(within(libraries).getByRole("button", { name: "TV Shows" }));
     expect(screen.getByText("survival series")).toBeInTheDocument();
     expect(screen.queryByText("war epic")).not.toBeInTheDocument();
-  });
-
-  it("lists titles by rank, marks the new ones and keeps the removed ones folded away", async () => {
-    getRun.mockResolvedValue(
-      run([
-        makeEntry({
-          added: ["Fresh One"],
-          removed: ["Old One", "Older One"],
-          picks: [makePick({ rank: 2, title: "Kept One" }), makePick({ rank: 1, title: "Fresh One" })],
-        }),
-      ]),
-    );
-
-    renderDetail();
-
-    const [first, second] = within((await screen.findByText("Fresh One")).closest("ol")!).getAllByRole("listitem");
-    expect(first).toHaveTextContent("Fresh One");
-    expect(within(first!).getByText("New")).toBeInTheDocument();
-    expect(second).toHaveTextContent("Kept One");
-    expect(within(second!).queryByText("New")).not.toBeInTheDocument();
-
-    const summary = screen.getByText("2 titles removed");
-    expect(summary.closest("details")).not.toHaveAttribute("open");
-    await userEvent.click(summary);
-    expect(summary.closest("details")).toHaveAttribute("open");
-    expect(screen.getByText("Old One, Older One")).toBeInTheDocument();
   });
 
   it("shows the finished-run stats as at-a-glance tiles", async () => {
@@ -652,6 +664,7 @@ describe("RunDetailPage — one person's result", () => {
       .find((step) => step.getAttribute("aria-current") === "step");
     expect(active).toHaveTextContent("Write the row to Plex");
     expect(active).toHaveTextContent("Picked in TV Shows: adding 10 titles, removing 3 titles");
+    expect(screen.getByText(/removing several titles from a row can take a few minutes/)).toBeInTheDocument();
   });
 
   it("names only the row for a person's other stages", async () => {
@@ -668,6 +681,7 @@ describe("RunDetailPage — one person's result", () => {
     expect(active).toHaveTextContent("Choose titles");
     expect(active).toHaveTextContent("Picked");
     expect(active).not.toHaveTextContent("160");
+    expect(screen.getByText("Their titles show here once all their rows are built.")).toBeInTheDocument();
     expect(screen.queryByText(/^Took /)).not.toBeInTheDocument();
   });
 
@@ -1022,7 +1036,7 @@ describe("RunDetail — where the phase breakdown lives", () => {
     ] as unknown as RunLogEntry[]);
   });
 
-  it("keeps the headline tiles off the Log tab but not the phase breakdown", async () => {
+  it("shows the headline tiles, not the phase breakdown, outside the Log tab", async () => {
     // The tiles are the run's summary. "Where the time went" is read off the log's own timings and
     // answers a question you're asking while reading the log — not while reading the rows.
     getRun.mockResolvedValue(run([]));

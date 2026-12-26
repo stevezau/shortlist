@@ -7,6 +7,7 @@
  * hidden" off a check that did not run.
  */
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RunPrivacyCallout } from "@/components/runs/run-privacy-callout";
@@ -356,6 +357,22 @@ describe("the people list", () => {
     renderDetail();
 
     expect(await screen.findByRole("button", { name: /Picked for You.*1 not private/ })).toBeInTheDocument();
+  });
+
+  it("marks someone whose username is spelled in other letter case, everywhere they are named", async () => {
+    // Plex ignores case, and a slug is made from the username without being it.
+    const kid = { ...person("Kid", 10), slug: "kid-42" };
+    getRun.mockResolvedValue(run({ privacy: FLAGGED, users: [person("sarah", 20), kid] }));
+    renderDetail();
+
+    expect(await screen.findByRole("button", { name: /Picked for You.*1 not private/ })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Kid/ })).toHaveTextContent("not private");
+    expect(screen.getByRole("link", { name: /sarah/ })).not.toHaveTextContent("not private");
+
+    await userEvent.click(screen.getByRole("tab", { name: "People" }));
+
+    expect(screen.getByRole("tab", { name: /Kid/ })).toHaveTextContent("not private");
+    expect(screen.getByRole("tab", { name: /sarah/ })).not.toHaveTextContent("not private");
   });
 });
 

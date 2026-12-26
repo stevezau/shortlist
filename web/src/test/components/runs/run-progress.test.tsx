@@ -28,6 +28,23 @@ describe("RunProgress", () => {
     expect(screen.getByText("Working on amy, jess, mike and 1 more person")).toBeInTheDocument();
   });
 
+  it("says it is on the shared row once everyone is done", () => {
+    show(
+      running({
+        users: ROSTER.map((slug) => person(slug, "ok")),
+        stats: {
+          users_ok: 5,
+          users_error: 0,
+          expected_users: ROSTER.map((slug) => ({ slug })),
+          expected_rows: [{ slug: "popular", title: "Popular", build: "shared" }],
+        } as never,
+      }),
+      ROSTER.map((slug) => line(slug, "done")),
+    );
+
+    expect(screen.getByText("Building the shared row")).toBeInTheDocument();
+  });
+
   it("says it is finishing up once only server-wide work is left", () => {
     show(running(), [line("sarah", "curating"), line("Shortlist", "converged")]);
 

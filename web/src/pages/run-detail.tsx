@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Play } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import {
   QueryBoundary,
@@ -166,10 +166,11 @@ function RunDetailView({ runId }: { runId: number }) {
   // true. Live SSE stage events can still fill `liveLog` even if the initial snapshot failed, so
   // this only takes over when there is truly nothing to show.
   const logFailed = logQuery.isError && liveLog.length === 0;
-  // Who this run found could see rows that are not theirs, by lower-cased username — the people
-  // list marks them "not private". Empty for a run that did not measure: unmeasured is not flagged.
+  // Who this run found could see rows that are not theirs, by slug: both tabs mark them "not private". Empty for a
+  // run that did not measure, because unmeasured is not flagged. Plex ignores letter case in a username.
+  const findings = new Set(privacyFindings(runQuery.data?.privacy).map((name) => name.toLowerCase()));
   const notPrivate = new Set(
-    privacyFindings(runQuery.data?.privacy).map((name) => name.toLowerCase()),
+    runQuery.data?.users.filter((user) => findings.has(user.username.toLowerCase())).map((user) => user.slug),
   );
 
   return (
@@ -350,6 +351,7 @@ function RunSections({
   onRetryLog: () => void;
 }) {
   const [params, setParams] = useSearchParams();
+  const { state } = useLocation() as { state: unknown };
   const view = groupRunByRow(run, rowTitles);
   // Where the page opens, decided once: a run that ends while you watch someone must not switch tabs under you.
   // A run in flight is watched by person, and a run of one person is about them.
@@ -369,7 +371,8 @@ function RunSections({
   const setTab = (next: RunTab) => {
     const search = new URLSearchParams(params);
     search.set("tab", next);
-    setParams(search, { replace: true });
+    // The state says how you reached the person who is open, which a look at the log does not change.
+    setParams(search, { replace: true, state });
   };
 
   return (

@@ -29,7 +29,7 @@ export function RunPeopleTab({
   groups: RunRowGroup[];
   idBySlug: ReadonlyMap<string, number>;
   liveLog: RunLogEntry[];
-  /** Lower-cased usernames this run found could see rows that are not theirs. */
+  /** Slugs of the people this run found could see rows that are not theirs. */
   notPrivate: ReadonlySet<string>;
 }) {
   const [params, setParams] = useSearchParams();
@@ -69,7 +69,10 @@ export function RunPeopleTab({
     if (last === asked || !section.current || !panel.current) return;
     if (asked !== undefined) {
       if (section.current.getBoundingClientRect().top < 0) section.current.scrollIntoView?.({ block: "start" });
-      if (list.current && isHidden(list.current)) panel.current.focus({ preventScroll: true });
+      // Only when what had the focus is gone: arrowing along the run's tabs also ends up here, and must stay there.
+      const active = document.activeElement;
+      const dropped = !active || active === document.body || list.current?.contains(active);
+      if (dropped && list.current && isHidden(list.current)) panel.current.focus({ preventScroll: true });
     } else if (isHidden(panel.current)) {
       const tab = document.getElementById(`${PANEL_ID}-${last}`);
       tab?.scrollIntoView?.({ block: "center" });

@@ -22,6 +22,31 @@ export type RowDecision =
   | "not_in_audience"
   | "out_of_season";
 
+/** What each decision reads as when someone got nothing: on their own page, naming the rows, and on the row's,
+ *  counting the people. A row lists the people it was due for by name, so it needs no count of them. */
+export const DECISION_TEXT: Record<
+  RowDecision,
+  { forPerson: (rows: string) => string; forRow?: (count: number) => string }
+> = {
+  due: { forPerson: (rows) => `Not built: ${rows}.` },
+  not_due: {
+    forPerson: (rows) => `Not due: ${rows}.`,
+    forRow: (count) => `Not due for ${people(count)}.`,
+  },
+  muted: {
+    forPerson: (rows) => `Muted for them: ${rows}.`,
+    forRow: (count) => `Muted for ${people(count)}.`,
+  },
+  not_in_audience: {
+    forPerson: (rows) => `Not in the audience for ${rows}.`,
+    forRow: (count) => `${people(count)} ${count === 1 ? "isn’t" : "aren’t"} in its audience.`,
+  },
+  out_of_season: {
+    forPerson: (rows) => `Out of season: ${rows}.`,
+    forRow: (count) => `Out of season for ${people(count)}.`,
+  },
+};
+
 export type RunRowPerson = {
   decision: RowDecision | null;
   /**
