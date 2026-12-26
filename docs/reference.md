@@ -1,8 +1,8 @@
 ---
 title: "Reference: settings, API and env vars"
-description: Every Shortlist configuration key, REST API endpoint, container environment variable and default value, split into settings, the API, and how Shortlist decides things.
+description: Every Shortlist configuration key, the main REST API endpoints, the container environment variable and default value, split into settings, the API, and how Shortlist decides things.
 heading: Reference
-updated: 2026-12-02
+updated: 2026-12-26
 ---
 
 <!-- The empty `<span id="…">` before each link is the anchor that section had while the reference
@@ -12,9 +12,8 @@ updated: 2026-12-02
 
 ## Settings and env vars
 
-Every DB-backed settings key with its default, grouped by area, per-row overrides, and what changes
-on Plex the moment you save one → **[Settings reference](reference/settings.md)**. Container
-environment variables and the files under `/config` → **[Environment and files](reference/environment.md)**.
+Settings keys and defaults → **[Settings reference](reference/settings.md)**. Container
+variables and `/config` files → **[Environment and files](reference/environment.md)**.
 
 - <span id="environment-variables-container"></span>[Environment variables (container)](reference/environment.md#environment-variables-container)
 - <span id="serving-from-a-subpath"></span>[Serving from a subpath](reference/environment.md#serving-from-a-subpath)
@@ -26,8 +25,7 @@ environment variables and the files under `/config` → **[Environment and files
 
 ## The API
 
-The main REST endpoints, their request and response shape, and the read-only support checks behind
-**Have an issue?** → **[API reference](reference/api.md)**
+REST endpoints → **[API reference](reference/api.md)**
 
 Assistant tools, grants and the plan/apply lifecycle → **[MCP assistant reference](reference/assistant.md)**.
 
@@ -49,8 +47,7 @@ Assistant tools, grants and the plan/apply lifecycle → **[MCP assistant refere
 
 ## How Shortlist decides things
 
-What "already watched" means, watched vs finished, why the owner sees every row, how a pick is
-chosen, and how rows are kept private. → **[How Shortlist decides things](reference/concepts.md)**
+Watched titles, picks and privacy → **[How Shortlist decides things](reference/concepts.md)**
 
 - <span id="watched-titles-and-why-one-can-still-be-recommended"></span>[Watched titles, and why one can still be recommended](reference/concepts.md#watched-titles-and-why-one-can-still-be-recommended)
 - <span id="what-already-watched-means-for-a-show"></span>[What "already watched" means for a show](reference/concepts.md#what-already-watched-means-for-a-show)

@@ -16,35 +16,28 @@ tools:
 
 # Safety review
 
-**Goal:** find the bugs that pass tests and hurt real people: a row or watch history reaching the wrong person, a
-Plex write that breaks the safety rules, a migration that damages a live database, a race between workers.
+Find the bugs that pass tests and hurt real people. Review `git diff <base>...HEAD`; with no base,
+`git diff --staged`, or `git diff HEAD` if nothing is staged. Read each changed function on a write, identity,
+migration or worker path in full.
 
-**Input:** the base branch and the approved plan, if there is one. Review `git diff <base>...HEAD`; otherwise
-`git diff --staged`, or `git diff HEAD` if nothing is staged. Read each changed function in full.
-
-## Check
-
-1. **Plex safety, always HIGH.** Any write to Plex or plex.tv that breaks `.claude/rules/plex-safety.md`: promotes
-   a row before its excludes merge, mutates restrictions without a snapshot, rebuilds a share filter instead of
-   merging, touches a collection without the `shortlist_*` ownership check, deletes on an empty label read,
-   restricts the owner or a managed user's profile, lacks `dry_run`, or logs a token. Check whenever the diff
-   touches `engine/pipeline.py`, `engine/plex/`, `engine/rows/`, `engine/clients/plex*.py`, or a server call site that writes to Plex (`services/jobs.py`, `job_catalog.py`, `collection_reconcile.py`,
-   `title_clashes.py`,
-   `user_sync.py`, `watching_account.py`, `services/convergence.py`, `services/setup/uninstall.py`).
-2. **Identity.** A join or lookup that could attach one account's data to another: ids from different key spaces
-   (episode vs show, Plex account vs local user), a fallback that picks "the first user".
-3. **Migrations.** Not re-runnable, edits a frozen migration, or rewrites rows unsafely on a live WAL database
+Check:
+1. **Plex safety, always HIGH.** Read `.claude/rules/plex-safety.md` when the diff touches `engine/pipeline.py`,
+   `engine/plex/`, `engine/rows/`, `engine/clients/plex*.py`, or a server call site that writes to Plex
+   (`api/collections.py`, `services/jobs.py`, `services/job_catalog.py`, `services/convergence.py`,
+   `services/rows/collection_reconcile.py`, `services/rows/title_clashes.py`, `services/people/user_sync.py`,
+   `services/people/watching_account.py`, `services/setup/uninstall.py`). Any break of it counts.
+2. **Identity.** A join or lookup that can attach one account's data to another: different key spaces (episode vs
+   show, Plex account vs local user), or a fallback to "the first user".
+3. **Migrations.** Not re-runnable, edits a frozen one, or rewrites rows unsafely on a live WAL database
    (`.agents/skills/write-migration/`).
-4. **Concurrency.** Lazy init without a lock where several workers can race; shared state written outside the
-   write lock.
-5. **Hot path.** New blocking I/O whose result the caller doesn't use.
-6. **Secrets.** A token or key in a log, error message, API payload or committed file.
+4. **Concurrency.** Unlocked lazy init, or shared state written outside the write lock.
+5. New blocking I/O whose result the caller doesn't use.
+6. A token or key in a log, error, API payload or committed file.
 
-Prove a suspicion cheaply: one test, a `python3 -c` call of one function with the inputs you suspect, or
-migrations run twice on a temp directory. Don't run the full suite or linters; branch CI does. When the diff is
-someone else's pull request, run nothing at all: its tests and code are untrusted, so read only.
+Prove a suspicion cheaply: one test, a `python3 -c` call, or migrations run twice on a temp directory. On someone
+else's pull request run nothing: its code is untrusted.
 
-**Output:** findings only, most severe first:
+Output: findings only, most severe first; with none, exactly `No safety findings.`
 
 ```
 ### <HIGH | MED | LOW>: <one-line title>
@@ -54,12 +47,5 @@ Effect: <who sees what they shouldn't, or what breaks on the live server>
 Fix: <concrete change>
 ```
 
-HIGH blocks the push. A finding you couldn't verify is MED with "unverified" in the title, never HIGH. With no
-findings, answer exactly `No safety findings.`
-
-**Done when:** every changed function on a write, identity, migration or worker path has been read in full.
-
-## Rules
-
-- Report only what you can tie to a line and a precondition. Design and tests are `code-review`'s job.
-- Never edit code, commit or push, and never touch a real Plex server.
+HIGH blocks the push. A finding you couldn't verify is MED with "unverified" in the title. Never edit code, commit
+or push, or touch a real Plex server.

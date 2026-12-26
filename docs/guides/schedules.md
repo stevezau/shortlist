@@ -2,74 +2,58 @@
 title: "Schedules and runs"
 description: Every row runs on its own schedule. How to set it, how to write a custom one, and which background jobs matter.
 heading: Schedules and runs
+updated: 2026-12-26
 ---
 
 ## Schedules
 
-**Activity → Jobs** lists every timed job with its next run. Open a job to change its frequency.
-Underneath, **Rows** lists the rows that build on a schedule, grouped by the cron they share. Rows
-that share a cron are one trigger. Edit a row's schedule in the row editor.
+**Activity → Jobs** lists every timed job with its next run. Open a job to change its frequency. Under it,
+**Rows** lists the row schedules. Change a row's schedule in the row editor.
 
 Jobs you can tune:
 
-- **Sync watch history** re-reads every person's watched titles in every library. A run's own
-  history top-up does the same, so Run now sees the same thing. Un-marking a title takes effect on
-  the next sync: it leaves the person's watched set and any credit it gave a pick is withdrawn.
-  Sweeping a library that has disappeared from your server runs weekly instead.
-- **Privacy sync** runs every 30 minutes by default. It re-merges every account's share filter and
-  builds, delivers and promotes nothing. Someone you have just shared your server with stops seeing
-  other people's rows within half an hour. A pass that changes nothing takes seconds and doesn't
-  appear under **Recent** in the header's activity menu. One that fails, changes something, or was started by a setting you changed does.
-- **Check and fix rows on Plex** runs nightly at 05:45, after the rows build and the privacy pass. It
-  repairs rows left on the wrong shelf. Its frequency picker offers **Off**, and **Run** works by hand
-  with the schedule off.
-- **Show and hide rows for today** runs at midnight by default, and again whenever you change which
-  days or seasons a row appears in. It puts each row on or off Plex's shelves to match its day
-  schedule and seasons. A hidden row keeps its titles, so it comes back without being rebuilt, and
-  everybody's share filters are re-merged before anything is shown.
-- **Pick new row themes** runs daily at 01:30 by default. It gives each person on an AI row set to
-  Explore their next theme and changes nothing on Plex. Its frequency picker offers **Off** too. The other jobs can't be switched off.
-  See [AI and cost](ai.md).
+- **Sync watch history** re-reads what everyone has watched. Un-marking a title in Plex takes effect on the
+  next sync, and any credit it gave a pick is withdrawn.
+- **Privacy sync** (every 30 minutes) updates every account's share filter. Someone you have just shared
+  with stops seeing other people's rows within half an hour. It builds no rows.
+- **Check and fix rows on Plex** (05:45) repairs rows left on the wrong shelf. You can set it to **Off**;
+  **Run** still works.
+- **Show and hide rows for today** (midnight, and when you change a row's days or seasons) puts each row on
+  or off Plex's shelves. A hidden row keeps its titles.
+- **Pick new row themes** (01:30) gives each person on an AI row set to Explore their next theme. You can
+  set it to **Off**. See [AI and cost](ai.md).
 
-Shortlist also checks Overseerr every 5 minutes for rows with **Update as soon as a request lands**
-on. That check has no schedule to set. See [Your requests rows](requests.md#your-requests-rows).
+Shortlist also checks Overseerr every 5 minutes for rows with **Update as soon as a request lands** on. See
+[Your requests rows](requests.md#your-requests-rows).
 
 ## Row schedules
 
-Every row runs on its own schedule. Open a row (Rows → edit) and set its **Schedule**: **Nightly**
-or **Weekly** (pick a run time), **Custom** for anything else, or **Off** to run that row only by
-hand. New rows default to nightly at 03:30 server time. To skip a person entirely, pause them on
-their detail page.
+Open a row (Rows → Edit) and set its **Schedule**: **Nightly** or **Weekly** (pick a time), **Custom**, or
+**Off** to run it only by hand. New rows default to 03:30 server time. To skip a person, pause them.
 
-- A row run starts when it can, even if Shortlist was busy when it fell due.
-- A row run whose schedule comes round again while one is still waiting to start is not queued twice.
-- Other jobs on Jobs that start more than 30 seconds late are skipped until their next time, and the
-  bell shows "A scheduled job didn't run".
-- A run that was due while Shortlist was stopped is not replayed.
+- A row run that falls due while Shortlist is busy starts when it can, and isn't queued twice.
+- Other jobs that are more than 30 seconds late are skipped, and the bell shows "A scheduled job didn't
+  run".
+- A run due while Shortlist was stopped is not replayed.
 
-If the container restarts part-way through a scheduled run (Watchtower replacing it, a host reboot),
-Shortlist starts one resumed run for the people the run never reached, on the same rows. It shows on
-Runs as **Resumed after a restart**. It happens once. Runs you started by hand and runs more than 20
-hours old are not resumed, and shared rows rebuild on the next full run. Schedule your auto-updater
-for after your rows finish.
-
-A run can also restart after it built rows and before it put them on Home. Shortlist then updates
-everyone's share filters and shows those people's rows, for any run that wrote to Plex. This is
-**Show rows a restart left hidden** on Jobs. If a share filter can't be written, nothing is shown, and the job
-keeps trying for about two hours.
+Schedule your auto-updater for after your rows finish. If the container restarts during a scheduled run,
+Shortlist runs it once more for the people it hadn't reached (**Resumed after a restart** on Runs). It
+doesn't do this for runs you started by hand or runs over 20 hours old, and shared rows wait for the next
+full run. Rows that were built but not yet on Home are shown once share filters are updated (**Show rows a
+restart left hidden** on Jobs). If a filter can't be written, nothing is shown, and it keeps trying for
+about two hours.
 
 ### Writing a custom schedule
 
-Every **Custom** schedule box in Shortlist (a row's schedule, and the watch-history, user-sync and
-backup pickers on Jobs) takes either form:
+Every **Custom** schedule box takes either:
 
 - **Plain English**: `every 30 minutes`, `every 4 hours`, `every 4 hours at 17 past`, `hourly`,
-  `nightly at 3:30am`, `daily at 21:15`, `mondays at 9pm`, `weekdays at 6am`, `weekends at 10am`, `every night at 3am`. After `every evening` or `every
-  night`, a time up to 12 needs `am` or `pm`. An interval has to divide
-  evenly into the hour (minutes) or the day (hours), so `every 45 minutes` and `every 7 hours` are not accepted.
-- **A cron expression** with five fields: minute, hour, day-of-month, month, day-of-week. `0 */6 * * *` is every six hours; `0 4 * * 1` is Mondays at 4am; `0 4 * * sat-sun`
-  is weekends at 4am. As in standard cron, when you set both a day of the month and a day of the week,
-  it runs on either: `0 4 1 * 1` is every Monday and the 1st of every month.
+  `nightly at 3:30am`, `daily at 21:15`, `mondays at 9pm`, `weekdays at 6am`, `weekends at 10am`,
+  `every night at 3am`. After `every evening` or `every night`, a time up to 12 needs `am` or `pm`. An
+  interval must divide evenly into the hour or day, so `every 45 minutes` and `every 7 hours` are refused.
+- **A five-field cron expression** (minute, hour, day of month, month, day of week): `0 */6 * * *` is every
+  six hours, `0 4 * * 1` is Mondays at 4am, `0 4 * * sat-sun` is weekends at 4am. If you set both a day of
+  the month and a day of the week, it runs on either.
 
-Whichever you type, the line underneath shows what it will do and what gets saved. Nothing saves
-until it parses. Times use the server's time zone.
+The line underneath shows what it will do. Nothing saves until it parses. Times are in the server's time
+zone.

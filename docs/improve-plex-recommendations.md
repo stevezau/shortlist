@@ -2,7 +2,7 @@
 title: How to improve Plex recommendations
 description: What the Manage Recommendations menu changes, which Plex settings are worth touching, how far smart collections get you, and what to do when none of it helps.
 heading: How to improve Plex recommendations
-updated: 2026-12-02
+updated: 2026-12-26
 byline: true
 ---
 
@@ -10,10 +10,9 @@ Most of what people try (reordering rows, toggling Manage Recommendations, rebui
 which rows appear, not what is in them. Plex's library rows are not personalised, so no setting makes
 them better at suggesting things to a particular person.
 
-Rows on your own server (Recommended, the Home shelf, genre rows) come from the library and look the
-same to everyone with access. Discover is the account-level feature, and it is personal but mostly
-points at streaming services. See [Plex how-to](plex-how-to.md#what-plex-does-with-watch-history).
-This page is about the first kind.
+This page is about the rows on your own server: Recommended, the Home shelf and genre rows. Discover is
+personal but mostly points at streaming services. See
+[Plex how-to](plex-how-to.md#what-plex-does-with-watch-history).
 
 ## What Manage Recommendations does
 
@@ -27,7 +26,6 @@ that row, and if Recently Added dominates your Home, move it down.
 
 ## Other settings worth changing
 
-- Hide the rows you never use. This is the fastest visible improvement.
 - Turn on "Hide items which are in collections" (library → Edit → Advanced) if your library is
   full of franchises. Twelve Marvel films collapse to one collection poster.
 - Check your Discover privacy setting if Discover suggestions look wrong or empty. It lives in

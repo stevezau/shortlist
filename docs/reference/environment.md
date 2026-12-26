@@ -2,7 +2,7 @@
 title: "Reference: environment variables and files"
 description: The container's environment variables and which are live or one-time seeds, serving Shortlist from a subpath behind a reverse proxy, and the files it keeps under /config.
 heading: Environment and files
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 Everything else is set in the app and stored in its database; see the
@@ -29,7 +29,7 @@ Everything else is set in the app and stored in its database; see the
 
 ### Serving from a subpath
 
-Set `APP_BASE_PATH` and forward the prefix to the container. No rebuild or prefix stripping is needed.
+Set `APP_BASE_PATH` and forward the prefix to the container.
 
 In the compose file from [Getting started](../getting-started.md#install-docker), add it under
 `environment:`:
@@ -54,10 +54,8 @@ http:
           - url: "http://shortlist:5959/"
 ```
 
-nginx, two blocks. `location /shortlist` on its own is a prefix match, so it would also
-swallow a sibling app at `/shortlistings`; `^~ /shortlist/` matches only the real subtree, and the
-exact-match block redirects the bare URL. `proxy_pass` has no trailing slash, which forwards the
-prefix intact:
+nginx. Leave the trailing slash off `proxy_pass` so the
+prefix is forwarded:
 
 ```nginx
 location = /shortlist {

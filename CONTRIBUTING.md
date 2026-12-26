@@ -13,9 +13,10 @@ You need Python 3.12 (what the image ships), Node 22 and pnpm.
 
 ```bash
 # Backend (the lock first, so you get the versions the image ships)
+python3.12 -m venv .venv && source .venv/bin/activate   # devrun.sh uses .venv
 pip install -r requirements.lock && pip install -e ".[dev]"
 pytest tests/unit/engine/rows/test_foo.py     # while editing: just the file you're working on
-pytest -m e2e                     # Playwright against an in-process app + fake Plex
+pytest -m e2e                     # needs `pnpm -C web build` and `playwright install chromium` first
 ruff check . --fix && ruff format .
 
 # Frontend
@@ -46,8 +47,8 @@ Run the test files that cover your change; the pull request's CI runs the full s
 
 ## Branches
 
-Open PRs against `dev`. A PR runs the full CI suite (lint, tests on Python 3.12, the web build and the
-Playwright e2e suite) and an AI review of its diff. Once the PR is merged, CI publishes `ghcr.io/stevezau/shortlist:dev`.
+Open PRs against `dev`. CI runs on the PR (a docs-only or web-only change skips the suites it can't affect), and
+once the PR is out of draft an AI reviews its diff. Merged, it is published as `ghcr.io/stevezau/shortlist:dev`.
 `master` is the stable branch and moves only by a `dev` to `master` PR at release time.
 
 If your pull request comes from a fork, expect the `ai-review (dev)` check to fail: fork runs get no secrets. You don't

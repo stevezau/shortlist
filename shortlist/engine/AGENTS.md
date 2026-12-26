@@ -1,33 +1,11 @@
 # Engine
 
-Rules for `shortlist/engine/` that the root `AGENTS.md` does not cover.
+What the root `AGENTS.md` does not say about `shortlist/engine/`.
 
-## Purity
-
-- Nothing here imports `shortlist.server`. Entry points take config dataclasses (`requests/config.py`,
-  `models.py`) and client instances, and return report objects. No DB, no FastAPI, no settings store.
-- Anything the engine needs from the server arrives as an argument or a store protocol. If you want to import
-  server code, pass the thing in instead.
-
-## Clients
-
-- `clients/` holds every external system: `plex_pms.py`, `plextv.py`, `tmdb.py`, `tautulli.py`, `seerr.py`,
-  `arr.py`, `mdblist.py`, `trakt.py`, `search.py`, `poster.py`. Retry lives in `clients/http_retry.py`.
-- Tests never touch the network. `tests/conftest.py` has the fixtures `mock_plex`, `mock_plextv`, `mock_tmdb`
-  and `mock_curator`, and `tests/fakes/fake_plex.py` is a stub PMS plus plex.tv for flows.
-- A new assumption about a PMS or plex.tv response shape needs a recorded fixture in `tests/fixtures/`
-  (`tests/fixtures/README.md` says how).
-
-## Privacy and writes
-
-- Write ordering, share-filter merging and ownership live in `pipeline.py`, `plex/privacy.py` and
-  `plex/delivery.py`.
-  Read `.claude/rules/plex-safety.md` before editing any of them, and use the `privacy-change` skill.
-- Every write path takes `dry_run`. Check that a new one does.
-
-## Types
-
-- CI runs `basedpyright` on `shortlist/engine` only (`[tool.basedpyright]` in `pyproject.toml`, the `lint` job in
-  `.github/workflows/ci.yml`). `.basedpyright/baseline.json` holds the errors that existed when it was added.
-- A new type error fails CI. Fix it. Run `basedpyright --writebaseline` only after fixing errors, never to hide
-  a new one.
+- No DB, FastAPI or settings store here. Anything the engine needs from the server arrives as an argument or a store
+  protocol.
+- Write ordering, share-filter merging and ownership live in `pipeline.py`, `rows/delivery.py`, `plex/privacy.py`
+  and `plex/delivery.py`. Read `.claude/rules/plex-safety.md` and use the `privacy-change` skill before editing them.
+- A new assumption about a PMS or plex.tv response shape needs a recorded fixture (`tests/fixtures/README.md`).
+- CI type-checks this folder against `.basedpyright/baseline.json`. Fix a new error. Run
+  `basedpyright --writebaseline` only after fixing errors, never to hide one.

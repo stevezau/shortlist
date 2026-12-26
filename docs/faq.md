@@ -2,21 +2,21 @@
 title: "FAQ: per-user Plex collections and privacy"
 description: How Shortlist makes a Plex collection visible to only one user, what the server owner can see, whether it conflicts with Kometa, and how to uninstall cleanly.
 heading: FAQ
-updated: 2026-12-02
+updated: 2026-12-26
 ---
 
 ## How is this private? Plex doesn't have per-user collections.
 
 Not directly. Plex hides things by **label**, so Shortlist gives each person's row a label of its own
-and tells every other account to hide that label. The row is then hidden from other supported accounts
-by their Plex share filters.
+and tells every other account's share filter to hide it. The server owner and accounts with a Plex
+restriction profile [can't be restricted](plex-per-user-collections.md#two-things-to-watch-out-for).
 
 Every run does this in the same order:
 
 {% include privacy-order.html %}
 
-Your existing share filters are saved first. The in-app **Uninstall** flow previews taking Shortlist's
-entries back out of them and reports any accounts it cannot change.
+Your existing share filters are saved first, so [Uninstall](#what-if-i-uninstall) can take Shortlist's
+entries back out.
 
 This needs **Plex Pass** on the admin account and a recent Plex Media Server. See
 [Requirements](getting-started.md#requirements).
@@ -33,11 +33,11 @@ library with at least one pick gets a row, and a library with none gets nothing.
 ## Does Shortlist change share filters for people I haven't enabled?
 
 Yes. Plex shows a collection to anyone who isn't told to hide it, so every account your server is shared
-with needs the exclude, or they would see those private rows. You can leave one account alone per person
-in Users if their own Plex restrictions clash with Shortlist's.
+with needs the exclude, or they would see those private rows. Shortlist adds only its own entries and
+leaves the rest of each filter as it was.
 
-Shortlist reads each filter, adds only its own entries and leaves the rest as it was. The original is
-saved first, and [the in-app Uninstall flow](#what-if-i-uninstall) removes what Shortlist added.
+If someone's own Plex restrictions clash with Shortlist's, open them on the **Users** page and turn off
+**Manage their Plex sharing settings**. That account can then see other people's rows.
 
 ## Someone has an "allow only" label or rating list. Do they still get a row?
 
@@ -57,12 +57,12 @@ On your Home screen, only your own rows. Plex keeps "on the owner's Home" and "o
 separate switches, and Shortlist sets a person's row only on their own side.
 
 You see everyone's rows in the library's **Collections** tab, and on its **Recommended shelf** if you
-leave _Everyone else → Recommended shelf_ on for a row. Rows are hidden through the share each person has
-with your server, and you have no share with yourself, so there is nothing to hide them behind.
+leave _Everyone else → Recommended shelf_ on for a row. Plex can't hide anything from the account that
+owns the server.
 
-Under **Users → You see everyone's rows** you can take the rows off the Recommended shelf, leave it alone, or
-move your own watching to a separate Plex Home account. The last option copies your watch history across,
-including rewatch counts and anything you are part-way through. See
+On the **Users** page, select **Watching account**. You can take the rows off the Recommended shelf, leave
+it alone, or move your own watching to a separate Plex Home account. The last option copies your watch
+history across, including rewatch counts and anything you are part-way through. See
 [the reference](reference/concepts.md#why-you-see-everyones-rows-and-the-watching-account).
 
 ## Does the AI invent recommendations I don't have?
@@ -73,11 +73,10 @@ pass its rules. With the provider set to **None**, no AI is involved.
 
 ## What does the AI do, and do I have to pay?
 
-No, you don't have to. Shortlist runs with no AI and no key. Most titles come from the free TMDB sources,
-and the choosing and ranking is ordinary code with no per-title cost.
-
-Ranking uses no AI, and every AI feature is optional and off by default. See
-[AI and cost](guides/ai.md) for what AI can do and how to control the cost.
+No, you don't have to pay. Shortlist runs with no AI and no key: titles come from the free TMDB sources,
+and ordinary code chooses and ranks them. An AI model is optional and off by default. It can search the
+web for titles, write AI rows from your description and draw row posters. See
+[AI and cost](guides/ai.md) for how to control the cost.
 
 ## Which web-search backend should I use?
 
@@ -98,7 +97,7 @@ It depends on the AI features you use:
 
 - AI web search: up to 20 titles the person watched recently (for a shared row, titles several people
   watched), plus your [AI instructions](guides/rows/how-a-row-is-filled.md#ai-instructions). Exa, SearXNG or
-  Keenable get one search for each watched title.
+  Keenable get a separate search naming each watched title it looks up (10 recent ones by default).
 - **History for AI web search** set wider than Recent only: also long-time favourites, older watches,
   how many times a film was watched, how many episodes of a show they have seen, and their Plex star
   ratings.
@@ -127,13 +126,15 @@ change and writes nothing to Plex.
 
 ## Managed users and kids' accounts?
 
-Both can get rows. Shortlist only merges label rules into share filters and never changes their parental controls.
+Both can get rows. Shortlist never changes their parental controls. Plex refuses label filters on an
+account with a restriction profile (Little Kid, Older Kid or Teen), so Shortlist can't hide other people's
+rows from it. The **Privacy** page shows what it can see.
 
 ## What if a Plex update breaks label hiding?
 
 Shortlist re-applies the share filters every run, then looks at the Home screen of a few accounts to see
 whether Plex is hiding the rows. If it isn't, the **Privacy** page says **Plex is ignoring the share
-filter**. That is a spot check, and it doesn't take the rows down. Stay on the minimum Plex Media Server version in [Requirements](getting-started.md#requirements)
-or newer, and watch the README for advisories.
+filter**. That is a spot check, and it doesn't take the rows down. Stay on the minimum Plex Media Server
+version in [Requirements](getting-started.md#requirements) or newer.
 
 {% include faq-jsonld.html %}

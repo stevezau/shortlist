@@ -27,11 +27,6 @@ than built from site.url/site.baseurl.
 | [How a row is filled](guides/rows/how-a-row-is-filled.md)        | Because you watched and Watch it again rows, cold start, title order |
 | [AI and cost](guides/ai.md)                               | What AI adds, which search backend to pick, keeping the bill small |
 
-Run the container, log in with Plex and pick your users. Every night each person
-gets their own rows (such as "Picked for You") built from their watch history, hidden from other
-accounts with Plex share filters. Use the in-app uninstall to clean up your share filters before
-removing the container.
-
 ## Checking the website
 
 Use Ruby 3.3 and the pinned GitHub Pages renderer dependencies:

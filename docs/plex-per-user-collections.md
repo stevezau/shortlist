@@ -2,7 +2,7 @@
 title: Make a Plex collection visible to one user
 description: Plex has no per-user collections or per-user home screen rows, but label restrictions on share filters get you there. What managed users, pinned sources and published collections change, the manual steps, the ordering mistake that leaks, and what it costs at your server's size.
 heading: How to make a Plex collection visible to only one user
-updated: 2026-12-02
+updated: 2026-12-26
 byline: true
 redirect_from:
   - /plex-per-user-home-screen/
@@ -16,14 +16,13 @@ exceptions.
 You need Plex Pass on the admin account and Plex Media Server 1.43.2.10687 or newer. Label hiding
 works on the Home and Recommended shelves from 1.43.1 and on Related rows from 1.43.2.10687. On an older
 server the exclusion is ignored on those shelves and the collection leaks. Check your version under
-**Settings → General**. Older forum threads saying this can't be done predate the fix.
+**Settings → General**.
 
 ## Why there is no direct setting
 
 Plex collections belong to a library, not to a user. Everyone with access to a library sees every
-collection in it. What Plex does have is a per-share content filter, which can restrict what a person
-sees by rating, genre or label. Plex evaluates labels per account, so you hide the collection from
-everyone else.
+collection in it. What Plex does have is a per-share content filter, which restricts what a person sees
+by rating, genre or label, and is evaluated per account.
 
 ## What the admin and each account control
 
@@ -51,13 +50,12 @@ For a single collection shared with a single person:
    Labels** under the per-library restrictions. The wording shifts between Plex versions.
 3. Leave Alice's own share alone. She is the one person who should not have the exclusion.
 
-Alice sees the collection and nobody else does.
-
 ### Two things to watch out for
 
 The server owner can't be restricted. Plex doesn't apply share filters to the admin account, so
 you see every labelled collection on the server whatever you do. Check your work from a non-owner
-test account.
+test account. Plex also refuses label restrictions on an account with a restriction profile (Little Kid,
+Older Kid or Teen), so you can't hide the collection from that account.
 
 Movies and TV need separate rows. A collection lives in one library, and Plex keeps label
 restrictions for a movie library and a TV library as two separate settings. A private row of films
@@ -84,13 +82,13 @@ yet.
 
 ### Merge the filter, never rebuild it
 
-Plex stores a share filter as one string per library, like:
+Plex stores a share filter as one string for movies and one for TV, like:
 
 ```
-contentRating!=R,label!=picks_bob,label!=picks_carol
+contentRating!=R|label!=picks_bob,picks_carol
 ```
 
-Read what is there and add your label alongside the `label!=` entries. Overwriting the string
+Read what is there and add your label to the `label!=` list. Overwriting the string
 removes someone's parental-control restriction or another tool's rules. Leave every other condition
 as it was, and note the original values before your first change so you can restore them.
 

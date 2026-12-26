@@ -2,7 +2,7 @@
 title: "Shortlist guides: per-user Plex recommendation rows"
 description: A task-based index of the Shortlist guides, from changing how often a row refreshes to sending missing films to Radarr.
 heading: Guides
-updated: 2026-12-02
+updated: 2026-12-26
 ---
 
 ## What do you want to do?
@@ -20,7 +20,7 @@ updated: 2026-12-02
 | Give a row a description, or sort it in Collections | [Description and sort order](guides/rows/placement.md#description-and-sort-order) |
 | Change where the suggestions come from           | [Title sources](guides/title-sources.md#recommendation-sources)                                   |
 | Stop one film skewing someone's picks            | [Blocking a watch](guides/title-sources.md#blocking-a-watch)                     |
-| Change how often a row's picks change            | [Title sources, refresh and blocking](guides/title-sources.md)                                   |
+| Change how often a row's picks change            | [How often rows rebuild](guides/title-sources.md#how-often-rows-rebuild-already-watched-and-cost) |
 | Change when a row runs overnight                 | [Schedules and runs](guides/schedules.md)                               |
 | Describe a row in plain words and let AI build it | [An AI row](guides/ai.md#an-ai-row)                                   |
 | Use AI, or keep it cheap                         | [AI and cost](guides/ai.md)                                             |

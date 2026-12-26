@@ -2,7 +2,7 @@
 title: "Single sign-on with Authentik, Authelia or another OIDC provider"
 description: "Sign in to Shortlist through Authentik, Authelia, Keycloak or any OpenID Connect provider: what to create at the provider, how to connect your account, and how to fix a failed sign-in."
 heading: Single sign-on
-updated: 2026-12-25
+updated: 2026-12-26
 unreleased: true
 ---
 
@@ -112,5 +112,5 @@ environment variable to a file in the container that holds your certificate and 
 including `http` or `https`. If Shortlist shows `http` behind an HTTPS proxy, the proxy isn't sending
 `X-Forwarded-Proto`, or `FORWARDED_ALLOW_IPS` leaves the proxy out.
 
-**"Single sign-on didn't work."** The reason is in the container log, on a line that says `single sign-on`.
-In Authentik, check that the provider's **Grant Types** include **Authorization Code**.
+**"Single sign-on didn't work." or "Couldn't connect your account."** The reason is in the container log, on a line that says
+`single sign-on`. In Authentik, check that the provider's **Grant Types** include **Authorization Code**.

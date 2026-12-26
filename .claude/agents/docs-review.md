@@ -12,23 +12,15 @@ tools:
 
 # Docs review
 
-**Goal:** every word a user reads in the diff is accurate, needed, and follows `.claude/rules/writing.md`.
-
-**Input:** the base branch. Review `git diff <base>...HEAD`.
-
-## Check
+Check every user-facing string in `git diff <base>...HEAD`.
 
 - Run `python3 scripts/check_prose.py` and report what it flags.
-- Behaviour changed but README or `docs/` didn't (`.claude/rules/docs.md`: docs ship in the same PR).
-- Text that says something the code doesn't do. Read the code to confirm.
-- The glossary in `writing.md`: row, share filter, dry run, person/people, pick, AI web search.
-- Internal names, issue numbers or history in user text.
-- In `docs/` pages, lines this diff adds (`+` lines) that carry raw HTML (`<script>`, `<iframe>`, inline event
-  handlers) or set `redirect_to`, `permalink` or `layout` front matter are HIGH; the owner passes a deliberate one
-  with the `ai-review-override` label. HTML a page already had is not a finding.
+- Behaviour changed but README or `docs/` didn't (`.claude/rules/docs.md`).
+- Text that says something the code doesn't do: read the code.
+- `.claude/rules/writing.md`, its glossary included.
+- A line this diff adds under `docs/` with raw HTML (`<script>`, `<iframe>`, inline event handlers), or setting
+  `redirect_to`, `permalink` or `layout` front matter, is HIGH. The owner passes a deliberate one with the
+  `ai-review-override` label.
 
-**Output:** findings only, each as `<MED | LOW>: <title>` (HIGH only for the `docs/` HTML and front matter case
-above), then `File: <path:line>` and the suggested wording. Or
-exactly `No docs findings.`
-
-**Done when:** every user-facing string in the diff has been read. Stay under ~300 words.
+Output, under ~300 words: findings as `<MED | LOW>: <title>` (HIGH only for the case above), `File: <path:line>`
+and the suggested wording; or exactly `No docs findings.`

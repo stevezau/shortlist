@@ -63,10 +63,9 @@ stops working immediately.
 
 ### Assistant access
 
-A remote MCP client should use Shortlist's OAuth flow with its own named grant. You choose View only or
-Manage Shortlist, and OAuth scopes can narrow that role further. Manage can start normal
-saved-configuration runs that may incur provider charges. Never give an assistant the owner API token.
-Hosted clients also need discovery and browser routes through the proxy; see
+Give each assistant its own connection, and never the owner API token. A Manage Shortlist connection
+can start runs that may incur provider charges. Hosted clients also need discovery and browser routes
+through the proxy; see
 [Connect an assistant](assistant-access.md#connect-a-hosted-assistant).
 
 ### URLs you enter
@@ -77,5 +76,6 @@ similar).
 
 ### Backups
 
-Backups hold everything, including your Plex token and the pre-Shortlist share-filter snapshots that
-Uninstall reads. They sit in `/config/backups`. Treat that directory like a password file.
+Backups in `/config/backups` are copies of the whole database, including your Plex token and the
+pre-Shortlist share-filter snapshots that Uninstall reads. The token is encrypted with
+`/config/secret.key`, which sits beside them, so treat all of `/config` like a password file.

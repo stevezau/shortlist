@@ -69,4 +69,5 @@
   pinned: true
   short: Is it Plex-only?
   a: >-
-    Yes. The privacy mechanism uses Plex's label-based share filters, which Jellyfin and Emby don't have.
+    Shortlist is Plex-only. The privacy mechanism uses Plex's label-based share filters, which
+    Jellyfin and Emby don't have.

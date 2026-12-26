@@ -2,7 +2,7 @@
 title: "What Shortlist works with: Plex, Radarr, Sonarr and more"
 description: "Plex, TMDB and the optional services Shortlist can talk to (Radarr, Sonarr, Overseerr, Trakt, Tautulli, Exa, SearXNG, Keenable, AI providers): what each one adds and which are required."
 heading: What it works with
-updated: 2026-12-02
+updated: 2026-12-26
 ---
 
 Plex and a free TMDB key are required. Everything else is optional.
@@ -14,8 +14,7 @@ Plex and a free TMDB key are required. Everything else is optional.
 | **Plex**     | Where the rows appear, and where watch history comes from | Plex Pass and a current server version, see [Requirements](getting-started.md#requirements) |
 | **TMDB**     | Finds titles similar to what someone watched        | A free API key. No card needed.                 |
 
-Plex Pass is required: the label-filter feature that keeps one person's row private is only available
-on Plex Pass servers.
+Plex Pass is needed because only Plex Pass servers can filter shares by label, which keeps rows private.
 
 ## Where extra suggestions come from
 
@@ -32,22 +31,21 @@ Any one of these, or none. A model is used for web search, AI rows and AI image 
 | **Claude, GPT, Gemini**                               | An API key for that provider          |
 | **Ollama, llama.cpp, LM Studio, vLLM, LocalAI**       | A model you run yourself, no key      |
 
-For a model to search the web before it answers, use your provider's own search (Claude, GPT and Gemini),
-Exa, SearXNG or Keenable. A model you run yourself needs Exa, SearXNG or Keenable.
-[AI and cost](guides/ai.md#the-source-that-uses-ai) compares the four.
+For web search, use your provider's own search (Claude, GPT and Gemini), Exa, SearXNG or Keenable. A
+model you run yourself needs one of the last three. [AI and cost](guides/ai.md#the-source-that-uses-ai)
+compares them.
 
 ## Getting missing titles
 
-When a row wants something the server doesn't have, Shortlist can ask for it. Pick one route:
+Shortlist can ask for titles your people want that the server doesn't have. Pick one route:
 
 | Service                      | What it does                                                                   |
 | ---------------------------- | ------------------------------------------------------------------------------ |
 | **Radarr / Sonarr**          | Shortlist adds the title directly, using your quality profile and root folder    |
 | **Overseerr / Jellyseerr**   | Shortlist hands the request over, and their profiles and approvals decide |
 
-Overseerr and Jellyseerr are the same integration. Use one route or the other, not both. See
-[Requests](guides/requests.md). The **Your requests** row, which shows each person what they asked for
-once it is on Plex, is described under [Your requests rows](guides/requests.md#your-requests-rows).
+See [Requests](guides/requests.md). The [Your requests](guides/requests.md#your-requests-rows) row, which
+shows each person what they asked for once it is on Plex, works with either.
 
 ## Everything else
 
@@ -57,30 +55,23 @@ once it is on Plex, is described under [Your requests rows](guides/requests.md#y
 | **MDBList**   | Ratings from IMDb, Rotten Tomatoes, Metacritic and Trakt, with a free API key |
 | **A webhook** | Posts JSON to a URL you choose when a run or job needs attention, so an overnight failure isn't silent |
 
-The webhook works with Discord, Slack, Home Assistant, n8n, ntfy, Gotify or anything that accepts a
-JSON POST. Add its address on the **Webhook** card in Settings → Connections, then tick the events to
-send. A failed run and a privacy problem are ticked to begin with. No message names anybody. If your
-receiver needs a key, give a header name and value on the same card. See the
+The webhook works with Discord, Slack, Home Assistant, n8n, ntfy, Gotify or anything that accepts a JSON
+POST. Add its address on the **Webhook** card in Settings → Connections, then tick the events to send.
+Failed runs and privacy problems are ticked to begin with. No message names anybody. See the
 [settings reference](reference/settings.md).
 
 Agregarr can add a trailer to Plex as a stand-in for a title the server doesn't have yet, labelled
-`trailer-placeholder`. Shortlist reads that label with nothing to set up.
+`trailer-placeholder`. Shortlist reads that label with nothing to set up:
 
-If someone watched a film or show and it is later removed, Shortlist still counts it as watched, so its
-Agregarr trailer is not added to their rows. A watch also stays when the title is still on the server but
-only in a library they can't see. This only keeps watches Shortlist read while the title was in a library
-they could see. A play of a trailer never counts as watching it.
-
-When a title has both the real copy and a trailer, rows point at the real copy. A title with only a trailer
-can still go in a row so people can ask for it, but a "Your requests" row never shows a trailer as the
-title someone asked for. A TV trailer stops counting once the show's real episodes are in Plex.
-
-Shortlist counts a title the server owner watched elsewhere as watched, even while the server holds only its
-Agregarr trailer: on each run that serves the owner, it asks Plex Discover about those titles. A film they
-watched counts as watched, and a show's watched episodes count the same as episodes watched here. This
-needs no setup and writes nothing to Plex. Other people's watches can't be read this way, so their rows still
-count a trailer as unwatched.
+- A trailer play never counts as watching the title.
+- A title someone has watched stays watched if it is removed, or moved to a library they can't see, so its
+  trailer isn't added to their rows. This applies to watches Shortlist read while they could see it.
+- Rows use the real copy when there is one. A title with only a trailer can still go in a row so people
+  can ask for it, but a Your requests row never shows a trailer. A TV trailer stops counting once real
+  episodes are in Plex.
+- For the server owner, Shortlist also asks Plex Discover whether they watched a trailer-only title
+  elsewhere. This writes nothing to Plex. Other people's watches can't be read this way.
 
 ## What Shortlist does not work with
 
-**Jellyfin and Emby.** Plex only: the privacy mechanism uses Plex share filters, which neither has.
+**Jellyfin and Emby.** Shortlist keeps rows private with Plex share filters, which neither has.
