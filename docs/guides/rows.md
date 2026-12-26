@@ -33,7 +33,7 @@ There are twelve templates: one for each of the [row kinds](#row-kinds), plus:
   list in the editor.
 
 <figure class="shot">
-  <img src="{{ '/images/templates.webp' | relative_url }}" width="1440" height="1400" loading="lazy"
+  <img src="{{ '/images/templates.webp' | relative_url }}" width="1200" height="1376" loading="lazy"
        alt="The Add a row page: the row kinds to pick from, starting templates, the name each person sees, and a preview of the row on Plex.">
   <figcaption><strong>Rows → Add a row</strong>: the kinds, the templates and the preview.</figcaption>
 </figure>
@@ -44,9 +44,9 @@ with 20 titles watched by at least three people.
 
 ## Editing a row
 
-Jump between sections with the list at the side. The **Live on Plex** strip at the top (on/off switch,
-**Rename on Plex**, **Run now**) applies straight away. Everything else is a draft until you press **Save
-changes**. Removing or deleting a row is in **Danger zone**.
+Jump between sections with the list at the side. The on/off switch, **Rename on Plex** and **Run now**
+beside the row's name apply straight away. Everything else is a draft until you press **Save changes**,
+which appears once you change something. Removing or deleting a row is in **Danger zone**.
 
 **Rated by** saves immediately and affects every row and Requests.
 

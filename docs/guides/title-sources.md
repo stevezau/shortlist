@@ -73,7 +73,7 @@ Open a row (Rows → Edit) to override:
 | **History for AI web search**                        | Which favourites and older watches it adds (only on rows using it)                        |
 | **Request tag (optional)**                           | The Radarr or Sonarr tag on titles requested for this row's audience                      |
 
-A setting marked **server default** (for sources, **Use global default**) follows Settings. The default
+A setting with a **Change** button (for sources, **Use global default**) follows Settings. The default
 Picked for You row takes its name and size from **Settings → Defaults → Row defaults**.
 
 For one person on one row, open **Users → a person** and use **Customize for this person**: row size, and on

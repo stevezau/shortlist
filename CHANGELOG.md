@@ -17,6 +17,8 @@ All notable changes to this project are documented here. This project follows
 - **How we picked** lists each watchlist title and why it is or isn't in the row.
 - The errors alert opens a new **Errors** tab on the Activity page that lists what it counted.
 - A finished run has **Run again**, which repeats the same people, rows and dry-run setting.
+- **Clear errors** on the Activity page empties the Errors tab and the bell. Nothing is deleted, and cleared errors can be shown again. Failed background jobs can be dismissed on the Jobs tab.
+- Anyone with their own Plex profile picture now shows it beside their name. The others keep their initials.
 - A run now says when an AI row set aside its don't-repeat or keep-out rules because nothing new was left.
 
 ### Changed
@@ -31,6 +33,12 @@ All notable changes to this project are documented here. This project follows
 - Removing someone who has left your server also erases their watch history and personal details, and they can't be switched back on.
 - Text posters now draw accented, Greek and Cyrillic letters.
 - A run's page is simpler: **People** shows one person at a time with their titles in order, and **Rows** has one line for each row.
+- Every page is plainer. Items sit in one list, healthy states say nothing, and problems are written in words where they happen.
+- **Users** has one line for each person, and **Privacy** folds the accounts that are fine into one sentence. Anyone with a problem, or who couldn't be checked, is still listed by name.
+- The Rows list shows each row's name as people see it. In the row editor, the save bar appears only when something is unsaved.
+- A row's page has its section menu across the top, so the settings get the full width.
+- The dashboard no longer has **Worth a look**, and **Most watched** sits under the chart.
+- **How we picked** starts with the picks. The steps behind them open when you click them.
 - Run pages, run lists, the Rows page and the dashboard load faster on large histories.
 - Screen reader and keyboard use is better across rows, runs, settings and the people lists.
 - Wording, counts, durations, tabs and copy buttons now read the same on every screen.
@@ -40,6 +48,8 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
+- **Show 50 more** on a person's Watched tab works past 200 titles.
+- A background job that failed after you dismissed a newer failure is shown again, and the bell names jobs the way the Jobs tab does.
 - A count of one reads in the singular, such as "1 collection" or "1 rating".
 - Deleting, muting, renaming or resetting the poster of a row no longer touches another row's collection that still has the same name, for example after a rename that failed on Plex. A row held back this way is no longer listed as delivered.
 - AI posters work again after OpenAI and Google shut down the image models Shortlist used.

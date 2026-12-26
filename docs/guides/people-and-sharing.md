@@ -11,11 +11,13 @@ updated: 2026-12-26
   <figcaption>Open a person on the <strong>Users</strong> page for their history, their picks and their settings.</figcaption>
 </figure>
 
-Everyone the server is shared with, plus you (marked **Owner**).
+Everyone the server is shared with, plus you (marked **Owner**). Anyone with their own Plex profile picture
+shows it beside their name; the others show their initials.
 
-Filter the list to **All**, **Needs attention**, **On**, **Paused** or **Off**. **Privacy** says whether an
-account is hiding every row or has a problem. A **Not linked** badge means Shortlist hasn't matched the
-person to an Overseerr account. Click it to choose one.
+Filter the list to **All**, **Needs attention**, **On**, **Paused** or **Off**. Privacy
+problems are written under a person's name, such as a missing share filter or "Not checked". If plex.tv or
+your rows couldn't be read, a line above the list says so. **No Overseerr account linked** means Shortlist hasn't matched the
+person to one. Click it to choose.
 
 Open a person for **Rows**, **Runs**, **Settings** and **Watched**.
 

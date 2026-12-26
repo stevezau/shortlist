@@ -48,7 +48,7 @@ half-empty. Everything else their restrictions hide stays hidden.
 
 ## Do I get a row myself?
 
-Yes. Plex's user list never includes the server owner, so Shortlist adds you separately, badged
+Yes. Plex's user list never includes the server owner, so Shortlist adds you separately, marked
 `owner`. Switch yourself on and you get a row built from your own history.
 
 ## What can the server owner see?

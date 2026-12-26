@@ -85,7 +85,7 @@ The run page says why. The two common causes:
 
 Work down this list:
 
-1. Check they aren't badged **Sharing untouched** in Users. That means Shortlist leaves their Plex
+1. Check Users doesn't say **Sharing untouched** under their name. That means Shortlist leaves their Plex
    account alone and hides nothing from them. Turn **Manage their Plex sharing settings** back on.
 2. Press **Run now**. Every run re-merges each account's share filter. A filter may hold group exclusions
    instead of one per person, which is normal (see
@@ -102,7 +102,7 @@ where they should be.
 
 ### A row is missing and you didn't switch it off
 
-A row set to **Only on these days** is hidden on the other days, and shows a **Hidden today** badge on
+A row set to **Only on these days** is hidden on the other days, and says **Hidden today** on
 the Rows page. See [Show a row only on some days](rows/placement.md#show-a-row-only-on-some-days).
 
 A new row is also skipped for a person while another of their rows still has its name in that library.

@@ -94,9 +94,9 @@ It works whether or not Shortlist sends its own requests.
 ### The Requests inbox
 
 The **Requests** tab (in the sidebar) is your approval queue. Each run adds the wanted titles it didn't
-send itself. A card shows **why it's here**: one line per person and row that wanted it, such as
-"Sarah · Comedy Classics · because they watched Fawlty Towers". **Details & title links** adds the
-synopsis and links to TMDB, IMDb and Trakt.
+send itself. The arrow beside a title opens its details: the synopsis, votes, tags, links to TMDB, IMDb and
+Trakt, and why it's here, one line per person and row that wanted it, such as "Sarah in Comedy Classics,
+because they watched Fawlty Towers".
 
 The **Waiting**, **Sent** and **Rejected** tabs can be searched by title or person, filtered and sorted.
 **Clear all** (Sent) and **Allow all again** (Rejected) act on every title the filters match, on every
@@ -198,8 +198,8 @@ to follow minimum rating**. Plenty of anime is rated above 8.5 on TMDB, so to ma
 
 Everything above is the server-wide default. Any per-person row can override most of it under
 **Requests** in the row editor, for example a kids row that saves to its own folder, stays English-only
-and asks for one title a night. A setting marked **server default** follows Settings → Requests. Press
-**Override** to set the row's own value, and **Reset** to follow the server again.
+and asks for one title a night. A setting with a **Change** button follows Settings → Requests. Press
+**Change** to set the row's own value, and **Use default** to follow the server again.
 
 Settings the row can't use are hidden. With requests off, the section only links to Settings.
 
@@ -264,8 +264,8 @@ An Overseerr account is linked automatically when it signed in with the person's
 Otherwise, open the person's page, go to **Settings** and pick their account under **Overseerr account**
 (click **Change** if the list is hidden). You need this for a local Overseerr account, a managed profile
 (which can't sign in to Overseerr), or when you request as one account and watch on another. Overseerr
-has to be reachable when you choose. The **Users** page has a **Requests** column showing **Linked** or
-**Not linked** (click it to choose).
+has to be reachable when you choose. The **Users** page says **No Overseerr account linked** (**No local
+Overseerr account linked** for a managed profile) under a person who has none. Click it to choose.
 
 An account belongs to one person, unless that person has left the server. Shortlist never guesses from a
 name or email, because a wrong guess would put one person's requests in another's private row. If you
