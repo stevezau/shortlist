@@ -9,6 +9,8 @@ import pytest
 
 from shortlist.engine.clients.plex_watchlist import PersonRead, WatchlistEntry
 from shortlist.engine.models import MediaType, RequestConfig, RequestOutcome, RequestReport
+from shortlist.engine.rows.watchlist import WatchlistLedger
+from shortlist.engine.rows.watchlist import WatchlistTitle as SeerrTitle
 from shortlist.server.db.assistant_models import AssistantRequestDispatch
 from shortlist.server.db.models import (
     Collection,
@@ -24,6 +26,7 @@ from shortlist.server.services.requests import send as request_send
 from shortlist.server.services.requests import watchlists
 from shortlist.server.services.settings import mutations
 from shortlist.server.settings_store import WATCHLIST_STATE_KEY, SettingsStore
+from tests.conftest import make_profile
 
 ALEX, SAM = 101, 102
 
@@ -47,6 +50,10 @@ def world(sessions, secrets, monkeypatch):
     lists: dict[int, list[int]] = {}
     owned: set[tuple[str, int]] = set()
     sent: list[int] = []
+    whys: dict[int, str] = {}
+    partial: set[int] = set()
+    unknown: set[int] = set()
+    during_read: list = []
 
     class _Plex:
         def __init__(self, token, *, known=None):
@@ -58,6 +65,12 @@ def world(sessions, secrets, monkeypatch):
                 ids = lists.get(account, [])
                 entries = [WatchlistEntry(i, MediaType.MOVIE, f"Film {i}") for i in ids]
                 out[account] = PersonRead(entries, complete=bool(ids), why="" if ids else "private")
+                if account in whys:
+                    out[account] = PersonRead(why=whys[account])
+                elif account in partial:
+                    out[account] = PersonRead(entries, complete=False, answered=account in unknown)
+            for act in during_read:
+                act()
             return out
 
     def request(configs, tmdb, claims, *, dry_run, batch):
@@ -88,7 +101,19 @@ def world(sessions, secrets, monkeypatch):
             for key, setting in settings.items():
                 store.set(key.replace("__", "."), setting)
 
-    return SimpleNamespace(state=state, lists=lists, owned=owned, sent=sent, mode=mode, sessions=sessions)
+    return SimpleNamespace(
+        state=state,
+        lists=lists,
+        owned=owned,
+        sent=sent,
+        mode=mode,
+        sessions=sessions,
+        secrets=secrets,
+        whys=whys,
+        partial=partial,
+        unknown=unknown,
+        during_read=during_read,
+    )
 
 
 def _switch_on(world, mode: str) -> None:
@@ -106,6 +131,42 @@ def _offer(world, username: str, tmdb_id: int) -> None:
         user = session.query(User).filter_by(username=username).one()
         session.add(PickOffer(user_id=user.id, tmdb_id=tmdb_id, media="movie", channel="email"))
         session.commit()
+
+
+def _change_mode(world, mode: str) -> None:
+    with world.sessions() as session:
+        mutation = mutations.prepare_settings_in_session(session, world.secrets, {"requests.watchlist_mode": mode})
+        mutations.apply_settings_in_session(session, world.secrets, mutation)
+        session.commit()
+
+
+def _saved(world) -> dict:
+    with world.sessions() as session:
+        return SettingsStore(session, world.secrets).get(WATCHLIST_STATE_KEY)
+
+
+def _user_id(world, username: str) -> int:
+    with world.sessions() as session:
+        return session.query(User).filter_by(username=username).one().id
+
+
+def _seerr(world, monkeypatch, lists: dict[int, list[int]]) -> None:
+    """Connect an Overseerr that holds these lists."""
+    world.state.run_service.build_request_sources_only = lambda: (
+        SimpleNamespace(overseerr=object()),
+        [make_profile(account_id=account) for account in (ALEX, SAM)],
+        {},
+    )
+
+    def collect(_target, _roster, viewers):
+        ledger = WatchlistLedger()
+        for viewer in viewers:
+            account = viewer.plex_account_id
+            ledger.titles[account] = [SeerrTitle(i, MediaType.MOVIE, f"Film {i}") for i in lists.get(account, [])]
+            ledger.read.add(account)
+        return ledger
+
+    monkeypatch.setattr(watchlists, "collect_watchlists", collect)
 
 
 def _run(world) -> dict:
@@ -345,3 +406,180 @@ class TestSending:
         _run(world)
 
         assert world.sent == []
+
+
+class TestOnlyAWholeReadFromOneSourceIsABaseline:
+    def test_titles_found_after_a_partial_first_read_wait(self, world):
+        world.mode("send_all")
+        world.lists[ALEX] = [1]
+        world.partial.add(ALEX)
+        _run(world)
+        world.partial.clear()
+        world.lists[ALEX] = [1, 2]
+
+        _run(world)
+
+        assert world.sent == []
+        assert _listed(world, "alex")[2].before_switch
+
+    def test_titles_found_after_an_overseerr_first_read_wait(self, world, monkeypatch):
+        world.mode("send_all")
+        world.whys[ALEX] = "private"
+        _seerr(world, monkeypatch, {ALEX: [1]})
+        _run(world)
+        world.whys.clear()
+        world.lists[ALEX] = [1, 2]
+
+        _run(world)
+
+        assert world.sent == []
+        assert _saved(world)["baselined"][str(_user_id(world, "alex"))] == "plex"
+
+    def test_a_failed_read_is_not_replaced_and_sends_nothing(self, world, monkeypatch):
+        world.mode("send_all", requests__watchlist_weekly=1)
+        world.lists[ALEX] = [100]
+        _run(world)
+        world.lists[ALEX] = [100, 1, 2]
+        _run(world)  # one goes, the weekly limit holds the other
+        with world.sessions() as session:
+            session.query(AssistantRequestDispatch).delete()
+            session.commit()
+        sent = list(world.sent)
+        world.whys[ALEX] = "failed"
+        _seerr(world, monkeypatch, {ALEX: [100, 3]})
+
+        _run(world)
+
+        assert world.sent == sent and len(sent) == 1
+        assert set(_listed(world, "alex")) == {100, 1, 2}
+        assert all(row.gone_at is None for row in _listed(world, "alex").values())
+
+    def test_moving_from_waiting_to_sending_holds_what_is_listed(self, world):
+        world.lists[ALEX] = [1]
+        _run(world)
+        world.lists[ALEX] = [1, 2]
+        _run(world)
+        _change_mode(world, "send_all")
+        world.lists[ALEX] = [1, 2, 3]
+
+        _run(world)
+
+        assert world.sent == []
+        assert all(row.before_switch for row in _listed(world, "alex").values())
+
+    def test_moving_from_suggested_to_all_holds_what_is_listed(self, world):
+        _switch_on(world, "send_suggested")
+        world.lists[ALEX] = [1]
+        _run(world)
+        world.lists[ALEX] = [1, 2]
+        _run(world)
+        _change_mode(world, "send_all")
+
+        _run(world)
+        world.lists[ALEX] = [1, 2, 3]
+        _run(world)
+
+        assert world.sent == [3]
+
+    def test_a_title_plex_tv_does_not_know_holds_nobodys_list_back(self, world):
+        _switch_on(world, "send_all")
+        world.partial.add(ALEX)
+        world.unknown.add(ALEX)
+        world.lists[ALEX] = [1]
+        _run(world)
+        world.lists[ALEX] = [1, 2]
+
+        _run(world)
+
+        assert world.sent == [2]
+
+
+class TestWhatChangesDuringAPass:
+    def test_turning_it_off_during_the_read_files_and_sends_nothing(self, world):
+        world.mode("send_all")
+        world.lists[ALEX] = [1]
+        world.during_read.append(lambda: world.mode("off"))
+
+        _run(world)
+
+        assert (_inbox(world), world.sent) == ({}, [])
+
+    def test_turning_it_off_after_filing_sends_nothing(self, world, monkeypatch):
+        world.mode("send_all")
+        world.lists[ALEX] = [100]
+        _run(world)
+        world.lists[ALEX] = [100, 1]
+
+        def apps(_cfg, _tmdb, titles):
+            if _inbox(world).get(1) == "pending":
+                world.mode("wait")
+            return titles
+
+        monkeypatch.setattr(watchlists, "drop_what_apps_have", apps)
+
+        _run(world)
+
+        assert world.sent == []
+
+    def test_someone_switched_off_during_the_read_is_not_written_back(self, world):
+        def switch_off():
+            with world.sessions() as session:
+                session.query(User).filter_by(username="alex").update({User.enabled: False})
+                session.commit()
+
+        world.lists[ALEX] = [1]
+        world.during_read.append(switch_off)
+
+        _run(world)
+
+        assert _listed(world, "alex") == {}
+        assert _inbox(world) == {}
+
+
+class TestWhatIsNeverFiledAgain:
+    def test_a_title_seen_in_a_library_stays_out_once_deleted(self, world):
+        world.lists[ALEX] = [1]
+        world.owned.add(("movie", 1))
+        _run(world)
+        world.owned.clear()
+
+        _run(world)
+
+        assert _inbox(world) == {}
+
+    def test_pausing_someone_brings_nothing_deleted_back(self, world):
+        world.lists[ALEX] = [1]
+        world.lists[SAM] = [2]
+        _run(world)
+        with world.sessions() as session:
+            session.query(RequestCandidate).delete()
+            session.query(User).filter_by(username="alex").one().prefs = {"paused": True}
+            session.commit()
+        _run(world)
+        with world.sessions() as session:
+            session.query(User).filter_by(username="alex").one().prefs = {}
+            session.commit()
+
+        _run(world)
+
+        assert _inbox(world) == {}
+
+
+def test_removing_someone_takes_them_out_of_the_state_and_off_their_sends(world):
+    world.mode("send_all")
+    world.lists[ALEX] = [100]
+    world.whys[SAM] = "private"
+    _run(world)
+    world.lists[ALEX] = [100, 1]
+    _run(world)
+    alex, sam = _user_id(world, "alex"), _user_id(world, "sam")
+
+    with world.sessions() as session:
+        watchlists.forget_person_in_session(session, alex)
+        watchlists.forget_person_in_session(session, sam)
+        session.commit()
+
+    assert (_saved(world)["baselined"], _saved(world)["people"]) == ({}, {})
+    with world.sessions() as session:
+        claim = session.query(AssistantRequestDispatch).one()
+        assert "watchlist_user_id" not in claim.request_body

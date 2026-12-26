@@ -95,7 +95,15 @@ def test_a_title_discover_does_not_answer_makes_the_read_partial(plex):
     read = PlexWatchlistClient("t").read([(FRIEND, False)])[FRIEND]
 
     assert [t.tmdb_id for t in read.titles] == [9001]
-    assert read.complete is False
+    assert (read.complete, read.answered) == (False, True)
+
+
+def test_a_failed_title_lookup_is_not_an_answered_read(plex):
+    plex.get(url__startswith=f"{DISCOVER}/library/metadata/").mock(return_value=httpx.Response(502))
+
+    read = PlexWatchlistClient("t").read([(FRIEND, False)])[FRIEND]
+
+    assert (read.complete, read.answered) == (False, False)
 
 
 def test_a_refused_query_is_a_failed_read(plex):
@@ -129,3 +137,70 @@ def test_a_second_read_of_the_same_lists_asks_for_no_title_again(plex):
     assert lookups > 0
     assert sum("/library/metadata/" in str(call.request.url) for call in plex.calls) == lookups
     assert second == first
+
+
+def _listing(*nodes, more: bool = False) -> dict:
+    page = {"hasNextPage": more, "endCursor": "c" if more else None}
+    return {"data": {"userV2": {"watchlist": {"nodes": list(nodes), "pageInfo": page}}}}
+
+
+def test_a_throttling_plex_tv_stops_the_pass_instead_of_trying_everyone(plex, monkeypatch):
+    monkeypatch.setattr(plex_watchlist.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(plex_watchlist.http_retry, "throttle", lambda last, _pace: last)
+    friends = [{"user": {"id": f"c{i}", "idRaw": str(2000 + i)}} for i in range(30)]
+
+    def graphql(request: httpx.Request) -> httpx.Response:
+        if b"allFriendsV2" in request.content:
+            return httpx.Response(200, json={"data": {"allFriendsV2": friends}})
+        return httpx.Response(429)
+
+    plex.post(COMMUNITY).mock(side_effect=graphql)
+
+    reads = PlexWatchlistClient("secret-token").read([(2000 + i, False) for i in range(30)])
+
+    assert {read.why for read in reads.values()} == {"failed"}
+    assert len(plex.calls) <= 1 + 6 * 5
+
+
+def test_a_null_entry_is_left_out_and_the_rest_is_read(plex):
+    node = _fixture("plex_community_watchlist.json")["data"]["userV2"]["watchlist"]["nodes"][0]
+    plex.post(COMMUNITY).mock(
+        side_effect=[
+            httpx.Response(200, json=_fixture("plex_community_friends.json")),
+            httpx.Response(200, json=_listing(None, node)),
+        ]
+    )
+
+    read = PlexWatchlistClient("secret-token").read([(FRIEND, False)])[FRIEND]
+
+    assert [t.tmdb_id for t in read.titles] == [9001]
+
+
+@pytest.mark.parametrize("broken", ["list", "lookup"])
+def test_an_unexpected_body_fails_that_person_and_never_raises(plex, broken):
+    if broken == "list":
+        plex.post(COMMUNITY).mock(
+            side_effect=[
+                httpx.Response(200, json=_fixture("plex_community_friends.json")),
+                httpx.Response(200, json=_listing("not an object")),
+            ]
+        )
+    else:
+        plex.get(url__startswith=f"{DISCOVER}/library/metadata/").mock(
+            return_value=httpx.Response(200, json={"MediaContainer": {"Metadata": ["not an object"]}})
+        )
+
+    reads = PlexWatchlistClient("secret-token").read([(FRIEND, False)])
+
+    assert (reads[FRIEND].titles, reads[FRIEND].why, reads[FRIEND].complete) == ([], "failed", False)
+
+
+def test_an_owner_list_that_ignores_paging_is_never_taken_as_whole(plex):
+    body = _fixture("plex_discover_watchlist.json")
+    body["MediaContainer"]["totalSize"] = 2
+    plex.get(f"{DISCOVER}/library/sections/watchlist/all").mock(return_value=httpx.Response(200, json=body))
+
+    read = PlexWatchlistClient("secret-token").read([(OWNER, True)])[OWNER]
+
+    assert [t.tmdb_id for t in read.titles] == [9003]
+    assert not read.complete

@@ -35,6 +35,8 @@ _PAGE = 100
 #: Pages of one person's list; past this the read is reported as partial, so nothing is taken as removed.
 _MAX_PAGES = 30
 _429_TRIES = 5
+#: Reads in a row that plex.tv throttled to the end before the whole pass gives up.
+_THROTTLED_IN_A_ROW = 3
 _MAX_PACE_S = 30.0
 
 _MEDIA = {"movie": MediaType.MOVIE, "show": MediaType.SHOW}
@@ -56,6 +58,10 @@ class PlexWatchlistError(RuntimeError):
     """A read that did not finish. The message holds no address and no token."""
 
 
+class _Throttled(PlexWatchlistError):
+    """plex.tv answered 429 to every try."""
+
+
 @dataclass(frozen=True)
 class WatchlistEntry:
     """One title on a Watchlist, matched to TMDB."""
@@ -68,10 +74,14 @@ class WatchlistEntry:
 
 @dataclass
 class PersonRead:
-    """One person's list. ``complete`` is False whenever a title might be missing from ``titles``."""
+    """One person's list. ``complete`` is False whenever a title might be missing from ``titles``.
+
+    ``answered`` is True when plex.tv answered every question about the list, even if it did not know some title.
+    """
 
     titles: list[WatchlistEntry] = field(default_factory=list)
     complete: bool = False
+    answered: bool = False
     why: str = ""  # NOT_FRIEND | PRIVATE | FAILED, "" when titles were read
 
 
@@ -96,6 +106,26 @@ class _Pace:
             self._pace = self._pace / 2 if self._pace > 0.1 else 0.0
 
 
+class _Breaker:
+    """Stops a pass once plex.tv throttles read after read, so one pass can't hold a run for hours."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._in_a_row = 0
+        self.open = False
+
+    def throttled(self) -> None:
+        with self._lock:
+            self._in_a_row += 1
+            if self._in_a_row >= _THROTTLED_IN_A_ROW and not self.open:
+                self.open = True
+                logger.warning("watchlists: plex.tv keeps throttling, so the rest of this pass is not read")
+
+    def answered(self) -> None:
+        with self._lock:
+            self._in_a_row = 0
+
+
 class PlexWatchlistClient:
     """Reads Watchlists with the owner's token."""
 
@@ -118,6 +148,7 @@ class PlexWatchlistClient:
         self._token = token
         self._timeout = timeout
         self._pace = _Pace()
+        self._breaker = _Breaker()
 
     def read(self, people: Iterable[tuple[int, bool]]) -> dict[int, PersonRead]:
         """Read each person's Watchlist. Never raises.
@@ -128,6 +159,7 @@ class PlexWatchlistClient:
         Returns:
             One `PersonRead` per account id asked for.
         """
+        self._breaker = _Breaker()
         people = list(people)
         out = {account: PersonRead(why=FAILED) for account, _ in people}
         friends: dict[int, str] | None = None
@@ -136,6 +168,8 @@ class PlexWatchlistClient:
                 friends = self._friends()
             except PlexWatchlistError as e:
                 logger.warning("watchlists: the friend list could not be read ({})", e)
+            except Exception as e:
+                logger.warning("watchlists: the friend list could not be read ({})", type(e).__name__)
 
         listed: dict[int, tuple[list[tuple[str, MediaType]], bool]] = {}
 
@@ -144,6 +178,7 @@ class PlexWatchlistClient:
             try:
                 if owner:
                     listed[account] = self._owner_keys()
+                    self._breaker.answered()
                 elif friends is None:
                     return
                 elif account not in friends:
@@ -154,8 +189,15 @@ class PlexWatchlistClient:
                         out[account] = PersonRead(why=PRIVATE)
                     else:
                         listed[account] = found
+                    self._breaker.answered()
+            except _Throttled as e:
+                logger.warning("watchlists: account {} could not be read ({})", account, e)
+                self._breaker.throttled()
             except PlexWatchlistError as e:
                 logger.warning("watchlists: account {} could not be read ({})", account, e)
+            except Exception as e:
+                # The type only: an unexpected error's message is not known to be free of the token.
+                logger.warning("watchlists: account {} could not be read ({})", account, type(e).__name__)
 
         self._each(one, people)
         self._resolve(listed, out)
@@ -165,45 +207,68 @@ class PlexWatchlistClient:
         """Turn everyone's Discover keys into TMDB ids, each key asked for once."""
         wanted = list(dict.fromkeys(key for keys, _ in listed.values() for key, _ in keys if key not in self._known))
         answers: dict[str, dict] = {}
+        asked: set[str] = set()
 
         def batch(start: int) -> None:
             chunk = wanted[start : start + _METADATA_BATCH]
             try:
                 answers.update(self._metadata(chunk))
+                asked.update(chunk)
+                self._breaker.answered()
+            except _Throttled as e:
+                logger.warning("watchlists: {} titles could not be looked up ({})", len(chunk), e)
+                self._breaker.throttled()
             except PlexWatchlistError as e:
                 logger.warning("watchlists: {} titles could not be looked up ({})", len(chunk), e)
+            except Exception as e:
+                logger.warning("watchlists: {} titles could not be looked up ({})", len(chunk), type(e).__name__)
 
         self._each(batch, range(0, len(wanted), _METADATA_BATCH))
 
         for account, (keys, whole) in listed.items():
-            titles: dict[tuple[int, MediaType], WatchlistEntry] = {}
-            unanswered = unmatched = 0
-            for key, media_type in keys:
-                if entry := self._known.get(key):
-                    titles.setdefault((entry.tmdb_id, entry.media_type), entry)
-                    continue
-                item = answers.get(key)
-                if item is None:
-                    unanswered += 1
-                    continue
-                guids = (parse_tmdb_guid(g.get("id", "")) for g in item.get("Guid") or [])
-                tmdb_id = next((found for found in guids if found is not None), None)
-                if tmdb_id is None:
-                    unmatched += 1
-                    continue
-                entry = WatchlistEntry(tmdb_id, media_type, str(item.get("title") or ""), item.get("year"))
-                self._known[key] = entry
-                titles.setdefault((tmdb_id, media_type), entry)
-            if unanswered or unmatched:
-                logger.info(
-                    "watchlists: account {}: {} titles not answered, {} with no TMDB id, left out",
-                    account,
-                    unanswered,
-                    unmatched,
-                )
-            complete = whole and not unanswered
-            why = "" if titles else (PRIVATE if complete else FAILED)
-            out[account] = PersonRead(list(titles.values()), complete=complete and bool(titles), why=why)
+            try:
+                out[account] = self._matched(account, keys, whole, answers, asked)
+            except Exception as e:
+                logger.warning("watchlists: account {} could not be matched ({})", account, type(e).__name__)
+
+    def _matched(
+        self,
+        account: int,
+        keys: list[tuple[str, MediaType]],
+        whole: bool,
+        answers: dict[str, dict],
+        asked: set[str],
+    ) -> PersonRead:
+        titles: dict[tuple[int, MediaType], WatchlistEntry] = {}
+        unanswered = unmatched = 0
+        answered = whole
+        for key, media_type in keys:
+            if entry := self._known.get(key):
+                titles.setdefault((entry.tmdb_id, entry.media_type), entry)
+                continue
+            item = answers.get(key)
+            if item is None:
+                unanswered += 1
+                answered = answered and key in asked
+                continue
+            guids = (parse_tmdb_guid(g.get("id", "")) for g in item.get("Guid") or [])
+            tmdb_id = next((found for found in guids if found is not None), None)
+            if tmdb_id is None:
+                unmatched += 1
+                continue
+            entry = WatchlistEntry(tmdb_id, media_type, str(item.get("title") or ""), item.get("year"))
+            self._known[key] = entry
+            titles.setdefault((tmdb_id, media_type), entry)
+        if unanswered or unmatched:
+            logger.info(
+                "watchlists: account {}: {} titles not answered, {} with no TMDB id, left out",
+                account,
+                unanswered,
+                unmatched,
+            )
+        complete = whole and not unanswered
+        why = "" if titles else (PRIVATE if complete else FAILED)
+        return PersonRead(list(titles.values()), complete=complete and bool(titles), answered=answered, why=why)
 
     def _each(self, work: Callable, items: Iterable) -> None:
         with ThreadPoolExecutor(max_workers=_CONCURRENCY, thread_name_prefix="watchlists") as pool:
@@ -222,13 +287,17 @@ class PlexWatchlistClient:
     def _send(self, send: Callable[..., httpx.Response], url: str, **kwargs) -> dict:
         kwargs["headers"] = {**self._headers(), **kwargs.pop("extra_headers", {})}
         for attempt in range(_429_TRIES):
+            if self._breaker.open:
+                raise PlexWatchlistError("not asked: plex.tv keeps throttling")
             self._pace.wait()
             try:
                 # One status attempt: a 429 is handled here, so it slows every thread down.
                 response = send(url, status_attempts=1, timeout=self._timeout, **kwargs)
             except httpx.HTTPError as e:
                 raise PlexWatchlistError(f"plex.tv unreachable ({type(e).__name__})") from None
-            if response.status_code == 429 and attempt < _429_TRIES - 1:
+            if response.status_code == 429:
+                if attempt == _429_TRIES - 1:
+                    raise _Throttled("plex.tv is still throttling")
                 self._pace.slow_down()
                 time.sleep(2**attempt)
                 continue
@@ -266,45 +335,59 @@ class PlexWatchlistClient:
         """``(keys, whole list read)``, or None when the list is not shown to the owner."""
         keys: list[tuple[str, MediaType]] = []
         after: str | None = None
+        nulls = 0
+        whole = False
         for _ in range(_MAX_PAGES):
             data = self._graphql(_WATCHLIST, {"user": {"id": community_id}, "first": _PAGE, "after": after})
             listing = (data.get("userV2") or {}).get("watchlist")
             if listing is None:
                 return None
             for node in listing.get("nodes") or []:
+                if not node:
+                    nulls += 1
+                    continue
                 media_type = _MEDIA.get(str(node.get("type") or "").lower())
                 if node.get("id") and media_type is not None:
                     keys.append((str(node["id"]), media_type))
             page = listing.get("pageInfo") or {}
             if not page.get("hasNextPage"):
-                return keys, True
+                whole = True
+                break
             after = page.get("endCursor")
             if not after:
                 break
-        return keys, False
+        if nulls:
+            logger.info("watchlists: {} empty entries in a list, left out", nulls)
+        return keys, whole
 
     def _owner_keys(self) -> tuple[list[tuple[str, MediaType]], bool]:
-        keys: list[tuple[str, MediaType]] = []
-        seen = 0
+        keys: dict[str, MediaType] = {}
+        # Distinct keys, not rows: a server that ignored the paging headers would repeat its first page.
+        distinct: set[str] = set()
+        start = 0
         for _ in range(_MAX_PAGES):
             body = self._send(
                 http_retry.get,
                 f"{DISCOVER}/library/sections/watchlist/all",
-                extra_headers={"X-Plex-Container-Start": str(seen), "X-Plex-Container-Size": str(_PAGE)},
+                extra_headers={"X-Plex-Container-Start": str(start), "X-Plex-Container-Size": str(_PAGE)},
             )
             container = body.get("MediaContainer") or {}
             page = container.get("Metadata") or []
-            seen += len(page)
+            start += len(page)
+            before = len(distinct)
             for item in page:
+                if not item or not item.get("ratingKey"):
+                    continue
+                distinct.add(str(item["ratingKey"]))
                 media_type = _MEDIA.get(str(item.get("type") or "").lower())
-                if item.get("ratingKey") and media_type is not None:
-                    keys.append((str(item["ratingKey"]), media_type))
+                if media_type is not None:
+                    keys[str(item["ratingKey"])] = media_type
             total = container.get("totalSize")
-            if total is not None and seen >= total:
-                return keys, True
-            if not page:
-                return keys, total is None
-        return keys, False
+            if total is not None and len(distinct) >= total:
+                return list(keys.items()), True
+            if len(distinct) == before:
+                return list(keys.items()), total is None and not page
+        return list(keys.items()), False
 
     def _metadata(self, keys: list[str]) -> dict[str, dict]:
         body = self._send(

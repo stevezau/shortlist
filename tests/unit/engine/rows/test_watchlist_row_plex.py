@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from shortlist.engine.clients.plex_watchlist import PersonRead, WatchlistEntry
+from shortlist.engine.clients.plex_watchlist import FAILED, PersonRead, WatchlistEntry
 from shortlist.engine.models import MediaType, UserType
 from shortlist.engine.rows.watchlist import WatchlistLedger, WatchlistTitle, overlay_plex_watchlists
 from tests.conftest import make_profile
@@ -59,5 +59,13 @@ def test_an_empty_read_with_no_seerr_is_not_believed():
     ledger = WatchlistLedger()
 
     overlay_plex_watchlists(ledger, _Client({1: _read()}), [make_profile(account_id=1)])
+
+    assert not ledger.complete_for(1)
+
+
+def test_a_failed_read_removes_no_row_even_when_seerr_says_the_list_is_empty():
+    ledger = WatchlistLedger(titles={1: []}, read={1})
+
+    overlay_plex_watchlists(ledger, _Client({1: PersonRead(why=FAILED)}), [make_profile(account_id=1)])
 
     assert not ledger.complete_for(1)

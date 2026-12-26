@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 from loguru import logger
 
 from shortlist.engine.clients.http_retry import describe_error
-from shortlist.engine.clients.plex_watchlist import PlexWatchlistClient
+from shortlist.engine.clients.plex_watchlist import FAILED, PlexWatchlistClient
 from shortlist.engine.clients.seerr import SEERR_MEDIA_TYPE, SeerrClient, int_or_none
 from shortlist.engine.models import MediaType, Pick, RowSpec, SeerrTarget, TitleKey, UserProfile, UserType
 from shortlist.engine.rows.ledger import is_watched, ledger_picks, record_selection, section_lookup
@@ -143,6 +143,7 @@ def overlay_plex_watchlists(ledger: WatchlistLedger, client: PlexWatchlistClient
     """Put each viewer's plex.tv watchlist over what Seerr said, where plex.tv showed any titles.
 
     A read that might be missing titles is used but never marks the person complete, so it removes no row.
+    Nor does a failed one, whatever Seerr said: a person with no Seerr account reads as complete and empty there.
 
     Args:
         ledger: This run's reads, changed in place.
@@ -151,6 +152,8 @@ def overlay_plex_watchlists(ledger: WatchlistLedger, client: PlexWatchlistClient
     """
     reads = client.read((viewer.plex_account_id, viewer.user_type is UserType.OWNER) for viewer in viewers)
     for account, read in reads.items():
+        if read.why == FAILED:
+            ledger.read.discard(account)
         if not read.titles:
             continue
         ledger.titles[account] = [WatchlistTitle(t.tmdb_id, t.media_type, t.title) for t in read.titles]

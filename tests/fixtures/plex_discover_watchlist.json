@@ -3,6 +3,43 @@
     "offset": 0,
     "totalSize": 1,
     "size": 1,
-    "Metadata": [{ "ratingKey": "5d0000000000000000000003", "type": "movie", "title": "Made-up Third" }]
+    "Metadata": [
+      {
+        "Image": [
+          {
+            "alt": "Made-up Third",
+            "type": "coverPoster",
+            "url": "https://example.invalid/made-up.jpg"
+          }
+        ],
+        "addedAt": 1000000000,
+        "art": "https://example.invalid/made-up.jpg",
+        "audienceRating": 7.0,
+        "audienceRatingImage": "rottentomatoes://image.rating.upright",
+        "banner": "https://example.invalid/made-up.jpg",
+        "budget": 1000000,
+        "contentRating": "PG",
+        "duration": 5400000,
+        "guid": "plex://movie/5d0000000000000000000003",
+        "imdbRatingCount": 100,
+        "isTopWatchlisted": false,
+        "key": "/library/metadata/5d0000000000000000000003",
+        "originallyAvailableAt": "2003-01-01",
+        "primaryExtraKey": "/library/metadata/5d0000000000000000000003/extras/1",
+        "publicPagesURL": "https://example.invalid/movie/made-up-third",
+        "rating": 7.0,
+        "ratingImage": "rottentomatoes://image.rating.ripe",
+        "ratingKey": "5d0000000000000000000003",
+        "revenue": 2000000,
+        "slug": "made-up-third",
+        "studio": "Made-up Studio",
+        "tagline": "Made up.",
+        "thumb": "https://example.invalid/made-up.jpg",
+        "title": "Made-up Third",
+        "type": "movie",
+        "userState": false,
+        "year": 2003
+      }
+    ]
   }
 }
