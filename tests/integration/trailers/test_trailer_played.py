@@ -293,6 +293,9 @@ def test_a_watch_on_another_server_after_a_reset_is_never_wiped(app):
     app.server.play(account, clip)
     app.server.history[-1].viewed_at -= 30
     app.server.leaf_watched_at[(account, clip)] -= 30
+    with app.state.sessions() as session:
+        session.query(TrailerFile).filter_by(tmdb_id=FILM).one().made_at -= timedelta(minutes=1)
+        session.commit()
     app.prepare()
     assert app.server.leaf_view(account, clip) == (0, 0)
 

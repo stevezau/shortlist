@@ -254,6 +254,8 @@ def _make(
                 record.title, record.year, record.folder = title[:512], year, folder
                 record.root, record.plex_root = folders[media].local, folders[media].plex
                 record.section_key, record.state, record.last_used_at = result.section_key, "new", now
+                if not had_clip:
+                    record.made_at = now
                 session.commit()
                 record_id = record.id
             settled = _finish_one(

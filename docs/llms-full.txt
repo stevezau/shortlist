@@ -2060,9 +2060,9 @@ preparation has moved the trailers.
 
 Plex counts a clip played to the end as watching the real film or show. Shortlist marks it unwatched again for
 that person, usually within a minute, so the real title doesn't arrive already watched. It leaves the title
-alone if they had watched it before, on this server or another one, or if your libraries already have it. While a
-row run is going, the reset waits for the run to end. The play stays if the person isn't on the Users page, or if
-they played the clip again before the reset, because Plex can't tell that from a real watch.
+alone if they had watched it before, or if your libraries already have it. While a row run is going, the reset
+waits for the run to end. The play stays if the person isn't on the Users page, or if they played the clip again
+before the reset, because Plex can't tell that from a real watch.
 
 Keep real films and shows out of the trailer libraries. If Shortlist finds one, it takes its clips out of that
 library, removes the row there, and treats it as an ordinary library.

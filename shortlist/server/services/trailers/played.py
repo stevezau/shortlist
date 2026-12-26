@@ -13,6 +13,7 @@ the clip.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from loguru import logger
 from sqlalchemy import select
@@ -37,7 +38,7 @@ from shortlist.server.settings_store import SettingsStore
 
 JOB_KIND = "trailers.unwatch"
 #: How far apart the log and the clip may put the same play, in seconds. They agreed on every play measured.
-_SAME_PLAY_S = 5
+_SAME_PLAY_S = 1
 
 #: ``{rating key: (plays, last played)}`` of one account, from `PlexClient.plays_in`.
 Plays = dict[int, tuple[int, int]]
@@ -52,6 +53,7 @@ class _Clip:
     rating_key: int
     section_key: str
     title: str
+    made_at: datetime
 
     @property
     def key(self) -> Key:
@@ -59,7 +61,7 @@ class _Clip:
 
 
 def _clip(record: TrailerFile) -> _Clip:
-    return _Clip(record.media, record.tmdb_id, record.rating_key, record.section_key, record.title)
+    return _Clip(record.media, record.tmdb_id, record.rating_key, record.section_key, record.title, record.made_at)
 
 
 def note_play(
@@ -174,10 +176,11 @@ def _played(ctx: EngineContext, token: str, libraries: set[tuple[str, str]]) -> 
 def _is_the_clips_play(ctx: EngineContext, clip: _Clip, profile: UserProfile, plays: tuple[int, int]) -> bool:
     """Whether the one play Plex counts is the last play of the clip in the server's own log.
 
-    With two or more, one could be of the real title: the log keeps plays the person has since marked unwatched.
+    With two or more, one could be of the real title: the log keeps plays the person has since marked unwatched. A
+    play from before the clip was made is of a real copy this library once held.
     """
     count, last = plays
-    if count != 1:
+    if count != 1 or last < int(clip.made_at.timestamp()):
         return False
     accounts = {profile.plex_account_id}
     if profile.user_type is UserType.OWNER:
