@@ -758,27 +758,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/report/engagement": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Engagement
-         * @description What people did with their picks: per person, per title, and where abandons cluster. The detail behind
-         *     the dashboard's Dropped tile.
-         */
-        get: operations["engagement_api_report_engagement_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/report/sync": {
         parameters: {
             query?: never;
@@ -4050,12 +4029,6 @@ export interface components {
              */
             pick_order: "best" | "new_first" | "newest" | "rating" | "rotate" | "shuffle";
             /**
-             * Pin Top
-             * @description Legacy: the engine ignores it. Use hub_anchor to place the row.
-             * @default false
-             */
-            pin_top: boolean;
-            /**
              * Placement
              * @description Where the owner's own collection appears.
              * @default both
@@ -4434,8 +4407,6 @@ export interface components {
              * @enum {string}
              */
             pick_order: "best" | "new_first" | "newest" | "rating" | "rotate" | "shuffle";
-            /** Pin Top */
-            pin_top: boolean;
             /**
              * Placement
              * @description Where the owner's own collection appears.
@@ -5076,55 +5047,6 @@ export interface components {
             unhideable_measured_at: string | null;
             /** Unhideable Run Id */
             unhideable_run_id: number | null;
-        } & {
-            [key: string]: unknown;
-        };
-        /** EngagementOut */
-        EngagementOut: {
-            /** People */
-            people: components["schemas"]["EngagementPersonOut"][];
-            /** Window */
-            window: string;
-        } & {
-            [key: string]: unknown;
-        };
-        /** EngagementPersonOut */
-        EngagementPersonOut: {
-            /** Display Name */
-            display_name: string | null;
-            /** Picks */
-            picks: components["schemas"]["EngagementPickOut"][];
-            /** Total */
-            total: number;
-            /** Username */
-            username: string;
-        } & {
-            [key: string]: unknown;
-        };
-        /**
-         * EngagementPickOut
-         * @description One pick and what became of it.
-         *
-         *     `percent` is null when no live session observed the play. That is different from 0%, because Plex's
-         *     watched flag cannot see a partial play.
-         */
-        EngagementPickOut: {
-            /** Finished At */
-            finished_at: string | null;
-            /** Media Type */
-            media_type: string;
-            /** Observed At */
-            observed_at: string | null;
-            /** Outcome */
-            outcome: string;
-            /** Percent */
-            percent: number | null;
-            /** Row */
-            row: string;
-            /** Title */
-            title: string;
-            /** Watched At */
-            watched_at: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -10588,38 +10510,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ClearedDeletedRowsOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    engagement_api_report_engagement_get: {
-        parameters: {
-            query?: {
-                /** @description Report window in days: 7, 30, 90, or 'all'. */
-                window?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EngagementOut"];
                 };
             };
             /** @description Validation Error */

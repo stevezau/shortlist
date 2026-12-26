@@ -518,7 +518,6 @@ export const FIELD_SETTING: { readonly [K in keyof CollectionInput]-?: RowSettin
   season_lead_days: "seasons",
   season_after_days: "seasons",
   hub_anchor: "hub_anchor",
-  pin_top: "hub_anchor", // legacy flag with no control: it places nothing
   request_tag: "requests",
   req_min_rating: "requests",
   req_min_demand: "requests",

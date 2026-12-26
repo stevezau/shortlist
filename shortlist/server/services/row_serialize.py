@@ -271,7 +271,6 @@ def serialize_row(
         "season_after_days": collection.season_after_days,
         "season_status": season_status(collection, now, catalogue=catalogue),
         "placement_friends": collection.placement_friends or "both",
-        "pin_top": bool(collection.pin_top),
         "hub_anchor": collection.hub_anchor or {},
         "library_keys": [str(k) for k in (collection.library_keys or [])],
         "poster": poster_view(session, collection),

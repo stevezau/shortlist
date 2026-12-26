@@ -81,7 +81,6 @@ const STORED: Required<Omit<CollectionInput, Reshaped>> = {
   seasons: ["halloween"],
   season_lead_days: 21,
   season_after_days: 2,
-  pin_top: true,
   hub_anchor: { "1": { top: true } } as unknown as CollectionInput["hub_anchor"],
   theme_id: 5,
   theme_mode: "explore",

@@ -307,8 +307,6 @@ class Collection(Base):
     seasons: Mapped[list] = mapped_column(JSON, default=list, nullable=False, server_default="[]")
     season_lead_days: Mapped[int] = mapped_column(Integer, default=30, nullable=False, server_default="30")
     season_after_days: Mapped[int] = mapped_column(Integer, default=0, nullable=False, server_default="0")
-    # Pin the row to the TOP of its library's Recommended shelf (server-wide order, not per-user).
-    pin_top: Mapped[bool] = mapped_column(Boolean, default=False)
     # Per-library override of where THIS row sits in the Recommended shelf: {sectionKey: {anchor, before}}.
     # {} -> the default for every library this row builds in, which is the top of the shelf. A
     # library absent here gets that default too; `{"enabled": false}` is how a row opts out.

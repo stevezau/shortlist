@@ -1468,12 +1468,6 @@
             "title": "Pick Order",
             "type": "string"
           },
-          "pin_top": {
-            "default": false,
-            "description": "Legacy: the engine ignores it. Use hub_anchor to place the row.",
-            "title": "Pin Top",
-            "type": "boolean"
-          },
           "placement": {
             "default": "both",
             "description": "Where the owner's own collection appears.",
@@ -2313,10 +2307,6 @@
             "title": "Pick Order",
             "type": "string"
           },
-          "pin_top": {
-            "title": "Pin Top",
-            "type": "boolean"
-          },
           "placement": {
             "description": "Where the owner's own collection appears.",
             "enum": [
@@ -2933,7 +2923,6 @@
           "season_lead_days",
           "season_after_days",
           "season_status",
-          "pin_top",
           "hub_anchor",
           "library_keys",
           "poster",
@@ -4007,145 +3996,6 @@
           "unchecked"
         ],
         "title": "EnforcementOut",
-        "type": "object"
-      },
-      "EngagementOut": {
-        "additionalProperties": true,
-        "properties": {
-          "people": {
-            "items": {
-              "$ref": "#/components/schemas/EngagementPersonOut"
-            },
-            "title": "People",
-            "type": "array"
-          },
-          "window": {
-            "title": "Window",
-            "type": "string"
-          }
-        },
-        "required": [
-          "window",
-          "people"
-        ],
-        "title": "EngagementOut",
-        "type": "object"
-      },
-      "EngagementPersonOut": {
-        "additionalProperties": true,
-        "properties": {
-          "display_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Display Name"
-          },
-          "picks": {
-            "items": {
-              "$ref": "#/components/schemas/EngagementPickOut"
-            },
-            "title": "Picks",
-            "type": "array"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          },
-          "username": {
-            "title": "Username",
-            "type": "string"
-          }
-        },
-        "required": [
-          "username",
-          "display_name",
-          "picks",
-          "total"
-        ],
-        "title": "EngagementPersonOut",
-        "type": "object"
-      },
-      "EngagementPickOut": {
-        "additionalProperties": true,
-        "description": "One pick and what became of it.\n\n`percent` is null when no live session observed the play. That is different from 0%, because Plex's\nwatched flag cannot see a partial play.",
-        "properties": {
-          "finished_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Finished At"
-          },
-          "media_type": {
-            "title": "Media Type",
-            "type": "string"
-          },
-          "observed_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Observed At"
-          },
-          "outcome": {
-            "title": "Outcome",
-            "type": "string"
-          },
-          "percent": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Percent"
-          },
-          "row": {
-            "title": "Row",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          },
-          "watched_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Watched At"
-          }
-        },
-        "required": [
-          "title",
-          "row",
-          "media_type",
-          "outcome",
-          "percent",
-          "watched_at",
-          "finished_at",
-          "observed_at"
-        ],
-        "title": "EngagementPickOut",
         "type": "object"
       },
       "EventOut": {
@@ -16446,52 +16296,6 @@
           }
         },
         "summary": "Deleted Rows",
-        "tags": [
-          "report"
-        ]
-      }
-    },
-    "/api/report/engagement": {
-      "get": {
-        "description": "What people did with their picks: per person, per title, and where abandons cluster. The detail behind\nthe dashboard's Dropped tile.",
-        "operationId": "engagement_api_report_engagement_get",
-        "parameters": [
-          {
-            "description": "Report window in days: 7, 30, 90, or 'all'.",
-            "in": "query",
-            "name": "window",
-            "required": false,
-            "schema": {
-              "default": "30",
-              "description": "Report window in days: 7, 30, 90, or 'all'.",
-              "title": "Window",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EngagementOut"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Engagement",
         "tags": [
           "report"
         ]

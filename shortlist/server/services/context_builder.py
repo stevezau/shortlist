@@ -1481,7 +1481,7 @@ class ContextBuilder:
 
         A library with no entry here means "top of the shelf", which is the shipped default — not
         "leave it alone", and no longer a global default read from Settings (`rows.hub_anchor` is
-        not a setting). The legacy `pin_top` column places nothing: the API still accepts and returns it.
+        not a setting).
         """
         return cls.parse_hub_anchors(collection.hub_anchor or {})
 

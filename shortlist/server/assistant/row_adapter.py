@@ -53,7 +53,6 @@ _COSMETIC_FIELDS = frozenset(
         "hub_anchor",
         "name",
         "name_template",
-        "pin_top",
         "placement",
         "placement_friends",
         "poster",

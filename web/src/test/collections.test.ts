@@ -270,17 +270,12 @@ describe("rowOverrides", () => {
         LIBRARIES,
       ),
     ).toContain("Owner: Recommended shelf · Everyone else: Home screen and Recommended shelf");
-    // The engine never reads `pin_top`, so a row carrying only that is not pinned anywhere.
-    expect(rowOverrides(fullCollection({ pin_top: true }), LIBRARIES)).not.toContain(
-      "Pinned to top",
-    );
     // Defaults (both/both / not pinned) add nothing.
     expect(
       rowOverrides(
         fullCollection({
           placement: "both",
           placement_friends: "both",
-          pin_top: false,
         }),
         LIBRARIES,
       ),
@@ -423,7 +418,6 @@ describe("rowOverrides covers every setting of a row, or says why not", () => {
     seasons: null,
     season_lead_days: null,
     season_after_days: null,
-    pin_top: null,
     theme_id: null,
     theme_mode: null,
     explore_brief: null,

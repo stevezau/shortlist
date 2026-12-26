@@ -3614,9 +3614,7 @@ places both rows. If the row you named has Position switched off or has nothing 
 following row falls back to the top of the shelf, in your Rows order. A foreign `anchor` must be on one
 of that library's shelves. A collection switched off in the library's Manage Recommendations screen has
 no position to sit next to, so the rows pointing at it keep their current place and the events feed names
-the anchor that couldn't be used. `pin_top` is a legacy field that `POST` and `PATCH
-/api/collections` still accept and return. It has no effect on Plex. The Rows page shows **Pinned to top** for
-it, and saving the row in the editor turns it into a Top position for each of its libraries that has none. Shelf order is Plex's Managed Recommendations, which are
+the anchor that couldn't be used. Shelf order is Plex's Managed Recommendations, which are
 server-wide. See [Row placement](https://shortlistapp.dev/guides/rows/placement/).
 
 ### AI and candidate sources
@@ -4334,7 +4332,6 @@ Shared rows count here too. They write no pick rows: their credits live in `shar
 Other report endpoints:
 
 - `POST /api/report/sync` returns 202 and kicks off a watch-history sync. It re-reads every person's watched set from Plex so hit rates and "N titles watched" stay fresh between runs. It writes nothing to Plex.
-- `GET /api/report/engagement?window=7|30|90|all` -> `{window, people[]}`. What people did with their picks: per person, with how far each got. Outcomes are per (person, title): `finished`, `dropped`, `bounced` (under 5% in), or `watching` (credited, but no live session ever said how far). `percent` is null where no session observed the play. That is not 0%, and is normal for anything watched before playback tracking was running.
 - `GET /api/report/deleted-rows` -> `[{slug, picks, first_seen, last_seen}]`. History left behind by rows that no longer exist, biggest first, not windowed.
 - `DELETE /api/report/deleted-rows?slug=` -> `{cleared, picks, slugs[]}`. It permanently deletes that history. Omit `slug` to clear every deleted row.
   - Eligibility is recomputed server-side, so naming a live row's slug deletes nothing and returns `cleared: 0`.

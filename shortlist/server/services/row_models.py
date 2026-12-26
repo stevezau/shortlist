@@ -478,8 +478,6 @@ class CollectionIn(StrictRequestModel):
         default_factory=list,
         description="Days this row appears, as ISO weekdays (1=Monday .. 7=Sunday). Empty means every day.",
     )
-    # The web editor turns it into a per-library "Top" in `hub_anchor`.
-    pin_top: bool = Field(default=False, description="Legacy: the engine ignores it. Use hub_anchor to place the row.")
     hub_anchor: dict[str, HubAnchorIn] = Field(
         default_factory=dict,
         description=(

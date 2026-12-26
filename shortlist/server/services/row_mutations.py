@@ -189,7 +189,6 @@ def create_row_in_session(session: Session, secrets, body) -> Collection:
         season_lead_days=body.season_lead_days,
         season_after_days=body.season_after_days,
         placement_friends=body.placement_friends,
-        pin_top=body.pin_top,
         hub_anchor={key: value.model_dump() for key, value in body.hub_anchor.items()},
         library_keys=body.library_keys,
         poster=body.poster.model_dump(),

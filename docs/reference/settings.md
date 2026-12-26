@@ -286,9 +286,7 @@ places both rows. If the row you named has Position switched off or has nothing 
 following row falls back to the top of the shelf, in your Rows order. A foreign `anchor` must be on one
 of that library's shelves. A collection switched off in the library's Manage Recommendations screen has
 no position to sit next to, so the rows pointing at it keep their current place and the events feed names
-the anchor that couldn't be used. `pin_top` is a legacy field that `POST` and `PATCH
-/api/collections` still accept and return. It has no effect on Plex. The Rows page shows **Pinned to top** for
-it, and saving the row in the editor turns it into a Top position for each of its libraries that has none. Shelf order is Plex's Managed Recommendations, which are
+the anchor that couldn't be used. Shelf order is Plex's Managed Recommendations, which are
 server-wide. See [Row placement](../guides/rows/placement.md).
 
 ### AI and candidate sources

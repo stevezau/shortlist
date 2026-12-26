@@ -32,12 +32,15 @@ All notable changes to this project are documented here. This project follows
 - Screen reader and keyboard use is better across rows, runs, settings and the people lists.
 - Wording, counts, durations, tabs and copy buttons now read the same on every screen.
 - The Sent tab names the app a title was actually sent to. Titles with no recorded send, such as ones sent by 1.10.0 or earlier, show **Sent** with no **Open in** link.
+- The API no longer has the `pin_top` row field, which did nothing, or `GET /api/report/engagement`. A request that still sends `pin_top` is refused. Use `hub_anchor` to place a row.
+- A pick's reason is never longer than 180 characters once it names a film series or an actor.
 
 ### Fixed
 
 - A count of one reads in the singular, such as "1 collection" or "1 rating".
 - Deleting, muting, renaming or resetting the poster of a row no longer touches another row's collection that still has the same name, for example after a rename that failed on Plex. A row held back this way, or one with no name for someone new, is no longer listed as delivered, and the run says why when the person got nothing else.
 - AI posters work again. OpenAI and Google shut down the image models Shortlist used.
+- AI web search on OpenAI now asks every GPT-5 and later model for quick answers, as it already did for GPT-6, so slower models are less likely to time out. Models that refuse the lowest effort setting, such as gpt-6.2-sol, get the next one up.
 - Choosing Trakt as the rating source for requests now works. Trakt scores were read as out of 10 instead of 100, so every title passed your minimum rating.
 - When Plex or plex.tv doesn't answer, a person's existing rows are left alone instead of being replaced with popular titles or removed.
 - Uninstall removes only Shortlist's own entries from share filters, so restrictions you added or changed since installing are kept. It also deletes Shortlist rows that have lost their label, and leaves share filters in place while any row is still on Plex.
