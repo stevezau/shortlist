@@ -36,7 +36,7 @@ GUIDES = {
                 "maintenance task setup.complete. It validates those prerequisites before completing the wizard."
             ),
             (
-                "Then read people, permitted libraries and row templates. Resolve selections to returned IDs. "
+                "Then read people, libraries and row templates. Resolve selections to returned IDs. "
                 "The installation timezone is deployment-managed; do not try to set it through MCP."
             ),
             ("Choose per-person or shared rows, explicit recipients, libraries, refresh schedule and request limits."),
@@ -181,7 +181,7 @@ GUIDES = {
                 "filtering and available titles."
             ),
             "Distinguish a saved configuration, queued work, successful delivery, and a partial or failed delivery.",
-            "Reports cover only permitted rows; do not expose watch history to explain an aggregate count.",
+            "Reports cover only rows that still exist; do not expose watch history to explain an aggregate count.",
             (
                 "Own run reports distinguish selected_row_ids (requested builds) from affected_row_ids "
                 "(the wider privacy, retirement and shelf footprint; legacy row_ids). Shared reason_code "

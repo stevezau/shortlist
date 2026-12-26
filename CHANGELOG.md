@@ -20,7 +20,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Changed
 
-- An assistant connection made in an early test version with no View or Manage role is disconnected by the upgrade and has to be connected again.
+- Every AI assistant connection is now **View only** or **Manage Shortlist**. One that already has either keeps working without signing in again. Any other, such as one made through the API with its own list of permissions, is disconnected by the upgrade: connect it again under **Settings → AI assistants**.
 - Adding a row asks who gets it the same way the row editor does.
 - You stay signed in while you keep using Shortlist. A sign-in used to end 14 days after you made it. Now opening Shortlist restarts the 14 days, until 90 days after you signed in, when you sign in again. ([#289](https://github.com/stevezau/shortlist/issues/289))
 - A row now comes up short when it has few good matches, where loosely related titles were added before. A **Watch it again** row offers a series only once 80% of its episodes have been watched.
@@ -108,7 +108,6 @@ All notable changes to this project are documented here. This project follows
 - Keys, tokens, passwords and service addresses are now masked in run errors, logs, audit entries, support reports and downloads.
 - A server address with a backslash, space or control character is refused, so it can't pass the address check and then reach a different host.
 - Request bodies over 8 MB are refused, flooding assistant sign-ups no longer blocks new connections, and Shortlist also refuses to fetch IPv6 cloud metadata addresses.
-- An assistant limited to some libraries can no longer read a row that builds in every library.
 - An assistant always needs permission to switch a row on or to send requests by itself. Writing the setting as text got around it.
 - A second, unused copy of your Plex token is deleted from the database, and tokens from signing in are dropped once your server is linked.
 - Testing a new Plex address no longer follows redirects, and a different Plex server can no longer be linked over the current one.

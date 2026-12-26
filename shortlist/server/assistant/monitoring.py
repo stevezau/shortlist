@@ -194,7 +194,7 @@ class MonitoringService:
             for result in people[run.id]:
                 considered = {slug: value for slug, value in (result.rows_considered or {}).items() if slug in rows}
                 # Nothing recorded means the person failed or was cancelled before their rows were looked
-                # at; that is shown when the run itself covers a permitted row.
+                # at; that is shown when the run itself covers a row that still exists.
                 if not considered and (result.rows_considered or not selected):
                     continue
                 person_results.append(

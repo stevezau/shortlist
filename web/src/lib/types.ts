@@ -481,7 +481,7 @@ export type ApiTokenCreated = Schemas["ApiTokenCreatedOut"];
 
 // --- Assistant access ---
 
-/** GET /assistant/grants: each connection with its activity and call accounting. */
+/** GET /assistant/grants: each connection with its activity. */
 export type AssistantGrant = Schemas["GrantSummaryOut"];
 
 /** What POST and PATCH /assistant/grants answer with: the authority alone, without the activity fields. */

@@ -109,7 +109,7 @@ export function AssistantAccessPage() {
   const grants = useQuery({ queryKey: queryKeys.assistantGrants, queryFn: api.getAssistantGrants, enabled: status.data?.enabled === true });
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
-  const [role, setRole] = useState<AssistantAccessRole | null>("manage");
+  const [role, setRole] = useState<AssistantAccessRole>("manage");
   const [editing, setEditing] = useState<AssistantGrant | null>(null);
   const [credential, setCredential] = useState<{ value: string; expiresAt: string } | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<AssistantGrant | null>(null);
@@ -120,7 +120,7 @@ export function AssistantAccessPage() {
     mutationFn: () => api.createAssistantGrant({
       client_id: localClientId(),
       name: name.trim(),
-      access_role: role ?? "manage",
+      access_role: role,
     }),
     onSuccess: () => {
       setCreating(false);
@@ -132,7 +132,7 @@ export function AssistantAccessPage() {
   const update = useMutation({
     mutationFn: (grant: AssistantGrant) => api.updateAssistantGrant(grant.id, {
       expected_revision: grant.revision,
-      access_role: role ?? "view",
+      access_role: role,
     }),
     onSuccess: () => {
       setEditing(null);
@@ -181,7 +181,7 @@ export function AssistantAccessPage() {
   }
   function submitEdit(event: FormEvent) {
     event.preventDefault();
-    if (editing && role) update.mutate(editing);
+    if (editing) update.mutate(editing);
   }
 
   if (status.isPending) return <div><Skeleton className="h-96" /></div>;
@@ -228,10 +228,10 @@ export function AssistantAccessPage() {
       <div className="flex flex-wrap justify-end gap-2 border-t pt-4"><Button type="button" variant="outline" onClick={() => setCreating(false)}>Cancel</Button><Button type="submit" loading={create.isPending} disabled={!name.trim()}><ShieldCheck aria-hidden="true" /> Connect</Button></div>
     </form> : grants.isPending ? <Skeleton className="h-64" /> : grants.isError ? <ErrorState error={grants.error} onRetry={() => void grants.refetch()} /> : grants.data.length === 0 ? <EmptyState icon={Link2} title="No assistant connections" hint="Connect an assistant, then issue a local credential or approve its sign-in." action={<Button onClick={beginCreate}><Plus aria-hidden="true" /> New connection</Button>} /> : <div className="space-y-3">
       {grants.data.map((grant) => editing?.id === grant.id ? <form key={grant.id} onSubmit={submitEdit} className="space-y-5 rounded-lg border bg-card px-4 py-5 sm:px-5">
-        <div className="space-y-1"><h2 className="font-semibold">Change access for {grant.name}</h2><p className="text-sm text-muted-foreground">Saving grants the selected level's current permissions, even if this connection has limited client access. Expiry and past usage stay as they are. OAuth clients must reconnect to request newly available permissions.</p></div>
+        <div className="space-y-1"><h2 className="font-semibold">Change access for {grant.name}</h2><p className="text-sm text-muted-foreground">Saving grants the selected level's current permissions, even if this connection has limited client access. Expiry stays as it is. OAuth clients must reconnect to request newly available permissions.</p></div>
         <AssistantPermissionFields role={role} setRole={setRole} />
         {update.isError && (update.error instanceof ApiError && update.error.status === 409 ? <div role="alert" className="space-y-2 text-sm text-destructive-text"><p>This connection changed elsewhere. Reload it before continuing.</p><Button type="button" variant="outline" onClick={() => { setEditing(null); void grants.refetch(); }}>Reload connection</Button></div> : <MutationAlert error={update.error} fallback="Couldn’t update this connection. Try again." />)}
-        <div className="flex flex-wrap justify-end gap-2 border-t pt-4"><Button type="button" variant="outline" onClick={() => setEditing(null)} disabled={update.isPending}>Cancel</Button><Button type="submit" loading={update.isPending} disabled={!role || (role === grant.access_role && grant.full_management)}>Save access</Button></div>
+        <div className="flex flex-wrap justify-end gap-2 border-t pt-4"><Button type="button" variant="outline" onClick={() => setEditing(null)} disabled={update.isPending}>Cancel</Button><Button type="submit" loading={update.isPending} disabled={role === grant.access_role && grant.full_management}>Save access</Button></div>
       </form> : <GrantRow key={grant.id} grant={grant} issuing={issue.isPending && issue.variables?.id === grant.id} onCredential={(value) => issue.mutate(value)} onEdit={beginEdit} onRevoke={beginRevoke} onRemove={beginRemove} />)}
     </div>}
     {notice && <p role="status" className="mt-4 text-sm text-muted-foreground">{notice}</p>}

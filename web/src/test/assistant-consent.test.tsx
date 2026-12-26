@@ -107,7 +107,7 @@ describe("two-role OAuth owner consent", () => {
     }));
   });
 
-  it("reuses a limited existing grant without upgrading or changing historical quota", async () => {
+  it("reuses a limited existing grant without upgrading it", async () => {
     const user = userEvent.setup();
     beginAssistantConsent.mockResolvedValue(flow(["instance.read"]));
     getAssistantGrants.mockResolvedValue([savedGrant]);

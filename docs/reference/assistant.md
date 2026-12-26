@@ -288,10 +288,6 @@ The legacy owner API bearer and an assistant bearer cannot substitute for that s
 - `GET /assistant/grants` lists named grants and their effective access;
   `POST /assistant/grants` creates one with `access_role: "view"` or `"manage"`.
   `PATCH /assistant/grants/{grant_id}` changes the role under the grant revision guard.
-
-A connection can use only currently configured, supported, credential-free service endpoints,
-resolved in the current authorization transaction. URL and credential setup remain owner-only; a
-prepared plan pins its destination and fails if the configured endpoint changes before dispatch.
 - `POST /assistant/grants/{grant_id}/credentials` creates a one-time local credential;
   `POST /assistant/grants/{grant_id}/revoke` revokes the grant.
   `DELETE /assistant/grants/{grant_id}` removes a revoked grant from the list and keeps its audit
@@ -305,6 +301,10 @@ prepared plan pins its destination and fails if the configured endpoint changes 
   one in the same step.
 - `POST /assistant/oauth/token` exchanges authorization codes or refresh tokens;
   `POST /assistant/oauth/revoke` revokes supported OAuth credentials.
+
+A connection can use only currently configured, supported, credential-free service endpoints,
+resolved in the current authorization transaction. URL and credential setup remain owner-only; a
+prepared plan pins its destination and fails if the configured endpoint changes before dispatch.
 
 All application routes include `APP_BASE_PATH` when configured. RFC discovery documents also
 have origin-root aliases. Their exact paths are documented in the
