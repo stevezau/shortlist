@@ -621,11 +621,12 @@ def _split_rows(
     """
     auto_by_row: list[tuple[str, list[MissingTitle]]] = []
     hold_memo: dict[TitleKey, str] = {}
+    card_guard = LookupGuard()  # one for the run, so a TMDB outage isn't waited out again for every row
     for slug, cfg, qualifying in gated:
         survivors = [m for m in qualifying if m.key in kept_keys]
         report.considered += len(survivors)
         report.considered_by_row[slug] = len(survivors)
-        _enrich(tmdb, survivors, cfg.display_language)
+        _enrich(tmdb, survivors, cfg.display_language, card_guard)
         # Both routes end at Sonarr for a show: the *seerr passes it on by TVDB id, and deletes it when
         # it has none (see `_request_one_seerr`).
         no_tvdb = _shows_without_tvdb(tmdb, survivors) if cfg.target == "overseerr" or cfg.sonarr else set()
@@ -820,7 +821,7 @@ def _holds(
     return held
 
 
-def _enrich(tmdb: TmdbClient, titles: list[MissingTitle], display_language: str) -> None:
+def _enrich(tmdb: TmdbClient, titles: list[MissingTitle], display_language: str, card_guard: LookupGuard) -> None:
     """Fill the inbox's IMDb deep-link, poster and synopsis for titles that survived the Arr drop.
 
     Deliberately after `_apply_arr_state`, not before — enriching first paid a TMDB detail call per
@@ -848,12 +849,11 @@ def _enrich(tmdb: TmdbClient, titles: list[MissingTitle], display_language: str)
             except Exception as e:  # never fail the run for a paragraph of text
                 logger.debug("synopsis lookup for {!r} failed: {}", m.title, e)
     if display_language != DEFAULT_DISPLAY_LANGUAGE:
-        _translate(tmdb, titles, display_language)
+        _translate(tmdb, titles, display_language, card_guard)
 
 
-def _translate(tmdb: TmdbClient, titles: list[MissingTitle], language: str) -> None:
+def _translate(tmdb: TmdbClient, titles: list[MissingTitle], language: str, guard: LookupGuard) -> None:
     """Put each title's card text into ``language``. One that can't be read keeps its English, marked unread."""
-    guard = LookupGuard()
     unread = 0
     for m in titles:
         got = guard.call(f"{m.media_type} {m.tmdb_id}", lambda m=m: tmdb.card_text(m.tmdb_id, m.media_type, language))

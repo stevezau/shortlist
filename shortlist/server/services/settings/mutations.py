@@ -67,7 +67,6 @@ def plan_settings_in_session(
     # These validators also serve the existing browser's connection/probe forms.
     from shortlist.server.services.convergence import (
         cache_invalidate_step,
-        card_text_step,
         log_configure_step,
         privacy_sync_step,
         row_rename_step,
@@ -150,8 +149,6 @@ def plan_settings_in_session(
         )
     if set(changed) & set(DEFAULT_CRONS):
         steps.append(schedule_rebuild_step())
-    if "requests.display_language" in changed:
-        steps.append(card_text_step())
     if "log.level" in changed:
         steps.append(log_configure_step(proposed("log.level")))
     if set(changed) & {"plex.url", "plex.token"}:
@@ -160,12 +157,21 @@ def plan_settings_in_session(
 
 
 def apply_settings_in_session(session: Session, secrets, mutation: SettingsMutation) -> None:
-    """Apply a validated change, leaving commit and durable consequences to the caller."""
+    """Apply a validated change, leaving commit and the change's `steps` to the caller.
+
+    The request card rewrite is queued here, in the caller's transaction: it is its own job, not a step, because
+    steps hold the Plex writer lock and this only waits on TMDB.
+    """
+    # Late: the job handlers' own services read settings.
+    from shortlist.server.services import jobs
+
     store = SettingsStore(session, secrets)
     for key, value in mutation.values.items():
         store.set_in_transaction(key, value)
     for key in mutation.resets:
         store.unset_in_transaction(key)
+    if "requests.display_language" in mutation.changed:
+        jobs.enqueue_in_session(session, "requests.card_text")
     if "plex.url" in mutation.changed:
         description = describe_address(str(store.get("plex.url") or ""))
         pending = True

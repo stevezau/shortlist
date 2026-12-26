@@ -1243,6 +1243,17 @@ def _backup_take(state, payload: dict) -> dict:
     return {"path": str(path), "detail": f"Backed up to {path.name}"}
 
 
+@handler("requests.card_text")
+def _requests_card_text(state, payload: dict) -> dict:
+    """Put the listed request cards into the owner's language."""
+    from shortlist.server.services.requests.card_text import rewrite_card_text
+
+    # A run started before the change files its titles in the old language when it ends.
+    if _plex_busy(state):
+        raise JobPostponed("a run is in progress")
+    return {"detail": rewrite_card_text(state)}
+
+
 @handler("watch.reconcile")
 def _watch_reconcile(state, payload: dict) -> dict:
     """Credit what playback alone can justify, then tell the dashboard.

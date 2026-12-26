@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -10,7 +9,7 @@ import pytest
 
 from shortlist.engine.clients.tmdb import CardText
 from shortlist.server.db.models import RequestCandidate
-from shortlist.server.services import convergence
+from shortlist.server.services import jobs
 from shortlist.server.services.requests.card_text import rewrite_card_text
 from shortlist.server.settings_store import SettingsStore
 from tests.unit.engine.requests.requests_support import FakeTmdb
@@ -49,8 +48,8 @@ def listed(state):
     return state
 
 
-def _with_tmdb(state, tmdb: FakeTmdb | None):
-    state.run_service = SimpleNamespace(build_tmdb_only=lambda: tmdb)
+def _with_tmdb(state, tmdb: FakeTmdb | None, *, running: bool = False):
+    state.run_service = SimpleNamespace(build_tmdb_only=lambda: tmdb, is_running=lambda: running)
     return state
 
 
@@ -66,7 +65,7 @@ def _as_tuple(text: CardText) -> tuple[str, str, str]:
 def test_every_listed_card_is_rewritten_and_keeps_its_date(listed):
     tmdb = FakeTmdb(card_texts={i: _german(i) for i in range(1, 5)})
 
-    assert rewrite_card_text(_with_tmdb(listed, tmdb)) == (3, None)
+    assert rewrite_card_text(_with_tmdb(listed, tmdb)) == "3 card(s) rewritten"
 
     cards = _cards(listed)
     assert [cards[i] for i in (1, 2, 3)] == [_as_tuple(_german(i)) for i in (1, 2, 3)]
@@ -90,8 +89,8 @@ def test_going_back_to_english_restores_english(listed):
 def test_one_failed_title_still_writes_the_others_and_asks_for_a_retry(listed):
     tmdb = FakeTmdb(card_texts={i: _german(i) for i in range(1, 5)}, card_text_raises={2})
 
-    with pytest.raises(convergence._RetryLater, match="1 request card"):
-        asyncio.run(convergence._run_step(_with_tmdb(listed, tmdb), convergence.card_text_step()))
+    with pytest.raises(RuntimeError, match="1 request card"):
+        rewrite_card_text(_with_tmdb(listed, tmdb))
 
     cards = _cards(listed)
     assert cards[1] == _as_tuple(_german(1)) and cards[3] == _as_tuple(_german(3))
@@ -99,5 +98,27 @@ def test_one_failed_title_still_writes_the_others_and_asks_for_a_retry(listed):
 
 
 def test_no_tmdb_key_does_nothing(listed):
-    assert rewrite_card_text(_with_tmdb(listed, None)) == (0, None)
+    assert "No TMDB key" in rewrite_card_text(_with_tmdb(listed, None))
     assert _cards(listed)[1] == _as_tuple(_english(1))
+
+
+def test_a_language_changed_while_reading_leaves_the_cards_to_the_newer_job(listed):
+    class ChangedMeanwhile(FakeTmdb):
+        def card_text(self, tmdb_id, media_type, language):
+            with listed.sessions() as session:
+                SettingsStore(session, listed.secrets).set("requests.display_language", "fr-FR")
+                session.commit()
+            return _german(tmdb_id)
+
+    assert "newer job" in rewrite_card_text(_with_tmdb(listed, ChangedMeanwhile()))
+    assert _cards(listed) == {i: _as_tuple(_english(i)) for i in range(1, 5)}
+
+
+def test_the_job_waits_for_a_run_in_progress(listed):
+    tmdb = FakeTmdb(card_texts={i: _german(i) for i in range(1, 5)})
+
+    with pytest.raises(jobs.JobPostponed):
+        jobs._HANDLERS["requests.card_text"](_with_tmdb(listed, tmdb, running=True), {})
+
+    assert tmdb.card_text_calls == []
+    assert not jobs.writes_plex("requests.card_text"), "it must not hold the Plex writer lock while it reads TMDB"

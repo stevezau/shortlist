@@ -11,7 +11,8 @@ import respx
 from shortlist.engine.breaker import TRIP_AFTER
 from shortlist.engine.clients.tmdb import CardText
 from shortlist.engine.models import MediaType, MissingTitle, SeerrTarget
-from shortlist.engine.requests.missing import _enrich
+from shortlist.engine.picking.limits import LookupGuard
+from shortlist.engine.requests.missing import RowRequest, _enrich, request_missing
 from tests.log_support import captured_messages
 from tests.unit.engine.requests.requests_support import RADARR, SONARR, FakeTmdb, _cfg, _request_missing, demand_of
 
@@ -34,7 +35,7 @@ def _title(tmdb_id: int, media: MediaType = MediaType.MOVIE) -> MissingTitle:
 def test_the_default_language_asks_for_no_card_text():
     tmdb, title = FakeTmdb(card_texts={1: GERMAN}), _title(1)
 
-    _enrich(tmdb, [title], "en-US")
+    _enrich(tmdb, [title], "en-US", LookupGuard())
 
     assert tmdb.card_text_calls == []
     assert title.title == "t1"
@@ -44,7 +45,7 @@ def test_another_language_overlays_and_a_blank_field_keeps_what_the_title_has():
     tmdb = FakeTmdb(card_texts={1: GERMAN, 2: CardText("Zwei", "", "")})
     first, second = _title(1), _title(2)
 
-    _enrich(tmdb, [first, second], "de-DE")
+    _enrich(tmdb, [first, second], "de-DE", LookupGuard())
 
     assert (first.title, first.overview, first.poster_path) == ("Der Titel", "Die Handlung", "/de.jpg")
     assert (second.title, second.overview, second.poster_path) == ("Zwei", "English synopsis", "/en.jpg")
@@ -55,20 +56,21 @@ def test_a_failed_read_keeps_english_and_marks_the_title_unread():
     tmdb, title = FakeTmdb(card_text_raises=True), _title(1)
 
     with captured_messages("WARNING") as logs:
-        _enrich(tmdb, [title], "de-DE")
+        _enrich(tmdb, [title], "de-DE", LookupGuard())
 
     assert (title.title, title.overview, title.text_unread) == ("t1", "English synopsis", True)
     assert len([line for line in logs if "left in English" in line]) == 1
 
 
-def test_it_stops_asking_after_repeated_failures():
+def test_the_whole_run_stops_asking_after_repeated_failures():
     tmdb = FakeTmdb(card_text_raises=True)
-    titles = [_title(i) for i in range(TRIP_AFTER + 3)]
+    cfg = _cfg(display_language="de-DE", auto_send=False)
+    rows = [RowRequest(slug, cfg, demand_of(*(_title(i) for i in range(1, TRIP_AFTER + 4)))) for slug in ("one", "two")]
 
-    _enrich(tmdb, titles, "de-DE")
+    report = request_missing(cfg, tmdb, rows, dry_run=True, min_write_interval=0)
 
-    assert len(tmdb.card_text_calls) == TRIP_AFTER
-    assert all(t.text_unread for t in titles)
+    assert len(tmdb.card_text_calls) == TRIP_AFTER, "the second row must not wait the outage out again"
+    assert report.queued and all(m.text_unread for m in report.queued)
 
 
 class _GermanTmdb(FakeTmdb):

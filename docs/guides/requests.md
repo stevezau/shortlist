@@ -125,8 +125,8 @@ each run's requests.
 
 **Settings → Requests → Requests page → Show titles in** sets the language of each card's title,
 description and poster. Where TMDB has no translation, you get English. Cards already listed are
-rewritten when you save, and the page's search finds the title shown. It doesn't change what is
-requested or matched.
+rewritten in the background when you save, after any run in progress. The page's search finds the
+title shown. It doesn't change what is requested or matched.
 
 ### Why is a title still waiting?
 

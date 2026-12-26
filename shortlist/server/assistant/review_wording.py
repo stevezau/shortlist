@@ -64,7 +64,6 @@ _STEP_WORDS = {
     "poster.reset": "Replaces the poster of {row} on Plex.",
     "schedule.rebuild": "Reloads the schedule of timed jobs.",
     "log.configure": "Changes how much is written to the log.",
-    "requests.card_text": "Rewrites the listed requests in the chosen language.",
     "cache.invalidate": "Reads your Plex libraries again.",
 }
 

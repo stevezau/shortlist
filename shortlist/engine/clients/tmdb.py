@@ -101,7 +101,8 @@ def _card_title(data: dict, language: str, english: str) -> str:
 
     TMDB's own ``title`` in another language is the original title when nobody translated it, whatever script
     that is in, and a translation's title is blank both then and when it equals the original
-    (tests/fixtures/tmdb_card_text.json). TMDB does not fall back between regions.
+    (tests/fixtures/tmdb_card_text.json). A blank one is read as "equals the original" when the original is in
+    Latin letters: "La casa de papel" is the Brazilian title too. TMDB does not fall back between regions.
     """
     code, _, region = language.partition("-")
     translations = [t for t in (data.get("translations") or {}).get("translations") or [] if t.get("iso_639_1") == code]

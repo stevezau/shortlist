@@ -28,11 +28,7 @@ def _web_search_fails(self, profile, seeds, k, **_kwargs):
 class TestRequestCardLanguage:
     def _queued(self, client: TestClient) -> int:
         with client.app.state.sessions() as session:
-            return sum(
-                step["kind"] == "requests.card_text"
-                for job in session.query(Job).filter(Job.kind == "assistant.converge").all()
-                for step in job.payload["steps"]
-            )
+            return session.query(Job).filter(Job.kind == "requests.card_text").count()
 
     def test_only_a_language_and_region_code_is_accepted(self, client: TestClient):
         assert client.put("/api/settings", json={"values": {"requests.display_language": "de-DE"}}).status_code == 200

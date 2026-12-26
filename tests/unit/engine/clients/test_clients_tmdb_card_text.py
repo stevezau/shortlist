@@ -69,12 +69,30 @@ def test_a_blank_translated_title_is_the_latin_original():
 
 @respx.mock
 def test_a_region_with_no_title_takes_another_regions():
-    _serve(YOUR_NAME)
+    localized = copy.deepcopy(RECORDED[YOUR_NAME]["localized"])
+    france = next(t for t in localized["translations"]["translations"] if t["iso_3166_1"] == "FR")
+    france["data"]["title"] = "Ton nom."  # as recorded it equals the English title, which would prove nothing
+    _serve(YOUR_NAME, localized)
 
     card = _card(YOUR_NAME)
 
-    assert card.title == "Your Name."
-    assert card.overview == RECORDED[YOUR_NAME]["localized"]["overview"]
+    assert card.title == "Ton nom."
+    assert card.overview == localized["overview"]
+
+
+@respx.mock
+def test_a_title_made_in_the_language_keeps_its_original_name():
+    """Even with no translation entry for the region."""
+    localized = copy.deepcopy(RECORDED[YOUR_NAME]["localized"])
+    localized["translations"]["translations"] = []
+    entry = RECORDED[YOUR_NAME]
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=localized if "language" in request.url.params else entry["english"])
+
+    respx.get(f"https://api.themoviedb.org/3{YOUR_NAME}").mock(side_effect=reply)
+
+    assert _card(YOUR_NAME, language="ja-JP").title == localized["original_title"] != entry["english"]["title"]
 
 
 @respx.mock

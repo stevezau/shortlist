@@ -1609,8 +1609,8 @@ each run's requests.
 
 **Settings → Requests → Requests page → Show titles in** sets the language of each card's title,
 description and poster. Where TMDB has no translation, you get English. Cards already listed are
-rewritten when you save, and the page's search finds the title shown. It doesn't change what is
-requested or matched.
+rewritten in the background when you save, after any run in progress. The page's search finds the
+title shown. It doesn't change what is requested or matched.
 
 ### Why is a title still waiting?
 
@@ -2825,7 +2825,7 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 | `requests.language_mode` | `any` | How a title's original language is treated. `any` is one bar for everything. `prefer`: other languages must clear `requests.min_rating_other` to auto-send, and below it they wait in the inbox. `only`: other languages are never requested, and those titles are dropped. |
 | `requests.preferred_languages` | `["en"]` | ISO 639-1 codes counted as preferred (TMDB's `original_language`). Not read while the mode is `any`. An empty list in `only` mode requests nothing. A title whose language is unknown (only a non-TMDB source such as Trakt produces one) counts as preferred. |
 | `requests.min_rating_other` | unset | Auto-send floor for a title not in a preferred language, when the mode is `prefer`. Unset (`null`) follows `requests.min_rating` + 1.5, so a 6.0 server starts at 7.5 and an 8.0 server at 9.5. Set a number to pin it. `0` lets every title through. |
-| `requests.display_language` | `en-US` | Language of the title, description and poster on the Requests page, as a language and region code such as `de-DE` or `pt-BR`. English where TMDB has no translation. Display only: it changes nothing about what is requested or matched. See [Requests](https://shortlistapp.dev/guides/requests/#show-requests-in-your-language). |
+| `requests.display_language` | `en-US` | Language of the title, description and poster on the Requests page, as a language and region code such as `de-DE` or `pt-BR`. Another region of the same language, then English, where TMDB has no translation. Display only: it changes nothing about what is requested or matched. See [Requests](https://shortlistapp.dev/guides/requests/#show-requests-in-your-language). |
 | `requests.min_votes` | `100` | Vote-count floor on the chosen source. |
 | `requests.min_demand` | `1` | Request only titles wanted by at least N distinct people within one row. Counted per row, so a title one person wants in three rows counts 1 in each. |
 | `requests.min_year` | `0` | `0` is no lower bound; otherwise request only titles from this year or later (a show is judged by its first-air year). |

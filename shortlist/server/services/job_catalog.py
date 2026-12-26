@@ -245,6 +245,18 @@ CATALOG: tuple[JobKind, ...] = (
         ),
     ),
     JobKind(
+        kind="requests.card_text",
+        label="Translate the request cards",
+        description=(
+            "Rewrites the title, description and poster of the requests already listed after you change "
+            "“Show titles in” in Settings → Requests. It reads TMDB and changes nothing on Plex. It waits for a "
+            "run in progress to finish."
+        ),
+        manual=False,
+        writes_plex=False,  # TMDB reads and the local database
+        trigger="Queued when you change the language request cards are shown in.",
+    ),
+    JobKind(
         kind="themes.rotate",
         label="Pick new row themes",
         description=(

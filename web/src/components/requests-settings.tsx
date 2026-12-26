@@ -1153,7 +1153,9 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
             <fieldset className="space-y-4">
               <legend className="w-full border-t pt-5 font-medium">Requests page</legend>
               <div className="space-y-2">
-                <Label htmlFor={displayLanguageId}>Show titles in</Label>
+                <Label htmlFor={displayLanguageId} className="block">
+                  Show titles in
+                </Label>
                 <Select
                   id={displayLanguageId}
                   className="sm:w-72"

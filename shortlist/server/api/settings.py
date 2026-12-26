@@ -20,7 +20,7 @@ from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import actor_of, add_audit
-from shortlist.server.services.local_effects import apply_local_steps, without_local_steps
+from shortlist.server.services.local_effects import apply_local_steps
 from shortlist.server.services.settings.connection_checks import TESTABLE_SERVICES, probe_connection
 from shortlist.server.services.settings.connection_choices import (
     AppNotConfigured,
@@ -30,6 +30,7 @@ from shortlist.server.services.settings.connection_choices import (
     read_curator_models,
 )
 from shortlist.server.services.settings.mutations import (
+    SettingsMutation,
     ai_key_moves,
     apply_settings_in_session,
     plan_settings_in_session,
@@ -165,7 +166,7 @@ async def put_settings(
     values = await asyncio.to_thread(checked)
     await _reject_a_different_server(state, values)
 
-    def save() -> tuple[bool, tuple[dict, ...], dict]:
+    def save() -> tuple[bool, SettingsMutation, dict]:
         with state.sessions() as session:
             mutation = plan_settings_in_session(session, state.secrets, values, resets=resets)
             apply_settings_in_session(session, state.secrets, mutation)
@@ -175,16 +176,15 @@ async def put_settings(
             if mutation.steps:
                 job = queue_convergence_in_session(session, list(mutation.steps), domain="settings")
             session.commit()
-            return job is not None, mutation.steps, SettingsStore(session, state.secrets).all_public()
+            return job is not None, mutation, SettingsStore(session, state.secrets).all_public()
 
-    needs_drain, steps, result = await asyncio.to_thread(save)
-    apply_local_steps(state, steps)
+    needs_drain, mutation, result = await asyncio.to_thread(save)
+    apply_local_steps(state, mutation.steps)
     if needs_drain:
-        if {step["kind"] for step in without_local_steps(list(steps))} == {"requests.card_text"}:
-            # One TMDB read per listed request: saving must not wait on it.
-            jobs.drain_in_background(state, "settings changed")
-        else:
-            await jobs.drain_now(state, "settings changed")
+        await jobs.drain_now(state, "settings changed")
+    elif "requests.display_language" in mutation.changed:
+        # Two TMDB reads per listed request: saving must not wait on them.
+        jobs.drain_in_background(state, "request card language changed")
     return result
 
 
