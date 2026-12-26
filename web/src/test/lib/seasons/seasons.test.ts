@@ -1,4 +1,4 @@
-import codedError from "../../../shortlist/server/coded_error.py?raw";
+import codedError from "../../../../../shortlist/server/coded_error.py?raw";
 import { ERROR_CODE } from "@/lib/api";
 import { describe, expect, it } from "vitest";
 
