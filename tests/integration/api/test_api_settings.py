@@ -14,7 +14,7 @@ from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.engine.curator.base import CuratorError
 from shortlist.server.api.settings import _TESTED_SERVICE
 from shortlist.server.db.models import Job, Setting, User
-from shortlist.server.services import jobs
+from shortlist.server.services import job_catalog, jobs
 from shortlist.server.services.settings.connection_checks import TESTABLE_SERVICES
 from shortlist.server.settings_store import PRIVATE_KEYS, REDACTED_PLACEHOLDER, SECRET_KEYS, SettingsStore
 from tests.integration.api.api_plex_support import stand_in_plex_client
@@ -26,9 +26,10 @@ def _web_search_fails(self, profile, seeds, k, **_kwargs):
 
 
 class TestRequestCardLanguage:
-    def _queued(self, client: TestClient) -> int:
+    def _queued(self, client: TestClient) -> list[int]:
+        """The attempts each queued rewrite is allowed."""
         with client.app.state.sessions() as session:
-            return session.query(Job).filter(Job.kind == "requests.card_text").count()
+            return [job.max_attempts for job in session.query(Job).filter(Job.kind == "requests.card_text")]
 
     def test_only_a_language_and_region_code_is_accepted(self, client: TestClient):
         assert client.put("/api/settings", json={"values": {"requests.display_language": "de-DE"}}).status_code == 200
@@ -49,7 +50,8 @@ class TestRequestCardLanguage:
         assert client.put("/api/settings", json=change).status_code == 200
         assert client.put("/api/settings", json=change).status_code == 200
 
-        assert self._queued(client) == 1
+        # Nothing else queues it again, so it has to outlast a TMDB outage.
+        assert self._queued(client) == [job_catalog.CARD_TEXT_ATTEMPTS]
         assert drained == ["background"]
 
 

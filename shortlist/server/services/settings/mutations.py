@@ -163,7 +163,7 @@ def apply_settings_in_session(session: Session, secrets, mutation: SettingsMutat
     steps hold the Plex writer lock and this only waits on TMDB.
     """
     # Late: the job handlers' own services read settings.
-    from shortlist.server.services import jobs
+    from shortlist.server.services import job_catalog, jobs
 
     store = SettingsStore(session, secrets)
     for key, value in mutation.values.items():
@@ -171,7 +171,7 @@ def apply_settings_in_session(session: Session, secrets, mutation: SettingsMutat
     for key in mutation.resets:
         store.unset_in_transaction(key)
     if "requests.display_language" in mutation.changed:
-        jobs.enqueue_in_session(session, "requests.card_text")
+        jobs.enqueue_in_session(session, "requests.card_text", max_attempts=job_catalog.CARD_TEXT_ATTEMPTS)
     if "plex.url" in mutation.changed:
         description = describe_address(str(store.get("plex.url") or ""))
         pending = True

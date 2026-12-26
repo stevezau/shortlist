@@ -88,7 +88,6 @@ async function renderToasts(first: Job[] = []) {
   await settled(first);
 
   return {
-    client,
     poll: async (jobs: Job[]) => {
       getJobs.mockResolvedValue(jobs);
       await act(async () => {
@@ -121,16 +120,6 @@ describe("useJobToasts", () => {
 
     await poll([job({ id: 2, status: "done", detail: "Removed 2 rows" })]);
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
-  });
-
-  it("reloads the Requests page once its cards have been rewritten", async () => {
-    const { client, poll } = await renderToasts();
-    client.setQueryData(["requests", {}], []);
-
-    await poll([job({ id: 1, kind: "backup.take" })]);
-    expect(client.getQueryState(["requests", {}])?.isInvalidated).toBe(false);
-    await poll([job({ id: 2, kind: "requests.card_text" })]);
-    expect(client.getQueryState(["requests", {}])?.isInvalidated).toBe(true);
   });
 
   it("stays silent on the first poll, however much history it loads", async () => {

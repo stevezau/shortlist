@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -114,11 +115,14 @@ def test_a_language_changed_while_reading_leaves_the_cards_to_the_newer_job(list
     assert _cards(listed) == {i: _as_tuple(_english(i)) for i in range(1, 5)}
 
 
-def test_the_job_waits_for_a_run_in_progress(listed):
+def test_the_job_is_not_picked_up_until_a_run_has_finished(listed):
     tmdb = FakeTmdb(card_texts={i: _german(i) for i in range(1, 5)})
+    jobs.enqueue(listed.sessions, "requests.card_text")
 
-    with pytest.raises(jobs.JobPostponed):
-        jobs._HANDLERS["requests.card_text"](_with_tmdb(listed, tmdb, running=True), {})
-
+    # Not claimed and put back: a claimed job announces a start, once a minute for as long as the run takes.
+    assert asyncio.run(jobs.run_pending(_with_tmdb(listed, tmdb, running=True))) == 0
     assert tmdb.card_text_calls == []
+
+    assert asyncio.run(jobs.run_pending(_with_tmdb(listed, tmdb))) == 1
+    assert _cards(listed)[1] == _as_tuple(_german(1))
     assert not jobs.writes_plex("requests.card_text"), "it must not hold the Plex writer lock while it reads TMDB"

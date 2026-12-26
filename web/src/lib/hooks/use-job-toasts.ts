@@ -1,9 +1,7 @@
-import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 
 import { jobTransitions, statusMap, useJobActivity, useJobLabels } from "@/lib/jobs/job-activity";
-import { queryKeys } from "@/lib/queries";
 import type { Job } from "@/lib/types";
 
 /** Steps whose SUCCESS is already announced by the page that triggers them, naming the person
@@ -52,7 +50,6 @@ function jobTarget(job: Job): string | undefined {
 export function useJobToasts(): void {
   const query = useJobActivity();
   const labelFor = useJobLabels();
-  const queryClient = useQueryClient();
   // What we announced last poll. A ref, not state: it must not itself trigger a render, and the
   // very first poll seeds it silently — announcing a server's entire recent history on page load
   // would be a wall of toasts for work that finished yesterday.
@@ -77,8 +74,6 @@ export function useJobToasts(): void {
       });
     }
     for (const job of finished) {
-      // The Requests page may be showing the cards this just rewrote.
-      if (job.kind === "requests.card_text") void queryClient.invalidateQueries({ queryKey: queryKeys.requests });
       // The page that caused these already said what was happening, by name — "Turning off sarah…"
       // then "sarah is off". Announcing the machinery behind it as well ("Remove a disabled person's
       // rows · Removed 0 row(s) for sarah") is a second, vaguer toast for one decision. Failures
@@ -95,5 +90,5 @@ export function useJobToasts(): void {
         description: job.error || "Open Jobs for the details.",
       });
     }
-  }, [query.data, labelFor, queryClient]);
+  }, [query.data, labelFor]);
 }
