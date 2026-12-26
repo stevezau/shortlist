@@ -113,6 +113,8 @@ class TestUninstall:
             "filters_failed",
             "collections_deleted",
             "collections_detail",  # the same collections by library and person, for the preview
+            "trailers_deleted",
+            "trailers_left",
             "rows_disabled",
             "filters_flushed",  # False when Plex may not have applied the restored filters
             "dry_run",
@@ -466,6 +468,52 @@ class TestUninstallSurvivesADepartedUser:
         client.post("/api/system/uninstall", json={"confirm": "UNINSTALL"})
 
         assert order == ["delete", "restore"], order
+
+    @pytest.mark.parametrize("fails", [False, True])
+    def test_trailer_clips_go_only_after_every_share_filter_is_back(self, client: TestClient, monkeypatch, fails):
+        """A trailer folder on a dead network mount can hang, which must not keep a filter from being restored."""
+        _plex, plextv = fake_context(monkeypatch, client)
+        order: list[str] = []
+        write = plextv.update_user_filters.side_effect
+        plextv.update_user_filters.side_effect = lambda *a, **k: (order.append("restore"), write(*a, **k))[1]
+
+        def remove(state, ctx, outcome, stop):
+            order.append("clips")
+            if fails:
+                raise OSError("the folder went away")
+            outcome.removed.append("Far Away")
+
+        monkeypatch.setattr("shortlist.server.services.setup.uninstall.remove_all", remove)
+
+        report = client.post("/api/system/uninstall", json={"confirm": "UNINSTALL"}).json()
+
+        assert order[-1] == "clips" and order.count("clips") == 1 and "restore" in order
+        assert report["trailers_deleted"] == (0 if fails else 1)
+        assert bool(report["trailers_left"]) is fails
+
+    def test_a_trailer_folder_that_hangs_loses_no_record_of_a_restored_filter(self, client: TestClient, monkeypatch):
+        fake_context(monkeypatch, client)
+        release, on_record, told_to_stop = threading.Event(), [], []
+
+        def hang(state, ctx, outcome, stop):
+            told_to_stop.append(stop)
+            outcome.removed.append("Far Away")
+            with client.app.state.sessions() as session:
+                on_record.append(session.query(Event).filter_by(scope="uninstall.user").count())
+            release.wait(10)
+
+        monkeypatch.setattr("shortlist.server.services.setup.uninstall.remove_all", hang)
+        monkeypatch.setattr("shortlist.server.services.setup.uninstall._CLIPS_FOR_S", 0.2)
+        try:
+            report = client.post("/api/system/uninstall", json={"confirm": "UNINSTALL"}).json()
+        finally:
+            release.set()
+
+        assert on_record[0] > 0
+        assert "too long" in report["trailers_left"][0] and report["trailers_deleted"] == 1
+        assert told_to_stop[0].is_set()
+        with client.app.state.sessions() as session:
+            assert session.query(Event).filter_by(scope="system.uninstall").count() == 1
 
     def test_a_leftover_privacy_check_collection_is_deleted_before_the_filters_are_restored(
         self, client: TestClient, monkeypatch

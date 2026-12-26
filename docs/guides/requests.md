@@ -331,15 +331,110 @@ Choose **From your watchlist** as a row's kind, or start from the _From your wat
 person gets a private row of the titles on their own Plex watchlist that are in your library and
 unwatched, in watchlist order. A person with nothing to show has no row.
 
-Shortlist reads watchlists through Overseerr, so fill in its address and key under
-**Settings → Connections**. Each person must have signed in to Overseerr with Plex at least once, or
-they get no row. Accounts are matched [the same way as for Your requests](#matching-people-to-overseerr-accounts).
-An account you chose for someone is used only if it is a local Overseerr account or signed in with that
-person's own Plex account, so nobody's watchlist reaches another person.
+Shortlist reads your own watchlist and your Plex friends' watchlists from Plex. For someone it can't
+read that way (their list is private, or they are a managed Home account), it reads through Overseerr, so
+fill in its address and key under **Settings → Connections**. That person must have signed in to Overseerr
+with Plex at least once, or they get no row. Accounts are matched
+[the same way as for Your requests](#matching-people-to-overseerr-accounts). An account you chose for
+someone is used only if it is a local Overseerr account or signed in with that person's own Plex account,
+so nobody's watchlist reaches another person.
 
 The row is rebuilt on every run. A title their Plex restrictions hide stays out, and so does a
 placeholder that plays a trailer instead of the film. A person's row is removed only on a run that read
 their watchlist in full. If Overseerr is down, or every watchlist reads empty while two or more of those
-people had a row, every row stays. If plex.tv fails for one person only, their watchlist reads empty and
-their row is removed until the next run. The row is
+people had a row, every row stays. For someone read through Overseerr, a plex.tv
+failure makes their watchlist look empty, and their row is removed until the next run. The row is
 [private like every per-person row](../reference/concepts.md#how-rows-stay-private).
+
+## Titles from Plex Watchlists
+
+A title someone adds to their Plex Watchlist can become a request. Choose what happens under
+**Settings → Requests → Send Watchlist titles**. It needs **Find missing titles** switched on.
+
+| Choice | What a missing title does |
+| --- | --- |
+| Off | Nothing. |
+| Wait for me | It appears under Waiting on the Requests page. |
+| Send the ones Shortlist suggested | It is sent if Shortlist suggested it to that person in an email or a trailer row. Others wait. |
+| Send all | It is sent. |
+
+- Titles already on a Watchlist when you turn this on or change it always wait for you.
+- Each person has a weekly limit (5 by default). The per-run limit (`requests.max_per_run`) also caps
+  what one check sends.
+- Genres and tags you keep out of auto-send wait as well.
+- A title you declined, sent before, excluded in Radarr or Sonarr, or had on your server before is left out.
+- **Pause all** and safe mode send nothing.
+- Shortlist never changes anyone's Watchlist.
+
+Shortlist checks every 30 minutes. It reads your own list and your friends' lists from Plex, and others
+through Overseerr if they have signed in to it. A hidden list looks the same as an empty one, and the Requests page names who it can't read. They can change this in Plex under
+Privacy.
+
+## Titles from AI agent rows
+
+With **Also ask for titles you don't have** on, an [AI agent row](ai.md#ai-agent-rows) adds up to 10 titles a list
+to the Requests page, where they wait for you. **Try it** shows them without adding them.
+
+## Trailer rows
+
+A trailer row shows each person films and shows your libraries don't have. Adding one to their Plex
+Watchlist asks for it. Turn on **Send Watchlist titles** first.
+
+1. Make two new Plex libraries, **Trailers** (films) and **TV trailers** (shows), each with its own empty
+   folder. Don't let Overseerr scan them, or it treats every trailer as a title you already have.
+2. Share both libraries with the people who should get the row. Each person's row is private, but anyone who
+   can open the library can browse every trailer in it. Leave the libraries visible, and switch off their
+   **Recently Added** shelf in Plex under Settings, Manage, Libraries, Manage recommendations. Accounts with
+   a Plex restriction profile don't get the row.
+3. Mount both folders into the Shortlist container with write access, for example
+   `/mnt/media/trailers:/trailers`.
+4. Under **Settings → Requests → Trailers**, enter each folder twice: as Shortlist sees it and as Plex sees
+   it. Press **Save folders**, then **Check**.
+5. Add the **Trailers to ask for** template on the Rows page.
+
+Shortlist writes a short clip per title, once a day and when you press **Prepare trailers now**. The title's
+page in Plex shows its poster and plot, and its trailer if you have Plex Pass. A title leaves someone's
+row when they add it to their Watchlist or block it, when it is sent, declined or excluded on the Requests
+page, when it arrives in your libraries, or 14 days after it was first offered. Shortlist then deletes clips
+nobody needs, and only clips it wrote. If you change a folder, keep the old one mounted until the next
+preparation has moved the trailers.
+
+Plex counts a clip played to the end as watching the real film or show. Shortlist marks it unwatched again for
+that person, usually within a minute, so the real title doesn't arrive already watched. It leaves the title
+alone if they had watched it before, or if your libraries already have it. While a row run is going, the reset
+waits for the run to end. The play stays if the person isn't on the Users page, or if they played the clip again
+before the reset, because Plex can't tell that from a real watch.
+
+Keep real films and shows out of the trailer libraries. If Shortlist finds one, it takes its clips out of that
+library, removes the row there, and treats it as an ordinary library.
+
+<figure class="shot">
+  <img src="{{ '/images/trailers.webp' | relative_url }}" width="1136" height="702" loading="lazy"
+       alt="The Trailers settings: a folder for films and one for TV, each as Shortlist and as Plex sees it, with every check passed.">
+  <figcaption><strong>Settings → Requests → Trailers</strong> after a <strong>Check</strong>.</figcaption>
+</figure>
+
+## Email people what's missing
+
+Shortlist can email someone a few films and shows your server doesn't have. Each has an **Add to Watchlist** button that opens its page on watch.plex.tv. Adding it is what asks for it, so [**Send Watchlist titles**](#titles-from-plex-watchlists) must be on first. It is off until you set it up.
+
+1. Open **Settings → Email** and enter your mail server, its port, the user name and password, and the address the email comes from.
+2. Choose when it goes, who gets it and how many titles it holds.
+3. Save, then press **Send a test to me**. It goes to your own Plex account's address.
+4. Turn on **Send the email**. If you chose **Choose people**, switch each person on from their page under **Users**.
+
+<figure class="shot">
+  <img src="{{ '/images/email.webp' | relative_url }}" width="1440" height="1099" loading="lazy"
+       alt="The Email settings: the mail server, when it goes and who gets it, beside a preview of one person's email with three titles.">
+  <figcaption><strong>Settings → Email</strong>, with a preview for one person.</figcaption>
+</figure>
+
+What to know:
+
+- Addresses come from each Plex account. Shortlist reads them when it sends and never stores them. Someone with no address gets nothing, and the page lists them.
+- The titles are ones that person's own rows wanted and couldn't find, with at least 300 votes. A title is not offered to them again for 60 days.
+- A title you declined, excluded or deleted, one already asked for or on their Watchlist, and anything they blocked is left out.
+- Accounts limited by age rating on Plex, or with a restriction profile, get nothing, because Shortlist has no age rating for a title you don't have.
+- With an AI provider set, it picks the titles and writes one short line for each. It is sent their recent titles without their name.
+- If there is nothing to offer, no email goes. In safe mode nothing is sent.
+- A person who wants to stop can reply. Switch them off on their page under **Users**.

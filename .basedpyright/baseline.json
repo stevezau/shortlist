@@ -1,15 +1,5 @@
 {
     "files": {
-        "./shortlist/engine/picking/candidates.py": [
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 12,
-                    "endColumn": 23,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./shortlist/engine/clients/plex_pms.py": [
             {
                 "code": "reportArgumentType",
@@ -24,22 +14,6 @@
                 "range": {
                     "startColumn": 15,
                     "endColumn": 51,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 65,
-                    "endColumn": 70,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 65,
-                    "endColumn": 70,
                     "lineCount": 1
                 }
             },
@@ -444,70 +418,78 @@
                 }
             }
         ],
-        "./shortlist/engine/plex/delivery.py": [
+        "./shortlist/engine/picking/candidates.py": [
             {
                 "code": "reportArgumentType",
                 "range": {
-                    "startColumn": 60,
-                    "endColumn": 78,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 16,
-                    "endColumn": 26,
+                    "startColumn": 12,
+                    "endColumn": 23,
                     "lineCount": 1
                 }
             }
         ],
-        "./shortlist/engine/watching/history.py": [
+        "./shortlist/engine/picking/taste.py": [
             {
-                "code": "reportArgumentType",
+                "code": "reportOperatorIssue",
                 "range": {
-                    "startColumn": 47,
-                    "endColumn": 58,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 41,
-                    "endColumn": 52,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 49,
-                    "endColumn": 60,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 56,
+                    "startColumn": 55,
                     "endColumn": 92,
+                    "lineCount": 1
+                }
+            },
+            {
+                "code": "reportOptionalMemberAccess",
+                "range": {
+                    "startColumn": 83,
+                    "endColumn": 92,
+                    "lineCount": 1
+                }
+            },
+            {
+                "code": "reportOptionalMemberAccess",
+                "range": {
+                    "startColumn": 75,
+                    "endColumn": 82,
                     "lineCount": 1
                 }
             },
             {
                 "code": "reportOptionalOperand",
                 "range": {
-                    "startColumn": 65,
-                    "endColumn": 81,
+                    "startColumn": 57,
+                    "endColumn": 73,
                     "lineCount": 1
                 }
             },
             {
-                "code": "reportArgumentType",
+                "code": "reportOperatorIssue",
                 "range": {
-                    "startColumn": 40,
-                    "endColumn": 76,
+                    "startColumn": 53,
+                    "endColumn": 90,
+                    "lineCount": 1
+                }
+            },
+            {
+                "code": "reportOptionalMemberAccess",
+                "range": {
+                    "startColumn": 81,
+                    "endColumn": 90,
+                    "lineCount": 1
+                }
+            },
+            {
+                "code": "reportOptionalMemberAccess",
+                "range": {
+                    "startColumn": 71,
+                    "endColumn": 78,
+                    "lineCount": 1
+                }
+            },
+            {
+                "code": "reportOptionalOperand",
+                "range": {
+                    "startColumn": 12,
+                    "endColumn": 28,
                     "lineCount": 1
                 }
             }
@@ -566,6 +548,24 @@
                 "range": {
                     "startColumn": 16,
                     "endColumn": 35,
+                    "lineCount": 1
+                }
+            }
+        ],
+        "./shortlist/engine/plex/delivery.py": [
+            {
+                "code": "reportArgumentType",
+                "range": {
+                    "startColumn": 60,
+                    "endColumn": 78,
+                    "lineCount": 1
+                }
+            },
+            {
+                "code": "reportArgumentType",
+                "range": {
+                    "startColumn": 16,
+                    "endColumn": 26,
                     "lineCount": 1
                 }
             }
@@ -646,68 +646,44 @@
                 }
             }
         ],
-        "./shortlist/engine/picking/taste.py": [
+        "./shortlist/engine/watching/history.py": [
             {
-                "code": "reportOperatorIssue",
+                "code": "reportArgumentType",
                 "range": {
-                    "startColumn": 55,
-                    "endColumn": 92,
+                    "startColumn": 47,
+                    "endColumn": 58,
                     "lineCount": 1
                 }
             },
             {
-                "code": "reportOptionalMemberAccess",
+                "code": "reportArgumentType",
                 "range": {
-                    "startColumn": 83,
-                    "endColumn": 92,
+                    "startColumn": 41,
+                    "endColumn": 52,
                     "lineCount": 1
                 }
             },
             {
-                "code": "reportOptionalMemberAccess",
+                "code": "reportArgumentType",
                 "range": {
-                    "startColumn": 75,
-                    "endColumn": 82,
+                    "startColumn": 56,
+                    "endColumn": 92,
                     "lineCount": 1
                 }
             },
             {
                 "code": "reportOptionalOperand",
                 "range": {
-                    "startColumn": 57,
-                    "endColumn": 73,
+                    "startColumn": 65,
+                    "endColumn": 81,
                     "lineCount": 1
                 }
             },
             {
-                "code": "reportOperatorIssue",
+                "code": "reportArgumentType",
                 "range": {
-                    "startColumn": 53,
-                    "endColumn": 90,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportOptionalMemberAccess",
-                "range": {
-                    "startColumn": 81,
-                    "endColumn": 90,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportOptionalMemberAccess",
-                "range": {
-                    "startColumn": 71,
-                    "endColumn": 78,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportOptionalOperand",
-                "range": {
-                    "startColumn": 12,
-                    "endColumn": 28,
+                    "startColumn": 40,
+                    "endColumn": 76,
                     "lineCount": 1
                 }
             }

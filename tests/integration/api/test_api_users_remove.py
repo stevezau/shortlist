@@ -8,20 +8,27 @@ from fastapi.testclient import TestClient
 
 from shortlist.server.api.users import ERASED_BY_USER_ID, KEPT_BY_USER_ID
 from shortlist.server.db.models import (
+    AgentRun,
     Base,
+    Collection,
     CollectionUserOverride,
     Event,
+    Job,
+    PickOffer,
     RequestCandidate,
     RestrictionSnapshotRow,
+    RowRefresh,
     Run,
     RunLogLine,
     ThemeHistory,
     User,
     WatchedTitle,
     WatchEvent,
+    WatchlistTitle,
     WatchSession,
     WatchSyncState,
 )
+from shortlist.server.settings_store import WATCHLIST_STATE_KEY, SettingsStore
 
 SARAH = 555000100
 MIKE = 555000200
@@ -63,6 +70,10 @@ def _record(client: TestClient) -> int:
                         last_seen_at=now,
                     ),
                     RunLogLine(run_id=run.id, user_slug=slug, seq=account, stage="built"),
+                    AgentRun(collection_id=collection_id, user_id=user.id, status="ok", cause="schedule"),
+                    PickOffer(user_id=user.id, tmdb_id=1, media="movie", channel="email"),
+                    RowRefresh(collection_id=collection_id, user_id=user.id, status="ok"),
+                    WatchlistTitle(user_id=user.id, tmdb_id=1, media="movie"),
                     RestrictionSnapshotRow(user_id=user.id, reason="initial", filters_before={}),
                 ]
             )
@@ -136,8 +147,49 @@ class TestRemoveTakesOnlyThatPersonOffWaitingRequests:
         assert left.why == [_why("sarah")]
 
 
+class TestRemoveClearsWhatTheyFinishedFromSharedRows:
+    def test_their_titles_leave_shared_refresh_records_and_queued_jobs(self, client: TestClient):
+        def finished(user_id: int, title: str) -> dict:
+            return {"user_id": user_id, "title": title, "year": 2020, "rating_key": 1, "at": "2026-12-26T10:00:00Z"}
+
+        with client.app.state.sessions() as session:
+            sarah = session.query(User).filter(User.slug == "sarah").one()
+            mike = session.query(User).filter(User.slug == "mike").one()
+            sarah.departed_at = datetime.now(UTC)
+            uid = sarah.id
+            row_id = session.query(Collection.id).first()[0]
+            both = {"finishes": [finished(mike.id, "Heat"), finished(uid, "Dune")], "title": "Dune", "year": 2020}
+            only = {"finishes": [finished(uid, "Dune")], "title": "Dune", "year": 2020}
+            session.add_all(RowRefresh(collection_id=row_id, status="done", cause=cause) for cause in (both, only))
+            session.add_all(
+                Job(kind="rows.watch_refresh", status="done", payload={"account_id": account, "rating_key": 1})
+                for account in (SARAH, MIKE)
+            )
+            session.commit()
+
+        assert client.delete(f"/api/users/{uid}").status_code == 200
+
+        with client.app.state.sessions() as session:
+            left = session.query(RowRefresh).one()
+            assert (left.cause["title"], len(left.cause["finishes"])) == ("Heat", 1)
+            jobs = session.query(Job).filter(Job.kind == "rows.watch_refresh")
+            assert [job.payload["account_id"] for job in jobs] == [MIKE]
+
+
 class TestRemoveErasesWhatWasRecordedAboutAPerson:
-    ERASED = (WatchedTitle, WatchSyncState, ThemeHistory, CollectionUserOverride, WatchEvent, WatchSession, RunLogLine)
+    ERASED = (
+        WatchedTitle,
+        WatchSyncState,
+        ThemeHistory,
+        CollectionUserOverride,
+        WatchEvent,
+        WatchSession,
+        RunLogLine,
+        AgentRun,
+        PickOffer,
+        RowRefresh,
+        WatchlistTitle,
+    )
 
     def test_their_watching_and_personal_details_go_and_nobody_elses_do(self, client: TestClient):
         uid = _record(client)
@@ -192,3 +244,19 @@ def test_blocking_and_unblocking_a_title_are_both_on_the_audit_log(client: TestC
         ("prefs.blocked_seeds", None, [entry]),
         ("prefs.blocked_seeds", [entry], []),
     ]
+
+
+def test_removing_someone_takes_them_out_of_the_watchlist_state(client: TestClient):
+    with client.app.state.sessions() as session:
+        sarah = session.query(User).filter(User.slug == "sarah").one()
+        sarah.departed_at = datetime.now(UTC)
+        uid = sarah.id
+        saved = {"baselined": {str(uid): "plex"}, "people": {str(uid): "private"}}
+        SettingsStore(session, client.app.state.secrets).set(WATCHLIST_STATE_KEY, saved)
+        session.commit()
+
+    assert client.delete(f"/api/users/{uid}").status_code == 200
+
+    with client.app.state.sessions() as session:
+        left = SettingsStore(session, client.app.state.secrets).get(WATCHLIST_STATE_KEY)
+    assert left == {"baselined": {}, "people": {}}

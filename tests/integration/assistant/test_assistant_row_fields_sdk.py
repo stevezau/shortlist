@@ -39,6 +39,18 @@ ROW_CASES = {
         "candidate_sources": ["tmdb_discover"],
         "pick_order": "newest",
         "sorted_by": "plex",
+        "hide_watched": True,
+        "triggers": [
+            {
+                "event": "finished_film",
+                "genres": ["Crime"],
+                "genre_rule": "except",
+                "libraries": ["1"],
+                "any_library": False,
+                "in_row": True,
+            }
+        ],
+        "trigger_gap_minutes": 30,
         "placement": "library",
         "placement_friends": "home",
         "show_days": [1, 3, 5],
@@ -61,6 +73,7 @@ ROW_CASES = {
         "min_rating": 7.1,
         "cold_start": "skip",
         "seed_window": 3,
+        "popular_days": 30,
     },
     "request_limits": {
         "req_min_rating": 7.5,
@@ -93,6 +106,8 @@ ROW_CASES = {
         "requests_early_refresh": False,
     },
     "watchlist": {"watchlist_row": True},
+    # Set when a row is created; an update may only restate it.
+    "trailers": {"trailer_row": False},
     "seasonal": {"seasons": ["halloween"], "season_lead_days": 20, "season_after_days": 3},
     "shared": {"build": "shared", "min_watchers": 3},
     "theme": {
@@ -104,6 +119,17 @@ ROW_CASES = {
         "repeat_cooldown_days": 45,
         "avoid_rows": ["matrix-row"],
         "ai_paused": True,
+    },
+    "agent": {
+        "theme_mode": "agent",
+        "agent_prompt": "What people are talking about.",
+        "agent_scope": "person",
+        "agent_tools": ["trending", "similar"],
+        "agent_max_steps": 6,
+        "agent_max_tokens": 50000,
+        "agent_max_searches": 9,
+        "agent_history": 100,
+        "agent_ask_missing": True,
     },
     # Activation is an isolated explicit branch, still unscheduled until separately requested.
     "activation": {"enabled": True, "audience_user_ids": [1], "schedule": "0 0 1 1 *"},

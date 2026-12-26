@@ -1,0 +1,80 @@
+{
+  "movie": {
+    "MediaContainer": {
+      "librarySectionID": "home",
+      "librarySectionTitle": "Discover",
+      "offset": 0,
+      "totalSize": 1,
+      "identifier": "tv.plex.provider.discover",
+      "size": 1,
+      "Metadata": [
+        {
+          "guid": "plex://movie/5d776827880197001ec90904",
+          "key": "/library/metadata/5d776827880197001ec90904",
+          "ratingKey": "5d776827880197001ec90904",
+          "type": "movie",
+          "originallyAvailableAt": "1999-03-31",
+          "publicPagesURL": "https://watch.plex.tv/movie/the-matrix-1999",
+          "slug": "the-matrix-1999",
+          "title": "The Matrix",
+          "year": 1999,
+          "Guid": [
+            {
+              "id": "imdb://tt0133093"
+            },
+            {
+              "id": "tmdb://603"
+            },
+            {
+              "id": "tvdb://169"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "show": {
+    "MediaContainer": {
+      "librarySectionID": "home",
+      "librarySectionTitle": "Discover",
+      "offset": 0,
+      "totalSize": 1,
+      "identifier": "tv.plex.provider.discover",
+      "size": 1,
+      "Metadata": [
+        {
+          "guid": "plex://show/5d9c083402391c001f583d09",
+          "key": "/library/metadata/5d9c083402391c001f583d09/children",
+          "ratingKey": "5d9c083402391c001f583d09",
+          "type": "show",
+          "originallyAvailableAt": "2008-01-20",
+          "publicPagesURL": "https://watch.plex.tv/show/breaking-bad",
+          "slug": "breaking-bad",
+          "title": "Breaking Bad",
+          "year": 2008,
+          "Guid": [
+            {
+              "id": "imdb://tt0903747"
+            },
+            {
+              "id": "tmdb://1396"
+            },
+            {
+              "id": "tvdb://81189"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "unknown": {
+    "MediaContainer": {
+      "librarySectionID": "home",
+      "librarySectionTitle": "Discover",
+      "offset": 0,
+      "totalSize": 0,
+      "identifier": "tv.plex.provider.discover",
+      "size": 0
+    }
+  }
+}

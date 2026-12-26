@@ -30,7 +30,9 @@ import { MutationAlert } from "@/components/mutation-alert";
 import { BackLink } from "@/components/back-link";
 import { EmptyState, QueryBoundary } from "@/components/query-boundary";
 import { PageHeader } from "@/components/page-header";
+import { AgentLookups } from "@/components/rows/agent/agent-lookups";
 import { RowName } from "@/components/rows/row-name";
+import { themedName } from "@/lib/rows/collections";
 import { rowDisplayName } from "@/lib/runs/run-rows";
 import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -158,9 +160,9 @@ export function RunUserTracePage() {
     isRow && rowQuery.error instanceof ApiError && rowQuery.error.status === 404;
   const run = useRun(runId, rowNotInRun);
   const collections = useCollections();
-  const rowName = isRow
-    ? collections.data?.find((row) => row.slug === rowSlug)?.name || undefined
-    : undefined;
+  const traced = isRow ? collections.data?.find((row) => row.slug === rowSlug) : undefined;
+  // An agent row's configured name is a placeholder for the list's name, so the list's is filled in.
+  const rowName = (traced?.theme_mode === "agent" ? themedName(traced, traced.name) : traced?.name) || undefined;
   // Every row's configured name by slug, for the same reason: the trace's own `selection` entries
   // carry slugs, and printing one in prose reads as a stray token. Kept as the template — each
   // section below is one library's story, so `RowName` fills `{library_name}` there.
@@ -216,15 +218,27 @@ export function RunUserTracePage() {
           }
         >
           {(data) => (
-            <TraceView
-              data={data}
-              userId={uid}
-              rowName={rowName}
-              rowNames={rowNames}
-              rowWindows={rowWindows}
-              sharedRow={isRow}
-              runId={runId}
-            />
+            <div className="space-y-6">
+              <TraceView
+                data={data}
+                userId={uid}
+                rowName={rowName}
+                rowNames={rowNames}
+                rowWindows={rowWindows}
+                sharedRow={isRow}
+                agentRow={isRow && traced?.theme_mode === "agent"}
+                runId={runId}
+              />
+              {(collections.data ?? [])
+                .filter(
+                  (row) =>
+                    row.theme_mode === "agent" &&
+                    (isRow ? row.slug === rowSlug : (data.breakdown ?? []).some((b) => b.row_slug === row.slug)),
+                )
+                .map((row) => (
+                  <AgentLookups key={row.id} collection={row} userId={isRow ? undefined : uid} />
+                ))}
+            </div>
           )}
         </QueryBoundary>
       )}
@@ -259,6 +273,7 @@ export function TraceView({
   rowNames = {},
   rowWindows = {},
   sharedRow = false,
+  agentRow = false,
   runId,
 }: {
   data: RunUserTraceResponse;
@@ -275,6 +290,8 @@ export function TraceView({
   rowWindows?: Record<string, number>;
   /** A shared row belongs to nobody, so the person-framed copy in this view is wrong for it. */
   sharedRow?: boolean;
+  /** A shared AI agent row: nobody's viewing was read or counted for it. */
+  agentRow?: boolean;
   /** The run this trace belongs to; when known, the title line leads with a "Run #N /" breadcrumb. */
   runId?: number;
 }) {
@@ -339,6 +356,7 @@ export function TraceView({
                 <LibraryFlow
                   lib={current}
                   sharedRow={sharedRow}
+                  agentRow={agentRow}
                   userId={userId}
                   ratings={data.trace?.history?.ratings}
                   selection={(data.trace?.selection ?? []).filter(
@@ -609,7 +627,7 @@ function cadenceLine(entry: TraceSelection): string {
     case "requests":
       return "Their own requests that have landed, newest first. Nothing is searched for or ranked. “What they asked for” above lists every one.";
     case "watchlist":
-      return "Built from their own Plex watchlist, in the order Overseerr lists it. Only titles in the library that they haven't watched. Nothing is searched for or ranked.";
+      return "Built from their own Plex watchlist, in watchlist order. Only titles in the library that they haven't watched. Nothing is searched for or ranked.";
     default:
       return "";
   }
@@ -741,6 +759,7 @@ function LibraryFlow({
   rowNames = {},
   rowWindows = {},
   sharedRow = false,
+  agentRow = false,
 }: {
   lib: LibraryView;
   userId?: number;
@@ -754,6 +773,7 @@ function LibraryFlow({
   /** A SHARED row belongs to nobody, so every "they / their" in this flow is wrong for it — and it
    *  records no per-person history stage at all, by design. */
   sharedRow?: boolean;
+  agentRow?: boolean;
 }) {
   const prose = MEDIA_IN_PROSE[lib.media] ?? MEDIA_IN_PROSE.both;
   const placesSearched = lib.sources.length + (lib.web.length > 0 ? 1 : 0);
@@ -985,7 +1005,7 @@ function LibraryFlow({
               },
         ]),
   ];
-  const defs: Omit<FlowStepDef, "n">[] = ledgerOnly
+  const defs: Omit<FlowStepDef, "n">[] = ledgerOnly || agentRow
     ? [deliveredStep, ...ledgerSteps]
     : [deliveredStep, ...pickSteps, ...ledgerSteps];
   // The answer leads and stays open (step 0); the steps behind it start closed.

@@ -49,7 +49,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.server.db.models import Job, Setting, WatchSession
 from shortlist.server.services import jobs
+from shortlist.server.services.runs.pick_outcomes import session_finished
 from shortlist.server.services.setup.plex_reachability import log_failure
+from shortlist.server.services.trailers import played as trailer_played
+from shortlist.server.services.watching import refresh as watch_refresh
 from shortlist.server.services.watching.identity import verified_owner_account_id
 from shortlist.server.settings_store import SettingsStore
 
@@ -713,6 +716,8 @@ class WatchStream:
     def _close(self, session_key: str, live: _Live, reason: str) -> None:
         """Finish a session, or discard it if it was too short to mean anything."""
         self._live.pop(session_key, None)
+        # Before the short-session return: a trailer clip is 8 seconds long.
+        self._note_clip_play(live)
         if live.seconds < MIN_START_SECONDS and live.row_id is None:
             # Never persisted and barely played: a mis-click, not a start.
             return
@@ -740,6 +745,32 @@ class WatchStream:
                 )
                 return
         self._queue_reconcile()
+        self._note_finish(live)
+
+    def _note_clip_play(self, live: _Live) -> None:
+        """Queue the reset of a played trailer clip, which Plex counts as watching the real title."""
+        if trailer_played.note_play(
+            self._sessions,
+            account_id=live.account_id,
+            rating_key=live.rating_key,
+            show_rating_key=live.show_rating_key,
+        ):
+            self._wake_the_worker()
+
+    def _note_finish(self, live: _Live) -> None:
+        """Tell the watch refresh about a title watched to the end. Never raises."""
+        try:
+            if session_finished(live.max_offset_ms, live.duration_ms) and watch_refresh.note_finish(
+                self._sessions,
+                account_id=live.account_id,
+                rating_key=live.rating_key,
+                show_rating_key=live.show_rating_key,
+                media_type=live.media_type,
+                at=live.last_seen_at,
+            ):
+                self._wake_the_worker()
+        except Exception as e:
+            self._log_failure("watch-stream: could not queue a row refresh", e, (SQLAlchemyError,))
 
     def _wake_the_worker(self) -> None:
         """Run the queued pass NOW rather than at the worker's next tick.

@@ -7,6 +7,8 @@ const SOURCE_LABELS: Record<string, string> = {
   trakt: "Trakt",
   llm_library: "AI, from your library",
   llm_web: "AI web search",
+  ai_similar: "AI matches",
+  just_finished: "Just finished",
   cold_start: "Popular on this server",
   season: "Seasonal list",
   theme: "the theme's genres and tags",

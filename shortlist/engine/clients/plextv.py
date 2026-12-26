@@ -12,6 +12,7 @@ plex.tv quirks encoded here (all live-verified in Phase 0, 2026-07-12):
 
 from __future__ import annotations
 
+import re
 import time
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
@@ -23,7 +24,8 @@ from loguru import logger
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.guids import parse_tmdb_guid
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.models import UserType
+from shortlist.engine.clients.plex_guard import ContentsOnlyRefused
+from shortlist.engine.models import MediaType, UserType
 
 PLEXTV = "https://plex.tv"
 DISCOVER = "https://discover.provider.plex.tv"
@@ -31,6 +33,8 @@ DISCOVER = "https://discover.provider.plex.tv"
 #: `X-Plex-Container-Size` asks for more, and 100 is the most it allows: 101 answers HTTP 400 (measured 2026-12-14).
 _DISCOVER_CHUNK = 100
 CLIENT_ID = "shortlist"
+#: A watch.plex.tv path segment.
+_SLUG = re.compile(r"[a-z0-9-]+")
 
 
 class FilterWriteRefused(RuntimeError):
@@ -40,6 +44,14 @@ class FilterWriteRefused(RuntimeError):
     write for this account in its current state (e.g. accounts with parental restriction profiles).
     The pipeline catches this separately so it doesn't block promotion for every other user (#14).
     """
+
+
+@dataclass(frozen=True)
+class MailContact:
+    """Where one account's mail goes. ``rated`` is True when their share is limited by age rating."""
+
+    address: str
+    rated: bool = False
 
 
 @dataclass(frozen=True)
@@ -149,6 +161,7 @@ class PlexTvClient:
         self._last_read: tuple[float, dict[int, PlexTvUser]] = (0.0, {})
         # Run before every share-filter write; `EngineContext` wires it to record that a flush is now owed.
         self.before_filter_write: Callable[[], None] = lambda: None
+        self._filter_writes_refused = False
 
     def _slow_down(self) -> None:
         """A 429 means we're going too fast — widen the spacing for the writes that follow."""
@@ -253,6 +266,44 @@ class PlexTvClient:
                 )
             )
         return users
+
+    def mail_contacts(self) -> dict[int, MailContact]:
+        """The accounts plex.tv lists an address for, by account id (the owner is not among them). Read when a
+        message is about to go and never kept: callers must not store or log these.
+
+        Raises:
+            httpx.HTTPStatusError: On a non-2xx answer, after the shared retry ladder.
+        """
+        r = http_retry.get(
+            f"{PLEXTV}/api/users", attempts=self._ROSTER_ATTEMPTS, headers=self._headers(), timeout=self._timeout
+        )
+        r.raise_for_status()
+        return {
+            int(el.get("id", "0")): MailContact(
+                address, rated=any("contentRating" in (el.get(f) or "") for f in ("filterMovies", "filterTelevision"))
+            )
+            for el in ET.fromstring(r.text)
+            if el.tag == "User" and (address := (el.get("email") or "").strip())
+        }
+
+    def discover_slug(self, tmdb_id: int, media_type: MediaType) -> str | None:
+        """The watch.plex.tv slug of a title no library need hold, or None when Discover does not know it.
+
+        Raises:
+            httpx.HTTPStatusError: On a non-2xx answer, after the shared retry ladder.
+        """
+        r = http_retry.get(
+            f"{DISCOVER}/library/metadata/matches",
+            params={"type": "1" if media_type is MediaType.MOVIE else "2", "guid": f"tmdb://{tmdb_id}"},
+            headers=self._headers(json=True),
+            timeout=self._timeout,
+        )
+        if r.status_code == 404:
+            return None
+        r.raise_for_status()
+        found = r.json().get("MediaContainer", {}).get("Metadata") or []
+        slug = str(found[0].get("slug") or "") if found else ""
+        return slug if _SLUG.fullmatch(slug) else None
 
     def home_restriction_profiles(self) -> dict[int, str]:
         """``{plex_account_id: restrictionProfile}`` for every Plex Home account, "" when none is set.
@@ -399,6 +450,10 @@ class PlexTvClient:
             if not page or len(items) >= min(container.get("totalSize", 0), len(keys)):
                 return items
 
+    def refuse_filter_writes(self) -> None:
+        """For a contents-only refresh, which may never change who sees what."""
+        self._filter_writes_refused = True
+
     def update_user_filters(self, plex_account_id: int, fields: dict[str, str]) -> None:
         """PUT only the given filter fields (never rebuilds), adaptively throttled with 429 backoff.
 
@@ -414,6 +469,9 @@ class PlexTvClient:
             RuntimeError: Any other refusal, or every attempt failed.
             httpx.TimeoutException: No answer in time. The write may or may not have been stored.
         """
+        if self._filter_writes_refused:
+            logger.error("contents-only refresh: refused a share-filter write for account {}", plex_account_id)
+            raise ContentsOnlyRefused("a contents-only refresh may not write a share filter")
         # Before the first attempt, not after a clean one: a write that raised may still have been stored.
         self.before_filter_write()
         self._last_read[1].pop(plex_account_id, None)

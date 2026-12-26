@@ -9,7 +9,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from functools import cached_property
+from functools import cached_property, partial
 
 from loguru import logger
 
@@ -22,14 +22,16 @@ from shortlist.engine.models import (
     Pick,
     RowLimits,
     RowSpec,
+    Seed,
     TitleKey,
     UserRunReport,
     UserType,
     WatchedItem,
 )
+from shortlist.engine.picking import ai_similar, just_finished, ranking
 from shortlist.engine.picking import candidates as candidates_mod
 from shortlist.engine.picking import limits as limits_mod
-from shortlist.engine.picking import ranking
+from shortlist.engine.picking.ai_similar import SimilarLists
 from shortlist.engine.picking.web_guidance import BUILTIN, Guidance, resolve_guidance
 from shortlist.engine.rows.seeds import RowSeeds
 from shortlist.engine.rows.settings import (
@@ -172,6 +174,13 @@ def row_library_index(
     return narrowed
 
 
+def row_library_index_keys(ctx: EngineContext, spec: RowSpec) -> list[str]:
+    """The keys of the libraries this row's titles may come from."""
+    if not spec.library_keys:
+        return list(ctx.section_index)
+    return [str(section.key) for section in sections_for_keys(ctx.delivery_sections, spec.library_keys)]
+
+
 def with_resolved_rating_key(ctx: EngineContext, pick: Pick) -> Pick:
     """`pick` with its ratingKey filled in from its own section's index, when it is missing.
 
@@ -298,6 +307,8 @@ def _gather_pool(
     visible: Callable[[list[int]], set[int] | None] | None = None,
     season: seasons_mod.SeasonTitles | None = None,
     season_source: str = "season",
+    similar: SimilarLists | None = None,
+    finished: Callable[[Seed], list[dict]] | None = None,
 ) -> _Gathered:
     """The first half of the candidate pool: gather, then keep what the libraries hold and this person may see."""
     # The titles this person has already watched (per the row's policy), not just the ~30 seeds — a
@@ -328,6 +339,8 @@ def _gather_pool(
             else None
         ),
         season_source=season_source,
+        similar=similar,
+        finished=finished,
     )
     # `dropped` collects (candidate, reason) as filter_candidates works — observation only, it does
     # not change which candidates are kept.
@@ -387,9 +400,11 @@ def _rank_pool(
     gather_stats: candidates_mod.GatherStats,
     who: str,
     named: frozenset[TitleKey] = frozenset(),
+    keep_order: bool = False,
 ) -> tuple[Pool, candidates_mod.GatherStats]:
     """The second half of the candidate pool: the row's limits, then the pre-rank cut. ``who`` names the
-    person and row in the log."""
+    person and row in the log. ``keep_order`` is for a source that already put its titles in the order the row
+    shows them, which no ranking may change."""
     pool, in_library, dropped = gathered.pool, gathered.in_library, list(gathered.dropped)
     if limits is not None and limits.active:
         limited = limits_mod.apply_limits(in_library, limits, ctx.tmdb)
@@ -407,21 +422,24 @@ def _rank_pool(
     # it here would score those against a majority still at the 0.0 default, and candidates are shared with
     # every row on this gather, so a sibling's stamps must not lean this row's cut. (cast_factor is exactly
     # 1.0 at 0.0, which is what a fresh candidate scores.)
-    ranked = ranking.cut_per_media_type(
-        in_library,
-        kinds,
-        cap,
-        recency=recency,
-        year_now=run_year(ctx.run_day),
-        genre_avoidance=ctx.config.genre_avoidance,
-        franchise=ctx.config.franchise,
-        cast=0.0,
-        named=named,
-    )
+    if keep_order:
+        ranked = [c for c in in_library if c.media_type in kinds]
+    else:
+        ranked = ranking.cut_per_media_type(
+            in_library,
+            kinds,
+            cap,
+            recency=recency,
+            year_now=run_year(ctx.run_day),
+            genre_avoidance=ctx.config.genre_avoidance,
+            franchise=ctx.config.franchise,
+            cast=0.0,
+            named=named,
+        )
     # AFTER the cut, unlike the other two: cast overlap needs both sides' cast lists, so it is
     # the one signal whose cost scales with the pool. Bounded here to `candidates_pre_rank`
     # rather than the raw gather. It re-orders `ranked` and never changes its membership.
-    if ctx.config.cast > 0:
+    if ctx.config.cast > 0 and not keep_order:
         candidates_mod.enrich_cast_affinity(ranked, ctx.tmdb)
         ranked = ranking.cut_per_media_type(
             ranked,
@@ -688,6 +706,8 @@ class RowPolicy(RowSeeds):
         return self.ctx.discover_watched if self.user.user_type is UserType.OWNER else None
 
     def effective_watched_pct(self, spec: RowSpec) -> float:
+        if spec.follows_finish:
+            return 0.0  # what to watch next is never something they have seen
         return spec.watched_pct if spec.watched_pct is not None else self.cfg.watched_pct
 
     def excludes_watched(self, spec: RowSpec) -> bool:
@@ -784,6 +804,43 @@ class RowPolicy(RowSeeds):
         "New & Notable" row and a "Hidden Gems" row at the same time.
         """
         return effective_recency(spec, self.cfg)
+
+    def similar_lists(self, spec: RowSpec) -> SimilarLists | None:
+        """The AI matches' lists for one gather; None when this row has no such source or they cannot be read.
+
+        A refresh after a watch only reads saved lists: new ones are made by an ordinary run.
+        """
+        ctx = self.ctx
+        if ai_similar.SOURCE not in self.effective_sources(spec):
+            return None
+        if ctx.similar_store is None or not ctx.curator.can_complete:
+            return None
+        return SimilarLists(
+            store=ctx.similar_store,
+            curator=ctx.curator,
+            tmdb=ctx.tmdb,
+            table=ctx.library_table,
+            section_keys=set(ctx.section_index),
+            budget=ctx.similar_budget,
+            model=self.cfg.curator_model,
+            make=not self.cfg.contents_only,
+        )
+
+    def finished_source(self, spec: RowSpec, similar: SimilarLists | None) -> Callable[[Seed], list[dict]] | None:
+        """The ``just_finished`` source for one gather, or None on any other row."""
+        if not spec.follows_finish:
+            return None
+        ctx = self.ctx
+        return partial(
+            just_finished.gather,
+            media=spec.media,
+            tmdb=ctx.tmdb,
+            table=ctx.library_table,
+            section_keys=set(row_library_index_keys(ctx, spec)),
+            similar=similar,
+            popular=ctx.popular_recent,
+            today=self.now.date(),
+        )
 
     def season_titles(self, spec: RowSpec) -> seasons_mod.SeasonTitles | None:
         """This row's season as read tonight; None for a row that is not seasonal, or whose list
@@ -922,6 +979,7 @@ class RowPolicy(RowSeeds):
                         older_count=self.effective_older_count(spec) if wide else 0,
                         credit=self.cfg.credit_web_titles,
                     )
+                    similar = self.similar_lists(spec)
                     self.gathers[gather_key] = _gather_pool(
                         self.ctx,
                         self.seeds_for(spec),
@@ -937,6 +995,8 @@ class RowPolicy(RowSeeds):
                         visible=self.visible,
                         season=season,
                         season_source="theme" if spec.theme is not None else "season",
+                        similar=similar,
+                        finished=self.finished_source(spec, similar),
                     )
             except candidates_mod.NoWorkingSource as e:
                 self.pool_failures[gather_key] = describe_error(e)
@@ -969,6 +1029,7 @@ class RowPolicy(RowSeeds):
                     gather_stats=ranking_stats,
                     who=f"{self.user.username}/{spec.slug}",
                     named=row_named_titles(spec),
+                    keep_order=spec.follows_finish,
                 )
             except Exception as e:
                 if ranking_stats is shared.stats:

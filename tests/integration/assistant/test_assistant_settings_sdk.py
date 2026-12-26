@@ -26,6 +26,7 @@ SETTING_VALUES = {
     "plextv.throttle_s": 0.01,
     "curator.provider": "google",
     "curator.model": "synthetic-model",
+    "curator.agent_model": "synthetic-agent-model",
     "curator.image_model": "synthetic-image-model",
     "row.name_template": "SDK {library_name} recommendations",
     "row.size": 12,
@@ -56,6 +57,9 @@ SETTING_VALUES = {
     "privacy.group_labels": "off",
     "requests.enabled": True,
     "requests.target": "overseerr",
+    "requests.watchlist_mode": "wait",
+    "requests.watchlist_weekly": 3,
+    "rows.suggest_enabled": False,
     "requests.rating_source": "imdb",
     "requests.min_rating": 6.5,
     "requests.language_mode": "prefer",
@@ -106,6 +110,10 @@ SETTING_VALUES = {
     "sync.check_cron": "25 0 1 1 *",
     "maintenance.prune_cron": "30 0 1 1 *",
     "themes.rotate_cron": "35 0 1 1 *",
+    "watchlists.read_cron": "40 0 1 1 *",
+    "email.send_cron": "45 0 1 1 *",
+    "rows.suggest_cron": "45 0 1 1 *",
+    "trailers.prepare_cron": "50 0 1 1 *",
 }
 
 

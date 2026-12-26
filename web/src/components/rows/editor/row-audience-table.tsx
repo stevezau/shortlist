@@ -78,7 +78,7 @@ export function RowAudienceTable({
   status,
   onSelect,
 }: {
-  input: Pick<CollectionInput, "audience" | "audience_user_ids">;
+  input: Pick<CollectionInput, "audience" | "audience_user_ids"> & Partial<Pick<CollectionInput, "trailer_row">>;
   users: User[];
   /** The libraries this row lands in, already resolved from its picker. */
   libraries: PlexLibrary[] | null;
@@ -96,8 +96,9 @@ export function RowAudienceTable({
   const people = choosing ? users : reached.filter((user) => user.user_type !== "owner");
   // Shortlist doesn't know which libraries each share opens, only which ones the row lands in, so
   // every line names the same libraries and the note under the table says what decides the rest.
-  const where =
-    libraries === null
+  const where = input.trailer_row
+    ? "The trailer libraries"
+    : libraries === null
       ? "Every library of its type"
       : libraries.length === 0
         ? "No library yet"

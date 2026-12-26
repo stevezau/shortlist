@@ -14,6 +14,7 @@ from shortlist.server.assistant.discovery import paginate
 from shortlist.server.assistant_auth import AuthorizationDenied, Capability, require_authorized
 from shortlist.server.db.assistant_models import AssistantChange, AssistantOperation
 from shortlist.server.db.models import Collection, Event, RequestCandidate, Run, RunSharedRow, RunUser, iso_utc
+from shortlist.server.db.scopes import FULL_RUN
 from shortlist.server.services.runs.outcomes import run_outcome_status, run_usages
 
 # What the assistant says for each skip it can name. Anything else is left to the owner.
@@ -28,7 +29,7 @@ _SKIP_GUIDANCE = {
     ),
     SkipReason.NO_ENABLED_AUDIENCE: "Enable the intended people in this row's audience before rebuilding it.",
     SkipReason.INCOMPATIBLE_SHARED_TEMPLATE: (
-        "This AI row must use per-person mode; review its template and mode before rebuilding it."
+        "This AI row must be per-person, unless it is an AI agent row for everyone; review its mode first."
     ),
 }
 
@@ -235,7 +236,8 @@ class MonitoringService:
             # Which runs are visible is decided from their contents, so the offset counts reports: read
             # newest first until the page and one more are found.
             for start in range(0, _SCANNED_RUNS, _RUN_CHUNK):
-                chunk = session.scalars(select(Run).order_by(Run.id.desc()).offset(start).limit(_RUN_CHUNK)).all()
+                query = select(Run).where(FULL_RUN).order_by(Run.id.desc())
+                chunk = session.scalars(query.offset(start).limit(_RUN_CHUNK)).all()
                 reports += self._reports(session, chunk, rows)
                 if len(chunk) < _RUN_CHUNK or len(reports) > offset + limit:
                     break

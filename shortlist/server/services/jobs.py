@@ -36,10 +36,12 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.plex_pms import content_sections
 from shortlist.engine.models import LABEL_PREFIX
 from shortlist.engine.plex.delivery import FREED_NAME_HELPER_KEY
 from shortlist.engine.plex.marker import row_marker
 from shortlist.server.db.models import Job, WatchStateSnapshot, iso_utc
+from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.audit import add_audit, audit_restored_restrictions, write_audit
 from shortlist.server.services.setup.plex_reachability import log_failure
@@ -1232,6 +1234,72 @@ async def _sync_history(state, payload: dict) -> dict:
     return {"detail": detail}
 
 
+@handler("library.index")
+def _index_library(state, payload: dict) -> dict:
+    """Bring the library table up to date for every film and TV library. Writes nothing to Plex."""
+    from shortlist.engine.library.reader import refresh_library
+
+    ctx, _dry_run = _job_context(state, payload, plex_only=True)
+    if ctx.library_table is None:
+        raise RuntimeError("no library table is configured")
+    sections = content_sections(ctx.plex.sections())
+    result = refresh_library(ctx.library_table, ctx.plex, sections)
+    ctx.library_table.drop_sections({str(section.key) for section in sections})
+    if result.failed:
+        raise RuntimeError(
+            f"could not index {result.failed} of {len(sections)} libraries; they keep what they had (see the log)"
+        )
+    detail = f"Indexed {count_of(result.titles, 'title')}; {result.unchanged} of {len(sections)} libraries unchanged"
+    return {"detail": detail}
+
+
+@handler("rows.suggest")
+def _suggest(state, payload: dict) -> dict:
+    """Check how the rows are used and keep the suggestions current. Writes nothing to Plex."""
+    from shortlist.server.services.suggestions import store
+
+    with state.sessions() as session:
+        if not store.enabled(session):
+            return {"skipped": True, "detail": "Skipped. Weekly suggestions are switched off in Settings"}
+    outcome = store.check(state)
+    if outcome.busy:
+        return {"skipped": True, "detail": "Skipped. A check is already running"}
+    return {"detail": f"{count_of(outcome.open, 'suggestion')} open, {outcome.added} new, {outcome.dropped} dropped"}
+
+
+@handler("watchlists.read")
+def _read_watchlists(state, payload: dict) -> dict:
+    """Read everyone's Plex Watchlist and act on `requests.watchlist_mode`. Writes nothing to Plex."""
+    # Imported here: `watchlists` queues this job, so it imports this module.
+    from shortlist.server.services.requests.watchlists import run_watchlists
+
+    return run_watchlists(state)
+
+
+@handler("trailers.prepare")
+def _prepare_trailers(state, payload: dict) -> dict:
+    """Prepare the trailer row's clips. Writes files in the trailer folders, and dates and labels their items."""
+    from shortlist.server.services.trailers.prepare import run_prepare
+
+    return run_prepare(state)
+
+
+@handler("trailers.unwatch")
+def _unwatch_trailer(state, payload: dict) -> dict:
+    """Mark a played trailer clip unwatched for the person who played it."""
+    from shortlist.server.services.trailers.played import run_unwatch
+
+    return run_unwatch(state, payload)
+
+
+@handler("email.send")
+def _send_email(state, payload: dict) -> dict:
+    """Send the missing-picks email to whoever is due one. Writes nothing to Plex."""
+    from shortlist.server.services.email.sender import run_email
+
+    return run_email(state, dry_run=bool(payload.get("dry_run", False)))
+
+
 @handler("backup.take")
 def _backup_take(state, payload: dict) -> dict:
     """Copy the database to /config/backups and prune to the keep limit.
@@ -1290,13 +1358,38 @@ def _watch_reconcile(state, payload: dict) -> dict:
     return {"users_credited": changed, "detail": detail}
 
 
+@handler("rows.watch_refresh")
+def _rows_watch_refresh(state, payload: dict) -> dict:
+    """Record which rows a finished playback owes a refresh. Reads only; a run does the writing."""
+    from shortlist.server.services.watching import refresh as watch_refresh
+
+    return {"detail": watch_refresh.decide(state, payload)}
+
+
+@handler("movie_night.end")
+async def _end_movie_nights(state, payload: dict) -> dict:
+    """Delete the movie nights that are over. The Plex removal is queued behind it, with its own retries."""
+    # Imported here: the movie night queues jobs, so it imports this module.
+    from shortlist.server.services import movie_night
+
+    ended = await asyncio.get_running_loop().run_in_executor(None, movie_night.end_due, state)
+    if ended:
+        # This drain claimed its writers before the removal was queued; without a second pass the rows
+        # would stay on Plex until the next worker tick.
+        drain_in_background(state, "a movie night ended")
+    return {"detail": f"Removed {count_of(ended, 'movie night')}"}
+
+
 @handler("themes.rotate")
 def _themes_rotate(state, payload: dict) -> dict:
-    """Promote and author explore rows' per-person themes (#138). Writes Shortlist's own database only.
+    """Promote and author explore rows' per-person themes (#138), and make due AI agent rows their new list
+    (#291). Writes Shortlist's own database only.
 
     Authoring needs an AI provider, a TMDB key and a connected Plex. Without one, no theme changes: every
     person who needed one keeps theirs and gets an event saying why, and the next pass tries again.
     """
+    from shortlist.server.services.agents.lists import deps_from
+    from shortlist.server.services.agents.rotation import agent_targets, rotate_agent_rows
     from shortlist.server.services.themes.theme_rotation import (
         authoring_tools,
         call_once,
@@ -1309,7 +1402,8 @@ def _themes_rotate(state, payload: dict) -> dict:
     # Nothing to do means nothing is built: an install with an AI provider but no AI row must not connect
     # to Plex every night, or ring the bell when Plex is down.
     targets = rotation_targets(state.sessions)
-    if not targets and not top_up_rows(state.sessions):
+    agents = agent_targets(state.sessions)
+    if not targets and not agents and not top_up_rows(state.sessions):
         return {"targets": 0, "detail": _themes_detail({}, 0, dry_run=False)}
     now = datetime.now(UTC)
     tools = call_once(lambda: authoring_tools(state))
@@ -1322,6 +1416,8 @@ def _themes_rotate(state, payload: dict) -> dict:
         tools=tools,
         profile_for=state.run_service.profile_with_history,
     )
+    if agents:
+        outcomes += rotate_agent_rows(deps_from(state), now=now, dry_run=dry_run)
     counts: dict[str, int] = {}
     for outcome in outcomes:
         counts[outcome.action] = counts.get(outcome.action, 0) + 1
@@ -1370,10 +1466,12 @@ def _maintenance_prune(state, payload: dict) -> dict:
     it after a crash simply finds nothing left to delete.
     """
     from shortlist.server.assistant.retention import prune_assistant_state
+    from shortlist.server.services.agents.records import prune_agent_runs
     from shortlist.server.services.report_cache import invalidate_report_cache
     from shortlist.server.services.retention import prune_events, prune_expired_cache, prune_runs
     from shortlist.server.services.rows.poster_service import prune_generated
     from shortlist.server.services.themes.theme_store import prune_rotated_themes
+    from shortlist.server.services.watching import refresh as watch_refresh
 
     with state.sessions() as session:
         store = SettingsStore(session)
@@ -1384,6 +1482,8 @@ def _maintenance_prune(state, payload: dict) -> dict:
         events = prune_events(session, event_months)
         cached = prune_expired_cache(session)
         themes = prune_rotated_themes(session)
+        agent_runs = prune_agent_runs(session)
+        refreshes = watch_refresh.prune(session, months)
         finished_jobs = prune_jobs(session, months)
         posters = prune_generated(session)
         # Fixed windows, not owner settings: these rows are working state (codes, tokens, unapplied plans).
@@ -1397,6 +1497,8 @@ def _maintenance_prune(state, payload: dict) -> dict:
         "events": events,
         "cache_rows": cached,
         "themes": themes,
+        "agent_runs": agent_runs,
+        "row_refreshes": refreshes,
         "jobs": finished_jobs,
         "posters": posters,
         "assistant": assistant,
@@ -1712,13 +1814,14 @@ def _removals_left_behind(state, payload: dict) -> list[tuple[set[int] | None, s
         row = session.query(Collection).filter_by(slug=payload["slug"]).first()
         if row is None:
             return []
-        media, library_keys = row.media, list(row.library_keys or [])
+        media, library_keys, trailer_row = row.media, list(row.library_keys or []), row.trailer_row
 
     plex = state.run_service.build_context(dry_run=True, plex_only=True).plex
     if not plex.sections():
         raise RuntimeError("Plex listed no libraries, so the ones this row left are unknown")
-    left = row_sections(plex, **payload["left_scope"])
-    kept = {str(section.key) for section in row_sections(plex, media=media, library_keys=library_keys)}
+    left = row_sections(plex, **payload["left_scope"], trailer_row=trailer_row)
+    now = row_sections(plex, media=media, library_keys=library_keys, trailer_row=trailer_row)
+    kept = {str(section.key) for section in now}
     stranded = {str(section.key) for section in left} - kept
     return [(None, stranded)] if stranded else []
 
@@ -1748,9 +1851,7 @@ def _removals_still_owed(state, payload: dict) -> list[tuple[set[int] | None, se
             return asked
         if row.build == "shared" and only is not None:
             return asked  # one collection for everyone: there is no person's copy to remove
-        people = session.query(User.id).filter(
-            User.enabled.is_(True), User.departed_at.is_(None), User.removed_at.is_(None)
-        )
+        people = session.query(User.id).filter(*BUILT_FOR)
         if row.audience == "subset":
             audience = select(CollectionAudience.user_id).where(CollectionAudience.collection_id == row.id)
             people = people.filter(User.id.in_(audience))
@@ -1760,9 +1861,11 @@ def _removals_still_owed(state, payload: dict) -> list[tuple[set[int] | None, se
         built_for = {user_id for (user_id,) in people.filter(User.id.not_in(muted))}
         everyone = {user_id for (user_id,) in session.query(User.id)}
         shared, media, library_keys = row.build == "shared", row.media, list(row.library_keys or [])
+        trailer_row = row.trailer_row
 
     plex = state.run_service.build_context(dry_run=True, plex_only=True).plex
-    built_in = {str(section.key) for section in row_sections(plex, media=media, library_keys=library_keys)}
+    builds_in = row_sections(plex, media=media, library_keys=library_keys, trailer_row=trailer_row)
+    built_in = {str(section.key) for section in builds_in}
     stranded = (sections if sections is not None else {str(section.key) for section in plex.sections()}) - built_in
     if shared:
         return [(None, stranded)] if stranded else []

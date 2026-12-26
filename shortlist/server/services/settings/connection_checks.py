@@ -93,11 +93,11 @@ def _probe_exa(store: SettingsStore | DetachedSettings) -> str:
     return ExaClient(api_key, search_type=EXA_SEARCH_TYPES[0]).ping()
 
 
-def _saved_curator(store: SettingsStore | DetachedSettings):
+def _saved_curator(store: SettingsStore | DetachedSettings, *, agent: bool = False):
     from shortlist.engine.curator import make_curator
     from shortlist.server.services.runs.context_builder import curator_kwargs
 
-    return make_curator(store.get("curator.provider"), **curator_kwargs(store.get))
+    return make_curator(store.get("curator.provider"), **curator_kwargs(store.get, agent=agent))
 
 
 # A throwaway profile for the `native_search` probe: `build_web_prompt` reads only `.history` (via
@@ -175,7 +175,10 @@ def _probe_keenable(store: SettingsStore | DetachedSettings) -> str:
 def _probe_llm(store: SettingsStore | DetachedSettings) -> str:
     curator = _saved_curator(store)
     if curator.can_complete:
-        return f"Curator replied: {curator.ping()!r}"
+        reply = f"Curator replied: {curator.ping()!r}"
+        if store.get("curator.agent_model"):
+            reply += f". The model for AI agent rows replied: {_saved_curator(store, agent=True).ping()!r}"
+        return reply
     return "Built-in picker. There is no AI to test."
 
 

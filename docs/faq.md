@@ -86,10 +86,19 @@ can't reach the internet, so it needs Exa, SearXNG or Keenable.
 
 ## Will it fight with Kometa?
 
-No. Shortlist changes the contents, names and artwork only of collections carrying its own `shortlist_*`
-label. Kometa overlays and your own collections are left alone. Placing rows can move other shelves, and
-their order relative to each other is kept. Kometa's collections are the same for everyone, and
-Shortlist's are different for each person. See [Kometa in the tools comparison](plex-recommendation-tools.md#kometa).
+No, once two Kometa settings are checked. Shortlist changes the contents, names and artwork only of collections
+carrying its own `shortlist_*` label. Kometa overlays and your own collections are left alone. Kometa's
+collections are the same for everyone, and Shortlist's are different for each person.
+
+- **`delete_collections`**: with `configured: false` or `managed: false`, Kometa deletes collections it didn't
+  make, Shortlist's rows included. Use `configured: false` together with `managed: true` and it deletes only its
+  own. A deleted row comes back the next time Shortlist rebuilds it.
+- **`auto_sort_hubs`** and **`hub_priority`**: with either one set, Kometa sorts every collection on the shelf,
+  Shortlist's rows included, so the order changes each time either tool runs. Let one tool order the shelf: remove
+  both from Kometa, or turn off **Let Shortlist order the Recommended shelf** under
+  [row placement](guides/rows/placement.md#row-placement-recommended-shelf).
+
+See [Kometa in the tools comparison](plex-recommendation-tools.md#kometa).
 
 ## What information is sent to the AI?
 
@@ -104,18 +113,30 @@ It depends on the AI features you use:
 - [AI rows](guides/ai.md#an-ai-row): your description and instructions, the current theme (name, genres,
   tags, rules and titles), the names of recent themes, and recent titles when the theme is written for
   one person.
+- [AI agent rows](guides/ai.md#what-an-ai-agent-can-look-at): what you asked for and your changes, and titles from
+  your libraries. For a list for each person, also what they watched (when, how much, how often and their
+  ratings), the genres they watch most and, if you turn it on, titles on their Watchlist. A web search can name
+  a title they watched.
+- AI matches: one watched title at a time, and titles from your libraries.
+- [Movie night](guides/rows.md#movie-night-together): the mood you typed and the films that qualify, never
+  who is watching.
+- The [missing titles email](guides/requests.md#email-people-whats-missing): the person's recent titles and
+  the titles your server doesn't have.
+- [Trailer rows](guides/requests.md#trailer-rows): the person's recent titles and the titles your server doesn't
+  have.
+- [Suggestions](guides/rows.md#suggestions): your row names and the trending titles you own.
 - AI image posters: the art style, and the poster's text when nothing in it is about one person. Text
   using `{user}`, `{top_seed}` or a person's own theme is not sent: the AI draws the artwork and
   Shortlist adds the words itself.
 
-Account IDs, email addresses and the dates or times something was watched are not sent.
+Names of people, account IDs and email addresses are not sent. Only AI agent rows send when something was watched.
 
 ## What if I uninstall?
 
 Open **Settings → System → Danger zone → Uninstall** before removing the container. Review the preview,
 then confirm the cleanup. It removes Shortlist's entries from each share filter, keeping everything you
-set yourself, including changes made after installing. It deletes Shortlist's collections and reports what
-succeeded and what needs attention. Deleting the Docker container alone does not remove its
+set yourself, including changes made after installing. It deletes Shortlist's collections and the trailer clips
+it wrote (your trailer libraries stay), and reports what succeeded and what needs attention. Deleting the Docker container alone does not remove its
 rows or share filters from Plex.
 
 An account that has left your server can't be changed, because Shortlist can no longer reach its

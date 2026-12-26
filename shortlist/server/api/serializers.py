@@ -55,6 +55,7 @@ class UserOut(PassthroughModel):
     restriction_profile: str
     enabled: bool
     manage_sharing: bool
+    email_picks: bool | None  # missing picks email: null follows who gets it, true chosen, false never
     cold_start: bool
     request_tag: str
     requested_by_tag: str
@@ -178,6 +179,7 @@ def user_dict(
         # variant of `enabled`: that decides whether they get a row, this decides whether we touch
         # their share filters, and an account can be on with its sharing untouched.
         "manage_sharing": user.manage_sharing,
+        "email_picks": user.email_picks,
         "cold_start": user.cold_start,
         "request_tag": user.request_tag or "",
         "requested_by_tag": user.requested_by_tag or "",

@@ -23,6 +23,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import get_args
 
 from loguru import logger
@@ -37,7 +38,7 @@ from shortlist.engine.models import EngineConfig, RequestConfig, RequestSources,
 from shortlist.engine.pipeline import run as engine_run
 from shortlist.engine.provider_calls import ProviderCallGuard
 from shortlist.engine.requests.missing import AcquisitionGuard
-from shortlist.server.db.models import Collection, Run, RunTrigger, RunUser, User
+from shortlist.server.db.models import Collection, RowRefresh, Run, RunTrigger, RunUser, User
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services import jobs, notify, write_audit
 from shortlist.server.services.report_cache import invalidate_report_cache
@@ -50,6 +51,7 @@ from shortlist.server.services.runs.log import RunLogBuffer, capture_warnings, p
 from shortlist.server.services.setup.plex_reachability import error_text, log_failure
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.task_drain import finish_tasks
+from shortlist.server.services.watching import refresh as watch_refresh
 from shortlist.server.services.watching.sync import WatchSync, WatchSyncCounts
 from shortlist.server.settings_store import SettingsStore
 
@@ -123,6 +125,8 @@ def unpromoted_by_restart(session: Session, run: Run) -> list[str]:
         session: an open session.
         run: a run the previous process died inside, still carrying its `stats`.
     """
+    if run.trigger == "watch":  # it builds no collection and promotes none
+        return []
     stats = run.stats if isinstance(run.stats, dict) else {}
     if run.dry_run or stats.get(_PROMOTED):
         return []
@@ -173,11 +177,13 @@ def record_seerr_identities(sessions: sessionmaker[Session], seen: dict[int, dic
 
 
 class RunService:
-    def __init__(self, session_factory: sessionmaker[Session], bus: EventBus, secret_box):
+    def __init__(
+        self, session_factory: sessionmaker[Session], bus: EventBus, secret_box, *, library_db: Path | None = None
+    ):
         self._sessions = session_factory
         self._bus = bus
         self._secrets = secret_box
-        self._ctx = ContextBuilder(session_factory, secret_box, bus)
+        self._ctx = ContextBuilder(session_factory, secret_box, bus, library_db=library_db)
         self._lock = asyncio.Lock()  # one run at a time; nightly + manual runs must not overlap
         # SQLite is single-writer, but the engine finishes users on a thread POOL — so the live
         # per-user persist (below) must serialize its commits across those worker threads.
@@ -227,6 +233,11 @@ class RunService:
         return self._log.lines(run_id, after_seq)
 
     # -- context assembly (delegated to ContextBuilder) ----------------------------------
+
+    @property
+    def library_table(self):
+        """The searchable copy of the libraries (`ContextBuilder.library_table`)."""
+        return self._ctx.library_table
 
     def build_context(
         self,
@@ -374,6 +385,7 @@ class RunService:
         user_ids: list[int] | None = None,
         collection_ids: list[int] | None = None,
         assistant_contract: dict | None = None,
+        refresh_ids: list[int] | None = None,
     ) -> Run:
         """Insert a run without committing or launching; a durable caller owns dispatch.
 
@@ -398,7 +410,10 @@ class RunService:
             ],
         }
         stats["scope"] = _scope_of(stats)
-        if assistant_contract is None:
+        if refresh_ids is not None:
+            # No `requested`: "Run again" must not turn a contents-only refresh into a full build.
+            stats["refresh_ids"] = refresh_ids
+        elif assistant_contract is None:
             # What was asked for, null meaning everything, so the run page's "Run again" can send it back
             # unchanged. `scope` cannot stand in: naming everyone would stop shared rows being built.
             stats["requested"] = {"user_ids": user_ids, "collection_ids": collection_ids, "dry_run": dry_run}
@@ -407,6 +422,8 @@ class RunService:
         run = Run(trigger=trigger, dry_run=dry_run, status="queued", stats=stats)
         session.add(run)
         session.flush()
+        for entry in session.query(RowRefresh).filter(RowRefresh.id.in_(refresh_ids or [])):
+            entry.cause = {**entry.cause, "run_id": run.id}
         return run
 
     async def dispatch_queued_assistant_run(self, run_id: int) -> dict:
@@ -487,12 +504,16 @@ class RunService:
         dry_run: bool,
         user_ids: list[int] | None = None,
         collection_ids: list[int] | None = None,
+        refresh_ids: list[int] | None = None,
     ) -> int:
         """Insert the runs row and launch execution as a background task; returns run id.
 
         ``collection_ids`` scopes the run to specific rows (a per-row scheduled run builds only its
         own rows); ``None`` builds every enabled row. The leak-safe privacy sync always covers every
         account regardless, so rows not built this run stay hidden.
+
+        A ``watch`` run is the exception (`engine.refresh`): it changes only what `refresh_ids` names, members,
+        order and name, and writes no share filter.
         """
         if self._closing:
             raise RuntimeError("Run service is shutting down")
@@ -503,7 +524,12 @@ class RunService:
         def save() -> int:
             with self._sessions() as session:
                 run = self.queue_run_in_session(
-                    session, trigger=trigger, dry_run=dry_run, user_ids=user_ids, collection_ids=collection_ids
+                    session,
+                    trigger=trigger,
+                    dry_run=dry_run,
+                    user_ids=user_ids,
+                    collection_ids=collection_ids,
+                    refresh_ids=refresh_ids,
                 )
                 session.commit()
                 return run.id
@@ -616,7 +642,9 @@ class RunService:
                 if not self._mark_started(run_id):
                     return
                 self._bus.publish("run.progress", {"run_id": run_id, "status": "running"})
-                notify.enqueue_run_started(self._sessions, run_id)
+                # A refresh after a watch is routine: nobody is told it started or ended.
+                if trigger != watch_refresh.TRIGGER:
+                    notify.enqueue_run_started(self._sessions, run_id)
                 log_sink = self._new_run_log(run_id)
                 # The ONE-WRITER lock, held from the first read of people, rows and the delivery ledger to the
                 # engine's last write (plex-safety rule 3 and jobs-and-runs-design.md, "Principles"). Jobs
@@ -654,6 +682,10 @@ class RunService:
                 # writes `Run.stats`, which the save below also writes, so it must stay out of the
                 # way (a lost update) — and a flag set on a finished run is stale anyway.
                 self._settling.add(run_id)
+                if trigger == watch_refresh.TRIGGER:
+                    # Before the save: once the run reads as over, an entry still marked running is tried again.
+                    settle = functools.partial(watch_refresh.settle, interrupted=run_id in self._interrupted)
+                    await loop.run_in_executor(None, settle, self._sessions, run_id, report)
                 # Off the loop: the save, crediting and alert measured 4.4s+ on a 46-user run. Only the
                 # reconcile commits per person; `persist_report` is one transaction, so loop-side writers
                 # can wait on SQLite's write lock for its duration.
@@ -665,7 +697,7 @@ class RunService:
                 # The engine filled each profile's history in place, so this is the one moment we hold
                 # both "what we recommended" and "what they have since watched". A dry run is a
                 # preview and mutates nothing, matching the rest of persistence.
-                if not dry_run:
+                if not dry_run and trigger != watch_refresh.TRIGGER:
                     # Guarded, and the guard is the point. Every row is already built and delivered
                     # on Plex by the time this runs; crediting is bookkeeping over our own database.
                     # An exception here would land in the `except` below and mark a completely
@@ -679,9 +711,10 @@ class RunService:
                             f"run {run_id}: crediting watches failed; the run itself is unaffected", e, "WARNING"
                         )
                 status = "aborted" if aborted else ("ok" if report.ok else "error")
-                await loop.run_in_executor(None, notify.enqueue_run_outcome, self._sessions, run_id)
-                # In an executor: the update check can reach GitHub (3s timeout, cached for 6h).
-                await loop.run_in_executor(None, notify.after_run, self._sessions, run_id, shortlist.__version__)
+                if trigger != watch_refresh.TRIGGER:
+                    await loop.run_in_executor(None, notify.enqueue_run_outcome, self._sessions, run_id)
+                    # In an executor: the update check can reach GitHub (3s timeout, cached for 6h).
+                    await loop.run_in_executor(None, notify.after_run, self._sessions, run_id, shortlist.__version__)
             except Exception as e:
                 logger.exception("run {} failed", run_id)
                 error = error_text(e)
@@ -694,10 +727,12 @@ class RunService:
                 if unsaved is not None:
                     await loop.run_in_executor(None, self._record_failed_run_writes, run_id, unsaved)
                 await loop.run_in_executor(None, self._record_run_error, run_id, {"error": error})
+                if trigger == watch_refresh.TRIGGER:
+                    await loop.run_in_executor(None, watch_refresh.settle, self._sessions, run_id, None)
                 # Both ways a run reaches `error` get the alert, and they are genuinely two paths: the
                 # engine returning a not-ok report, and it raising. Hooking only the tidy one would
                 # stay silent for exactly the failures worth waking up for.
-                if not assistant_run or assistant_authorized:
+                if trigger != watch_refresh.TRIGGER and (not assistant_run or assistant_authorized):
                     notify.enqueue_run_outcome(self._sessions, run_id, status="error")
                     await loop.run_in_executor(None, notify.after_run, self._sessions, run_id, shortlist.__version__)
                 self._bus.publish("run.finished", {"run_id": run_id, "status": "error", "error": error})
@@ -736,9 +771,15 @@ class RunService:
             The context, the people the run was for, the engine's report, what was in each person's rows
             before it (`_live_pick_ids`), and the slugs of the people whose turn came.
         """
+        refresh = None
         with self._run_for_update(run_id) as (session, run):
             profiles = self.enabled_profiles(session, user_ids)
-            run.stats = {**(run.stats or {}), "expected_users": _expected_users(profiles)}
+            expected = profiles
+            if run.trigger == watch_refresh.TRIGGER:
+                refresh = watch_refresh.plan(session, run.stats.get("refresh_ids") or [])
+                # A shared row reads everyone's history; only the people with a row of their own are built.
+                expected = [p for p in profiles if p.slug in {slug for slug, _row in refresh.targets}]
+            run.stats = {**(run.stats or {}), "expected_users": _expected_users(expected)}
             run.stats = {**run.stats, "scope": _scope_of(run.stats)}
             session.commit()
         # In an executor: building the context makes a PMS request (up to the 45s timeout),
@@ -791,6 +832,11 @@ class RunService:
         # reads that subset as the whole server and builds/judges shared rows against it.
         if not assistant_run:
             ctx.config.users_scoped = user_ids is not None
+        if refresh is not None:
+            ctx.config.contents_only = True
+            ctx.config.refresh_targets = refresh.targets
+            ctx.config.refresh_media = refresh.media
+            ctx.just_watched = refresh.just_watched
         # Persist each user's results the moment they finish, so the run page fills in person by
         # person instead of staying empty until the whole run ends (the end-of-run persist below
         # is the backstop + reconciler).

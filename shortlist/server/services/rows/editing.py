@@ -25,6 +25,7 @@ from shortlist.engine.models import (
     normalise_languages,
 )
 from shortlist.engine.picking.candidates import KNOWN_SOURCES
+from shortlist.engine.picking.just_finished import SOURCE as JUST_FINISHED
 from shortlist.engine.picking.web_guidance import INSTRUCTION_MODES
 from shortlist.engine.rows.placeholders import refusal
 from shortlist.engine.rows.targets import target_sections
@@ -42,6 +43,7 @@ from shortlist.server.db.models import (
     RunSharedRow,
     SharedRowWatch,
     Theme,
+    ThemeHistory,
     User,
 )
 from shortlist.server.scheduler import crontab_trigger
@@ -96,7 +98,7 @@ def validate_row(body: CollectionIn) -> None:
         raise RuleError(f"audience must be one of {sorted(AUDIENCES)}", safe_to_show=True)
     if body.media not in MEDIA:
         raise RuleError(f"media must be one of {sorted(MEDIA)}", safe_to_show=True)
-    unknown = [s for s in body.candidate_sources if s not in KNOWN_SOURCES]
+    unknown = [s for s in body.candidate_sources if s not in KNOWN_SOURCES and s != JUST_FINISHED]
     if unknown:
         raise RuleError(f"unknown candidate source(s) {unknown}; valid: {sorted(KNOWN_SOURCES)}", safe_to_show=True)
     refuse_reversed_years(body.min_year, body.max_year)
@@ -105,12 +107,18 @@ def validate_row(body: CollectionIn) -> None:
     if body.sorted_by not in SORTERS:
         raise RuleError(f"sorted_by must be one of {sorted(SORTERS)}", safe_to_show=True)
     if body.sorted_by == SORTED_BY_PLEX:
-        if body.requests_row or body.watchlist_row:
+        if body.requests_row or body.watchlist_row or body.trailer_row:
             raise RuleError(
                 "Plex can't sort a requests or watchlist row. Set Who sorts this row to Shortlist.", safe_to_show=True
             )
         if body.pick_order not in PLEX_SORTS:
             raise RuleError(PLEX_ORDER_REFUSAL, safe_to_show=True)
+    if body.hide_watched and (body.sorted_by != SORTED_BY_PLEX or body.rewatch):
+        raise RuleError(
+            "Hiding watched titles needs a row Plex sorts that is not a watch it again row. "
+            "Turn off Hide titles each person has watched.",
+            safe_to_show=True,
+        )
     if body.cold_start is not None and body.cold_start not in COLD_STARTS:
         raise RuleError(f"cold_start must be null or one of {sorted(COLD_STARTS)}", safe_to_show=True)
     if body.req_sonarr_monitor is not None and body.req_sonarr_monitor not in SONARR_MONITOR_MODES:
@@ -159,9 +167,13 @@ def validate_row(body: CollectionIn) -> None:
             # leave the editor showing a placement that is not the one in force.
             raise RuleError(f"hub_anchor[{lib}]: set either 'row' or 'anchor', not both", safe_to_show=True)
     validate_pairing(rewatch=body.rewatch, unstarted_only=body.unstarted_only, media=body.media)
+    validate_agent(body)
+    validate_just_finished(body)
+    validate_trigger_gap(body)
     pattern = body.requests_tag_pattern.strip()
     if pattern and "{username}" not in pattern and "{name}" not in pattern:
         raise RuleError("Tag pattern needs {username} or {name} in it", safe_to_show=True)
+    validate_trailer_row(body)
     validate_ledger_row(
         requests_row=body.requests_row,
         watchlist_row=body.watchlist_row,
@@ -170,6 +182,122 @@ def validate_row(body: CollectionIn) -> None:
         seasons=body.seasons,
         has_theme=body.theme_id is not None,
     )
+
+
+#: A shared row that changes minutes after a finish hints at who did the watching.
+SHARED_MIN_GAP_MINUTES = 60
+
+
+def validate_trailer_row(body: CollectionIn) -> None:
+    """422 for a setting a trailer row cannot have. ``body`` is the merged row."""
+    if not body.trailer_row:
+        return
+    if body.build != "per_person":
+        raise RuleError("A trailer row is always one row per person.", safe_to_show=True)
+    if (
+        body.requests_row
+        or body.watchlist_row
+        or body.rewatch
+        or body.seasons
+        or body.theme_id is not None
+        or body.theme_mode != "fixed"
+    ):
+        raise RuleError(
+            "A trailer row can't also be a rewatch, requests, watchlist, seasonal or AI row.", safe_to_show=True
+        )
+    if body.media != "both" or body.library_keys:
+        raise RuleError(
+            "A trailer row always builds in your trailer libraries. Leave its libraries as they are.",
+            safe_to_show=True,
+        )
+
+
+def validate_trigger_gap(body: CollectionIn) -> None:
+    """422 for a shared row set to refresh more than once an hour. ``body`` is the merged row."""
+    gap = body.trigger_gap_minutes
+    if body.build == "shared" and gap is not None and gap < SHARED_MIN_GAP_MINUTES:
+        raise RuleError("A shared row can refresh at most once an hour.", safe_to_show=True)
+
+
+def validate_just_finished(body: CollectionIn) -> None:
+    """422 for the ``just_finished`` source anywhere but a "Because you just finished" row. ``body`` is the
+    merged row."""
+    if JUST_FINISHED not in body.candidate_sources:
+        return
+    if set(body.candidate_sources) - {JUST_FINISHED, "ai_similar"}:
+        raise RuleError("A Because you just finished row can only add AI matches to its own titles.", safe_to_show=True)
+    if body.build != "per_person":
+        raise RuleError("A Because you just finished row is one row per person.", safe_to_show=True)
+    if body.rewatch or body.requests_row or body.watchlist_row or body.seasons or body.theme_id is not None:
+        raise RuleError(
+            "A Because you just finished row can't also be a rewatch, requests, watchlist, seasonal or AI row.",
+            safe_to_show=True,
+        )
+    if body.theme_mode != "fixed":
+        raise RuleError("A Because you just finished row can't also be an AI row.", safe_to_show=True)
+
+
+AGENT_PROMPT_MIN = 10
+AGENT_COLUMNS = (
+    "agent_prompt",
+    "agent_scope",
+    "agent_tools",
+    "agent_max_steps",
+    "agent_max_tokens",
+    "agent_max_searches",
+    "agent_history",
+    "agent_ask_missing",
+)
+
+
+def _end_person_themes(session: Session, collection_id: int) -> None:
+    """Stop showing the lists each person has here: they were made for what the row did before its change."""
+    entries = session.query(ThemeHistory).filter(ThemeHistory.collection_id == collection_id)
+    entries.filter(ThemeHistory.state == "next").delete(synchronize_session=False)
+    entries.filter(ThemeHistory.state == "current").update({"state": "past"}, synchronize_session=False)
+
+
+def validate_agent(body: CollectionIn) -> None:
+    """422 for an AI agent row that cannot work. ``body`` is the merged row."""
+    if body.theme_mode != "agent":
+        return
+    if len(body.agent_prompt.strip()) < AGENT_PROMPT_MIN:
+        raise RuleError(f"Say what the row should do, in at least {AGENT_PROMPT_MIN} characters.", safe_to_show=True)
+    if body.agent_scope == "everyone" and body.build != "shared":
+        raise RuleError("An AI agent row for everyone is a shared row.", safe_to_show=True)
+    if body.agent_scope == "everyone" and "watchlist" in body.agent_tools:
+        raise RuleError("Only a list for each person can read a Watchlist.", safe_to_show=True)
+    if body.agent_scope == "person" and body.build != "per_person":
+        raise RuleError("An AI agent row for each person is one row per person.", safe_to_show=True)
+    if body.seasons:
+        raise RuleError("An AI row can't also follow seasons.", safe_to_show=True)
+    if body.rewatch:
+        raise RuleError("An AI row can't also be a rewatch row", safe_to_show=True)
+    if body.requests_row:
+        raise RuleError(ai_row_refusal("requests"), safe_to_show=True)
+    if body.watchlist_row:
+        raise RuleError(ai_row_refusal("watchlist"), safe_to_show=True)
+    if body.agent_scope == "everyone" and (
+        body.refresh_share is not None or body.repeat_cooldown_days is not None or body.avoid_rows
+    ):
+        raise RuleError("Those controls are for rows built per person.", safe_to_show=True)
+
+
+def refuse_movie_night_edit(session: Session, collection: Collection, body: CollectionIn, sent: set[str]) -> None:
+    """A movie night's people, list and mood are fixed: its titles were chosen for exactly those.
+
+    Someone added later would see a row nothing checked for them. The editor re-sends every field, so only a
+    changed value is refused.
+    """
+    if not collection.movie_night:
+        return
+    fixed = ("build", "audience", "media", "theme_mode", "theme_id", "seasons", "rewatch", "agent_prompt")
+    changed = any(field in sent and getattr(body, field) != getattr(collection, field) for field in fixed)
+    if not changed and "audience_user_ids" in sent:
+        stored = session.query(CollectionAudience.user_id).filter_by(collection_id=collection.id)
+        changed = set(body.audience_user_ids) != {user_id for (user_id,) in stored}
+    if changed:
+        raise RuleError("A movie night keeps its people, mood and films. End it and make a new one instead.")
 
 
 def ai_row_refusal(kind: str) -> str:
@@ -487,6 +615,7 @@ TITLE_MOVING_FIELDS = {
     "audience_user_ids",
     "theme_mode",
     "theme_id",
+    "agent_scope",
     "enabled",
     "fallback_name",
 }
@@ -529,7 +658,11 @@ def reject_new_person_title_clash(
         library_keys=tuple(str(k) for k in library_keys),
         audience=accounts,
         base_theme=theme,
-        explore=theme_mode == "explore",
+        explore=theme_mode == "explore"
+        or (
+            theme_mode == "agent"
+            and (body.agent_scope if "agent_scope" in sent else collection.agent_scope) == "person"
+        ),
         row_id=collection.id,
     )
     clash = title_clashes.new_person_clash(session, secrets, collection, after)
@@ -716,6 +849,7 @@ PATCHABLE_COLUMNS = (
     "requests_tag_pattern",
     "requests_early_refresh",
     "watchlist_row",
+    "trailer_row",
     "unstarted_only",
     "refresh_days",
     "idle_hold_days",
@@ -733,6 +867,10 @@ PATCHABLE_COLUMNS = (
     *REQUEST_COLUMNS,
     "pick_order",
     "sorted_by",
+    "hide_watched",
+    "popular_days",
+    "triggers",
+    "trigger_gap_minutes",
     "placement",
     "placement_friends",
     "show_days",
@@ -742,6 +880,7 @@ PATCHABLE_COLUMNS = (
     "library_keys",
     "theme_id",
     *EXPLORE_COLUMNS,
+    *AGENT_COLUMNS,
 )
 
 
@@ -809,6 +948,7 @@ def apply_row_patch(
             or "" for every other edit. Resolved by the caller before the preview branch.
     """
     was_requests_row = bool(collection.requests_row)  # read before the column loop overwrites it
+    was_agent = (collection.theme_mode, collection.agent_scope, collection.theme_id)
     if default_rename_to:
         SettingsStore(session, secrets).set_in_transaction("row.name_template", default_rename_to)
     elif "name" in sent and not is_default:
@@ -822,12 +962,24 @@ def apply_row_patch(
             # in one caller.
             if column == "name_template" and is_default:
                 continue
-            setattr(collection, column, getattr(body, column))
+            value = getattr(body, column)
+            if column == "triggers":
+                value = [trigger.model_dump() for trigger in value]
+            setattr(collection, column, value)
     if not collection.requests_row:
         collection.requests_early_refresh = False  # only a requests row has requests to wait for
     elif not was_requests_row and "requests_early_refresh" not in sent:
         collection.requests_early_refresh = True  # a row turned into a requests row starts on
-    if "theme_id" in sent and body.theme_id is None:
+    if "agent" in (was_agent[0], collection.theme_mode) and was_agent[:2] != (
+        collection.theme_mode,
+        collection.agent_scope,
+    ):
+        _end_person_themes(session, collection.id)
+    if collection.theme_mode == "agent":
+        # Only the agent sets an agent row's theme. A row newly one, or made for someone else, starts with none.
+        same = was_agent[:2] == ("agent", collection.agent_scope)
+        collection.theme_id = was_agent[2] if same else None
+    elif "theme_id" in sent and body.theme_id is None:
         # Without a theme the row is no longer an AI row, and these exist only on one.
         for column, default in EXPLORE_DEFAULTS.items():
             setattr(collection, column, default)

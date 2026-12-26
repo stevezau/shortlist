@@ -9,11 +9,13 @@ import { AssistantAccessCard } from "@/components/settings/assistant-access-card
 import { ConnectionsSection } from "@/components/settings/connections-section";
 import { DangerZoneSection } from "@/components/settings/danger-zone-section";
 import { DefaultsSection } from "@/components/settings/defaults-section";
+import { EmailSection } from "@/components/settings/email-section";
 import { RecommendationsSection } from "@/components/settings/recommendations-section";
 import { RequestsSection } from "@/components/settings/requests-section";
 import { RowPlacementSection } from "@/components/settings/row-placement-section";
 import { SaveBar, SaveBarProvider } from "@/components/settings/save-bar";
 import { SectionsWithJumps, SettingsTabs } from "@/components/settings/section-layout";
+import { TrailersSection } from "@/components/settings/trailers-section";
 import { DEFAULTS_SECTIONS } from "@/components/settings/sections";
 import { SettingsSearch } from "@/components/settings/settings-search";
 import { SingleSignOnCard } from "@/components/settings/single-sign-on-card";
@@ -58,8 +60,8 @@ function SystemTab({ settings }: { settings: Settings }) {
 }
 
 /**
- * Settings: four tabs at `/settings/connections`, `/settings/defaults`, `/settings/requests` and
- * `/settings/system`.
+ * Settings: five tabs at `/settings/connections`, `/settings/defaults`, `/settings/requests`,
+ * `/settings/email` and `/settings/system`.
  * `/settings` and single-page `/settings#section` links land on the tab that section lives on (see
  * `SettingsTabs`).
  */
@@ -82,7 +84,13 @@ export function SettingsPage() {
             content={{
               connections: <ConnectionsSection settings={settings} />,
               defaults: <DefaultsTab settings={settings} />,
-              requests: <RequestsSection settings={settings} />,
+              requests: (
+                <div className="space-y-10">
+                  <RequestsSection settings={settings} />
+                  <TrailersSection settings={settings} />
+                </div>
+              ),
+              email: <EmailSection settings={settings} />,
               system: <SystemTab settings={settings} />,
             }}
           />

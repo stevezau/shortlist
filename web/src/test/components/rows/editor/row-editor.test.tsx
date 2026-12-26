@@ -2429,3 +2429,49 @@ describe("RowEditor — adding a row", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   });
 });
+
+describe("RowEditor — hide watched titles", () => {
+  const HIDE = "Hide titles each person has watched";
+  const sent = async () => {
+    await saveRow();
+    await waitFor(() => expect(updateCollection).toHaveBeenCalled());
+    return updateCollection.mock.calls.at(0)?.[1] as Collection;
+  };
+
+  it("is offered only when Plex sorts the row, and saves", async () => {
+    renderEditor(row({ pick_order: "rating" }));
+    expect(screen.queryByRole("switch", { name: HIDE })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Plex" }));
+    await userEvent.click(screen.getByRole("switch", { name: HIDE }));
+
+    expect((await sent()).hide_watched).toBe(true);
+  });
+
+  it("is not offered on a watch it again row", () => {
+    renderEditor(row({ sorted_by: "plex", pick_order: "rating", rewatch: true }));
+
+    expect(screen.queryByRole("switch", { name: HIDE })).not.toBeInTheDocument();
+  });
+
+  it("is turned off when Shortlist takes the sorting back", async () => {
+    renderEditor(row({ sorted_by: "plex", pick_order: "rating", hide_watched: true }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Shortlist" }));
+
+    expect((await sent()).hide_watched).toBe(false);
+  });
+});
+
+describe("RowEditor — how far back a popular row counts", () => {
+  it("shows all time for a row with no window and saves the chosen one", async () => {
+    renderEditor(row({ build: "shared", min_watchers: 2 }));
+    expect(screen.getByRole("button", { name: "All time" })).toHaveAttribute("aria-pressed", "true");
+
+    await userEvent.click(screen.getByRole("button", { name: "30 days" }));
+    await saveRow();
+
+    await waitFor(() => expect(updateCollection).toHaveBeenCalled());
+    expect((updateCollection.mock.calls.at(0)?.[1] as Collection).popular_days).toBe(30);
+  });
+});

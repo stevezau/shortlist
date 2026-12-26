@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MediaContainer size="1" allowSync="1" art="/:/resources/show-fanart.jpg" identifier="com.plexapp.plugins.library" librarySectionID="5" librarySectionTitle="TV trailers A" librarySectionUUID="00000000-0000-0000-0000-000000000000" nocache="1" thumb="/:/resources/show.png" title1="TV trailers A" title2="All Shows" viewGroup="show" viewMode="65592">
+<Directory ratingKey="46" key="/library/metadata/46/children" guid="plex://show/5e1622d34f2292003e91314a" slug="severance" studio="Endeavor Content" type="show" title="Severance" contentRating="TV-MA" contentRatingAge="15" summary="Mark leads a team of office workers whose memories have been surgically divided between their work and personal lives. When a mysterious colleague appears outside of work, it begins a journey to discover the truth about their jobs." index="1" audienceRating="8.4" year="2022" thumb="/library/metadata/46/thumb/1798301565" art="/library/metadata/46/art/1798301565" theme="/library/metadata/46/theme/1798301565" duration="3000000" originallyAvailableAt="2022-02-18" leafCount="1" viewedLeafCount="0" childCount="1" seasonCount="0" addedAt="946684800" updatedAt="1798301565" audienceRatingImage="themoviedb://image.rating" hasPremiumPrimaryExtra="1" primaryExtraKey="/library/metadata/49">
+<Image alt="Severance" type="coverPoster" url="/library/metadata/46/thumb/1798301565" />
+<Image alt="Severance" type="background" url="/library/metadata/46/art/1798301565" />
+<Image alt="Severance" type="clearLogo" url="/library/metadata/46/clearLogo/1798301565" />
+<Image alt="Severance" type="backgroundSquare" url="/library/metadata/46/squareArt/1798301565" />
+<UltraBlurColors topLeft="123142" topRight="13658c" bottomRight="0a2e4f" bottomLeft="071b25" />
+<Guid id="imdb://tt11280740" />
+<Guid id="tmdb://95396" />
+<Guid id="tvdb://371980" />
+<Genre tag="Drama" />
+<Genre tag="Science Fiction" />
+<Country tag="United States of America" />
+<Role tag="Adam Scott" />
+<Role tag="Britt Lower" />
+<Role tag="Tramell Tillman" />
+</Directory>
+</MediaContainer>

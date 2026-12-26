@@ -77,13 +77,14 @@ from shortlist.server.db.models import (
     WatchSyncState,
     iso_utc,
 )
+from shortlist.server.db.scopes import BUILT_FOR, FULL_RUN
 from shortlist.server.db.session import title_contains
 from shortlist.server.notifications import failed_summary, unresolved_run_problem
 from shortlist.server.run_measurements import findings_by_username
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.people import privacy_status
 from shortlist.server.services.redaction import known_identifiers
-from shortlist.server.services.runs.context_builder import BUILT_FOR, curator_kwargs
+from shortlist.server.services.runs.context_builder import curator_kwargs
 from shortlist.server.services.runs.pick_outcomes import live_pick_ids
 from shortlist.server.services.settings import connection_choices
 from shortlist.server.services.settings.validation import FETCHED_URL_KEYS
@@ -501,7 +502,7 @@ def _probe_last_run(session) -> tuple[bool, str]:
     problem = unresolved_run_problem(session)
     run = problem or (
         session.query(Run)
-        .filter(Run.dry_run.is_(False), Run.status.in_(("ok", "error")))
+        .filter(Run.dry_run.is_(False), Run.status.in_(("ok", "error")), FULL_RUN)
         .order_by(Run.id.desc())
         .first()
     )
@@ -2448,7 +2449,7 @@ def recent_runs(request: Request) -> dict:
     with request.app.state.sessions() as session:
         users = {u.id: u.slug for u in session.query(User).all()}
         out: list[dict] = []
-        for run in session.query(Run).order_by(Run.id.desc()).limit(5).all():
+        for run in session.query(Run).filter(FULL_RUN).order_by(Run.id.desc()).limit(5).all():
             per_user = session.query(RunUser).filter(RunUser.run_id == run.id).all()
             failed = [
                 {"user": users.get(ru.user_id, str(ru.user_id)), "error": scrub_text(ru.error or "")[:200]}

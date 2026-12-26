@@ -18,7 +18,7 @@ from loguru import logger
 from plexapi.collection import Collection
 
 from shortlist.engine.clients.http_retry import describe_error
-from shortlist.engine.clients.plex_pms import PlexClient, create_or_remove_stray, sentinel_title
+from shortlist.engine.clients.plex_pms import PlexClient, content_sections, create_or_remove_stray, sentinel_title
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
     GROUP_LABEL_PREFIX,
@@ -325,7 +325,7 @@ def _create_sentinels(ctx: EngineContext, report: RunReport) -> list[Collection]
     the orphan sweep and `delete_owned_collection` read that as ownership of a row."""
     created: list[Collection] = []
     try:
-        for section in ctx.delivery_sections or ctx.plex.sections():
+        for section in content_sections(ctx.delivery_sections or ctx.plex.sections()):
             items = section.all(maxresults=1)
             if not items:
                 continue

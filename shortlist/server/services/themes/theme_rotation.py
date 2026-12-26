@@ -21,7 +21,7 @@ from typing import Literal
 from fastapi import HTTPException
 from loguru import logger
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from shortlist.engine.breaker import Breaker
@@ -40,8 +40,9 @@ from shortlist.server.db.models import (
     ThemeHistory,
     User,
 )
+from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.runs.context_builder import BUILT_FOR, curator_kwargs
+from shortlist.server.services.runs.context_builder import curator_kwargs
 from shortlist.server.services.setup.messages import NO_PLEX, NO_TMDB
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.themes.library_index import library_index
@@ -340,11 +341,11 @@ def _sibling_theme_names(session: Session, collection: Collection, user_id: int)
             Collection.id != collection.id,
             Collection.enabled.is_(True),
             Collection.build == "per_person",
-            Collection.theme_id.is_not(None),
+            or_(Collection.theme_id.is_not(None), Collection.theme_mode == "agent"),
         )
     )
     for other in others:
-        if other.theme_mode == "explore":
+        if other.has_person_themes:
             names += session.scalars(
                 select(ThemeHistory.theme_name).where(
                     ThemeHistory.collection_id == other.id,
@@ -353,7 +354,7 @@ def _sibling_theme_names(session: Session, collection: Collection, user_id: int)
                 )
             )
         else:
-            base = session.get(Theme, other.theme_id)
+            base = None if other.theme_id is None else session.get(Theme, other.theme_id)
             if base is not None:
                 names.append(base.name)
     return [n for n in names if n]
@@ -523,13 +524,18 @@ def _author(
         if spent:
             add_row_tokens(session, collection, sum(spent))
         return "skipped_paused"
-    days = _theme_days(collection)
     if state == "current":
-        _retire_current_and_stale_next(session, collection.id, user_id)
-        session.add(_history_row(collection.id, user_id, theme, "current", now, now + timedelta(days=days)))
+        set_current(session, collection, user_id, theme, now)
         return "authored_current"
     queue_next(session, collection, user_id, theme, now, checked=True)
     return "authored_next"
+
+
+def set_current(session: Session, collection: Collection, user_id: int, theme: Theme, now: datetime) -> None:
+    """Make ``theme`` the person's current theme, starting at ``now``; the old one becomes `past`."""
+    _retire_current_and_stale_next(session, collection.id, user_id)
+    due = now + timedelta(days=_theme_days(collection))
+    session.add(_history_row(collection.id, user_id, theme, "current", now, due))
 
 
 def queue_next(
@@ -699,6 +705,7 @@ def top_up_rows(sessions) -> list[int]:
                     Collection.theme_id.is_not(None),
                     Collection.build == "per_person",
                     Collection.ai_paused.is_not(True),
+                    Collection.theme_mode != "agent",
                 )
             )
         )

@@ -51,7 +51,10 @@ export function LibraryPicker({
   libraryKeys,
   media,
   onChange,
+  divided = true,
 }: {
+  /** Off where the picker opens its card, so nothing sits above the line. */
+  divided?: boolean;
   libraryKeys: string[];
   media: Media;
   onChange: (next: { library_keys: string[]; media: Media }) => void;
@@ -60,7 +63,7 @@ export function LibraryPicker({
   const lastId = useId();
 
   return (
-    <div className="border-t pt-4">
+    <div className={divided ? "border-t pt-4" : undefined}>
       <fieldset className="min-w-0 space-y-2">
         <legend className="text-sm font-medium">Libraries</legend>
         {query.isPending ? (

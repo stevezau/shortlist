@@ -44,7 +44,13 @@ _CONNECTIONS = {
     "tmdb": ("tmdb", ("tmdb.apikey",), ("tmdb.apikey",)),
     "curator": (
         "llm",
-        ("curator.provider", "curator.api_key", "curator.model", "curator.openai_base_url"),
+        (
+            "curator.provider",
+            "curator.api_key",
+            "curator.model",
+            "curator.agent_model",
+            "curator.openai_base_url",
+        ),
         ("curator.api_key", "curator.openai_base_url"),
     ),
     "tautulli": ("tautulli", ("tautulli.url", "tautulli.apikey"), ("tautulli.apikey",)),

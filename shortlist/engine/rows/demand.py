@@ -6,14 +6,65 @@ from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.models import (
     Candidate,
     MediaType,
+    PickPool,
+    PoolTitle,
     RequestWhy,
+    is_blocked,
 )
 from shortlist.engine.picking import limits as limits_mod
+from shortlist.engine.picking import ranking
 from shortlist.engine.requests import missing as requests_mod
 from shortlist.engine.rows import placeholders
 from shortlist.engine.rows.pools import RowPolicy
+from shortlist.engine.rows.settings import is_muted
 from shortlist.engine.rows.targets import target_sections
 from shortlist.engine.rows.titles import render_row_name, resolve_row_template
+
+#: How many of a person's missing titles are kept for the channels that offer them.
+POOL_SIZE = 60
+
+
+def keep_pool(policy: RowPolicy, wanted: dict[tuple[int, MediaType], Candidate], gathered: bool) -> None:
+    """File this person's own missing titles on their report, best first.
+
+    Partial (added to what is stored, not replacing it) when a row of theirs was not gathered or a source
+    failed: a title missing from such a run says nothing about whether they still want it.
+    """
+    if not gathered:
+        return
+    user, cfg, report = policy.user, policy.cfg, policy.report
+    unbuilt = any(
+        not cfg.should_build(spec)
+        for spec in cfg.per_person_rows()
+        if spec.is_for(user.plex_account_id)
+        and not is_muted(user, spec)
+        and not (spec.dormant or spec.ledger_row or spec.theme is not None or spec.agent is not None)
+    )
+    excluded = {g.lower() for g in user.excluded_genres}
+    offerable = [
+        c
+        for c in wanted.values()
+        if not is_blocked(user.blocked_seeds, c.tmdb_id, c.media_type) and not excluded & {g.lower() for g in c.genres}
+    ]
+    offerable.sort(key=lambda c: (-ranking.score(c), -c.rating, c.title))
+    titles = [
+        PoolTitle(
+            tmdb_id=c.tmdb_id,
+            media_type=c.media_type,
+            title=c.title,
+            year=c.year,
+            rating=c.rating,
+            votes=c.vote_count,
+            poster_path=c.poster_path,
+            overview=c.overview,
+            genres=tuple(c.genres),
+            seed_title=c.top_seed.title if c.top_seed else "",
+            score=ranking.score(c),
+        )
+        for c in offerable[:POOL_SIZE]
+    ]
+    partial = unbuilt or bool(policy.pool_failures) or bool(report.failed_sources)
+    report.missing_picks = PickPool(titles, partial=partial)
 
 
 def requestable_in_enabled_libraries(
@@ -47,7 +98,9 @@ def requestable_in_enabled_libraries(
     return kept
 
 
-def record_demand(policy: RowPolicy, demand: requests_mod.RowDemand) -> None:
+def record_demand(
+    policy: RowPolicy, demand: requests_mod.RowDemand
+) -> tuple[dict[tuple[int, MediaType], Candidate], bool]:
     """Record what this user wanted that the server doesn't have, for the run-wide request pass.
 
     A missing title is attributed to exactly the rows whose pool surfaced it: it gets the user's own
@@ -58,6 +111,8 @@ def record_demand(policy: RowPolicy, demand: requests_mod.RowDemand) -> None:
     shared map would have a row set to "3 people" counting wanters from rows it has nothing to do
     with — the number would silently change meaning the moment the setting became per-row, and change
     it in a direction nobody would notice.
+
+    Returns this person's own missing titles and whether any row of theirs was gathered, for `keep_pool`.
     """
     ctx, user, cfg = policy.ctx, policy.user, policy.cfg
     # An EXPLICIT per-user tag always wins: the owner typed it, so it replaces the automatic slug
@@ -70,6 +125,8 @@ def record_demand(policy: RowPolicy, demand: requests_mod.RowDemand) -> None:
     first_seen: dict[str, dict[tuple[int, MediaType], Candidate]] = {}
     title_tags: dict[str, dict[tuple[int, MediaType], set[str]]] = {}
     title_why: dict[str, dict[tuple[int, MediaType], list[RequestWhy]]] = {}
+    wanted: dict[tuple[int, MediaType], Candidate] = {}
+    gathered_any = False
     for spec in policy.gathered_specs():
         if spec.theme is not None:
             # An AI row (#138) is library-only: titles it names that the server lacks are never requested.
@@ -81,6 +138,7 @@ def record_demand(policy: RowPolicy, demand: requests_mod.RowDemand) -> None:
         ]
         if not gathers:
             continue
+        gathered_any = True
         # Only keys that are still one of the row's libraries: a deleted library's stale key must not narrow it.
         skipped = (
             frozenset(spec.request_overrides.skip_library_keys) & {str(s.key) for s in row_targets}
@@ -113,6 +171,8 @@ def record_demand(policy: RowPolicy, demand: requests_mod.RowDemand) -> None:
             missing = [c for c in missing if limits_mod.passes_year_and_rating(c, limits)]
         for c in missing:
             key = c.key
+            if key not in wanted or ranking.score(c) > ranking.score(wanted[key]):
+                wanted[key] = c
             row_seen.setdefault(key, c)
             tags = row_tags.setdefault(key, set())
             # The user wanted it, whatever the row's media — so their tag is not media-gated the way
@@ -161,3 +221,4 @@ def record_demand(policy: RowPolicy, demand: requests_mod.RowDemand) -> None:
                     wanter=user.username,
                     why=title_why[slug][key],
                 )
+    return wanted, gathered_any

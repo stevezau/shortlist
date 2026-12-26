@@ -10,6 +10,17 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
+- A **trailer row** shows people titles your libraries don't have, and adding one to their Plex Watchlist asks for it. Off until you set up two trailer libraries under Settings → Requests. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- **Movie night together**: one row of films none of the chosen people has seen, shown only to them and removed afterwards. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- Shortlist can **email people a few titles your server doesn't have**, with a button to add each to their Plex Watchlist. Off until you set it up under Settings → Email. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- The **Rows** page suggests changes once a week, such as turning off a row nobody plays from. Nothing changes until you accept. On by default; switch it off under Settings → System. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- **AI agent** rows: say what you want, and every day, every 3 days or every week the AI looks things up and makes a new list from titles your libraries hold. It can also name titles to ask for. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- Titles on people's Plex Watchlists can become requests, with a weekly limit per person. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- **From your watchlist** rows no longer need Overseerr for you or your Plex friends. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- A row can **Refresh when someone watches** a film, an episode, a season or a show. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- A **Because you just finished** row template, and an **AI matches** title source. Off until you add them. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- A row Plex sorts can **Hide titles each person has watched**. Off by default. ([#291](https://github.com/stevezau/shortlist/issues/291))
+- A **Popular on this server** row can count only the last 30 or 90 days of watching. New ones start at 30 days; existing rows count all time. ([#291](https://github.com/stevezau/shortlist/issues/291))
 - **Single sign-on**: connect your Authentik, Authelia or other OpenID Connect account under Settings → System, and sign in with it instead of Plex. Off until you set it up. ([#289](https://github.com/stevezau/shortlist/issues/289))
 - A setting, `curator.image_model`, chooses which model draws AI posters.
 - A run now shows which sources failed (for example an AI key that stopped working), with one alert, and AI web search has a **Test web search** button.

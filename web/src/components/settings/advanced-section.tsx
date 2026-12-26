@@ -6,7 +6,8 @@ import { Segmented } from "@/components/fields/segmented";
 import { CleanupAuditCard } from "@/components/settings/cleanup-audit-card";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import { PauseAllRow } from "@/components/settings/pause-all-row";
-import { SettingBlock, SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
+import { SettingBlock, SettingRow, SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
+import { Switch } from "@/components/ui/switch";
 import { useSaveSettings } from "@/lib/queries";
 import type { Settings } from "@/lib/types";
 
@@ -197,6 +198,23 @@ export function AdvancedSection({ settings }: { settings: Settings }) {
             </div>
           </SettingBlock>
           <PauseAllRow settings={settings} />
+        </SettingsPanel>
+      </SettingsSection>
+
+      <SettingsSection id="suggestions" title="Suggestions">
+        <SettingsPanel>
+          <SettingRow
+            id="weekly-suggestions"
+            title="Weekly suggestions"
+            description="Once a week, offer changes on the Rows page based on who plays from each row. With an AI provider set up, the AI also suggests a new row, sending row names and trending titles."
+            control={
+              <Switch
+                aria-label="Weekly suggestions"
+                checked={settings["rows.suggest_enabled"] !== false}
+                onCheckedChange={(on) => save({ "rows.suggest_enabled": on })}
+              />
+            }
+          />
         </SettingsPanel>
       </SettingsSection>
 

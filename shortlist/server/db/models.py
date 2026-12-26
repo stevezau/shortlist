@@ -92,7 +92,8 @@ class User(Base):
     * ``ondelete="CASCADE"`` — rows that mean nothing without them. `watched_titles` and `watch_sync_state`
       are a CACHE of what the PMS already knows, rebuilt by one full read. `collection_audience`,
       `collection_user_overrides` and `theme_history` are the owner's settings for this person's rows and
-      which theme each row is on.
+      which theme each row is on. `agent_runs`, `pick_offers`, `row_refreshes`, `watchlist_titles` and
+      `missing_picks` describe only this person.
     * ``ondelete="RESTRICT"`` — the ONLY copy of something. `picks`, `run_users`, `row_delivery_snapshots`
       and `shared_row_watches` record what happened, and every lifetime dashboard metric is built on them.
       `restriction_snapshots` and `watch_state_snapshots` hold an account as it was BEFORE Shortlist changed
@@ -177,6 +178,9 @@ class User(Base):
     # The code the server saw this account's share filter hide, from the account's own collections listing. NULL
     # until verified; cleared when `group_code` changes or `manage_sharing` goes off.
     group_verified_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # The owner's opt-in per person: nobody is mailed until switched on. Server default only, like
+    # `Collection.watchlist_row`.
+    email_picks: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
 
     run_users: Mapped[list[RunUser]] = relationship(back_populates="user")
 
@@ -388,7 +392,7 @@ class Collection(Base):
     )
     # Rebuild this row early when one of its requests lands (#191); only meaningful with `requests_row`.
     requests_early_refresh: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="1")
-    # A "From your watchlist" row: each person's own Plex watchlist (read through Seerr) that is in the library
+    # A "From your watchlist" row: each person's own Plex watchlist (plex.tv, else Seerr) that is in the library
     # and unwatched. Always per-person, never rewatch, never seasonal, never an AI row. No Python-side default,
     # like `requests_early_refresh`: an insert at an older revision (migration tests) must not name the column.
     watchlist_row: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="0")
@@ -398,7 +402,8 @@ class Collection(Base):
     )
     ai_paused: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, server_default="0")
     ai_tokens: Mapped[int] = mapped_column(Integer, default=0, nullable=False, server_default="0")
-    # Explore mode and over-time controls (#138 phase 4); every default is today's behaviour.
+    # Explore mode and over-time controls (#138 phase 4); every default is today's behaviour. `theme_mode` is
+    # fixed, explore or agent.
     theme_mode: Mapped[str] = mapped_column(String(16), default="fixed", nullable=False, server_default="fixed")
     explore_brief: Mapped[str] = mapped_column(String(500), default="", nullable=False, server_default=text("''"))
     # Days a theme stays on the row; NULL = 7.
@@ -407,8 +412,48 @@ class Collection(Base):
     repeat_cooldown_days: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
     # JSON list of collection slugs whose titles this row avoids.
     avoid_rows: Mapped[list[str] | None] = mapped_column(JSON, nullable=True, default=None)
+    # Every column from here to `trailer_row` has no Python-side default, like `watchlist_row`: an insert at an
+    # older revision must not name it. Unflushed objects therefore read None, which readers treat as off or empty.
+    # What the owner asked an agent row to do; with `agent_changes` it is all the agent knows about the row.
+    agent_prompt: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    # Who one list is for: "everyone" reads nobody's viewing, "person" makes one from each person's own.
+    agent_scope: Mapped[str] = mapped_column(String(16), nullable=False, server_default="everyone")
+    # What the owner lets it look at besides the library: "trending", "web", "popular", "similar", "watchlist".
+    agent_tools: Mapped[list] = mapped_column(JSON, nullable=False, server_default="[]")
+    # [{"text", "added_at"}]: the owner's later corrections, kept so the next list does not forget them.
+    agent_changes: Mapped[list] = mapped_column(JSON, nullable=False, server_default="[]")
+    # Ceilings on one agent run, because each step is a paid call.
+    agent_max_steps: Mapped[int] = mapped_column(Integer, nullable=False, server_default="10")
+    agent_max_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default="150000")
+    agent_max_searches: Mapped[int] = mapped_column(Integer, nullable=False, server_default="6")
+    # How many of a person's newest watched titles it reads, when the list is for one person.
+    agent_history: Mapped[int] = mapped_column(Integer, nullable=False, server_default="50")
+    # Whether it may also name titles no library holds; they wait on the Requests page.
+    agent_ask_missing: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="0")
+    # A popular row counts only watches this recent; NULL = all time, which existing rows keep.
+    popular_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Lets Plex filter a row it sorts for whoever is looking, so a finished title leaves without a run.
+    hide_watched: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="0")
+    # [{"event", "genres", "genre_rule", "libraries", "any_library", "in_row"}] (`rows.models.RowTriggerIn`): which
+    # watches refresh this row early; [] = none.
+    triggers: Mapped[list] = mapped_column(JSON, nullable=False, server_default="[]")
+    # Least time between those refreshes; NULL = the default for the kind of row.
+    trigger_gap_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # A one-off shared row for a chosen group, removed again once `ends_at` passes (NULL = it stays).
+    movie_night: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="0")
+    ends_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    # A row of stand-in trailers for titles the server lacks; its items must never count as being in the library.
+    trailer_row: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="0")
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow, onupdate=utcnow)
+
+    @property
+    def has_person_themes(self) -> bool:
+        """Whether each person wears a theme of their own here (`theme_history`): Explore, or an agent row
+        made for one person."""
+        if self.theme_mode == "agent":
+            return self.agent_scope == "person"
+        return self.theme_mode == "explore" and self.theme_id is not None
 
 
 class ThemeHistory(Base):
@@ -545,9 +590,9 @@ class CollectionUserOverride(Base):
 
 
 #: What started a run. `schedule` is the APScheduler tick, `manual` is POST /runs, `resume` is a run started
-#: again after a restart, `assistant` the durable MCP queue and `request_landed` a landed request. `wizard`
-#: remains for legacy rows.
-RunTrigger = Literal["schedule", "manual", "wizard", "resume", "assistant", "request_landed"]
+#: again after a restart, `assistant` the durable MCP queue, `request_landed` a landed request and `watch` a
+#: contents-only refresh after someone finished something. `wizard` remains for legacy rows.
+RunTrigger = Literal["schedule", "manual", "wizard", "resume", "assistant", "request_landed", "watch"]
 
 
 class Run(Base):
@@ -1256,6 +1301,178 @@ class WatchSession(Base):
         if not self.duration_ms:
             return None
         return min(100, round(100 * self.max_offset_ms / self.duration_ms))
+
+
+class AgentRun(Base):
+    """One attempt by the agent to make a row's list, kept so the owner can see what it looked up and spent."""
+
+    __tablename__ = "agent_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # NULL for a "Try it", which is about no saved row.
+    collection_id: Mapped[int | None] = mapped_column(ForeignKey("collections.id", ondelete="CASCADE"), nullable=True)
+    # NULL for a list made for everyone.
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    theme_id: Mapped[int | None] = mapped_column(ForeignKey("themes.id", ondelete="SET NULL"), nullable=True)
+    status: Mapped[str] = mapped_column(String(16))  # running | ok | failed | capped
+    cause: Mapped[str] = mapped_column(String(16))  # schedule | try | event | owner
+    idea: Mapped[str] = mapped_column(Text, default="", server_default=text("''"))
+    steps: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    started_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+
+
+class AiSimilarList(Base):
+    """The AI's "if you loved this" list for one title, saved so it is paid for once and reused by everyone."""
+
+    __tablename__ = "ai_similar_lists"
+    __table_args__ = (UniqueConstraint("tmdb_id", "media", name="uq_ai_similar_list_title"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tmdb_id: Mapped[int] = mapped_column(Integer)
+    media: Mapped[str] = mapped_column(String(16))  # movie | show
+    model: Mapped[str] = mapped_column(String(128), default="", server_default=text("''"))
+    titles: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")  # [{"tmdb_id", "media", "reason"}]
+    tokens: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    made_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+class Suggestion(Base):
+    """A change to the rows offered to the owner. Declined ones are kept so they are not offered again at once."""
+
+    __tablename__ = "suggestions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    # NULL for a suggestion about a row that does not exist yet.
+    collection_id: Mapped[int | None] = mapped_column(ForeignKey("collections.id", ondelete="CASCADE"), nullable=True)
+    payload: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
+    title: Mapped[str] = mapped_column(String(255), default="", server_default=text("''"))
+    reason: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
+    status: Mapped[str] = mapped_column(String(16), default="open", server_default="open")  # open | accepted | declined
+    made_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    decided_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+
+
+class PickOffer(Base):
+    """A missing title put in front of one person, so it is not offered to them again too soon."""
+
+    __tablename__ = "pick_offers"
+    __table_args__ = (Index("ix_pick_offers_user_title", "user_id", "tmdb_id", "media"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    tmdb_id: Mapped[int] = mapped_column(Integer)
+    media: Mapped[str] = mapped_column(String(16))  # movie | show
+    title: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    channel: Mapped[str] = mapped_column(String(16))  # email | trailer
+    reason: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
+    offered_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+class RowRefresh(Base):
+    """One early refresh of a row after a watch; the latest one is what the minimum gap is measured from."""
+
+    __tablename__ = "row_refreshes"
+    __table_args__ = (Index("ix_row_refreshes_target", "collection_id", "user_id", "at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    collection_id: Mapped[int] = mapped_column(ForeignKey("collections.id", ondelete="CASCADE"))
+    # NULL for a shared row.
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    cause: Mapped[dict] = mapped_column(JSON, default=dict, server_default="{}")
+    status: Mapped[str] = mapped_column(String(16))
+    added: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    removed: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+#: The `TrailerFile` states whose clip is on disk: "new" until Plex has matched it, then "ready".
+TRAILER_ON_DISK = ("new", "ready")
+
+
+class TrailerFile(Base):
+    """A stand-in clip Shortlist wrote to disk. It may delete only files recorded here."""
+
+    __tablename__ = "trailer_files"
+    __table_args__ = (UniqueConstraint("tmdb_id", "media", name="uq_trailer_file_title"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    tmdb_id: Mapped[int] = mapped_column(Integer)
+    media: Mapped[str] = mapped_column(String(16))  # movie | show
+    title: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    section_key: Mapped[str] = mapped_column(String(64))
+    # The trailer folder it was written in, as Shortlist and as Plex see it, so changing the setting strands no clip.
+    root: Mapped[str] = mapped_column(String(1024), default="", server_default=text("''"))
+    plex_root: Mapped[str] = mapped_column(String(1024), default="", server_default=text("''"))
+    # The title's own folder, below `root`.
+    folder: Mapped[str] = mapped_column(String(512))
+    rating_key: Mapped[int | None] = mapped_column(Integer, nullable=True)  # NULL until Plex has matched it
+    # new | ready | gone | failed (Plex matched it to something else) | later (not written, or not listed in time)
+    state: Mapped[str] = mapped_column(String(16), default="new", server_default="new")
+    made_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    last_used_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+class TrailerPick(Base):
+    """A title chosen for one person's trailer row. It stays until it has been offered for a while."""
+
+    __tablename__ = "trailer_picks"
+    __table_args__ = (UniqueConstraint("collection_id", "user_id", "tmdb_id", "media", name="uq_trailer_pick"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    collection_id: Mapped[int] = mapped_column(ForeignKey("collections.id", ondelete="CASCADE"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    tmdb_id: Mapped[int] = mapped_column(Integer)
+    media: Mapped[str] = mapped_column(String(16))  # movie | show
+    title: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    reason: Mapped[str] = mapped_column(String(255), default="", server_default=text("''"))
+    chosen_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+
+
+class WatchlistTitle(Base):
+    """A title on one person's Plex Watchlist, as last read."""
+
+    __tablename__ = "watchlist_titles"
+    __table_args__ = (UniqueConstraint("user_id", "tmdb_id", "media", name="uq_watchlist_title"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    tmdb_id: Mapped[int] = mapped_column(Integer)
+    media: Mapped[str] = mapped_column(String(16))  # movie | show
+    title: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    first_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
+    gone_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    # Already listed when watchlist requests were switched on: such a title is never sent without the owner.
+    before_switch: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+
+
+class MissingPick(Base):
+    """A title one person's rows wanted that no library holds: the pool a missing-picks email chooses from."""
+
+    __tablename__ = "missing_picks"
+    __table_args__ = (UniqueConstraint("user_id", "tmdb_id", "media", name="uq_missing_pick"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    tmdb_id: Mapped[int] = mapped_column(Integer)
+    media: Mapped[str] = mapped_column(String(16))  # movie | show
+    title: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    rating: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    votes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    poster_path: Mapped[str] = mapped_column(String(255), default="", server_default=text("''"))
+    overview: Mapped[str] = mapped_column(Text, default="", server_default=text("''"))
+    genres: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
+    seed_title: Mapped[str] = mapped_column(String(512), default="", server_default=text("''"))
+    score: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    seen_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)
 
 
 # Register extension tables on the shared metadata used by migrations and test schemas.

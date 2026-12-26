@@ -1,6 +1,13 @@
 import { hasUnsavedChanges, toInput } from "@/lib/rows/collections";
 import { describeCron } from "@/lib/cron";
-import { FIELD_SETTING, PICK_ORDER_LABELS, SETTING_LABELS, SORTED_BY_LABELS } from "@/lib/rows/row-kinds";
+import {
+  FIELD_SETTING,
+  PICK_ORDER_LABELS,
+  POPULAR_WINDOW_LABELS,
+  popularWindow,
+  SETTING_LABELS,
+  SORTED_BY_LABELS,
+} from "@/lib/rows/row-kinds";
 import { showDaysSummary } from "@/lib/rows/show-days";
 import type { Collection, CollectionInput } from "@/lib/types";
 
@@ -18,6 +25,7 @@ const LABELS: Partial<Record<Key, string>> = {
   rewatch: "Row type",
   requests_row: "Row type",
   watchlist_row: "Row type",
+  trailer_row: "Row type",
   theme_id: "Theme",
   theme_mode: "Themes over time",
   theme_days: "Days each theme lasts",
@@ -28,6 +36,18 @@ const LABELS: Partial<Record<Key, string>> = {
   schedule: "Runs on…",
   refresh_days: "Titles refresh every…",
   req_skip_library_keys: "Which libraries get requests",
+  hide_watched: "Hide titles each person has watched",
+  popular_days: "Count what people watched in",
+  agent_prompt: "What this row should do",
+  triggers: "Refresh when someone watches",
+  trigger_gap_minutes: "At most once every",
+  agent_scope: "Who it is for",
+  agent_tools: "What it can look at",
+  agent_max_steps: "Stop after",
+  agent_max_tokens: "Use at most",
+  agent_max_searches: "Search the web at most",
+  agent_history: "How much of their watching it reads",
+  agent_ask_missing: "Also ask for titles you don’t have",
 };
 
 const AI_INSTRUCTIONS_MODE: Record<CollectionInput["ai_instructions"]["mode"], string> = {
@@ -60,6 +80,10 @@ function describe(key: Key, input: CollectionInput): string | null {
   switch (key) {
     case "sorted_by":
       return SORTED_BY_LABELS[input.sorted_by];
+    case "hide_watched":
+      return input.hide_watched ? "On" : "Off";
+    case "popular_days":
+      return POPULAR_WINDOW_LABELS[popularWindow(input.popular_days)];
     case "pick_order":
       return PICK_ORDER_LABELS[input.pick_order];
     case "schedule":
@@ -80,6 +104,8 @@ function describe(key: Key, input: CollectionInput): string | null {
       return showDaysSummary(input.show_days);
     case "ai_instructions":
       return AI_INSTRUCTIONS_MODE[input.ai_instructions.mode];
+    case "agent_scope":
+      return input.agent_scope === "person" ? "A list for each person" : "Same list for everyone";
     default:
       return null;
   }
@@ -105,7 +131,9 @@ export function draftChanges(
   const before = toInput(saved);
   for (const key of Object.keys(input) as Key[]) {
     if (!hasUnsavedChanges({ ...before, [key]: input[key] }, saved)) continue;
-    const label = labelFor(key);
+    // An agent row's scope is its build, so one line says both.
+    if (key === "build" && input.theme_mode === "agent" && input.agent_scope !== before.agent_scope) continue;
+    const label = key === "theme_days" && input.theme_mode === "agent" ? "New list" : labelFor(key);
     if (changes.has(label)) continue;
     const from = describe(key, before);
     const to = describe(key, input);

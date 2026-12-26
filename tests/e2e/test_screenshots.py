@@ -16,13 +16,16 @@ import io
 import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 from playwright.sync_api import Browser, Page, Route, expect
 
+from tests.e2e.agent_support import PROMPT, FakeAgent
 from tests.e2e.capture import shot_path, skip_unless_capturing
 from tests.e2e.conftest import ShortlistApp, block_plex_popup, build_real_rows
+from tests.e2e.e2e_support import add_missing_pick, pick_row_kind
 from tests.fakes.fake_plex import FakePlexState
 
 pytestmark = pytest.mark.e2e
@@ -443,6 +446,74 @@ def test_capture_app_screenshots(shot_page: Page, app: ShortlistApp) -> None:
     _readme_shot(shot_page, "/", "readme-dashboard.webp", wait="Impact", start_at="Impact")
     _readme_shot(shot_page, "/rows/new", "readme-add-row.webp", wait="What this row will look like")
     _readme_shot(shot_page, "/rows", "readme-rows.webp", wait="Picked for You")
+
+
+def _save_element(page: Page, selector: str, name: str) -> None:
+    """One card on a long settings page, on its own."""
+    page.wait_for_timeout(1000)
+    card = page.locator(selector)
+    card.evaluate("node => { node.style.padding = '24px' }")  # so the picture has a margin
+    png = card.screenshot(animations="disabled")
+    Image.open(io.BytesIO(png)).convert("RGB").save(shot_path(name), "WEBP", quality=88, method=6)
+
+
+@skip_unless_capturing
+def test_capture_movie_night_and_email_screenshots(shot_page: Page, app: ShortlistApp) -> None:
+    app.put_settings({"requests.enabled": True, "requests.watchlist_mode": "wait"})
+    build_real_rows(app)  # first: a run drops the titles it did not find again
+    for _media, tmdb_id, title, year, *_ in DEMO_REQUESTS:
+        add_missing_pick(app, "sarah", tmdb_id, title, year)
+
+    page = shot_page
+    page.goto("/rows/movie-night")
+    for name in ("sarah", "mike"):
+        page.get_by_role("list", name="Who is watching").get_by_role("button", name=name).click()
+    page.get_by_role("button", name="Preview", exact=True).click()
+    expect(page.get_by_role("list", name="Films").get_by_role("listitem").first).to_be_visible(timeout=LOAD)
+    page.wait_for_timeout(1200)
+    _fit_viewport(page)
+    _shot(page, "movie-night.webp")
+
+    _capture(page, "/settings/email", "email.webp", wait="Add to Watchlist")
+
+
+@skip_unless_capturing
+def test_capture_agent_row_screenshot(shot_page: Page, app: ShortlistApp, monkeypatch) -> None:
+    agent = FakeAgent()
+    monkeypatch.setattr("shortlist.server.services.runs.context_builder.make_curator", lambda provider, **_: agent)
+    app.put_settings({"curator.provider": "anthropic", "curator.api_key": "sk-fake"})
+    job = app.api_ok("POST", "/api/system/jobs", json={"kind": "library.index"}).json()
+    assert app.wait_for_job(job["id"])["status"] == "done"
+
+    page = shot_page
+    page.goto("/rows")
+    pick_row_kind(page, "AI agent")
+    page.get_by_role("button", name="Continue").click()
+    page.get_by_label("What should this row do?").fill(PROMPT)
+    page.get_by_role("region", name="Try it").get_by_role("button", name="Try it", exact=True).click()
+    expect(page.get_by_role("list", name="Titles").get_by_role("listitem")).to_have_count(8)
+    page.set_viewport_size({"width": VIEWPORT["width"], "height": 1180})
+    page.evaluate("window.scrollTo(0, 0)")
+    page.wait_for_timeout(1200)
+    _shot(page, "agent-row.webp")
+
+
+@skip_unless_capturing
+def test_capture_trailer_settings_screenshot(
+    shot_page: Page, app: ShortlistApp, reset_fake_plex: FakePlexState, tmp_path: Path
+) -> None:
+    folder = tmp_path / "films"
+    folder.mkdir()
+    section = reset_fake_plex.add_section(3, "movie", "Trailers")
+    section.locations, section.disk = ["/data/trailers/films"], str(folder)
+    app.put_settings({"trailers.movie_path": str(folder), "trailers.movie_plex_path": "/data/trailers/films"})
+
+    shot_page.goto("/settings/requests")
+    shot_page.locator("#trailers").get_by_role("button", name="Check").click()
+    expect(shot_page.get_by_text("Films: ready")).to_be_visible()
+    # The folder is a temporary one on this machine: show what an owner would have typed.
+    shot_page.locator("#trailers").get_by_role("textbox").first.evaluate("box => { box.value = '/trailers/films' }")
+    _save_element(shot_page, "#trailers", "trailers.webp")
 
 
 @skip_unless_capturing

@@ -36,6 +36,7 @@ from plexapi.utils import joinArgs
 
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.guids import parse_tmdb_guid
+from shortlist.engine.clients.plex_guard import ContentsGuard
 from shortlist.engine.clients.plex_http import (
     failure_summary,
     forbid_redirects,
@@ -97,6 +98,8 @@ class PlayEvent:
     viewed_at: datetime
     #: Plex's own row id, unique per event — the dedupe key, since the log repeats itself.
     history_key: str | None
+    #: The library it was played in. The row keeps it after the title is deleted.
+    section_key: str = ""
 
 
 @dataclass(frozen=True)
@@ -331,6 +334,32 @@ def section_kind(section: LibrarySection) -> MediaType:
     return MediaType.SHOW if getattr(section, "type", None) == "show" else MediaType.MOVIE
 
 
+@dataclass(frozen=True)
+class LibraryFile:
+    """One file in a library, with the items Plex made for it: a film, or a show with its season and episode."""
+
+    file: str  # as the Plex server sees it, with forward slashes
+    tmdb_id: int | None
+    rating_key: int  # the film or the show
+    items: tuple[tuple[int, int], ...]  # (Plex type number, rating key): 1 film, or 2 show, 3 season, 4 episode
+
+
+_PROMOTED_FLAGS = ("promotedToRecommended", "promotedToOwnHome", "promotedToSharedHome")
+
+
+def is_trailer_library(section) -> bool:
+    """Whether `PlexClient.sections` marked this library as one that holds only Shortlist's trailer stand-ins."""
+    return getattr(section, "shortlist_trailers", False) is True
+
+
+def content_sections(sections: list) -> list:
+    """``sections`` without the trailer libraries: everything that reads what the server holds uses this.
+
+    Passes that walk collections (the privacy sweep, removals, uninstall) use every library, never this.
+    """
+    return [section for section in sections if not is_trailer_library(section)]
+
+
 def _tmdb_guid(item) -> int | None:
     """The item's TMDB id, or None."""
     ids = (parse_tmdb_guid(guid.id) for guid in getattr(item, "guids", []))
@@ -411,12 +440,20 @@ def _smart_media_type(section: LibrarySection) -> int:
     return 1 if section.type == "movie" else 2
 
 
-def _smart_rule_uri(base: str, media_type: int, keys: list[int], sort: str) -> str:
+#: The rule condition that hides what the viewer finished, by the rule's `type=`. A show needs
+#: `show.unwatchedLeaves`: plain `unwatched=1` drops a show after one watched episode
+#: (tests/fixtures/pms_smart_hide_watched_shows_collection.xml.txt).
+_HIDE_WATCHED = {1: "unwatched", 2: "show.unwatchedLeaves"}
+
+
+def _smart_rule_uri(base: str, media_type: int, keys: list[int], sort: str, hide_watched: bool = False) -> str:
     """A smart row's rule: a fixed id list under `base` (the library's /all), with the sort Plex applies.
 
     Shape recorded in tests/fixtures/pms_smart_id_list_row.json. The type is the library's: 1 movie, 2 show.
+    `hide_watched` adds the condition Plex evaluates per viewer (pms_smart_hide_watched_collection.xml.txt).
     """
-    return f"{base}?type={media_type}&id={','.join(str(k) for k in keys)}&sort={sort}"
+    uri = f"{base}?type={media_type}&id={','.join(str(k) for k in keys)}&sort={sort}"
+    return f"{uri}&{_HIDE_WATCHED[media_type]}=1" if hide_watched else uri
 
 
 def _smart_rule_params(content: object) -> dict[str, str]:
@@ -429,6 +466,28 @@ def _smart_rule_params(content: object) -> dict[str, str]:
 def smart_row_sort(collection: object) -> str | None:
     """The `sort=` value in a smart row's rule, or None when the rule names none."""
     return _smart_rule_params(getattr(collection, "content", None)).get("sort") or None
+
+
+def smart_row_hides_watched(collection: object) -> bool:
+    """Whether a smart row's rule hides what the viewer has finished."""
+    if not is_smart(collection):
+        return False
+    params = _smart_rule_params(getattr(collection, "content", None))
+    return any(params.get(name) == "1" for name in _HIDE_WATCHED.values())
+
+
+def row_members(plex: PlexClient, collection: Collection) -> tuple[list, list[int]]:
+    """``(items, gone)``: what a row holds, and the ratingKeys in its rule that Plex no longer has.
+
+    Read every row's members through this. When a smart rule hides watched titles, Plex answers
+    ``collection.items()`` for the owner without what the OWNER has watched
+    (pms_smart_hide_watched_collection.xml.txt and the listings beside it), so such a row's members are the ids
+    its rule names. Every other row is read from its children, and ``gone`` is empty for it.
+    """
+    if not smart_row_hides_watched(collection):
+        return collection.items(), []
+    listed = _smart_rule_params(collection.content).get("id", "")
+    return plex.fetch_items([int(key) for key in listed.split(",") if key.isdigit()])
 
 
 def _remove_items(collection: Collection, items: list, *, attempts: int, removals: dict[tuple[int, int], bool]) -> None:
@@ -542,6 +601,7 @@ class PlexClient:
         # session's backoff still covers real transients, and the reorder does not hold the write-lock (deferred,
         # best-effort), so there is no reason to keep the ceiling high for it.
         session = retrying_session()
+        self._contents_guard: ContentsGuard | None = None
         if not follow_redirects:
             # `net_guard.check_url` validates the ADDRESS, and its own docstring says the check is
             # worthless unless the caller also refuses redirects — a permitted host can answer 302 and
@@ -554,6 +614,7 @@ class PlexClient:
         # per-user: `play_history` is one call covering every account, where the watched-state read is
         # made as each user with their own share token.
         self._token = token
+        self._base_url = base_url
         # Every raw (non-plexapi) PMS read in this class must use THIS, not a hardcoded number —
         # plexapi's own calls already get `timeout` via the PlexServer above; `user_hubs` and
         # `_read_watched_page` take it here too, so the operator's configured `plex.timeout_s`
@@ -565,6 +626,9 @@ class PlexClient:
         # delete one, so it is busted on exactly those two operations. Item edits, label adds and
         # promotes mutate the cached Collection objects in place, so they need no busting.
         self._sections_cache: list[LibrarySection] | None = None
+        #: Section keys of the libraries that hold only trailer stand-ins (`server.services.trailers`). Set by
+        #: whoever builds the client, before its first read.
+        self.trailer_library_keys: frozenset[str] = frozenset()
         self._collections_cache: dict[str, list[Collection]] = {}
         # Per-run memo for cold-start top-rated: the highest-rated titles of a section are identical for
         # every cold user, so a cold-heavy night (failed plex.tv reads push many users below min_history)
@@ -576,6 +640,152 @@ class PlexClient:
         # What has already been warned about, so a fault every person's read meets is logged once.
         self._warned_future_stamps: set[str] = set()
         self._warned_unmatched: set[str] = set()
+
+    def contents_only(self) -> None:
+        """From here on this client refuses every write but members, item order and name (`plex_guard`)."""
+        if self._contents_guard is None:
+            self._contents_guard = ContentsGuard()
+            self._contents_guard.install(self._http)
+
+    def allow_contents(self, rating_key: int) -> None:
+        """Let a `contents_only` client write this collection. A client that writes freely ignores it."""
+        if self._contents_guard is not None:
+            self._contents_guard.allow(rating_key)
+
+    def as_account(self, token: str) -> PlexClient:
+        """The same server read as another account, refusing every write. The caller closes it."""
+        client = PlexClient(self._base_url, token, timeout=self._timeout)
+        client.contents_only()
+        return client
+
+    def library_files(self, section_key: str | int, media_type: MediaType) -> list[LibraryFile]:
+        """Every file in one library with the TMDB id of the film or show it was matched to."""
+        url = self._server.url(f"/library/sections/{section_key}/all", includeToken=False)
+
+        def read(plex_type: int) -> ET.Element:
+            r = http_retry.get(
+                f"{url}?type={plex_type}&includeGuids=1", headers={"X-Plex-Token": self._token}, timeout=self._timeout
+            )
+            r.raise_for_status()
+            return ET.fromstring(r.text)
+
+        def tmdb_id(element: ET.Element) -> int | None:
+            ids = (parse_tmdb_guid(guid.get("id", "")) for guid in element.findall("Guid"))
+            return next((found for found in ids if found is not None), None)
+
+        movie = media_type is MediaType.MOVIE
+        shows = {} if movie else {int(el.get("ratingKey", 0)): tmdb_id(el) for el in read(2)}
+        files: list[LibraryFile] = []
+        for element in read(1 if movie else 4):
+            key = int(element.get("ratingKey", 0))
+            if movie:
+                owner, found, items = key, tmdb_id(element), ((1, key),)
+            else:
+                owner = int(element.get("grandparentRatingKey", 0))
+                found = shows.get(owner)
+                items = ((2, owner), (3, int(element.get("parentRatingKey", 0))), (4, key))
+            for part in element.iter("Part"):
+                files.append(LibraryFile((part.get("file") or "").replace("\\", "/"), found, owner, items))
+        return files
+
+    def scan_library(self, section_key: str | int) -> None:
+        """Ask Plex to scan a library for new and deleted files. Plex answers 200 to a scan of one folder and does
+        nothing when the library has never held anything (measured on PMS 1.43)."""
+        url = self._server.url(f"/library/sections/{section_key}/refresh", includeToken=False)
+        r = http_retry.get(url, headers={"X-Plex-Token": self._token}, timeout=self._timeout)
+        r.raise_for_status()
+
+    def set_added_at(self, section_key: str | int, plex_type: int, rating_key: int, epoch: int) -> None:
+        """Set and lock when an item was added: an old date keeps it at the end of Recently Added, through a full
+        scan and a forced refresh (measured on PMS 1.43). The caller proves the item is ours first."""
+        self._edit_item(section_key, plex_type, rating_key, {"addedAt.value": epoch, "addedAt.locked": 1})
+
+    def add_item_label(self, section_key: str | int, plex_type: int, rating_key: int, label: str) -> None:
+        """Label one item. The caller proves the item is ours first."""
+        self._edit_item(section_key, plex_type, rating_key, {"label[0].tag.tag": label, "label.locked": 1})
+
+    def _edit_item(self, section_key: str | int, plex_type: int, rating_key: int, fields: dict) -> None:
+        url = self._server.url(f"/library/sections/{section_key}/all", includeToken=False)
+        params = {"type": plex_type, "id": rating_key, **fields}
+        r = self._http.put(url, params=params, headers={"X-Plex-Token": self._token}, timeout=self._timeout)
+        r.raise_for_status()
+
+    def has_plex_pass(self) -> bool:
+        """Whether the server's owner has Plex Pass."""
+        return bool(getattr(self._server, "myPlexSubscription", False))
+
+    def recently_added_shown(self, section_key: str | int) -> bool:
+        """Whether this library's "Recently Added" shelf is switched on anywhere. Read only."""
+        url = self._server.url(f"/hubs/sections/{section_key}/manage", includeToken=False)
+        r = http_retry.get(url, headers={"X-Plex-Token": self._token}, timeout=self._timeout)
+        r.raise_for_status()
+        return any(
+            str(hub.get("identifier", "")).endswith(".recentlyadded")
+            and any(hub.get(flag) == "1" for flag in _PROMOTED_FLAGS)
+            for hub in ET.fromstring(r.text)
+        )
+
+    def title_facts(self, rating_key: int) -> dict | None:
+        """One title's library, TMDB id, name, year and genres, or None when Plex has no such item."""
+        try:
+            item = self._server.fetchItem(int(rating_key))
+        except NotFound:
+            return None
+        if item is None:
+            return None
+        tmdb = next((g.id[len("tmdb://") :] for g in item.guids if g.id.startswith("tmdb://")), "")
+        return {
+            "section_key": str(item.librarySectionID),
+            "tmdb_id": int(tmdb) if tmdb.isdigit() else None,
+            "title": item.title,
+            "year": getattr(item, "year", None),
+            "genres": [genre.tag for genre in getattr(item, "genres", None) or []],
+        }
+
+    def watch_counts(self, rating_key: int) -> tuple[int, int, int]:
+        """(times viewed, episodes watched, episodes held) of one item, as this client's account sees it."""
+        item = self._server.fetchItem(int(rating_key))
+        return (
+            int(getattr(item, "viewCount", 0) or 0),
+            int(getattr(item, "viewedLeafCount", 0) or 0),
+            int(getattr(item, "leafCount", 0) or 0),
+        )
+
+    def season_finished(self, show_rating_key: int, episode_rating_key: int) -> bool:
+        """Whether this client's account has watched every other episode of this one's season.
+
+        The episode itself counts whether Plex has marked it yet or not. Specials (season 0) are not a season.
+        False when the season cannot be read whole.
+        """
+        episodes: list[ET.Element] = []
+        url = self._server.url(f"/library/metadata/{show_rating_key}/allLeaves", includeToken=False)
+        if not self._page_through(url, self._token, None, episodes.extend):
+            return False
+        season = next((e.get("parentIndex") for e in episodes if e.get("ratingKey") == str(episode_rating_key)), None)
+        if season is None or season == "0":
+            return False
+        return all(
+            int(e.get("viewCount") or 0) > 0 or e.get("ratingKey") == str(episode_rating_key)
+            for e in episodes
+            if e.get("parentIndex") == season
+        )
+
+    def plays_in(self, section_key: str | int, media_type: MediaType) -> dict[int, tuple[int, int]]:
+        """What this client's account has played in one library, as ``{rating key: (plays, last played)}``.
+
+        A show is read from its own row, whose count Plex keeps apart from its episodes'. A play stopped part-way
+        is not in it: a clip is too short for Plex to keep a position.
+
+        Raises:
+            SectionNotShared: The account cannot open the library.
+        """
+        rows, _complete = self._leaf_rows(
+            section_key, 1 if media_type is MediaType.MOVIE else 2, self._token, {"unwatched": 0}
+        )
+        return {
+            int(el.get("ratingKey") or 0): (int(el.get("viewCount") or 0), _watch_stamp(el.get("lastViewedAt")))
+            for el in rows
+        }
 
     def close(self) -> None:
         """Close the HTTP connections this client holds, for a client used once and dropped."""
@@ -597,7 +807,10 @@ class PlexClient:
     def sections(self, types: tuple[str, ...] = ("movie", "show")) -> list[LibrarySection]:
         if self._sections_cache is None:
             self._sections_cache = self._server.library.sections()
-        return [s for s in self._sections_cache if s.type in types]
+        listed = [s for s in self._sections_cache if s.type in types]
+        for section in listed:
+            section.shortlist_trailers = str(section.key) in self.trailer_library_keys
+        return listed
 
     def _section_collections(self, section: LibrarySection) -> list[Collection]:
         """This section's collections, fetched once per run and reused (busted on create/delete).
@@ -633,13 +846,13 @@ class PlexClient:
         library those callers read.
         """
         by_type: dict[MediaType, LibrarySection] = {}
-        for section in sorted(self.sections(), key=lambda s: int(s.key)):
+        for section in sorted(content_sections(self.sections()), key=lambda s: int(s.key)):
             kind = section_kind(section)
             by_type.setdefault(kind, section)
         return by_type
 
     def build_library_index(
-        self, section: LibrarySection, *, genre_counts: Counter[str] | None = None
+        self, section: LibrarySection, *, genre_counts: Counter[str] | None = None, listing: list | None = None
     ) -> dict[int, int]:
         """Scan a section once, returning ``tmdb_id -> ratingKey`` for every TMDB-identified item.
 
@@ -654,12 +867,19 @@ class PlexClient:
         ``.labels``, which triggers a silent per-item re-read — the asymmetry is pinned by
         ``test_genres_ride_free_on_the_section_listing_but_labels_do_not`` because the whole
         library-genre baseline depends on it staying free.
+
+        Pass ``listing`` to be handed the items read, so the library table is built from this same read.
         """
+        if str(section.key) in self.trailer_library_keys:
+            return {}  # a stand-in is never a title the server holds
         # A title with both a real copy and an Agregarr trailer resolves to the real copy, whichever Plex
         # lists last; a trailer-only title keeps the trailer, so it stays pickable (#151).
         trailers = self.placeholder_keys(section.key, section_kind(section)) or frozenset()
         index: dict[int, int] = {}
-        for item in section.all():
+        items = section.all()
+        if listing is not None:
+            listing.extend(items)
+        for item in items:
             if genre_counts is not None:
                 # Tolerant like every other row-level read in this scan: one item with an odd genre
                 # shape must not abort a whole section.
@@ -738,6 +958,9 @@ class PlexClient:
             r.raise_for_status()
             return ET.fromstring(r.text)
 
+        if section_key in self.trailer_library_keys:
+            # Everything in a trailer library is a stand-in, labelled yet or not.
+            return {int(key): el.get("guid", "") for el in read("", count_only=False) if (key := el.get("ratingKey"))}
         labelled = list(read(f"&label={label}", count_only=False))
         if not labelled:
             # An ignored filter answers with the whole library, never with nothing, so none is the truth.
@@ -1173,7 +1396,9 @@ class PlexClient:
         """Send the smart-row write at `key` with the HTTP `method` ("post" or "put") through the PMS session."""
         return self._server.query(key, method=getattr(self._http, method))
 
-    def create_smart_collection(self, section: LibrarySection, title: str, keys: list[int], sort: str) -> Collection:
+    def create_smart_collection(
+        self, section: LibrarySection, title: str, keys: list[int], sort: str, *, hide_watched: bool = False
+    ) -> Collection:
         """Create a smart collection whose rule is the fixed id list ``keys``, sorted by Plex with ``sort``.
 
         Plex builds an id-list row in a few milliseconds where a hand-picked one costs 140 to 290 ms in a large
@@ -1183,7 +1408,7 @@ class PlexClient:
         machine = self._server.machineIdentifier
         base = f"server://{machine}/com.plexapp.plugins.library/library/sections/{section.key}/all"
         args = {
-            "uri": _smart_rule_uri(base, _smart_media_type(section), keys, sort),
+            "uri": _smart_rule_uri(base, _smart_media_type(section), keys, sort, hide_watched),
             "type": _smart_media_type(section),
             "title": title,
             "smart": 1,
@@ -1197,19 +1422,23 @@ class PlexClient:
         self._remember_created(section, collection)
         return collection
 
-    def set_smart_items(self, collection: Collection, keys: list[int], sort: str, *, attempts: int) -> None:
-        """Replace a smart row's id list and sort in place. The ratingKey and every setting stay.
+    def set_smart_items(
+        self, collection: Collection, keys: list[int], sort: str, *, attempts: int, hide_watched: bool = False
+    ) -> None:
+        """Replace a smart row's id list, sort and watched filter in place. The ratingKey and every setting stay.
 
-        The rule keeps the library and type it was created with: only the ids and the sort are swapped.
+        The rule keeps the library and type it was created with: only the ids, the sort and the filter change.
         ``attempts`` is how often an overloaded PMS is tried here: one when the caller retries the whole row.
         """
         content = getattr(collection, "content", None)
         if not isinstance(content, str) or "?" not in content:
             raise ValueError(f"smart collection '{log_title(collection.title)}' carries no rule to rewrite")
         media_type = _smart_rule_params(content).get("type", "1")
-        uri = _smart_rule_uri(content.split("?", 1)[0], int(media_type), keys, sort)
+        uri = _smart_rule_uri(content.split("?", 1)[0], int(media_type), keys, sort, hide_watched)
         key = f"{collection.key}/items{joinArgs({'uri': uri})}"
         retry_idempotent(lambda: self._smart_write(key, "put"), label=log_title(collection.title), attempts=attempts)
+        # A filtered row's members are read from this (`row_members`), and the object is the run's cached one.
+        collection.content = uri
         logger.info("{}: smart row set to {} item(s), sorted by {}", log_title(collection.title), len(keys), sort)
 
     def stored_label(
@@ -2339,7 +2568,9 @@ class PlexClient:
             }
         return out
 
-    def play_history(self, *, since: datetime | None = None, limit: int = 20000) -> list[PlayEvent]:
+    def play_history(
+        self, *, since: datetime | None = None, limit: int = 20000, rating_key: int | None = None
+    ) -> list[PlayEvent]:
         """Every play the SERVER recorded, newest first, as the admin — one call for all users.
 
         This is `/status/sessions/history/all`, the durable log Shortlist never read. It is the only
@@ -2358,6 +2589,7 @@ class PlexClient:
                 incremental read is genuinely incremental rather than a sort-and-stop.
             limit: Stop after this many events. A backstop for a first read with no cursor, which
                 would otherwise pull six years of history in one go.
+            rating_key: Only plays of this film, or of this show's episodes (`pms_trailer_clip_plays.json`).
 
         Returns:
             Newest first, so a caller that hits `limit` keeps the RECENT end rather than 2020's.
@@ -2375,6 +2607,8 @@ class PlexClient:
         params: dict[str, object] = {"sort": "viewedAt:desc"}
         if since is not None:
             params["viewedAt>"] = int(since.timestamp())
+        if rating_key is not None:
+            params["metadataItemID"] = rating_key
         # BOTH container headers or nothing: `X-Plex-Container-Size` alone is IGNORED by this PMS and the
         # server returns the entire log (101,604 rows, ~40 MB, on a request that asked for 1,000; live-probed
         # 2026-08-23). Sending Start as well makes it honour both and fill in `totalSize`.
@@ -2391,6 +2625,8 @@ class PlexClient:
         if rows_read >= limit:
             logger.warning("play history stopped at its limit of {} rows, so any older plays were not read", limit)
         rejected.warn(self._warned_future_stamps, "play history", "play history")
+        if rating_key is not None:  # a server that ignores the filter returns the whole log
+            out = [event for event in out if rating_key in (event.rating_key, event.show_rating_key)]
         return out[:limit]
 
     @staticmethod
@@ -2424,6 +2660,7 @@ class PlexClient:
             media_type=el.get("type") or "",
             viewed_at=datetime.fromtimestamp(viewed_at, tz=UTC),
             history_key=el.get("historyKey") or None,
+            section_key=el.get("librarySectionID") or "",
         )
 
     def watched_titles(

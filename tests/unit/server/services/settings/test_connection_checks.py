@@ -142,6 +142,16 @@ class TestTheAiProbe:
 
         assert result == {"ok": True, "message": "Curator replied: 'pong'"}
 
+    def test_an_agent_model_of_its_own_is_pinged_too(self, app_sessions, monkeypatch: pytest.MonkeyPatch):
+        with app_sessions() as session:
+            SettingsStore(session).set("curator.agent_model", "bigger")
+        result = self._test_llm(app_sessions, monkeypatch, SimpleNamespace(can_complete=True, ping=lambda: "pong"))
+
+        assert result == {
+            "ok": True,
+            "message": "Curator replied: 'pong'. The model for AI agent rows replied: 'pong'",
+        }
+
     def test_the_built_in_picker_has_nothing_to_test(self, app_sessions, monkeypatch: pytest.MonkeyPatch):
         result = self._test_llm(app_sessions, monkeypatch, NullCurator())
 

@@ -1,0 +1,136 @@
+"""A fake mail server, plex.tv and library for the missing picks email."""
+
+from __future__ import annotations
+
+import smtplib
+from datetime import datetime
+from email.message import EmailMessage
+from types import SimpleNamespace
+
+from shortlist.engine.clients.plextv import MailContact
+from shortlist.server.db.models import MissingPick, User
+from shortlist.server.services.email import sender, transport
+from shortlist.server.settings_store import SettingsStore
+
+#: A Friday, which the default `email.day` is.
+FRIDAY = datetime(2026, 12, 25, 10, 0)
+ALEX, SAM, OWNER = 101, 102, 1
+ADDRESSES = {ALEX: "alex.address@example.com", SAM: "sam.address@example.com"}
+
+
+class Mail:
+    """What the fake server received, and how it should misbehave."""
+
+    def __init__(self):
+        self.sent: list[EmailMessage] = []
+        self.password = "right"
+        self.unreachable = False
+        self.on_send = lambda message: None
+        self.logins: list[tuple[str, str]] = []
+
+
+def fake_smtp(mail: Mail):
+    class _Smtp:
+        def __init__(self, host, port, timeout=None, **kwargs):
+            if mail.unreachable:
+                raise ConnectionRefusedError("refused")
+
+        def starttls(self, context=None):
+            pass
+
+        def login(self, username, password):
+            mail.logins.append((username, password))
+            if password != mail.password:
+                raise smtplib.SMTPAuthenticationError(535, b"bad credentials for user@example.com")
+
+        def noop(self):
+            return (250, b"ok")
+
+        def send_message(self, message):
+            mail.on_send(message)
+            mail.sent.append(message)
+
+        def quit(self):
+            pass
+
+        close = quit
+
+    return _Smtp
+
+
+def world(sessions, secrets, monkeypatch, *, pool: int = 3):
+    """Alex and Sam, each with ``pool`` missing titles, the email switched on for everyone."""
+    monkeypatch.delenv("SHORTLIST_DRY_RUN", raising=False)
+    with sessions() as session:
+        for account, name, kind in ((OWNER, "steve", "owner"), (ALEX, "alex", "shared"), (SAM, "sam", "shared")):
+            user = User(plex_account_id=account, username=name, slug=name, user_type=kind, enabled=kind != "owner")
+            session.add(user)
+            session.flush()
+            for n in range(1, pool + 1):
+                session.add(
+                    MissingPick(
+                        user_id=user.id,
+                        tmdb_id=account * 100 + n,
+                        media="movie",
+                        title=f"{name} film {n}",
+                        year=2022,
+                        votes=900,
+                        score=float(10 - n),
+                        seed_title="Heat",
+                        poster_path="/poster.jpg",
+                    )
+                )
+        session.commit()
+        store = SettingsStore(session, secrets)
+        for key, value in {
+            "plex.token": "token",
+            "requests.enabled": True,
+            "requests.watchlist_mode": "wait",
+            "email.enabled": True,
+            "email.server": "127.0.0.1",
+            "email.username": "mailer",
+            "email.password": "right",
+            "email.from_address": "films@example.org",
+            "email.from_name": "Movies at our place",
+            "email.audience": "everyone",
+        }.items():
+            store.set(key, value)
+
+    mail = Mail()
+    slugs: dict[int, str | None] = {}
+    addresses = dict(ADDRESSES)
+    rated: set[int] = set()
+
+    class _PlexTv:
+        def __init__(self, token, machine_id):
+            pass
+
+        def mail_contacts(self):
+            return {account: MailContact(to, account in rated) for account, to in addresses.items()}
+
+        def discover_slug(self, tmdb_id, media_type):
+            return slugs.get(tmdb_id, f"film-{tmdb_id}")
+
+    state = SimpleNamespace(
+        sessions=sessions,
+        secrets=secrets,
+        client_id="shortlist",
+        run_service=SimpleNamespace(
+            build_requests_context=lambda: (None, None),
+            build_context=lambda **kwargs: SimpleNamespace(plex=SimpleNamespace(server_name="Den")),
+            library_table=SimpleNamespace(by_tmdb=lambda media, ids: []),
+        ),
+    )
+    monkeypatch.setattr(transport.smtplib, "SMTP", fake_smtp(mail))
+    monkeypatch.setattr(sender, "PlexTvClient", _PlexTv)
+    monkeypatch.setattr(sender, "plextv_account", lambda token, client_id: {"email": "owner@example.com"})
+    monkeypatch.setattr(sender, "owned_titles", lambda _state, keys: set())
+    monkeypatch.setattr(sender, "local_now", lambda: FRIDAY)
+
+    def set_setting(key, value):
+        with sessions() as session:
+            SettingsStore(session, secrets).set(key, value)
+
+    return SimpleNamespace(
+        state=state, mail=mail, slugs=slugs, addresses=addresses, rated=rated, set=set_setting, sessions=sessions
+    )

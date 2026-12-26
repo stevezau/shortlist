@@ -1,0 +1,229 @@
+"""The agent's loop: the model calls tools until it builds the row, or a limit stops it."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Literal
+
+from loguru import logger
+
+from shortlist.engine.agent.tools import Toolbox, one_line
+from shortlist.engine.curator.base import (
+    Conversation,
+    Curator,
+    CuratorError,
+    ToolCall,
+    ToolResult,
+    ToolsUnsupported,
+    UserText,
+)
+from shortlist.engine.models import MediaType, TitleKey
+from shortlist.engine.provider_calls import ProviderCallRefused
+
+#: Fewer usable titles than this is not a row.
+MIN_PICKS = 6
+PICKS_MAX = 60
+NAME_MAX = 40
+IDEA_MAX = 300
+REASON_MAX = 140
+_LINKS = re.compile(r"\[([^\]]*)\]\([^)]*\)|\b(?:https?://|www\.)\S+", re.IGNORECASE)
+
+OUT_OF_STEPS = "It used all its steps without finishing a list. Raise Stop after, then try again."
+OUT_OF_TOKENS = "It reached this row's token limit before finishing."
+NO_ANSWER = "The AI provider didn't respond. Check it in Settings."
+
+
+@dataclass(frozen=True)
+class AgentPick:
+    key: TitleKey
+    title: str
+    year: int | None
+    reason: str
+    rating_key: int
+
+
+@dataclass
+class AgentResult:
+    """``error`` is one plain sentence, empty on "ok". ``steps`` records what was looked up, never full web text."""
+
+    status: Literal["ok", "failed", "capped"] = "failed"
+    name: str = ""
+    idea: str = ""
+    picks: list[AgentPick] = field(default_factory=list)
+    #: Titles it asked the owner for, which no library holds.
+    missing: list[dict] = field(default_factory=list)
+    steps: list[dict] = field(default_factory=list)
+    tokens: int = 0
+    error: str = ""
+    #: The provider did not answer, as against an answer that could not be used.
+    provider_failed: bool = False
+
+
+def built_step(name: str, titles: list[dict], missing: list[dict] | None = None) -> dict:
+    """The step a finished list is kept as, and read back from."""
+    step = {"tool": "build_row", "asked": name, "found": len(titles), "titles": titles}
+    return step | {"missing": missing} if missing else step
+
+
+def _plain(text: object, limit: int) -> str:
+    """Model text fit to show: no links, no control characters, one line, cut between words where it can be."""
+    line = one_line(_LINKS.sub(lambda m: m[1] or "", str(text or "")), limit + 1)
+    if len(line) <= limit:
+        return line
+    cut = line[: limit - 1]
+    space = cut.rfind(" ")
+    # A word longer than this is not one to give up the rest of the text for.
+    return f"{(cut[:space] if space > limit - 30 else cut).rstrip(' ,;:.')}…"
+
+
+def run_agent(
+    curator: Curator,
+    tools: Toolbox,
+    *,
+    system: str,
+    message: str,
+    max_steps: int,
+    max_tokens: int,
+    on_step: Callable[[AgentResult], None] = lambda _result: None,
+) -> AgentResult:
+    """Ask the model for a row, running the tools it calls. A step is one reply from the model. Never raises.
+
+    Args:
+        curator: A provider that takes tools.
+        tools: This run's tools.
+        system: The system prompt.
+        message: The first message, what the owner asked.
+        max_steps: Most replies asked for.
+        max_tokens: No call is made once this many tokens have been used.
+        on_step: Told what has been looked up so far, after each reply that looked something up.
+    """
+    result = AgentResult()
+    conversation: Conversation = [UserText(message)]
+    specs = tools.specs()
+    asked: set[str] = set()
+    silent = rejected = 0
+
+    def fail(error: str, status: Literal["failed", "capped"] = "failed") -> AgentResult:
+        result.status, result.error = status, error
+        return result
+
+    for step in range(1, max_steps + 1):
+        if result.tokens >= max_tokens:
+            return fail(OUT_OF_TOKENS, "capped")
+        try:
+            turn = curator.converse(system, conversation, specs)
+        except ProviderCallRefused:
+            return fail("This AI call was not approved.")
+        except ToolsUnsupported as error:
+            return fail(str(error))
+        except CuratorError as error:
+            logger.warning("agent: the AI call failed ({})", error)
+            result.provider_failed = True
+            # A call that raised may still have been billed; `converse` resets this as it starts.
+            result.tokens += curator.last_tokens
+            return fail(NO_ANSWER)
+        result.tokens += curator.last_tokens
+        if turn.stop == "refused":
+            return fail("The AI declined to answer this request.")
+        if turn.stop == "cut_off":
+            return fail("The AI's reply was cut off before it finished.")
+        if turn.stop == "empty":
+            return fail("The AI sent an empty reply.")
+        conversation.append(turn)
+        if turn.stop != "tools":
+            silent += 1
+            if silent >= 2:
+                return fail("The AI stopped without building a row.")
+            conversation.append(UserText("Use the tools. Call build_row when you have your titles."))
+            continue
+        silent = 0
+        answers: list[ToolResult] = []
+        for call in turn.calls:
+            if call.name == "build_row" and call.arguments is not None:
+                unusable = _build(result, tools, call.arguments)
+                if unusable is None:
+                    result.status = "ok"
+                    return result
+                rejected += 1
+                if rejected >= 2:
+                    return fail(f"The AI found fewer than {MIN_PICKS} usable titles.")
+                answers.append(ToolResult(call.id, call.name, unusable, is_error=True))
+                continue
+            try:
+                answers.append(_look_up(result, tools, call, asked))
+            except ProviderCallRefused:
+                return fail("This web search was not approved.")
+        on_step(result)
+        # Each call carries the whole conversation, so the next one costs at least what this one did.
+        if step == max_steps - 1 or result.tokens + 2 * curator.last_tokens >= max_tokens:
+            last = answers[-1]
+            note = f"{last.text}\nThis is your last step: call build_row now."
+            answers[-1] = ToolResult(last.call_id, last.name, note, last.is_error)
+        conversation.append(answers)
+    return fail(OUT_OF_STEPS, "capped")
+
+
+def _look_up(result: AgentResult, tools: Toolbox, call: ToolCall, asked: set[str]) -> ToolResult:
+    if call.arguments is None:
+        return ToolResult(call.id, call.name, call.error or "The arguments could not be read.", is_error=True)
+    once = f"{call.name} {json.dumps(call.arguments, sort_keys=True, default=str)}"
+    if once in asked:
+        return ToolResult(call.id, call.name, "You already asked this.")
+    asked.add(once)
+    try:
+        answer = tools.call(call.name, call.arguments)
+    except ProviderCallRefused:
+        raise
+    except Exception as error:
+        # Class name only: a client's message can carry a key.
+        logger.warning("agent: the {} tool failed ({})", call.name, type(error).__name__)
+        return ToolResult(call.id, call.name, "That didn't work. Try something else.", is_error=True)
+    result.steps.append({"tool": call.name, "asked": answer.asked, "found": answer.found})
+    return ToolResult(call.id, call.name, answer.text, is_error=answer.is_error)
+
+
+def _build(result: AgentResult, tools: Toolbox, arguments: dict) -> str | None:
+    """Fill ``result`` from a build_row call. Returns None when it can be built, else what to tell the model."""
+    listed = arguments.get("titles")
+    picks: dict[TitleKey, AgentPick] = {}
+    unusable: list[str] = []
+    for entry in listed if isinstance(listed, list) else []:
+        identifier = str(entry.get("id") or "").strip() if isinstance(entry, dict) else ""
+        row = tools.handed.get(identifier)
+        if row is None or row.media not in tools.media:
+            unusable.append(one_line(identifier or entry, 20))
+            continue
+        key = TitleKey(row.tmdb_id, MediaType(row.media))
+        picks.setdefault(
+            key, AgentPick(key, row.title, row.year, _plain(entry.get("reason"), REASON_MAX), row.rating_key)
+        )
+    if unusable:
+        logger.info("agent: left out {} id(s) no tool gave: {}", len(unusable), ", ".join(unusable[:10]))
+    name = _plain(str(arguments.get("name") or "").replace("{", "").replace("}", ""), NAME_MAX)
+    if len(picks) < MIN_PICKS or not name:
+        problem = "Give the row a name. " if not name else ""
+        if unusable:
+            problem += f"These IDs did not come from a tool: {', '.join(unusable[:20])}. "
+        return f"{problem}A row needs at least {MIN_PICKS} usable titles and you gave {len(picks)}. Try once more."
+    result.name = name
+    result.idea = _plain(arguments.get("idea"), IDEA_MAX)
+    result.picks = list(picks.values())[:PICKS_MAX]
+    titles = [
+        {
+            "tmdb_id": p.key.tmdb_id,
+            "media": p.key.media_type.value,
+            "title": p.title,
+            "year": p.year,
+            "reason": p.reason,
+            "rating_key": p.rating_key,
+        }
+        for p in result.picks
+    ]
+    if tools.ask_missing:
+        wanted = tools.missing(arguments.get("missing"))
+        result.missing = [{**t, "reason": _plain(t["reason"], REASON_MAX)} for t in wanted]
+    result.steps.append(built_step(name, titles, result.missing))
+    return None

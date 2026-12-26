@@ -65,10 +65,14 @@ def _affects_recurrence(changed: set[str]) -> bool:
     return bool(changed - _COSMETIC_FIELDS)
 
 
+def _is_ai_row(values: dict) -> bool:
+    return values.get("theme_id") is not None or values.get("theme_mode") == "agent"
+
+
 def _generates_picks(values: dict, sources: tuple[str, ...]) -> bool:
     """Whether building this row calls AI for its titles: an unpaused theme, or AI web search."""
-    themed = values.get("theme_id") is not None and not values.get("ai_paused", False)
-    return themed or "llm_web" in sources
+    themed = _is_ai_row(values) and not values.get("ai_paused", False)
+    return themed or "llm_web" in sources or "ai_similar" in sources
 
 
 def _has_ai_poster(values: dict) -> bool:
@@ -255,7 +259,7 @@ class RowAdapter:
         values["enabled"] = body.values.get("enabled", False)
         values.update(body.values)
         create_body = CollectionIn.model_validate({key: value for key, value in values.items() if key != "ai_paused"})
-        if "ai_paused" in values and create_body.theme_id is None and trusted_theme is None:
+        if "ai_paused" in values and not _is_ai_row(create_body.model_dump()) and trusted_theme is None:
             raise ValueError("Only an AI row has AI to pause.")
         final_values = {**create_body.model_dump(mode="json"), "ai_paused": values.get("ai_paused", False)}
         if trusted_theme is not None:
@@ -327,7 +331,7 @@ class RowAdapter:
         final_values.update(accepted)
         if "ai_paused" in body.values:
             final_values["ai_paused"] = body.values["ai_paused"]
-            if final_values.get("theme_id") is None:
+            if not _is_ai_row(final_values):
                 raise ValueError("Only an AI row has AI to pause.")
             diff["ai_paused"] = {"before": bool(row.ai_paused), "after": body.values["ai_paused"]}
         build = accepted.get("build", row.build)
@@ -388,6 +392,9 @@ class RowAdapter:
             return capabilities, ()
         store = SettingsStore(session, self.secrets)
         sources = draft.candidate_sources or tuple(store.get("candidates.sources") or ())
+        agent_web = draft.final_values.get("theme_mode") == "agent" and "web" in (
+            draft.final_values.get("agent_tools") or ()
+        )
         changed = set(body.values)
         affects_recurrence = body.action == "create" or _affects_recurrence(changed)
         affects_poster = affects_recurrence or bool(changed & {"poster", "name", "name_template", "fallback_name"})
@@ -395,8 +402,13 @@ class RowAdapter:
         if (affects_recurrence and _generates_picks(draft.final_values, sources)) or (ai_poster and affects_poster):
             paid_capabilities, destinations = paid_generation_access(
                 store,
-                web_search="llm_web" in sources,
-                reads_history=draft.final_values.get("theme_mode") == "explore" or ai_poster,
+                web_search="llm_web" in sources or agent_web,
+                reads_history=draft.final_values.get("theme_mode") == "explore"
+                or (
+                    draft.final_values.get("theme_mode") == "agent"
+                    and draft.final_values.get("agent_scope") == "person"
+                )
+                or ai_poster,
             )
             capabilities.update(paid_capabilities)
         request_auto_send = draft.final_values.get("req_auto_send")

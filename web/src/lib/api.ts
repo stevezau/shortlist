@@ -1,4 +1,20 @@
 import type {
+  EmailPreview,
+  EmailStatus,
+  EmailTestResult,
+  TrailerChecks,
+  TrailerStatus,
+  AcceptedSuggestion,
+  RowRefresh,
+  AgentInstructions,
+  AgentRun,
+  MovieNight,
+  MovieNightEndsInput,
+  MovieNightInput,
+  MovieNightPreview,
+  MovieNightPreviewInput,
+  AgentStatus,
+  AgentTryInput,
   AssistantConsentDecided,
   AssistantGrantRevoked,
   BackupCreated,
@@ -50,6 +66,7 @@ import type {
   RowSources,
   RequestListParams,
   RequestPage,
+  WatchlistStatus,
   SeerrOptions,
   Backup,
   PendingRestore,
@@ -136,6 +153,7 @@ import type {
   WatchSnapshot,
   WatchedFilters,
   WatchedPage,
+  Suggestions,
 } from "./types";
 
 import { basePath } from "./base-path";
@@ -439,6 +457,16 @@ export const api = {
   // --- Sharing and privacy ---
   getPrivacyStatus: (): Promise<PrivacyStatus> =>
     request("/api/privacy/status"),
+
+  // --- Email ---
+  getEmailStatus: (): Promise<EmailStatus> => request("/api/email"),
+  getEmailPreview: (userId: number, count: number): Promise<EmailPreview> =>
+    request(`/api/email/preview?user_id=${userId}&count=${count}`),
+  sendEmailTest: (): Promise<EmailTestResult> => request("/api/email/test", { method: "POST" }),
+
+  // --- Trailers ---
+  getTrailerStatus: (): Promise<TrailerStatus> => request("/api/trailers"),
+  checkTrailers: (): Promise<TrailerChecks> => request("/api/trailers/check", { method: "POST" }),
 
   // --- Users ---
   getUsers: (): Promise<User[]> => request("/api/users"),
@@ -831,6 +859,56 @@ export const api = {
   setAiPause: (collectionId: number, paused: boolean): Promise<Collection> =>
     request(`/api/collections/${collectionId}/ai-pause`, { method: "POST", body: JSON.stringify({ paused }) }),
 
+  getAgentStatus: (): Promise<AgentStatus> => request("/api/agent-rows/status"),
+
+  getAgentInstructions: (about: {
+    scope: Collection["agent_scope"];
+    size: number;
+    askMissing: boolean;
+  }): Promise<AgentInstructions> =>
+    request(`/api/agent-rows/instructions?scope=${about.scope}&size=${about.size}&ask_missing=${about.askMissing}`),
+
+  previewMovieNight: (body: MovieNightPreviewInput): Promise<MovieNightPreview> =>
+    request("/api/movie-nights/preview", { method: "POST", body: JSON.stringify(body) }),
+
+  createMovieNight: (body: MovieNightInput): Promise<MovieNight> =>
+    request("/api/movie-nights", { method: "POST", body: JSON.stringify(body) }),
+
+  setMovieNightEnd: (collectionId: number, body: MovieNightEndsInput): Promise<MovieNight> =>
+    request(`/api/movie-nights/${collectionId}`, { method: "PATCH", body: JSON.stringify(body) }),
+
+  /** Start a list that is saved nowhere. Poll `getAgentRun` with the id. */
+  tryAgentRow: (body: AgentTryInput): Promise<{ run_id: number }> =>
+    request("/api/agent-rows/try", { method: "POST", body: JSON.stringify(body) }),
+
+  getAgentRun: (runId: number): Promise<AgentRun> => request(`/api/agent-rows/runs/${runId}`),
+
+  getSuggestions: (): Promise<Suggestions> => request("/api/suggestions"),
+
+  checkSuggestions: (): Promise<Suggestions> => request("/api/suggestions/check", { method: "POST" }),
+
+  acceptSuggestion: (id: number): Promise<AcceptedSuggestion> =>
+    request(`/api/suggestions/${id}/accept`, { method: "POST" }),
+
+  declineSuggestion: (id: number): Promise<void> => request(`/api/suggestions/${id}/decline`, { method: "POST" }),
+
+  getRowRefreshes: (collectionId: number): Promise<{ refreshes: RowRefresh[] }> =>
+    request(`/api/collections/${collectionId}/refreshes`),
+
+  getAgentRuns: (collectionId: number, userId?: number): Promise<{ runs: AgentRun[] }> =>
+    request(`/api/collections/${collectionId}/agent-runs${userId === undefined ? "" : `?user_id=${userId}`}`),
+
+  makeAgentList: (collectionId: number): Promise<{ run_ids: number[] }> =>
+    request(`/api/collections/${collectionId}/agent-runs`, { method: "POST" }),
+
+  addAgentChange: (collectionId: number, text: string): Promise<{ changes: Collection["agent_changes"] }> =>
+    request(`/api/collections/${collectionId}/agent-changes`, { method: "POST", body: JSON.stringify({ text }) }),
+
+  removeAgentChange: (collectionId: number, addedAt: string): Promise<{ changes: Collection["agent_changes"] }> =>
+    request(`/api/collections/${collectionId}/agent-changes?added_at=${encodeURIComponent(addedAt)}`, {
+      method: "DELETE",
+    }),
+
   /** Where each person's Explore rotation stands. */
   getThemeRotation: (collectionId: number): Promise<ThemeRotation> =>
     request(`/api/collections/${collectionId}/theme-rotation`),
@@ -1073,6 +1151,7 @@ export const api = {
 
   /** Live Sonarr/Radarr status for every waiting and sent title, plus whether each app answered. */
   getArrStatus: (): Promise<ArrStatus> => request("/api/requests/status"),
+  getWatchlistStatus: (): Promise<WatchlistStatus> => request("/api/requests/watchlists"),
 
   // --- System ---
   /**

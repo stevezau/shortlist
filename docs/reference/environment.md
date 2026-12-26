@@ -95,5 +95,6 @@ The bridge never accepts a credential in the URL or as a command argument.
 
 ## Files under /config
 
-`shortlist.db` (SQLite: settings, users, runs, share-filter snapshots) · `secret.key` (encryption key, mode 600) ·
+`shortlist.db` (SQLite: settings, users, runs, share-filter snapshots) · `library.db` (a searchable copy of your
+libraries' titles; safe to delete, the next run rebuilds it) · `secret.key` (encryption key, mode 600) ·
 `session.secret` · `client.id` (this install's Plex client identifier) · `backups/` (database backups) · `logs/`.

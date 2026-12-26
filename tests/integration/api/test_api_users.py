@@ -42,6 +42,7 @@ USER_KEYS = {
     "restriction_profile",
     "enabled",
     "manage_sharing",
+    "email_picks",
     "cold_start",
     "request_tag",
     "requested_by_tag",

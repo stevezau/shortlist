@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MediaContainer size="1" allowSync="1" art="/:/resources/movie-fanart.jpg" identifier="com.plexapp.plugins.library" librarySectionID="4" librarySectionTitle="Trailers A" librarySectionUUID="00000000-0000-0000-0000-000000000000" thumb="/:/resources/movie.png" title1="Trailers A" title2="All Trailers A" viewGroup="movie" viewMode="65592">
+<Video ratingKey="45" key="/library/metadata/45" guid="plex://movie/628503d3bdd8ca5baee4b0d5" slug="perfect-days-2023" studio="Master Mind" type="movie" title="Perfect Days" originalTitle="PERFECT DAYS" contentRating="PG" contentRatingAge="12" summary="Hirayama works as a toilet cleaner in Tokyo. He seems content with his simple life. He follows a structured everyday life and dedicates his free time to his passion for music and books. Hirayama also has a fondness for trees and photographs them. More of his past is gradually revealed through a series of unexpected encounters." rating="9.6" audienceRating="9.3" year="2023" tagline="In a world of fleeting moments, find the beauty that lasts." thumb="/library/metadata/45/thumb/1798301561" art="/library/metadata/45/art/1798301561" duration="8000" originallyAvailableAt="2023-11-29" addedAt="946684800" updatedAt="1798301561" audienceRatingImage="rottentomatoes://image.rating.upright" ratingImage="rottentomatoes://image.rating.ripe">
+<Media id="81" duration="8000" bitrate="26" width="1280" height="720" aspectRatio="1.78" audioChannels="2" audioCodec="aac" videoCodec="h264" videoResolution="720" container="mp4" videoFrameRate="24p" optimizedForStreaming="1" audioProfile="lc" has64bitOffsets="0" videoProfile="main">
+<Part id="81" key="/library/parts/81/1798301561/file.mp4" duration="8000" file="/data/e2e-films/Perfect Days (2023) {tmdb-976893} {edition-Trailer}/Perfect Days (2023) {tmdb-976893} {edition-Trailer}.mp4" size="26182" audioProfile="lc" container="mp4" has64bitOffsets="0" optimizedForStreaming="1" videoProfile="main" />
+</Media>
+<Image alt="Perfect Days" type="coverPoster" url="/library/metadata/45/thumb/1798301561" />
+<Image alt="Perfect Days" type="background" url="/library/metadata/45/art/1798301561" />
+<Image alt="Perfect Days" type="clearLogo" url="/library/metadata/45/clearLogo/1798301561" />
+<Image alt="Perfect Days" type="backgroundSquare" url="/library/metadata/45/squareArt/1798301561" />
+<UltraBlurColors topLeft="452504" topRight="4d53a4" bottomRight="2c2b98" bottomLeft="8a4a21" />
+<Guid id="imdb://tt27503384" />
+<Guid id="tmdb://976893" />
+<Guid id="tvdb://346126" />
+<Genre tag="Drama" />
+<Country tag="Germany" />
+<Country tag="Japan" />
+<Director tag="Wim Wenders" />
+<Writer tag="Wim Wenders" />
+<Writer tag="Takuma Takasaki" />
+<Role tag="Koji Yakusho" />
+<Role tag="Tokio Emoto" />
+<Role tag="Arisa Nakano" />
+</Video>
+</MediaContainer>

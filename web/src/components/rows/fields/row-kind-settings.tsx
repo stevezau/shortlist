@@ -4,6 +4,7 @@ import { useId, useState } from "react";
 import { Link } from "react-router";
 
 import { NumberInput } from "@/components/fields/number-input";
+import { Segmented } from "@/components/fields/segmented";
 import { BasedOnField } from "@/components/rows/fields/row-based-on-field";
 import { ColdStartFields } from "@/components/rows/fields/row-cold-start-field";
 import { RowFillPicker } from "@/components/rows/fields/row-kind-picker";
@@ -38,6 +39,8 @@ import {
   NIGHTLY_LINE,
   NO_REQUEST_SOURCE,
   noRequestSource,
+  POPULAR_WINDOW_OPTIONS,
+  popularWindow,
   takeTurnsEnabled,
   type RowFill,
   type RowKindChoice,
@@ -505,6 +508,9 @@ function WatchlistBlock() {
       <p className="text-sm text-muted-foreground">
         Titles on each person's Plex watchlist that are in your library and that they haven't watched.
       </p>
+      <p className="text-sm text-muted-foreground">
+        Plex shows your list and your friends&rsquo;. Overseerr covers others who signed in to it.
+      </p>
     </KindBlock>
   );
 }
@@ -512,6 +518,12 @@ function WatchlistBlock() {
 function PopularBlock(props: KindBlockProps) {
   return (
     <KindBlock title="What counts as popular">
+      <Segmented
+        legend="Count what people watched in"
+        value={popularWindow(props.input.popular_days)}
+        onChange={(window) => props.set({ popular_days: window === "all" ? null : window === "30" ? 30 : 90 })}
+        options={POPULAR_WINDOW_OPTIONS}
+      />
       {props.shown.has("min_watchers") && (
         <MinWatchersField
           input={props.input}

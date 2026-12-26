@@ -19,6 +19,7 @@ from loguru import logger
 from plexapi.collection import Collection
 
 import shortlist.engine.rows.personal as rows
+from shortlist.engine import refresh
 from shortlist.engine.clients.http_retry import describe_error, redact
 from shortlist.engine.clients.plextv import FilterWriteRefused, PlexTvUser
 from shortlist.engine.context import EngineContext, emit
@@ -36,7 +37,6 @@ from shortlist.engine.models import (
     RowSwept,
     RunReport,
     SharedRowChanged,
-    TitleKey,
     UserProfile,
     UserRunReport,
     UserType,
@@ -45,7 +45,6 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.plex import filter_flush, group_labels
 from shortlist.engine.plex.delivery import is_name_freeing_helper, row_marker, sweep_broken_rows
-from shortlist.engine.plex.indexes import build_indexes
 from shortlist.engine.plex.marker import log_title
 from shortlist.engine.plex.privacy import (
     RESTRICTED_FILTER_FIELDS,
@@ -77,8 +76,8 @@ from shortlist.engine.run_inputs import (
     load_theme_titles,
     load_watchlist_ledger,
 )
+from shortlist.engine.server_reads import read_server
 from shortlist.engine.threads import map_in_context
-from shortlist.engine.watching.discover_watched import DiscoverWatched, read_discover_watched
 
 #: How many accounts of one type the filter-enforcement spot-check may try before giving up.
 _ENFORCEMENT_SPOT_CHECK_ATTEMPTS = 3
@@ -145,6 +144,10 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
         # disagree about which night this is.
         ctx.run_at = report.started_at
 
+    # A refresh after a watch takes its own, much shorter path: nothing below this line runs for it.
+    if ctx.config.contents_only:
+        return refresh.run(ctx, users, report)
+
     # Tell the UI the full queue up front — cards can say "queued (3rd in line)"
     # instead of a bare "waiting…" while the indexes build.
     for position, user in enumerate(users, start=1):
@@ -161,7 +164,7 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
     # Plex cannot hide. Fail closed.
     if not _sweep_phase(ctx, report):
         return report
-    seed_index, library_index, owned_at_start = _read_server(ctx, users, sections, report)
+    seed_index, library_index, owned_at_start = read_server(ctx, users, sections, report)
 
     # Label casing + collection ids from the PMS — the source of truth survives restarts and covers users whose
     # delivery fails this run.
@@ -314,31 +317,6 @@ def _outcome_tally(reports: list[UserRunReport]) -> str:
     ok = _built(reports)
     failed = sum(1 for r in reports if r.status == "error")
     return f"{ok} ok, {failed} failed, {len(reports) - ok - failed} skipped"
-
-
-def _read_server(
-    ctx: EngineContext, users: list[UserProfile], sections: list, report: RunReport
-) -> tuple[dict[int, int], dict[MediaType, dict[int, int]], dict[str, OwnedRow]]:
-    """The reads a run needs before it can build: the library indexes, Discover, and the rows already on the server."""
-    seed_index, library_index = build_indexes(ctx, users, sections)
-    owner_in_run = any(user.user_type is UserType.OWNER for user in users)
-    if owner_in_run:
-        ctx.discover_watched = read_discover_watched(ctx, sections)
-        logger.info(
-            "Discover watch state: checked {}, answered {}, matched {}, watched {}",
-            ctx.discover_watched.checked,
-            ctx.discover_watched.answered,
-            ctx.discover_watched.matched,
-            len(ctx.discover_watched.movies) + len(ctx.discover_watched.shows),
-        )
-    else:
-        ctx.discover_watched = DiscoverWatched()
-    # What the delivery libraries now hold — so the server can drop inbox candidates that have since
-    # arrived on the server (grabbed elsewhere) instead of leaving them to linger forever.
-    report.library_present = {
-        TitleKey(tmdb_id, media_type) for media_type, idx in library_index.items() for tmdb_id in idx
-    }
-    return seed_index, library_index, ctx.plex.owned_collections()
 
 
 def _sweep(ctx: EngineContext, deleted: dict[str, list[str]], *, listed: Mapping[str, list[str]] | None = None) -> None:
@@ -648,6 +626,7 @@ def _deliver_phase(
             report,
             order_work,
             on_first_row=first_row_hider(f"{SHARED_SLUG_PREFIX}_{spec.slug}") if is_new else None,
+            library_index=library_index,
         )
         if agg is not None:
             shared_to_promote.append((spec, agg))

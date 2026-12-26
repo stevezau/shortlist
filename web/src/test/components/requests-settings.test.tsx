@@ -944,3 +944,22 @@ describe("Requests connection shortcuts across the Settings tabs", () => {
     expect(provider).toHaveAttribute("aria-pressed", "true");
   });
 });
+
+describe("RequestsSettings Watchlists", () => {
+  it("saves the mode and the weekly limit", async () => {
+    putSettings.mockClear();
+    getArrOptions.mockResolvedValue({ quality_profiles: [], root_folders: [] });
+    renderPanel({ "requests.enabled": true });
+
+    await userEvent.selectOptions(screen.getByLabelText("Send Watchlist titles"), "send_all");
+    const weekly = screen.getByLabelText("Most sent for one person in a week");
+    await userEvent.clear(weekly);
+    await userEvent.type(weekly, "8");
+    await userEvent.tab();
+
+    await waitFor(() => {
+      const saved = Object.assign({}, ...putSettings.mock.calls.map((call) => call[0]));
+      expect(saved).toMatchObject({ "requests.watchlist_mode": "send_all", "requests.watchlist_weekly": 8 });
+    });
+  });
+});

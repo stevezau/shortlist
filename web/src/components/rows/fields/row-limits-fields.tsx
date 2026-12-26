@@ -12,9 +12,12 @@ import { MAX_RUNTIME_MINUTES, MAX_TITLE_YEAR, MIN_TITLE_YEAR } from "@/lib/const
 export function RowLimitsFields({
   input,
   set,
+  hideRating = false,
 }: {
   input: CollectionInput;
   set: (patch: Partial<CollectionInput>) => void;
+  /** A shared agent row never applies a lowest rating. */
+  hideRating?: boolean;
 }) {
   const runtimeId = useId();
   const yearsId = useId();
@@ -78,21 +81,23 @@ export function RowLimitsFields({
           </p>
         )}
       </div>
-      <div className="space-y-1.5">
-        <Label htmlFor={ratingId}>Lowest rating (out of 10)</Label>
-        <NumberInput
-          optional
-          id={ratingId}
-          aria-label="Lowest rating (out of 10)"
-          value={input.min_rating}
-          onCommit={(min_rating) => set({ min_rating })}
-          min={0}
-          max={10}
-          step={0.1}
-          placeholder="No limit"
-          className="w-28"
-        />
-      </div>
+      {!hideRating && (
+        <div className="space-y-1.5">
+          <Label htmlFor={ratingId}>Lowest rating (out of 10)</Label>
+          <NumberInput
+            optional
+            id={ratingId}
+            aria-label="Lowest rating (out of 10)"
+            value={input.min_rating}
+            onCommit={(min_rating) => set({ min_rating })}
+            min={0}
+            max={10}
+            step={0.1}
+            placeholder="No limit"
+            className="w-28"
+          />
+        </div>
+      )}
     </div>
   );
 }

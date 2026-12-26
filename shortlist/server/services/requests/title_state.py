@@ -1,0 +1,60 @@
+"""What is already known about a missing title, for every channel that offers or asks for one."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+
+from loguru import logger
+from sqlalchemy import true
+from sqlalchemy.orm import Session
+from starlette.datastructures import State
+
+from shortlist.engine.clients.http_retry import describe_error
+from shortlist.engine.clients.plex_pms import content_sections
+from shortlist.engine.library.reader import refresh_library
+from shortlist.engine.models import TRAILER_SOURCE, MediaType
+from shortlist.server.db.models import PickRow, RequestCandidate, WatchedTitle
+from shortlist.server.services.requests.actions import durable_handled_requests
+
+#: ``(media, tmdb id)``, the pair a title is stored under.
+Key = tuple[str, int]
+
+
+def owned_titles(state: State, keys: Iterable[Key]) -> set[Key] | None:
+    """Which of these titles a library holds, or None when the libraries could not all be read."""
+    try:
+        ctx = state.run_service.build_context(dry_run=False, plex_only=True)
+        table = ctx.library_table
+        sections = content_sections(ctx.plex.sections())
+        result = refresh_library(table, ctx.plex, sections)
+        if result.failed or not sections or not {str(s.key) for s in sections} <= table.section_keys():
+            return None
+        keys = list(keys)
+        return {
+            (media.value, row.tmdb_id)
+            for media in MediaType
+            for row in table.by_tmdb(media, [tmdb_id for kind, tmdb_id in keys if kind == media.value])
+        }
+    except Exception as e:
+        logger.warning("requests: the libraries could not be read ({})", describe_error(e))
+        return None
+
+
+def handled_titles(session: Session) -> set[Key]:
+    """Titles already sent, declined or claimed by a send."""
+    decided = session.query(RequestCandidate.media_type, RequestCandidate.tmdb_id).filter(
+        RequestCandidate.status.in_(("sent", "rejected"))
+    )
+    handled = {(media, tmdb_id) for media, tmdb_id in decided}
+    return handled | {(key.media_type.value, key.tmdb_id) for key in durable_handled_requests(session)}
+
+
+def once_held(session: Session, keys: Iterable[Key]) -> set[Key]:
+    """Titles Shortlist has seen in a library before: one that is missing now was deleted."""
+    ids = [tmdb_id for _, tmdb_id in keys]
+    seen: set[Key] = set()
+    # A trailer row's picks are titles the server never held.
+    for model, held in ((PickRow, PickRow.sources != TRAILER_SOURCE), (WatchedTitle, true())):
+        rows = session.query(model.media_type, model.tmdb_id).filter(model.tmdb_id.in_(ids), held).distinct()
+        seen |= {(media, tmdb_id) for media, tmdb_id in rows}
+    return seen

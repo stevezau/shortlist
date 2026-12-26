@@ -16,7 +16,12 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.rows import settings as row_settings
 from shortlist.engine.rows.requested import collect_requests
-from shortlist.engine.rows.watchlist import collect_watchlists, distrust_an_all_empty_read
+from shortlist.engine.rows.watchlist import (
+    WatchlistLedger,
+    collect_watchlists,
+    distrust_an_all_empty_read,
+    overlay_plex_watchlists,
+)
 from shortlist.engine.themes import seasons as seasons_mod
 from shortlist.engine.themes.themes import ThemeSpec, load_theme
 
@@ -191,9 +196,9 @@ def load_request_ledger(ctx: EngineContext, users: list[UserProfile]) -> None:
 
 
 def load_watchlist_ledger(ctx: EngineContext, users: list[UserProfile]) -> None:
-    """Read each person's Plex watchlist from Seerr once per run, for the people a watchlist row is due for.
+    """Read each person's Plex watchlist once per run, for the people a watchlist row is due for.
 
-    Built only when a watchlist row is DUE and Seerr is configured, and only for people in that row's
+    Built only when a watchlist row is DUE and there is something to read it with, and only for people in that row's
     audience who have not muted it, so another row's scoped run reads nothing. Never fatal: a read that
     fails leaves that person out of ``ledger.read``, which stops their row being REMOVED but not the rest of
     the night. So does a read where everyone came back empty (``distrust_an_all_empty_read``). Accounts are
@@ -201,13 +206,16 @@ def load_watchlist_ledger(ctx: EngineContext, users: list[UserProfile]) -> None:
     """
     watchlist_rows = [spec for spec in ctx.config.rows if spec.watchlist_row and ctx.config.should_build(spec)]
     target = ctx.config.request_sources.overseerr if ctx.config.request_sources else None
-    if not watchlist_rows or target is None:
+    if not watchlist_rows or (target is None and ctx.watchlist_client is None):
         return
     viewers = [user for user in users if any(row_settings.wants_row(user, spec) for spec in watchlist_rows)]
     if not viewers:
         return
-    ledger = collect_watchlists(target, ctx.roster or users, viewers)
+    ledger = WatchlistLedger() if target is None else collect_watchlists(target, ctx.roster or users, viewers)
     slugs = {spec.slug for spec in watchlist_rows}
     delivered = {person for (person, row, _library), picks in ctx.previous_picks.items() if row in slugs and picks}
+    # Before plex.tv's reads go over it: titles read there would otherwise vouch for Seerr's empty answers.
     distrust_an_all_empty_read(ledger, {user.plex_account_id for user in viewers if user.slug in delivered})
+    if ctx.watchlist_client is not None:
+        overlay_plex_watchlists(ledger, ctx.watchlist_client, viewers)
     ctx.watchlist_ledger = ledger

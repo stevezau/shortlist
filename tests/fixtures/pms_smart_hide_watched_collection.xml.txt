@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MediaContainer size="1" allowSync="1" identifier="com.plexapp.plugins.library" librarySectionID="1" librarySectionTitle="Films" librarySectionUUID="00000000-0000-0000-0000-000000000000">
+<Directory ratingKey="29" key="/library/collections/29/children" guid="collection://4279521c-8950-4341-8c05-c0da80998baf" type="collection" title="Hides watched films" librarySectionTitle="Films" librarySectionID="1" librarySectionKey="/library/sections/1" subtype="movie" summary="" index="655" content="server://0000000000000000000000000000000000000000/com.plexapp.plugins.library/library/sections/1/all?type=1&amp;id=2,3,4,1&amp;sort=titleSort&amp;unwatched=1" ratingCount="101" thumb="/library/collections/29/composite/1798281492?width=400&amp;height=600" addedAt="1798281491" updatedAt="1798281492" childCount="4" smart="1">
+</Directory>
+</MediaContainer>

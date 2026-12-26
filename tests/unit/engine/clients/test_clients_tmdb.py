@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from unittest.mock import MagicMock
 
 import httpx
 import pytest
@@ -741,3 +742,22 @@ class TestTraktClient:
                 client.related(seed, MediaType.MOVIE)
 
         assert route.call_count == TRIP_AFTER + 1
+
+
+class TestTrending:
+    @respx.mock
+    @pytest.mark.parametrize(("media", "kind"), [(MediaType.MOVIE, "movie"), (MediaType.SHOW, "tv")])
+    def test_reads_the_list_and_keeps_it_six_hours(self, media: MediaType, kind: str):
+        route = respx.get(f"https://api.themoviedb.org/3/trending/{kind}/day").mock(
+            return_value=httpx.Response(200, json={"results": [{"id": 1}]})
+        )
+        cache = MagicMock()
+        cache.get.return_value = None
+
+        assert TmdbClient("k", cache=cache).trending(media, "day") == [{"id": 1}]
+        assert route.call_count == 1
+        assert cache.set.call_args.args[2] == 6 * 3600
+
+    def test_an_unknown_window_is_refused(self):
+        with pytest.raises(ValueError, match="day"):
+            TmdbClient("k").trending(MediaType.MOVIE, "month")

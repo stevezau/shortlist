@@ -30,6 +30,7 @@ export function generatedRowInputDefaults(): CollectionInput {
   "requests_tag_pattern": "",
   "requests_early_refresh": true,
   "watchlist_row": false,
+  "trailer_row": false,
   "unstarted_only": false,
   "refresh_days": null,
   "idle_hold_days": null,
@@ -66,6 +67,10 @@ export function generatedRowInputDefaults(): CollectionInput {
   "seed_window": 1,
   "pick_order": "best",
   "sorted_by": "shortlist",
+  "hide_watched": false,
+  "popular_days": null,
+  "triggers": [],
+  "trigger_gap_minutes": null,
   "placement": "both",
   "placement_friends": "both",
   "show_days": [],
@@ -85,6 +90,14 @@ export function generatedRowInputDefaults(): CollectionInput {
   },
   "theme_id": null,
   "theme_mode": "fixed",
+  "agent_prompt": "",
+  "agent_scope": "everyone",
+  "agent_tools": [],
+  "agent_max_steps": 10,
+  "agent_max_tokens": 150000,
+  "agent_max_searches": 6,
+  "agent_history": 50,
+  "agent_ask_missing": false,
   "explore_brief": "",
   "theme_days": null,
   "refresh_share": null,
@@ -203,6 +216,23 @@ export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
     }
   },
   {
+    "id": "trailers",
+    "kind": "picked",
+    "emoji": "🎬",
+    "title": "Trailers to ask for",
+    "summary": "Titles your server does not have",
+    "blurb": "Titles picked for each person that your server does not have. Adding one to their Plex Watchlist asks for it.",
+    "highlights": [
+      "Trailer libraries"
+    ],
+    "values": {
+      "name": "{library_name}: add to your Watchlist to get it",
+      "build": "per_person",
+      "trailer_row": true,
+      "size": 15
+    }
+  },
+  {
     "id": "fresh-finds",
     "kind": "picked",
     "emoji": "🌱",
@@ -282,6 +312,7 @@ export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
       "name": "👥 Popular {library_name} on this server",
       "build": "shared",
       "min_watchers": 3,
+      "popular_days": 30,
       "size": 20
     }
   },
@@ -343,6 +374,73 @@ export const GENERATED_AI_TEMPLATES: RowTemplate[] = [
       "enabled": true,
       "size": 15,
       "recency": 0
+    }
+  }
+];
+
+export const GENERATED_AGENT_TEMPLATES: RowTemplate[] = [
+  {
+    "id": "ai-agent",
+    "kind": "agent",
+    "emoji": "✨",
+    "title": "AI agent",
+    "summary": "The AI looks things up, then picks",
+    "blurb": "Say what the row should do. Each time it is due, the AI looks things up and makes a new list from titles your libraries hold.",
+    "highlights": [
+      "A new list every week"
+    ],
+    "values": {
+      "name": "✨ {theme}",
+      "build": "shared",
+      "theme_mode": "agent",
+      "agent_prompt": "Films and shows people are talking about right now that we already have.",
+      "agent_tools": [
+        "trending"
+      ],
+      "size": 15
+    }
+  }
+];
+
+export const GENERATED_FINISHED_TEMPLATES: RowTemplate[] = [
+  {
+    "id": "because-you-just-finished",
+    "kind": "finished",
+    "emoji": "🏁",
+    "title": "Because you just finished",
+    "summary": "Changes soon after they finish",
+    "blurb": "Changes a few minutes after someone finishes a film or show.",
+    "highlights": [
+      "Refreshes after a watch",
+      "15 picks"
+    ],
+    "values": {
+      "name": "🏁 Because you just finished {top_seed}",
+      "build": "per_person",
+      "candidate_sources": [
+        "just_finished"
+      ],
+      "watched_pct": 0.0,
+      "size": 15,
+      "triggers": [
+        {
+          "event": "finished_film",
+          "genres": [],
+          "genre_rule": "only",
+          "libraries": [],
+          "any_library": false,
+          "in_row": false
+        },
+        {
+          "event": "finished_show",
+          "genres": [],
+          "genre_rule": "only",
+          "libraries": [],
+          "any_library": false,
+          "in_row": false
+        }
+      ],
+      "trigger_gap_minutes": 10
     }
   }
 ];

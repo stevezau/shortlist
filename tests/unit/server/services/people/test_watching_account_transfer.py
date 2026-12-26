@@ -20,7 +20,7 @@ from shortlist.server.db.models import Event, WatchedTitle, WatchEvent, WatchSta
 from shortlist.server.services.people import watching_account
 from shortlist.server.services.people.watching_account import PlexStoppedAnswering, stamp_true_dates
 from tests.unit.server.services.people import watching_account_support as base
-from tests.unit.server.services.people.watching_account_support import FakePlex, leaf, replicate, undo
+from tests.unit.server.services.people.watching_account_support import FakePlex, FakeSection, leaf, replicate, undo
 
 session = base.session
 
@@ -418,3 +418,19 @@ class TestACopiedDateHoldsOnlyForTheCopiesOwnWrite:
 
         assert again.titles_cached == 1
         assert session.query(WatchEvent).count() == 1
+
+
+def test_a_trailer_library_is_never_read_or_required(session):
+    """It holds nothing anyone watched, and one that isn't shared would make the copy refuse or never undo."""
+
+    class WithTrailers(FakePlex):
+        def sections(self, types=("movie", "show")):
+            trailers = FakeSection("3", "movie")
+            trailers.shortlist_trailers = True
+            return [*super().sections(types), trailers]
+
+        def read_watch_state(self, sections, token):
+            assert [key for key, _kind in sections] == ["1", "2"]
+            return super().read_watch_state(sections, token)
+
+    replicate(session, WithTrailers({"ADMIN": {11: episode(11)}}))

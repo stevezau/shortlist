@@ -10,13 +10,19 @@ AI is off by default: the provider is **None** and the AI web-search source is o
 private, per-person rows built from TMDB and Trakt, ranked by score, with "Because you watched..."
 reasons.
 
-AI is used in three places, each optional:
+AI is used in these places, each optional:
 
 - The **AI web-search source** finds acclaimed "what to watch next" titles the TMDB lists miss.
+- The [**AI matches** source](title-sources.md#recommendation-sources) has AI name titles like the ones people watched.
 - An [AI row](#an-ai-row) has AI write its list of titles, and can ask for a new theme every few days.
+- An [AI agent row](#ai-agent-rows) has the AI look things up and make a new list from what you ask for.
+- A [movie night](rows.md#movie-night-together) with a mood has the AI choose among the films that qualify.
+- The [missing titles email](requests.md#email-people-whats-missing) has the AI pick the titles and word the reasons.
+- A [trailer row](requests.md#trailer-rows) has the AI pick the titles and word the reasons.
+- The weekly [suggestions](rows.md#suggestions) can propose one new row.
 - An [AI image poster](rows/placement.md#row-posters) has your AI provider draw a row's artwork.
 
-With the provider set to **None**, all three are off, except that AI web search still runs through Exa.
+With the provider set to **None**, all of these are off, except that AI web search still runs through Exa.
 
 Each row is built in four steps:
 
@@ -30,8 +36,7 @@ Each row is built in four steps:
 ### The source that uses AI
 
 **AI web search** searches the live web for acclaimed, current "what to watch next" titles and keeps
-the ones you own. Apart from AI image posters, it is the only AI spend in an ordinary row's nightly
-build.
+the ones you own.
 
 With your provider's own search (the default), the model searches by itself. With Exa, SearXNG or
 Keenable, Shortlist searches the web for titles like each person's recent watches and your model picks
@@ -171,6 +176,72 @@ The **Pick new row themes** job does the switching and writing. It runs once a d
 its schedule on **Activity → Jobs**. While the AI is paused for the row, people keep their current
 theme. If the AI is unreachable or TMDB has no key, they keep it too and the problem shows on
 **Activity → Errors**.
+
+### AI agent rows
+
+An **AI agent** row is for a request that changes with time, such as "what people are talking about this
+week". Each time it is due, the AI looks things up in steps and makes a new list from titles your
+libraries already hold. It needs an AI provider and a model that can use tools.
+
+To make one:
+
+1. Click **Add a row**, pick **AI agent**, name it, choose who gets it, then click **Continue**.
+2. Under **What should this row do?**, write 10 to 2000 characters, or pick one of the **Starting ideas**. An idea
+   fills in the request and the settings below it, and you can change any of them.
+3. Click **Try it** to see the list, each title's reason and what the AI looked up. Nothing is saved or
+   written to Plex, but it costs tokens.
+4. Click **Add row**. Then open the row and click **Make a new list now**, or wait for the **Pick new row
+   themes** job. The row appears in Plex the next time it builds.
+
+<figure class="shot">
+  <img src="{{ '/images/agent-row.webp' | relative_url }}" width="1440" height="1180" loading="lazy"
+       alt="The AI agent page: the request in words, who it is for, what it can look at, and a tried list of eight films with what it looked up.">
+  <figcaption><strong>Add a row → AI agent</strong> after <strong>Try it</strong>.</figcaption>
+</figure>
+
+The settings:
+
+- **Who it is for** is one list for everyone, or a list for each person. For everyone, it is one shared
+  row and nobody's watch history is read. For each person, each list costs tokens. Changing this on a saved row
+  drops its list.
+- **New list** is every day, every 3 days or every week.
+- **What it can look at** is [what the AI may use](#what-an-ai-agent-can-look-at) to choose titles.
+- **Also ask for titles you don't have** lets it name up to 10 titles a list that your libraries lack. They wait on
+  the [Requests page](requests.md). **Find missing titles** has to be on.
+- **Stop after** (4 to 30 replies) and **Use at most** (20,000 to 500,000 tokens) limit what one list costs. One
+  reply can hold several look-ups. Once a row has a list, the page shows what it used and what that comes to in
+  a month.
+- **What the AI is told** shows the instructions sent before your request.
+
+Under **Change something**, say what to do differently. It applies from the next list, and the last 10
+changes are kept. If a list fails, the reason shows there and on **Activity → Errors**. The run pages'
+**How we picked** shows what the AI looked up.
+
+On a list for each person, their blocked titles and excluded genres are left out before the AI chooses. So are titles they have
+watched, unless the row's **Already-watched titles** setting allows some.
+
+The agent is only offered titles inside the row's year and running-time limits. A minimum rating applies
+only to a row with a list for each person.
+
+A list that fails or hits a limit leaves the row with its last one. After 3 automatic runs in a row that
+spent tokens and made nothing, the next one waits the full number of days. **Make a new list now** still
+works at once. A row with no list yet is not built. The libraries must be indexed first: run **Index your
+libraries** on **Activity → Jobs**, or wait for a nightly run.
+
+To give these rows their own model, set **Model for AI agent rows** under **Settings → Connections**.
+
+#### What an AI agent can look at
+
+- **Your library**, always: titles, plots, genres, cast, year, length, rating and when each was added. Only titles
+  on your server can go in the row.
+- **What they watched**, on a list for each person: their newest 20 to 200 titles, when they watched each, how much
+  of it, and their rating. These go to your AI provider without the person's name.
+- **Their Watchlist**, on a list for each person: titles on it that your libraries have.
+- **Similar titles**: titles in your library that are like one it names.
+- **What people here watch**: titles two or more people watched in the last 30 days. Nobody is named.
+- **Trending charts**: what is popular on TMDB today and this week.
+- **Web search**: at most 6 searches a list, or as many as you set (up to 20), through the search provider under **Settings → Connections** (Exa,
+  SearXNG or Keenable). On a list for each person, a search can name titles that person watched, never the person.
 
 ### How a row changes over time
 

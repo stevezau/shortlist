@@ -10,7 +10,7 @@ from __future__ import annotations
 import threading
 import time
 from collections import Counter, defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Protocol
@@ -26,6 +26,7 @@ from shortlist.engine.clients.search import WebSearchProvider
 from shortlist.engine.clients.tmdb import Cache, NullCache, TmdbClient
 from shortlist.engine.clients.trakt import TraktClient
 from shortlist.engine.curator import Curator
+from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import (
     EngineConfig,
     MediaType,
@@ -33,9 +34,12 @@ from shortlist.engine.models import (
     TitleKey,
     UserProfile,
     UserRunReport,
+    WatchedItem,
     WriteEvent,
     WrittenDetails,
 )
+from shortlist.engine.picking.ai_similar import SimilarBudget, SimilarStore
+from shortlist.engine.picking.just_finished import Popular
 from shortlist.engine.picking.over_time import PickHistory
 from shortlist.engine.plex.privacy import SnapshotStore
 from shortlist.engine.themes.seasons import SeasonTitles
@@ -44,8 +48,10 @@ from shortlist.engine.watching.discover_watched import DiscoverWatched
 from shortlist.engine.watching.history import HistorySource
 
 if TYPE_CHECKING:
+    from shortlist.engine.clients.plex_watchlist import PlexWatchlistClient
     from shortlist.engine.requests.missing import AcquisitionGuard, Refusal
     from shortlist.engine.rows.requested import RequestLedger
+    from shortlist.engine.rows.trailers import TrailerTitle
     from shortlist.engine.rows.watchlist import WatchlistLedger
 
 
@@ -250,6 +256,9 @@ class EngineContext:
     # (item count + last-updated). An unchanged library skips its full scan next run. NullCache (the
     # default) disables it — safe, since a stale/missing entry only ever means a re-scan.
     index_cache: Cache = field(default_factory=NullCache)
+    # The searchable copy of the libraries (`library.reader`), refreshed where the indexes are built. None
+    # keeps none.
+    library_table: LibraryTable | None = None
     # Cross-run cache for per-title web-search results, keyed (media, tmdb_id). A title many
     # users watched is searched ONCE server-wide (a paid backend bills per search). NullCache disables it — safe,
     # since a miss just re-searches.
@@ -284,14 +293,28 @@ class EngineContext:
     sleep: Callable[[float], None] = time.sleep
     # Built once per run by the pipeline when any row is a requests row; None otherwise.
     request_ledger: RequestLedger | None = None
-    # Built once per run when a watchlist row is due and Seerr is configured; None otherwise.
+    # Plex account id -> the stand-ins chosen for them, filled by the server when a trailer row exists and its
+    # libraries are set up; None leaves trailer rows as they are.
+    trailer_ledger: dict[int, list[TrailerTitle]] | None = None
+    # Built once per run when a watchlist row is due and it can be read; None otherwise.
     watchlist_ledger: WatchlistLedger | None = None
+    # Reads Watchlists from plex.tv with the owner's token; None leaves a watchlist row to Seerr alone.
+    watchlist_client: PlexWatchlistClient | None = None
     #: Everyone who could own a tag — enabled or not — whatever `users` this run is scoped to. The
     #: request ledger resolves tags against THIS list: a tag two roster people render to is ambiguous
     #: whoever is in tonight's run, and resolving it against the run's own users would credit the one
     #: person in it with a disabled or paused person's requests. None (a direct engine caller) means
     #: `users` is the roster.
     roster: list[UserProfile] | None = None
+    # Where the AI matches' lists are kept, and what this run may still spend making new ones. No store, no
+    # AI matches.
+    similar_store: SimilarStore | None = None
+    similar_budget: SimilarBudget = field(default_factory=SimilarBudget)
+    # Titles two or more people here watched in the last 30 days, most watchers first. Read when asked.
+    popular_recent: Callable[[], Sequence[Popular]] | None = None
+    # Person's slug -> what they just finished, which the history source may not report yet. A contents-only
+    # refresh counts it as watched.
+    just_watched: dict[str, list[WatchedItem]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         # Wired on the client, so every write is covered, whoever makes it.

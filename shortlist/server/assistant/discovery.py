@@ -285,6 +285,8 @@ class DiscoveryService:
                     "name": person.display_name,
                     "enabled": person.enabled,
                     "manage_sharing": person.manage_sharing,
+                    # null follows "Who gets it", true is chosen, false is never emailed
+                    "email_picks": person.email_picks,
                     "departed": person.departed_at is not None,
                     "restricted": person.restricted,
                     "is_owner": person.user_type == "owner",

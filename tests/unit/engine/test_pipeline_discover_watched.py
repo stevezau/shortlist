@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
+import shortlist.engine.server_reads as server_reads
 from shortlist.engine.models import UserType
 from shortlist.engine.watching.discover_watched import DiscoverWatched
 from tests.conftest import make_profile, plextv_user
@@ -15,7 +16,7 @@ from tests.conftest import make_profile, plextv_user
 @pytest.fixture
 def read(monkeypatch) -> MagicMock:
     spy = MagicMock(return_value=DiscoverWatched(movies=frozenset({10}), checked=1))
-    monkeypatch.setattr(pipeline_mod, "read_discover_watched", spy)
+    monkeypatch.setattr(server_reads, "read_discover_watched", spy)
     return spy
 
 

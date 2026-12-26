@@ -48,6 +48,7 @@ export function RowContentsFields({
   settings,
   fill,
   takeTurns = null,
+  hideRating = false,
 }: {
   input: CollectionInput;
   set: (patch: Partial<CollectionInput>) => void;
@@ -56,6 +57,7 @@ export function RowContentsFields({
   fill: RowFill;
   /** Watch it again's "Take turns": the engine rotates the fill-up's seed list, so it sits here. */
   takeTurns?: ReactNode;
+  hideRating?: boolean;
 }) {
   const fillUpId = useId();
   const isSeasonal = input.seasons.length > 0;
@@ -70,7 +72,7 @@ export function RowContentsFields({
           watched title, not seasonal, so nearly all it found would be filtered out. */}
       {isSeasonal && (
         <p className="text-sm text-muted-foreground">
-          AI web search is off on a seasonal row. The season’s own titles are added.
+          AI web search is off on a seasonal row, and so are AI matches. The season’s own titles are added.
         </p>
       )}
     </div>
@@ -237,7 +239,7 @@ export function RowContentsFields({
         {historyMix}
         {aiInstructions}
         {recency}
-        {shown.has("limits") && <RowLimitsFields input={input} set={set} />}
+        {shown.has("limits") && <RowLimitsFields input={input} set={set} hideRating={hideRating} />}
       </section>
     );
   }
@@ -252,7 +254,7 @@ export function RowContentsFields({
       {/* Defensive: every kind that shows this also shows the cap it sits under. */}
       {!shown.has("watched_pct") && unstarted}
       {recency}
-      {shown.has("limits") && <RowLimitsFields input={input} set={set} />}
+      {shown.has("limits") && <RowLimitsFields input={input} set={set} hideRating={hideRating} />}
     </>
   );
 }

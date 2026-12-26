@@ -11,11 +11,13 @@ from loguru import logger
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from shortlist.engine.models import TRAILER_SOURCE
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import (
     PickRow,
     SharedRowWatch,
     User,
+    WatchSession,
 )
 from shortlist.server.services.rows.delivery_snapshots import (
     current_pick_ids,
@@ -31,6 +33,9 @@ from shortlist.server.services.watching.events import (
     shared_credits,
     tmdb_by_rating_key,
 )
+
+#: A trailer row showed a stand-in: watching the real title once it arrives is no watch of that pick.
+_NOT_A_TRAILER = PickRow.sources != TRAILER_SOURCE
 
 # Bounds the effectiveness report's MATURED cohort (a pick delivered more recently than this has not
 # had a fair chance to be watched yet). It no longer gates whether a pick is credited: that is
@@ -48,6 +53,12 @@ HIT_WINDOW_DAYS = 30
 #: Films only, and that needs no guard: `session_progress` returns None for a series, because one
 #: episode's progress is not the show's (migration 0077).
 FINISHED_PERCENT = 90
+
+
+def session_finished(offset_ms: int, duration_ms: int | None) -> bool:
+    """Whether a playback this far through counts as finished, by the test pick credit uses."""
+    percent = WatchSession(max_offset_ms=offset_ms, duration_ms=duration_ms).percent
+    return percent is not None and percent >= FINISHED_PERCENT
 
 
 def live_pick_ids(session: Session, *, user_id: int | None = None) -> dict[int, set[int]]:
@@ -113,7 +124,9 @@ def _decide_outcomes(
     if live_pick_ids_for_user and latest_watch:
         membership = membership or RowMembership(session)
         for pick in (
-            session.query(PickRow).filter(PickRow.user_id == user.id, PickRow.id.in_(live_pick_ids_for_user)).all()
+            session.query(PickRow)
+            .filter(PickRow.user_id == user.id, PickRow.id.in_(live_pick_ids_for_user), _NOT_A_TRAILER)
+            .all()
         ):
             key = (pick.tmdb_id, pick.media_type)
             watched = latest_watch.get(key)
@@ -197,6 +210,7 @@ def _apply_outcomes(session: Session, user: User, desired: dict[tuple[int, str],
             .filter(
                 PickRow.user_id == user.id,
                 PickRow.tmdb_id.in_({tmdb_id for tmdb_id, _mt in desired}),
+                _NOT_A_TRAILER,
             )
             .all()
         ):

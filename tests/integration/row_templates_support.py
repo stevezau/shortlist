@@ -22,9 +22,11 @@ TEMPLATES_TS = Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "ro
 EXPECTED_IDS = {
     "picked-for-you",
     "because-you-watched",
+    "because-you-just-finished",
     "seen-it-already",
     "your-requests",
     "from-your-watchlist",
+    "trailers",
     "fresh-finds",
     "from-the-vault",
     "popular-here",
@@ -36,7 +38,7 @@ EXPECTED_IDS = {
 
 #: The AI templates (`AI_TEMPLATES` in row-templates.ts), kept apart so the ordinary gallery's set above
 #: stays exactly as strict. The AI row needs a theme to build, so its delivery proof builds one.
-AI_TEMPLATE_IDS = {"describe-a-row"}
+AI_TEMPLATE_IDS = {"describe-a-row", "ai-agent"}
 
 
 def _load_templates() -> dict[str, dict]:

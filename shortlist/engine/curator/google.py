@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from loguru import logger
 
 from shortlist.engine.curator.base import (
+    AgentTurn,
+    Conversation,
     CuratorError,
+    Stop,
     ThreadLocalTokenCounts,
+    ToolCall,
+    ToolSpec,
+    UserText,
     build_web_prompt,
     parse_web_titles,
 )
@@ -54,11 +62,32 @@ _TITLES_SCHEMA: dict = {
     "required": ["titles"],
 }
 
+# Marks a call id made up here, for a call Gemini sent without one, so it is not sent back as the provider's.
+_LOCAL_CALL_ID = "local-call-"
+
+# A turn that thinks and then writes several tool calls outlasts the 60s the single calls get.
+_AGENT_TIMEOUT_MS = 180_000
+
+_REFUSED_FINISHES = frozenset(
+    {
+        "SAFETY",
+        "RECITATION",
+        "LANGUAGE",
+        "BLOCKLIST",
+        "PROHIBITED_CONTENT",
+        "SPII",
+        "IMAGE_SAFETY",
+        "IMAGE_PROHIBITED_CONTENT",
+        "IMAGE_RECITATION",
+    }
+)
+
 
 class GoogleCurator(ThreadLocalTokenCounts):
     name = "google"
     supports_native_web_search = True  # Gemini's Google Search grounding tool (see recommend_web)
     can_complete = True
+    supports_tools = True
 
     def __init__(
         self,
@@ -262,6 +291,115 @@ class GoogleCurator(ThreadLocalTokenCounts):
         usage = getattr(r, "usage_metadata", None)
         self._record_tokens(getattr(usage, "total_token_count", 0) or 0, _output_tokens(usage))
         return r.text or ""
+
+    def converse(
+        self, system: str, conversation: Conversation, tools: Sequence[ToolSpec], *, max_tokens: int = 8000
+    ) -> AgentTurn:
+        """One turn of a tool-using conversation (see base.converse)."""
+        from google.genai import types
+
+        self._record_tokens()
+        config: dict = {
+            "system_instruction": system,
+            "max_output_tokens": max_tokens,
+            # The timeout alone: the client's retry settings still apply.
+            "http_options": types.HttpOptions(timeout=_AGENT_TIMEOUT_MS),
+            # Off: the caller runs the tools, under its own limits.
+            "automatic_function_calling": types.AutomaticFunctionCallingConfig(disable=True),
+        }
+        if tools:
+            declarations = [
+                types.FunctionDeclaration(name=t.name, description=t.description, parameters_json_schema=t.schema)
+                for t in tools
+            ]
+            config["tools"] = [types.Tool(function_declarations=declarations)]
+        contents = _contents(conversation)
+        try:
+            with provider_call(
+                self._call_guard,
+                ProviderCall(
+                    kind="agent_turn",
+                    provider=self.name,
+                    destination=self._destination,
+                    model=self._model,
+                    output_tokens=max_tokens,
+                ),
+            ):
+                r = self._client.models.generate_content(
+                    model=self._model, contents=contents, config=types.GenerateContentConfig(**config)
+                )
+        except ProviderCallRefused:
+            raise
+        except Exception as e:
+            # Type only — the google-genai error text carries the API key.
+            logger.warning("converse (google) failed ({})", type(e).__name__)
+            raise CuratorError(type(e).__name__) from None
+        usage = getattr(r, "usage_metadata", None)
+        self._record_tokens(getattr(usage, "total_token_count", 0) or 0, _output_tokens(usage))
+        return _turn(r)
+
+
+def _contents(conversation: Conversation) -> list:
+    """The conversation as Gemini contents. An earlier reply goes back whole, thought signatures included."""
+    from google.genai import types
+
+    contents: list = []
+    for entry in conversation:
+        if isinstance(entry, AgentTurn):
+            contents.append(entry.raw)
+        elif isinstance(entry, UserText):
+            contents.append(types.Content(role="user", parts=[types.Part(text=entry.text)]))
+        else:
+            parts = [
+                types.Part(
+                    function_response=types.FunctionResponse(
+                        id=None if r.call_id.startswith(_LOCAL_CALL_ID) else r.call_id,
+                        name=r.name,
+                        response={"error" if r.is_error else "output": r.text},
+                    )
+                )
+                for r in entry
+            ]
+            contents.append(types.Content(role="user", parts=parts))
+    return contents
+
+
+def _turn(response) -> AgentTurn:
+    from google.genai import types
+
+    candidates = response.candidates or []
+    if not candidates:
+        blocked = getattr(response.prompt_feedback, "block_reason", None)
+        logger.warning("converse (google): no reply (blocked: {})", getattr(blocked, "name", "no"))
+        stop: Stop = "refused" if blocked else "empty"
+        return AgentTurn(text="", calls=(), stop=stop, raw=types.Content(role="model", parts=[]))
+    content = candidates[0].content or types.Content(role="model", parts=[])
+    parts = content.parts or []
+    text = "".join(p.text for p in parts if p.text and not p.thought)
+    calls: list[ToolCall] = []
+    for index, call in enumerate(p.function_call for p in parts if p.function_call):
+        call_id = call.id or f"{_LOCAL_CALL_ID}{index}"
+        arguments = {} if call.args is None else call.args
+        if isinstance(arguments, dict):
+            calls.append(ToolCall(call_id, call.name or "", arguments))
+        else:
+            calls.append(ToolCall(call_id, call.name or "", None, "The arguments were not a JSON object."))
+    finish = getattr(candidates[0].finish_reason, "name", "")
+    if finish in _REFUSED_FINISHES:
+        stop = "refused"
+    elif finish == "MAX_TOKENS":
+        stop = "cut_off"
+    elif finish == "STOP" and calls:
+        stop = "tools"
+    elif finish == "STOP" and text:
+        stop = "done"
+    else:
+        logger.warning("converse (google): nothing usable in a reply that finished with {}", finish or "no reason")
+        stop = "empty"
+    if calls and stop != "tools":
+        logger.warning("converse (google): dropped {} tool call(s) from a {} reply", len(calls), stop)
+        calls = []
+    return AgentTurn(text=text, calls=tuple(calls), stop=stop, raw=content)
 
 
 def _says_nothing_about_schema(error: Exception) -> bool:

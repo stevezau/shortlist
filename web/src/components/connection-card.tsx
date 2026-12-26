@@ -56,6 +56,8 @@ export type ConnectionField =
         string | ((values: Record<string, string>) => string | undefined);
       /** The link's text when the field holds something other than an API key. */
       helpLabel?: string;
+      /** "model" only: what blank means, where that is not the provider's default model. */
+      blankNote?: string;
     }
   | {
       key: string;
@@ -461,6 +463,7 @@ export function ConnectionCard({
                       id={id}
                       value={values[field.key] ?? ""}
                       placeholder={field.placeholder}
+                      blankNote={field.blankNote}
                       models={modelOptions}
                       loading={models.isLoading}
                       error={models.isError || models.data?.availability === "unavailable"}

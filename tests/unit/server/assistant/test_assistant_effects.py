@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
+from shortlist.engine.curator import make_curator
 from shortlist.server.assistant import run_effects
 from shortlist.server.assistant.changes import convergence_effect
 from shortlist.server.assistant.policy import ChangeError
@@ -27,6 +28,7 @@ from shortlist.server.services.convergence import (
 )
 from shortlist.server.services.people import user_sync
 from shortlist.server.services.rows import collection_reconcile
+from shortlist.server.services.runs.context_builder import curator_kwargs
 
 
 def _contract(settings: dict):
@@ -63,6 +65,24 @@ class TestKeenableEffects:
     def test_keenable_without_a_model_is_refused_like_searxng(self):
         with pytest.raises(ChangeError, match="Keenable recommendations also require a configured model"):
             _contract({"llm_web.search_provider": "keenable"})
+
+
+@pytest.mark.parametrize("provider", ["anthropic", "openai", "google"])
+@pytest.mark.parametrize("chosen", [{}, {"curator.model": "main"}, {"curator.agent_model": "agent"}])
+def test_an_agent_rows_declared_model_is_the_one_its_client_asks(provider, chosen):
+    settings = {"curator.provider": provider, "curator.api_key": "key", "llm_web.search_provider": "keenable", **chosen}
+    row = SimpleNamespace(
+        candidate_sources=[], seasons=False, theme=None, agent="everyone", agent_tools=("web",), poster=None
+    )
+    config = SimpleNamespace(
+        rows=[row], should_build=lambda _row: True, candidate_sources=[], dry_run=True, requests=None
+    )
+
+    out = paid_effect_contract(config, SimpleNamespace(get=settings.get), config_hash=lambda _cfg: "hash")
+
+    turn, search = out["providers"]
+    assert (turn["kind"], search["kind"]) == ("agent_turn", "external_search")
+    assert turn["model"] == make_curator(provider, **curator_kwargs(settings.get, agent=True))._model
 
 
 def test_a_search_backend_the_preview_does_not_know_is_refused_not_called_searxng():

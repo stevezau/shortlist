@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MediaContainer size="1" allowSync="1" art="/:/resources/show-fanart.jpg" identifier="com.plexapp.plugins.library" librarySectionID="5" librarySectionTitle="TV trailers A" librarySectionUUID="00000000-0000-0000-0000-000000000000" nocache="1" thumb="/:/resources/show.png" title1="TV trailers A" title2="All Shows" viewGroup="show" viewMode="65592">
+<Video ratingKey="48" key="/library/metadata/48" parentRatingKey="47" grandparentRatingKey="46" guid="local://48" parentGuid="plex://season/679becdcfeb79f9e1d62d7d3" grandparentGuid="plex://show/5e1622d34f2292003e91314a" grandparentSlug="severance" type="episode" title="Episode 0" grandparentKey="/library/metadata/46" parentKey="/library/metadata/47" grandparentTitle="Severance" parentTitle="Specials" contentRating="TV-MA" summary="" index="0" parentIndex="0" year="2022" thumb="/library/metadata/48/thumb/1798301566" art="/library/metadata/46/art/1798301565" parentThumb="/library/metadata/47/thumb/1798301566" grandparentThumb="/library/metadata/46/thumb/1798301565" grandparentArt="/library/metadata/46/art/1798301565" grandparentTheme="/library/metadata/46/theme/1798301565" duration="8000" addedAt="946684800" updatedAt="1798301566">
+<Media id="82" duration="8000" bitrate="26" width="1280" height="720" aspectRatio="1.78" audioChannels="2" audioCodec="aac" videoCodec="h264" videoResolution="720" container="mp4" videoFrameRate="24p" optimizedForStreaming="1" audioProfile="lc" has64bitOffsets="0" videoProfile="main">
+<Part id="82" key="/library/parts/82/1798301563/file.mp4" duration="8000" file="/data/e2e-tv/Severance (2022) {tmdb-95396}/Season 00/Severance (2022) - S00E00.Trailer.mp4" size="26182" audioProfile="lc" container="mp4" has64bitOffsets="0" optimizedForStreaming="1" videoProfile="main" />
+</Media>
+<Image alt="Episode 0" type="coverPoster" url="/library/metadata/46/thumb/1798301565" />
+<Image alt="Episode 0" type="snapshot" url="/library/metadata/48/thumb/1798301566" />
+<Image alt="Episode 0" type="background" url="/library/metadata/46/art/1798301565" />
+<Image alt="Episode 0" type="clearLogo" url="/library/metadata/46/clearLogo/1798301565" />
+<Image alt="Episode 0" type="backgroundSquare" url="/library/metadata/46/squareArt/1798301565" />
+</Video>
+</MediaContainer>

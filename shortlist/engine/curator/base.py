@@ -5,6 +5,8 @@ also write AI rows' themes (the server's ``theme_author``) and draw AI poster im
 They never rank a candidate list or write a row's reasons: that is done in code (see ``ranking`` and
 ``picker``). Every title a provider proposes is resolved to the TMDB title of that name (``title_match.best_match``) and
 library-verified downstream, so a hallucinated title simply resolves to nothing rather than reaching a row.
+
+AI agent rows instead hold a conversation in which the model calls tools (``Curator.converse`` and its types).
 """
 
 from __future__ import annotations
@@ -12,8 +14,10 @@ from __future__ import annotations
 import json
 import re
 import threading
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import NamedTuple, Protocol
+from typing import Literal, NamedTuple, Protocol
 
 from loguru import logger
 
@@ -65,6 +69,67 @@ class CuratorError(RuntimeError):
     """
 
 
+class ToolsUnsupported(CuratorError):
+    """The server or model does not take tools. Its message is ours, so a page can show it."""
+
+
+@dataclass(frozen=True)
+class ToolSpec:
+    """A tool the model may call. ``schema`` is the JSON Schema of its arguments, an object."""
+
+    name: str
+    description: str
+    schema: dict
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """One call the model made. ``arguments`` is None, and ``error`` says why, when they could not be read."""
+
+    id: str
+    name: str
+    arguments: dict | None
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    """What a call returned. ``call_id`` and ``name`` are the `ToolCall`'s ``id`` and ``name``."""
+
+    call_id: str
+    name: str
+    text: str
+    is_error: bool = False
+
+
+@dataclass(frozen=True)
+class UserText:
+    """A message of ours."""
+
+    text: str
+
+
+#: Why a reply ended. Only "tools" carries calls to run.
+Stop = Literal["done", "tools", "refused", "cut_off", "empty"]
+
+
+@dataclass(frozen=True)
+class AgentTurn:
+    """One reply. ``raw`` is the provider's own reply object, which only the adapter that made it reads: it goes
+    back unchanged on the next turn, so a conversation belongs to one provider and model.
+    """
+
+    text: str
+    calls: tuple[ToolCall, ...]
+    stop: Stop
+    raw: object
+
+
+#: Append-only: an adapter sends every entry again on each turn. A "tools" turn is followed by one list holding a
+#: result for each of its calls. A "refused", "cut_off" or "empty" turn ends the conversation.
+Conversation = list[UserText | AgentTurn | list[ToolResult]]
+
+
 class Curator(Protocol):
     name: str
     # True when this provider can search the web itself (a native web-search tool) and so implements
@@ -74,6 +139,8 @@ class Curator(Protocol):
     supports_native_web_search: bool
     # False only on NullCurator: there is no model to ask, so a caller must not pay for a search first.
     can_complete: bool
+    # False only on NullCurator: no model to call tools.
+    supports_tools: bool
 
     # Total (input + output) tokens from THIS thread's most recent LLM call, for per-run accounting.
     # ThreadLocalTokenCounts on the network providers; always 0 on NullCurator (no LLM call).
@@ -100,6 +167,19 @@ class Curator(Protocol):
 
         ``max_tokens`` caps the reply; None keeps the provider's own default. A caller that wants a long
         answer (a themed row names ~60 titles) must ask, or a reply is cut off mid-object.
+        """
+        ...
+
+    def converse(
+        self, system: str, conversation: Conversation, tools: Sequence[ToolSpec], *, max_tokens: int = 8000
+    ) -> AgentTurn:
+        """The model's next turn in a conversation in which it may call ``tools``.
+
+        ``conversation`` is read, never changed: the caller appends the returned turn and the results.
+
+        Raises:
+            CuratorError: the provider call failed, or there is no model.
+            ProviderCallRefused: the caller's guard did not admit the call.
         """
         ...
 

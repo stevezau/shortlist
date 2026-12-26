@@ -18,6 +18,7 @@ from shortlist.engine.models import (
     MAX_REQUESTS_PER_RUN,
     MAX_ROW_SIZE,
     MAX_SEASON_COUNT,
+    MAX_WATCHLIST_WEEKLY,
     MIN_GLOBAL_MAX_SEEDS,
     MIN_MIN_HISTORY,
     MIN_PAST_COUNT,
@@ -26,6 +27,7 @@ from shortlist.engine.models import (
     MIN_SEASON_COUNT,
     REQUEST_TARGETS,
     SONARR_MONITOR_MODES,
+    WATCHLIST_MODES,
 )
 from shortlist.engine.picking.candidates import KNOWN_SOURCES, SEARCH_PROVIDERS
 from shortlist.logging_config import LOG_LEVELS
@@ -302,6 +304,20 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         effects=_PROVIDER_EFFECTS,
     ),
     _setting(
+        "curator.agent_model",
+        "Model for AI agent rows",
+        "The model AI agent rows use. Blank uses the AI model.",
+        SettingGroup.RECOMMENDATIONS,
+        prerequisites=(
+            _prerequisite(
+                "curator.provider",
+                ("anthropic", "openai", "google", "openai_compatible"),
+                "Requires an AI provider.",
+            ),
+        ),
+        effects=_PROVIDER_EFFECTS,
+    ),
+    _setting(
         "curator.image_model",
         "AI poster model",
         "The model that draws AI posters. Blank uses the built-in one. Google takes Gemini image models only.",
@@ -352,6 +368,20 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Whether Shortlist re-applies its owned rows' positions on Plex's Recommended shelf after a run.",
         SettingGroup.ROW_DEFAULTS,
         effects=(LOCAL, FUTURE_ROW),
+    ),
+    _setting(
+        "rows.suggest_enabled",
+        "Weekly suggestions",
+        "Check how the rows are used once a week and offer changes on the Rows page; nothing changes until accepted.",
+        SettingGroup.ROW_DEFAULTS,
+        effects=(
+            LOCAL,
+            _effect(
+                Effect.PROVIDER_SPEND,
+                EffectTiming.RECURRING,
+                "One small AI call a week to suggest a new row, when a provider is set.",
+            ),
+        ),
     ),
     _setting(
         "candidates.sources",
@@ -764,6 +794,160 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.REQUESTS,
         range=NumericRange(minimum=0, maximum=MAX_REQUEST_YEAR, unit="year"),
         effects=(LOCAL, FUTURE_REQUEST),
+    ),
+    _setting(
+        "requests.watchlist_mode",
+        "Send Watchlist titles",
+        "What happens to a title on someone's Plex Watchlist that the server does not have.",
+        SettingGroup.REQUESTS,
+        options=_options(
+            WATCHLIST_MODES,
+            {
+                "off": "Off",
+                "wait": "Wait for me",
+                "send_suggested": "Send the ones Shortlist suggested",
+                "send_all": "Send all",
+            },
+        ),
+        prerequisites=(_prerequisite("requests.enabled", (True,), "Used only when finding missing titles is on."),),
+        effects=(LOCAL, FUTURE_REQUEST),
+    ),
+    _setting(
+        "requests.watchlist_weekly",
+        "Watchlist sends a week per person",
+        "The most Watchlist titles sent for one person in seven days; the rest wait.",
+        SettingGroup.REQUESTS,
+        range=NumericRange(minimum=1, maximum=MAX_WATCHLIST_WEEKLY, unit="titles"),
+        effects=(LOCAL, FUTURE_REQUEST),
+    ),
+    *(
+        _setting(
+            key,
+            label,
+            description,
+            SettingGroup.REQUESTS,
+            assistant_writable=False,
+            effects=(LOCAL, _effect(Effect.PLEX_WRITE, EffectTiming.FUTURE_RUN, "Changes where trailers are kept.")),
+        )
+        for key, label, description in (
+            ("trailers.movie_path", "Film trailer folder", "The folder for film trailers, as Shortlist sees it."),
+            ("trailers.movie_plex_path", "Film trailer folder in Plex", "The same folder, as Plex sees it."),
+            ("trailers.show_path", "TV trailer folder", "The folder for TV trailers, as Shortlist sees it."),
+            ("trailers.show_plex_path", "TV trailer folder in Plex", "The same folder, as Plex sees it."),
+        )
+    ),
+    _setting(
+        "trailers.max_titles",
+        "Most trailers kept",
+        "The most stand-in clips Shortlist keeps at once.",
+        SettingGroup.REQUESTS,
+        range=NumericRange(minimum=1, maximum=500, unit="titles"),
+        assistant_writable=False,
+    ),
+    _setting(
+        "email.enabled",
+        "Send the email",
+        "Email people titles your server does not have.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.server",
+        "Mail server",
+        "The server that sends the email.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.port",
+        "Mail server port",
+        "The port of the mail server.",
+        SettingGroup.NOTIFICATIONS,
+        range=NumericRange(minimum=1, maximum=65535),
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.security",
+        "Mail encryption",
+        "How the connection to the mail server is encrypted.",
+        SettingGroup.NOTIFICATIONS,
+        options=_options(("starttls", "tls", "none"), {"starttls": "STARTTLS", "tls": "TLS", "none": "None"}),
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.username",
+        "Mail user name",
+        "The user name the mail server asks for. Blank sends without signing in.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.password",
+        "Mail password",
+        "The password the mail server asks for.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.from_name",
+        "Email from",
+        "The name the email comes from.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.from_address",
+        "Email address it comes from",
+        "Replies, and requests to stop, go here.",
+        SettingGroup.NOTIFICATIONS,
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.when",
+        "When to email",
+        "Every week on one day, or on the first of each month.",
+        SettingGroup.NOTIFICATIONS,
+        options=_options(("weekly", "monthly"), {"weekly": "Weekly", "monthly": "First of the month"}),
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.day",
+        "Day of the week",
+        "The day a weekly email goes, where Monday is 0.",
+        SettingGroup.NOTIFICATIONS,
+        range=NumericRange(minimum=0, maximum=6),
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.audience",
+        "Who gets the email",
+        "Nobody, the people switched on for it, or everyone.",
+        SettingGroup.NOTIFICATIONS,
+        options=_options(
+            ("nobody", "chosen", "everyone"),
+            {"nobody": "Nobody yet", "chosen": "Choose people", "everyone": "Everyone"},
+        ),
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
+    ),
+    _setting(
+        "email.count",
+        "Titles in each email",
+        "The most titles one email holds.",
+        SettingGroup.NOTIFICATIONS,
+        options=_options((3, 5, 8), {3: "3", 5: "5", 8: "8"}),
+        assistant_writable=False,
+        effects=(LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Changes who is emailed, or how.")),
     ),
     _setting(
         "requests.max_per_run",
@@ -1243,6 +1427,37 @@ _CRON_DETAILS: dict[str, tuple[str, str, tuple[EffectReference, ...], tuple[Capa
         (),
     ),
 }
+
+_CRON_DETAILS["email.send_cron"] = (
+    "Missing picks email schedule",
+    "Cron schedule for checking whether the missing picks email is due. It sends only on the chosen day.",
+    (LOCAL, _effect(Effect.NOTIFICATION_SEND, EffectTiming.RECURRING, "Sends the email when it is switched on.")),
+    (),
+)
+
+_CRON_DETAILS["watchlists.read_cron"] = (
+    "Watchlist read schedule",
+    "Cron schedule for reading people's Plex Watchlists. It reads nothing unless a row or watchlist requests need it.",
+    (LOCAL, _effect(Effect.PLEX_READ, EffectTiming.RECURRING, "Reads Plex Watchlists on the configured schedule.")),
+    (),
+)
+
+_CRON_DETAILS["trailers.prepare_cron"] = (
+    "Trailer preparation schedule",
+    "Cron schedule for preparing the trailer row's clips. It does nothing without a trailer row.",
+    (LOCAL, _effect(Effect.PLEX_WRITE, EffectTiming.RECURRING, "Adds and removes trailer clips and labels them.")),
+    (),
+)
+
+_CRON_DETAILS["rows.suggest_cron"] = (
+    "Suggestions schedule",
+    "Cron schedule for checking how the rows are used and offering changes. It does nothing while they are off.",
+    (
+        LOCAL,
+        _effect(Effect.PROVIDER_SPEND, EffectTiming.RECURRING, "One small AI call a check when a provider is set."),
+    ),
+    (),
+)
 
 _SETTINGS += tuple(
     _setting(

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<MediaContainer size="1" allowSync="1" identifier="com.plexapp.plugins.library" librarySectionID="2" librarySectionTitle="Shows" librarySectionUUID="00000000-0000-0000-0000-000000000000">
+<Directory ratingKey="30" key="/library/collections/30/children" guid="collection://70bab4ec-8a8c-4e5c-84e5-ab93bae07dfa" type="collection" title="Hides watched shows" librarySectionTitle="Shows" librarySectionID="2" librarySectionKey="/library/sections/2" subtype="show" summary="" index="656" content="server://0000000000000000000000000000000000000000/com.plexapp.plugins.library/library/sections/2/all?type=2&amp;id=5,8&amp;sort=titleSort&amp;show.unwatchedLeaves=1" ratingCount="102" thumb="/library/collections/30/composite/1798281492?width=400&amp;height=600" addedAt="1798281491" updatedAt="1798281492" childCount="2" smart="1">
+</Directory>
+</MediaContainer>

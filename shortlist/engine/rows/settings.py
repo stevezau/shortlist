@@ -24,12 +24,12 @@ def effective_row_sources(spec: RowSpec, default_sources: list[str]) -> tuple[st
     Exa/LLM cost.
     """
     sources = spec.candidate_sources or default_sources
-    if spec.seasons or spec.theme is not None:
+    if spec.seasons or spec.theme is not None or getattr(spec, "agent", None) is not None:
         # An AI row (#138) is filled from its theme in code, so it never pays for a web search either.
         # Not on a seasonal row (discussion #124). Web search asks "what to watch if you liked X" per
         # watched title, which is not seasonal, so nearly everything it proposed — and was paid for —
         # would be filtered out of the season. The row editor says so beside the sources.
-        sources = [source for source in sources if source != "llm_web"]
+        sources = [source for source in sources if source not in ("llm_web", "ai_similar")]
     return tuple(sorted(sources))
 
 

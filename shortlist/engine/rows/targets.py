@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import replace
 
-from shortlist.engine.clients.plex_pms import section_kind
+from shortlist.engine.clients.plex_pms import is_trailer_library, section_kind
 from shortlist.engine.models import (
     EngineConfig,
     MediaType,
@@ -39,9 +40,13 @@ def sections_for_keys(sections: list, library_keys: Iterable[str | int]) -> list
 
 def target_sections(sections: list, spec: RowSpec) -> list:
     """The libraries this row delivers into: the specific ones it named (``library_keys``), else
-    every library of an allowed media type. A named key that no longer exists is simply skipped."""
+    every library of an allowed media type. A named key that no longer exists is simply skipped.
+
+    A trailer row builds only in the trailer libraries, and no other row ever builds there."""
     allowed = _allowed_media(spec.media)
-    candidates = [s for s in sections if section_kind(s) in allowed]
+    if spec.write_media is not None:
+        allowed &= spec.write_media
+    candidates = [s for s in sections if section_kind(s) in allowed and is_trailer_library(s) == spec.trailer_row]
     return sections_for_keys(candidates, spec.library_keys) if spec.library_keys else candidates
 
 
@@ -90,7 +95,8 @@ def titles_other_rows_build(
         # ...from THIS person's theme: an explore row wears a different one for each person.
         raw = fill_theme(raw_row_template(other, profile, config), other.for_person(profile.slug).theme)
         templates = season_renderings(raw, config.season_catalogue()) if uses_season(raw) else [raw]
-        for section in target_sections(sections, other):
+        # Every library it builds in, not only the ones this refresh writes: the titles are still its own.
+        for section in target_sections(sections, replace(other, write_media=None)):
             for template in templates:
                 display = render_row_name(
                     template,

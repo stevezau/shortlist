@@ -1,6 +1,50 @@
 {
   "components": {
     "schemas": {
+      "AcceptedOut": {
+        "additionalProperties": true,
+        "properties": {
+          "collection_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collection Id"
+          },
+          "kind": {
+            "enum": [
+              "fewer_people",
+              "refresh_days",
+              "turn_off",
+              "new_agent_row"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "new_row": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NewRowOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What to fill the row editor with; nothing is saved yet."
+          }
+        },
+        "required": [
+          "kind",
+          "collection_id",
+          "new_row"
+        ],
+        "title": "AcceptedOut",
+        "type": "object"
+      },
       "AccountPrivacyOut": {
         "additionalProperties": true,
         "description": "One Plex account's share filter as plex.tv reports it right now.",
@@ -260,6 +304,621 @@
           "checked_destination"
         ],
         "title": "AcquisitionReleaseIn",
+        "type": "object"
+      },
+      "AgentChangeOut": {
+        "additionalProperties": true,
+        "properties": {
+          "added_at": {
+            "title": "Added At",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "added_at"
+        ],
+        "title": "AgentChangeOut",
+        "type": "object"
+      },
+      "AgentChangeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "AgentChangeRequest",
+        "type": "object"
+      },
+      "AgentChangesOut": {
+        "additionalProperties": true,
+        "properties": {
+          "changes": {
+            "description": "Oldest first; each has text and added_at.",
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Changes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "changes"
+        ],
+        "title": "AgentChangesOut",
+        "type": "object"
+      },
+      "AgentInstructionsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "text": {
+            "description": "What the AI is told before the request, word for word.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "AgentInstructionsOut",
+        "type": "object"
+      },
+      "AgentMissingOut": {
+        "additionalProperties": true,
+        "properties": {
+          "media": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Media",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "title": "Tmdb Id",
+            "type": "integer"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "tmdb_id",
+          "media",
+          "title",
+          "year",
+          "reason"
+        ],
+        "title": "AgentMissingOut",
+        "type": "object"
+      },
+      "AgentPickOut": {
+        "additionalProperties": true,
+        "properties": {
+          "media": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Media",
+            "type": "string"
+          },
+          "rating_key": {
+            "description": "Its Plex key, for its poster.",
+            "title": "Rating Key",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "title": "Tmdb Id",
+            "type": "integer"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "tmdb_id",
+          "media",
+          "title",
+          "year",
+          "reason",
+          "rating_key"
+        ],
+        "title": "AgentPickOut",
+        "type": "object"
+      },
+      "AgentRunOut": {
+        "additionalProperties": true,
+        "properties": {
+          "cause": {
+            "enum": [
+              "schedule",
+              "try",
+              "event",
+              "owner"
+            ],
+            "title": "Cause",
+            "type": "string"
+          },
+          "collection_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a try.",
+            "title": "Collection Id"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "idea": {
+            "title": "Idea",
+            "type": "string"
+          },
+          "missing": {
+            "description": "Titles it named that your libraries don't have.",
+            "items": {
+              "$ref": "#/components/schemas/AgentMissingOut"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person"
+          },
+          "picks": {
+            "items": {
+              "$ref": "#/components/schemas/AgentPickOut"
+            },
+            "title": "Picks",
+            "type": "array"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "ok",
+              "failed",
+              "capped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/AgentStepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a list made for everyone.",
+            "title": "User Id"
+          }
+        },
+        "required": [
+          "id",
+          "collection_id",
+          "user_id",
+          "person",
+          "status",
+          "cause",
+          "name",
+          "idea",
+          "picks",
+          "missing",
+          "steps",
+          "tokens",
+          "error",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "AgentRunOut",
+        "type": "object"
+      },
+      "AgentRunRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On a row made for each person, only this one. Null is everyone it builds for.",
+            "title": "User Id"
+          }
+        },
+        "title": "AgentRunRequest",
+        "type": "object"
+      },
+      "AgentRunsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "runs": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/AgentRunOut"
+            },
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "runs"
+        ],
+        "title": "AgentRunsOut",
+        "type": "object"
+      },
+      "AgentStartedManyOut": {
+        "additionalProperties": true,
+        "properties": {
+          "run_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Run Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_ids"
+        ],
+        "title": "AgentStartedManyOut",
+        "type": "object"
+      },
+      "AgentStartedOut": {
+        "additionalProperties": true,
+        "properties": {
+          "run_id": {
+            "title": "Run Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id"
+        ],
+        "title": "AgentStartedOut",
+        "type": "object"
+      },
+      "AgentStatusOut": {
+        "additionalProperties": true,
+        "properties": {
+          "ai_ready": {
+            "description": "An AI provider is set up.",
+            "title": "Ai Ready",
+            "type": "boolean"
+          },
+          "library_indexed": {
+            "description": "The libraries are indexed, so there is something to search.",
+            "title": "Library Indexed",
+            "type": "boolean"
+          },
+          "popular_available": {
+            "description": "Two or more people here watched the same title lately.",
+            "title": "Popular Available",
+            "type": "boolean"
+          },
+          "requests_on": {
+            "description": "Find missing titles is on, so the AI can name titles to ask for.",
+            "title": "Requests On",
+            "type": "boolean"
+          },
+          "trending_available": {
+            "description": "A TMDB key is set, so a row can read the trending lists.",
+            "title": "Trending Available",
+            "type": "boolean"
+          },
+          "web_search_available": {
+            "description": "A web search provider is set up, so a row can search the web.",
+            "title": "Web Search Available",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ai_ready",
+          "web_search_available",
+          "trending_available",
+          "library_indexed",
+          "popular_available",
+          "requests_on"
+        ],
+        "title": "AgentStatusOut",
+        "type": "object"
+      },
+      "AgentStepOut": {
+        "additionalProperties": true,
+        "properties": {
+          "asked": {
+            "description": "What was asked, shortened. For build_row, the row's name.",
+            "title": "Asked",
+            "type": "string"
+          },
+          "found": {
+            "description": "How many titles or results came back.",
+            "title": "Found",
+            "type": "integer"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "asked",
+          "found"
+        ],
+        "title": "AgentStepOut",
+        "type": "object"
+      },
+      "AgentTryRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "ask_missing": {
+            "default": false,
+            "title": "Ask Missing",
+            "type": "boolean"
+          },
+          "history": {
+            "default": 50,
+            "maximum": 200.0,
+            "minimum": 10.0,
+            "title": "History",
+            "type": "integer"
+          },
+          "library_keys": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Library Keys",
+            "type": "array"
+          },
+          "max_runtime": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Longest title in minutes; null is no limit.",
+            "title": "Max Runtime"
+          },
+          "max_searches": {
+            "default": 6,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Max Searches",
+            "type": "integer"
+          },
+          "max_steps": {
+            "default": 10,
+            "maximum": 30.0,
+            "minimum": 4.0,
+            "title": "Max Steps",
+            "type": "integer"
+          },
+          "max_tokens": {
+            "default": 150000,
+            "maximum": 500000.0,
+            "minimum": 20000.0,
+            "title": "Max Tokens",
+            "type": "integer"
+          },
+          "max_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Latest release year; null is no limit.",
+            "title": "Max Year"
+          },
+          "media": {
+            "default": "both",
+            "enum": [
+              "movie",
+              "show",
+              "both"
+            ],
+            "title": "Media",
+            "type": "string"
+          },
+          "min_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Earliest release year; null is no limit.",
+            "title": "Min Year"
+          },
+          "prompt": {
+            "maxLength": 2000,
+            "minLength": 10,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "scope": {
+            "default": "everyone",
+            "enum": [
+              "everyone",
+              "person"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "maximum": 40.0,
+                "minimum": 5.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The row's size; null is the server's.",
+            "title": "Size"
+          },
+          "tools": {
+            "items": {
+              "enum": [
+                "trending",
+                "web",
+                "popular",
+                "similar",
+                "watchlist"
+              ],
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who to try it on; needed when scope is person.",
+            "title": "User Id"
+          },
+          "watched_pct": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The row's share of watched titles; 0 leaves out what they have watched.",
+            "title": "Watched Pct"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "title": "AgentTryRequest",
         "type": "object"
       },
       "AiInstructionsIn": {
@@ -1211,6 +1870,76 @@
       "CollectionIn": {
         "additionalProperties": false,
         "properties": {
+          "agent_ask_missing": {
+            "default": false,
+            "description": "The AI may also name titles your libraries don't have. They wait on the Requests page and are never sent without you.",
+            "title": "Agent Ask Missing",
+            "type": "boolean"
+          },
+          "agent_history": {
+            "default": 50,
+            "description": "How many of a person's newest watched titles the AI reads, when the list is for each person.",
+            "maximum": 200.0,
+            "minimum": 10.0,
+            "title": "Agent History",
+            "type": "integer"
+          },
+          "agent_max_searches": {
+            "default": 6,
+            "description": "Most web searches for one list.",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Agent Max Searches",
+            "type": "integer"
+          },
+          "agent_max_steps": {
+            "default": 10,
+            "description": "Most AI replies for one list; one reply can look up several things.",
+            "maximum": 30.0,
+            "minimum": 4.0,
+            "title": "Agent Max Steps",
+            "type": "integer"
+          },
+          "agent_max_tokens": {
+            "default": 150000,
+            "description": "No further AI call once a list has used this many tokens.",
+            "maximum": 500000.0,
+            "minimum": 20000.0,
+            "title": "Agent Max Tokens",
+            "type": "integer"
+          },
+          "agent_prompt": {
+            "default": "",
+            "description": "What an AI agent row should do; 10 to 2000 characters.",
+            "maxLength": 2000,
+            "title": "Agent Prompt",
+            "type": "string"
+          },
+          "agent_scope": {
+            "default": "everyone",
+            "description": "Who an AI agent row's list is for: everyone (build shared) or each person (build per_person).",
+            "enum": [
+              "everyone",
+              "person"
+            ],
+            "title": "Agent Scope",
+            "type": "string"
+          },
+          "agent_tools": {
+            "description": "What an AI agent row may look at besides the library: trending (TMDB charts), web (web search), popular (what several people here watched lately), similar (titles like one it names) and watchlist (that person's Plex Watchlist; only when the list is for each person).",
+            "items": {
+              "enum": [
+                "trending",
+                "web",
+                "popular",
+                "similar",
+                "watchlist"
+              ],
+              "type": "string"
+            },
+            "title": "Agent Tools",
+            "type": "array"
+          },
           "ai_instructions": {
             "$ref": "#/components/schemas/AiInstructionsIn",
             "description": "What AI web search should look for on this row."
@@ -1335,6 +2064,12 @@
             ],
             "description": "How many long-time favourites the AI web search also draws on; null inherits recommendations.favourite_count.",
             "title": "Favourite Count"
+          },
+          "hide_watched": {
+            "default": false,
+            "description": "Plex hides from each person the titles they have finished. Only on a row Plex sorts that is not a watch it again row.",
+            "title": "Hide Watched",
+            "type": "boolean"
           },
           "hub_anchor": {
             "additionalProperties": {
@@ -1518,6 +2253,22 @@
             ],
             "title": "Placement Friends",
             "type": "string"
+          },
+          "popular_days": {
+            "anyOf": [
+              {
+                "enum": [
+                  30,
+                  90
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On a shared row, count only what people watched in this many days. Null counts all time.",
+            "title": "Popular Days"
           },
           "poster": {
             "$ref": "#/components/schemas/PosterIn",
@@ -2015,7 +2766,7 @@
                 "type": "null"
               }
             ],
-            "description": "How many days a theme lasts in Explore; null is 7.",
+            "description": "How many days a theme (Explore) or an agent row's list lasts; null is 7.",
             "title": "Theme Days"
           },
           "theme_id": {
@@ -2032,13 +2783,43 @@
           },
           "theme_mode": {
             "default": "fixed",
-            "description": "fixed keeps one theme; explore picks a new one for each person on a schedule.",
+            "description": "fixed keeps one theme; explore picks a new one for each person on a schedule; agent is an AI agent row, whose list the AI makes from agent_prompt by looking things up.",
             "enum": [
               "fixed",
-              "explore"
+              "explore",
+              "agent"
             ],
             "title": "Theme Mode",
             "type": "string"
+          },
+          "trailer_row": {
+            "default": false,
+            "description": "Make this a trailer row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Needs Send Watchlist titles switched on and a trailer library.",
+            "title": "Trailer Row",
+            "type": "boolean"
+          },
+          "trigger_gap_minutes": {
+            "anyOf": [
+              {
+                "maximum": 10080.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent). At least 60 on a shared row.",
+            "title": "Trigger Gap Minutes"
+          },
+          "triggers": {
+            "description": "Refresh this row soon after someone in its audience finishes something; [] is never.",
+            "items": {
+              "$ref": "#/components/schemas/RowTriggerIn"
+            },
+            "maxItems": 12,
+            "title": "Triggers",
+            "type": "array"
           },
           "unstarted_only": {
             "default": false,
@@ -2077,6 +2858,68 @@
         "additionalProperties": true,
         "description": "A curated row definition.",
         "properties": {
+          "agent_ask_missing": {
+            "description": "The AI may also name titles your libraries don't have. They wait on the Requests page and are never sent without you.",
+            "title": "Agent Ask Missing",
+            "type": "boolean"
+          },
+          "agent_changes": {
+            "description": "What the owner asked an AI agent row to do differently since, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/AgentChangeOut"
+            },
+            "title": "Agent Changes",
+            "type": "array"
+          },
+          "agent_history": {
+            "description": "How many of a person's newest watched titles the AI reads, when the list is for each person.",
+            "title": "Agent History",
+            "type": "integer"
+          },
+          "agent_max_searches": {
+            "description": "Most web searches for one list.",
+            "title": "Agent Max Searches",
+            "type": "integer"
+          },
+          "agent_max_steps": {
+            "description": "Most AI replies for one list; one reply can look up several things.",
+            "title": "Agent Max Steps",
+            "type": "integer"
+          },
+          "agent_max_tokens": {
+            "description": "No further AI call once a list has used this many tokens.",
+            "title": "Agent Max Tokens",
+            "type": "integer"
+          },
+          "agent_prompt": {
+            "description": "What an AI agent row should do; 10 to 2000 characters.",
+            "title": "Agent Prompt",
+            "type": "string"
+          },
+          "agent_scope": {
+            "description": "Who an AI agent row's list is for: everyone (build shared) or each person (build per_person).",
+            "enum": [
+              "everyone",
+              "person"
+            ],
+            "title": "Agent Scope",
+            "type": "string"
+          },
+          "agent_tools": {
+            "description": "What an AI agent row may look at besides the library: trending (TMDB charts), web (web search), popular (what several people here watched lately), similar (titles like one it names) and watchlist (that person's Plex Watchlist; only when the list is for each person).",
+            "items": {
+              "enum": [
+                "trending",
+                "web",
+                "popular",
+                "similar",
+                "watchlist"
+              ],
+              "type": "string"
+            },
+            "title": "Agent Tools",
+            "type": "array"
+          },
           "ai_instructions": {
             "$ref": "#/components/schemas/AiInstructionsOut"
           },
@@ -2173,6 +3016,18 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "ends_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When a movie night is removed; null on every other row.",
+            "title": "Ends At"
+          },
           "explore_brief": {
             "description": "What Explore is asked to look for; blank lets the AI choose.",
             "title": "Explore Brief",
@@ -2192,6 +3047,11 @@
               }
             ],
             "title": "Favourite Count"
+          },
+          "hide_watched": {
+            "description": "Plex hides from each person the titles they have finished. Only on a row Plex sorts that is not a watch it again row.",
+            "title": "Hide Watched",
+            "type": "boolean"
           },
           "hub_anchor": {
             "additionalProperties": {
@@ -2302,6 +3162,11 @@
             ],
             "title": "Min Year"
           },
+          "movie_night": {
+            "description": "A one-off row for a chosen group (POST /api/movie-nights).",
+            "title": "Movie Night",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -2369,6 +3234,18 @@
               }
             ],
             "title": "Plan"
+          },
+          "popular_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On a shared row, count only what people watched in this many days. Null counts all time.",
+            "title": "Popular Days"
           },
           "poster": {
             "$ref": "#/components/schemas/PosterOut"
@@ -2837,10 +3714,11 @@
             "title": "Theme Id"
           },
           "theme_mode": {
-            "description": "Whether an AI row keeps one theme or explores.",
+            "description": "Whether an AI row keeps one theme, explores, or is an AI agent row.",
             "enum": [
               "fixed",
-              "explore"
+              "explore",
+              "agent"
             ],
             "title": "Theme Mode",
             "type": "string"
@@ -2856,6 +3734,30 @@
             ],
             "description": "The fixed theme's name; null for an ordinary row or an Explore row.",
             "title": "Theme Name"
+          },
+          "trailer_row": {
+            "title": "Trailer Row",
+            "type": "boolean"
+          },
+          "trigger_gap_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent). At least 60 on a shared row.",
+            "title": "Trigger Gap Minutes"
+          },
+          "triggers": {
+            "description": "Refresh this row soon after someone in its audience finishes something; [] is never.",
+            "items": {
+              "$ref": "#/components/schemas/RowTriggerOut"
+            },
+            "title": "Triggers",
+            "type": "array"
           },
           "unstarted_only": {
             "title": "Unstarted Only",
@@ -2906,6 +3808,7 @@
           "requests_tag_pattern",
           "requests_early_refresh",
           "watchlist_row",
+          "trailer_row",
           "unstarted_only",
           "refresh_days",
           "idle_hold_days",
@@ -2942,6 +3845,10 @@
           "req_auto_user_tag",
           "pick_order",
           "sorted_by",
+          "hide_watched",
+          "popular_days",
+          "triggers",
+          "trigger_gap_minutes",
           "placement",
           "placement_friends",
           "show_days",
@@ -2960,6 +3867,17 @@
           "ai_paused",
           "ai_tokens",
           "theme_mode",
+          "movie_night",
+          "ends_at",
+          "agent_prompt",
+          "agent_scope",
+          "agent_tools",
+          "agent_max_steps",
+          "agent_max_tokens",
+          "agent_max_searches",
+          "agent_history",
+          "agent_ask_missing",
+          "agent_changes",
           "explore_brief",
           "theme_days",
           "refresh_share",
@@ -3693,6 +4611,188 @@
           "recent"
         ],
         "title": "EffectivenessReportOut",
+        "type": "object"
+      },
+      "EmailPersonOut": {
+        "additionalProperties": true,
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "chosen": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "restricted": {
+            "title": "Restricted",
+            "type": "boolean"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "chosen",
+          "restricted",
+          "address"
+        ],
+        "title": "EmailPersonOut",
+        "type": "object"
+      },
+      "EmailPreviewOut": {
+        "additionalProperties": true,
+        "properties": {
+          "button": {
+            "title": "Button",
+            "type": "string"
+          },
+          "footer": {
+            "title": "Footer",
+            "type": "string"
+          },
+          "heading": {
+            "title": "Heading",
+            "type": "string"
+          },
+          "intro": {
+            "title": "Intro",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "titles": {
+            "items": {
+              "$ref": "#/components/schemas/EmailTitleOut"
+            },
+            "title": "Titles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "subject",
+          "heading",
+          "intro",
+          "button",
+          "footer",
+          "titles"
+        ],
+        "title": "EmailPreviewOut",
+        "type": "object"
+      },
+      "EmailStatusOut": {
+        "additionalProperties": true,
+        "properties": {
+          "addresses_read": {
+            "title": "Addresses Read",
+            "type": "boolean"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/EmailPersonOut"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "safe_mode": {
+            "title": "Safe Mode",
+            "type": "boolean"
+          },
+          "watchlist_mode": {
+            "title": "Watchlist Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "watchlist_mode",
+          "safe_mode",
+          "addresses_read",
+          "people"
+        ],
+        "title": "EmailStatusOut",
+        "type": "object"
+      },
+      "EmailTestOut": {
+        "additionalProperties": true,
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "message"
+        ],
+        "title": "EmailTestOut",
+        "type": "object"
+      },
+      "EmailTitleOut": {
+        "additionalProperties": true,
+        "properties": {
+          "media": {
+            "title": "Media",
+            "type": "string"
+          },
+          "poster_url": {
+            "title": "Poster Url",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "title",
+          "year",
+          "media",
+          "reason",
+          "poster_url"
+        ],
+        "title": "EmailTitleOut",
         "type": "object"
       },
       "EnforcementOut": {
@@ -5205,6 +6305,305 @@
         "title": "MediaType",
         "type": "string"
       },
+      "MovieNightEndsRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "ends": {
+            "enum": [
+              "tonight",
+              "sunday",
+              "next_sunday",
+              "date"
+            ],
+            "title": "Ends",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ends"
+        ],
+        "title": "MovieNightEndsRequest",
+        "type": "object"
+      },
+      "MovieNightOut": {
+        "additionalProperties": true,
+        "properties": {
+          "collection_id": {
+            "title": "Collection Id",
+            "type": "integer"
+          },
+          "ends_at": {
+            "title": "Ends At",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run that builds the row.",
+            "title": "Run Id"
+          }
+        },
+        "required": [
+          "collection_id",
+          "ends_at"
+        ],
+        "title": "MovieNightOut",
+        "type": "object"
+      },
+      "MovieNightPick": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "default": "",
+            "maxLength": 140,
+            "title": "Reason",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "maxLength": 255,
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "title": "Tmdb Id",
+            "type": "integer"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "tmdb_id"
+        ],
+        "title": "MovieNightPick",
+        "type": "object"
+      },
+      "MovieNightPreviewOut": {
+        "additionalProperties": true,
+        "properties": {
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why there are no titles.",
+            "title": "Message"
+          },
+          "titles": {
+            "description": "Best first.",
+            "items": {
+              "$ref": "#/components/schemas/MovieNightTitleOut"
+            },
+            "title": "Titles",
+            "type": "array"
+          },
+          "tokens": {
+            "description": "AI tokens a mood used.",
+            "title": "Tokens",
+            "type": "integer"
+          },
+          "unreadable": {
+            "description": "People whose history or visibility could not be read.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unreadable",
+            "type": "array"
+          }
+        },
+        "required": [
+          "titles",
+          "unreadable",
+          "message",
+          "tokens"
+        ],
+        "title": "MovieNightPreviewOut",
+        "type": "object"
+      },
+      "MovieNightPreviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "mood": {
+            "default": "",
+            "description": "What they are in the mood for; needs an AI.",
+            "maxLength": 500,
+            "title": "Mood",
+            "type": "string"
+          },
+          "skip": {
+            "description": "TMDB ids already shown.",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 500,
+            "title": "Skip",
+            "type": "array"
+          },
+          "user_ids": {
+            "description": "Who is watching: two or more people, as ids from GET /api/users.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_ids"
+        ],
+        "title": "MovieNightPreviewRequest",
+        "type": "object"
+      },
+      "MovieNightRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "ends": {
+            "default": "tonight",
+            "description": "When the row is removed.",
+            "enum": [
+              "tonight",
+              "sunday",
+              "next_sunday",
+              "date"
+            ],
+            "title": "Ends",
+            "type": "string"
+          },
+          "mood": {
+            "default": "",
+            "description": "What they are in the mood for; needs an AI.",
+            "maxLength": 500,
+            "title": "Mood",
+            "type": "string"
+          },
+          "picks": {
+            "description": "The previewed titles; each is checked again.",
+            "items": {
+              "$ref": "#/components/schemas/MovieNightPick"
+            },
+            "maxItems": 60,
+            "title": "Picks",
+            "type": "array"
+          },
+          "user_ids": {
+            "description": "Who is watching: two or more people. Only they see the row.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_ids"
+        ],
+        "title": "MovieNightRequest",
+        "type": "object"
+      },
+      "MovieNightTitleOut": {
+        "additionalProperties": true,
+        "properties": {
+          "minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes"
+          },
+          "rating_key": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The film in your library, for GET /api/picks/{rating_key}/poster.",
+            "title": "Rating Key"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "title": "Tmdb Id",
+            "type": "integer"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "tmdb_id",
+          "title",
+          "year",
+          "minutes",
+          "rating_key",
+          "reason"
+        ],
+        "title": "MovieNightTitleOut",
+        "type": "object"
+      },
       "NewConnectionIn": {
         "additionalProperties": false,
         "description": "The connection to create while approving a sign-in that reuses none.",
@@ -5229,6 +6628,25 @@
           "access_role"
         ],
         "title": "NewConnectionIn",
+        "type": "object"
+      },
+      "NewRowOut": {
+        "additionalProperties": true,
+        "properties": {
+          "agent_prompt": {
+            "title": "Agent Prompt",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "agent_prompt"
+        ],
+        "title": "NewRowOut",
         "type": "object"
       },
       "NotificationOut": {
@@ -5422,6 +6840,36 @@
         "title": "OAuthAuthorizeIn",
         "type": "object"
       },
+      "OnWatchlistOut": {
+        "additionalProperties": true,
+        "description": "One person whose Plex Watchlist holds the title. Shown to the owner only.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "offered": {
+            "default": "",
+            "enum": [
+              "",
+              "email",
+              "trailer"
+            ],
+            "title": "Offered",
+            "type": "string"
+          },
+          "since": {
+            "title": "Since",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "since"
+        ],
+        "title": "OnWatchlistOut",
+        "type": "object"
+      },
       "OverallOut": {
         "additionalProperties": true,
         "description": "Headline counts for the window, with the change vs the previous equal period.",
@@ -5592,6 +7040,105 @@
           "orphans"
         ],
         "title": "OwnedCollectionsOut",
+        "type": "object"
+      },
+      "OwnerUserPatch": {
+        "additionalProperties": false,
+        "description": "What the owner's own screens may change. The assistant's person patch builds on `UserPatch`, so it\ncannot switch on mail to somebody.",
+        "properties": {
+          "email_picks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Picks"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "manage_sharing": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manage Sharing"
+          },
+          "nickname": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nickname"
+          },
+          "prefs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserPrefs"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_tag": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Tag"
+          },
+          "requested_by_tag": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By Tag"
+          },
+          "seerr_user_id": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seerr User Id"
+          }
+        },
+        "title": "OwnerUserPatch",
         "type": "object"
       },
       "PendingRestore": {
@@ -7234,6 +8781,13 @@
             "title": "Wanters",
             "type": "array"
           },
+          "watchlist": {
+            "items": {
+              "$ref": "#/components/schemas/OnWatchlistOut"
+            },
+            "title": "Watchlist",
+            "type": "array"
+          },
           "why": {
             "items": {
               "$ref": "#/components/schemas/RequestWhyOut"
@@ -7294,6 +8848,11 @@
           },
           "media": {
             "$ref": "#/components/schemas/MediaCounts"
+          },
+          "on_watchlist": {
+            "default": 0,
+            "title": "On Watchlist",
+            "type": "integer"
           },
           "people": {
             "items": {
@@ -7938,6 +9497,124 @@
         "title": "RowOverrideSavedOut",
         "type": "object"
       },
+      "RowRefreshOut": {
+        "additionalProperties": true,
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "event": {
+            "enum": [
+              "finished_film",
+              "finished_episode",
+              "finished_season",
+              "finished_show"
+            ],
+            "title": "Event",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person"
+          },
+          "reason": {
+            "description": "Why nothing changed, or part of the row did not; blank otherwise.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "waiting",
+              "running",
+              "done",
+              "unchanged",
+              "skipped"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "title": {
+            "description": "What was finished. For the owner only: a shared row never says it.",
+            "title": "Title",
+            "type": "string"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a shared row.",
+            "title": "User Id"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "person",
+          "event",
+          "title",
+          "year",
+          "status",
+          "reason",
+          "added",
+          "removed",
+          "at"
+        ],
+        "title": "RowRefreshOut",
+        "type": "object"
+      },
+      "RowRefreshesOut": {
+        "additionalProperties": true,
+        "properties": {
+          "refreshes": {
+            "items": {
+              "$ref": "#/components/schemas/RowRefreshOut"
+            },
+            "title": "Refreshes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "refreshes"
+        ],
+        "title": "RowRefreshesOut",
+        "type": "object"
+      },
       "RowSourceServerOut": {
         "additionalProperties": true,
         "description": "One Radarr/Sonarr server Overseerr sends to, and whether it stamps the requester's tag.",
@@ -8191,6 +9868,121 @@
         "title": "RowTemplateDefinitionOut",
         "type": "object"
       },
+      "RowTriggerIn": {
+        "additionalProperties": false,
+        "description": "One kind of finished watch that refreshes a row early.",
+        "properties": {
+          "any_library": {
+            "default": false,
+            "description": "Titles from every library count, whatever libraries says.",
+            "title": "Any Library",
+            "type": "boolean"
+          },
+          "event": {
+            "description": "A film, any episode, or the last episode someone had left of a season or a show.",
+            "enum": [
+              "finished_film",
+              "finished_episode",
+              "finished_season",
+              "finished_show"
+            ],
+            "title": "Event",
+            "type": "string"
+          },
+          "genre_rule": {
+            "default": "only",
+            "description": "Only titles with one of genres, or every title except those.",
+            "enum": [
+              "only",
+              "except"
+            ],
+            "title": "Genre Rule",
+            "type": "string"
+          },
+          "genres": {
+            "description": "Genres genre_rule applies to; [] is any genre.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Genres",
+            "type": "array"
+          },
+          "in_row": {
+            "default": false,
+            "description": "Only when the title was in this row.",
+            "title": "In Row",
+            "type": "boolean"
+          },
+          "libraries": {
+            "description": "Only titles from these library keys; [] is the libraries the row builds in.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Libraries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "event"
+        ],
+        "title": "RowTriggerIn",
+        "type": "object"
+      },
+      "RowTriggerOut": {
+        "additionalProperties": true,
+        "properties": {
+          "any_library": {
+            "default": false,
+            "title": "Any Library",
+            "type": "boolean"
+          },
+          "event": {
+            "enum": [
+              "finished_film",
+              "finished_episode",
+              "finished_season",
+              "finished_show"
+            ],
+            "title": "Event",
+            "type": "string"
+          },
+          "genre_rule": {
+            "default": "only",
+            "enum": [
+              "only",
+              "except"
+            ],
+            "title": "Genre Rule",
+            "type": "string"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Genres",
+            "type": "array"
+          },
+          "in_row": {
+            "default": false,
+            "title": "In Row",
+            "type": "boolean"
+          },
+          "libraries": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Libraries",
+            "type": "array"
+          }
+        },
+        "required": [
+          "event",
+          "genres",
+          "libraries"
+        ],
+        "title": "RowTriggerOut",
+        "type": "object"
+      },
       "RulesIO": {
         "additionalProperties": true,
         "description": "A theme's hard limits. A missing or null one is no limit.",
@@ -8379,7 +10171,8 @@
               "wizard",
               "resume",
               "assistant",
-              "request_landed"
+              "request_landed",
+              "watch"
             ],
             "title": "Trigger",
             "type": "string"
@@ -8905,7 +10698,8 @@
               "wizard",
               "resume",
               "assistant",
-              "request_landed"
+              "request_landed",
+              "watch"
             ],
             "title": "Trigger",
             "type": "string"
@@ -10527,6 +12321,76 @@
         "title": "StatusOut",
         "type": "object"
       },
+      "SuggestionOut": {
+        "additionalProperties": true,
+        "properties": {
+          "collection_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The row it is about; null for a row that does not exist yet.",
+            "title": "Collection Id"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "fewer_people",
+              "refresh_days",
+              "turn_off",
+              "new_agent_row"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "made_at": {
+            "title": "Made At",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "collection_id",
+          "title",
+          "reason",
+          "made_at"
+        ],
+        "title": "SuggestionOut",
+        "type": "object"
+      },
+      "SuggestionsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/SuggestionOut"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "suggestions"
+        ],
+        "title": "SuggestionsOut",
+        "type": "object"
+      },
       "SupportHealthCheckOut": {
         "additionalProperties": true,
         "properties": {
@@ -11882,7 +13746,8 @@
           "mode": {
             "enum": [
               "fixed",
-              "explore"
+              "explore",
+              "agent"
             ],
             "title": "Mode",
             "type": "string"
@@ -12128,6 +13993,186 @@
           "excluded"
         ],
         "title": "TraceRequestOut",
+        "type": "object"
+      },
+      "TrailerCheckOut": {
+        "additionalProperties": true,
+        "properties": {
+          "media": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Media",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "steps": {
+            "description": "In the order proved; stops at the first that failed.",
+            "items": {
+              "$ref": "#/components/schemas/TrailerStepOut"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "media",
+          "ok",
+          "steps",
+          "notes"
+        ],
+        "title": "TrailerCheckOut",
+        "type": "object"
+      },
+      "TrailerChecksOut": {
+        "additionalProperties": true,
+        "properties": {
+          "checks": {
+            "description": "One per kind with both folders set.",
+            "items": {
+              "$ref": "#/components/schemas/TrailerCheckOut"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "safe_mode": {
+            "title": "Safe Mode",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "checks",
+          "safe_mode"
+        ],
+        "title": "TrailerChecksOut",
+        "type": "object"
+      },
+      "TrailerLastOut": {
+        "additionalProperties": true,
+        "properties": {
+          "added": {
+            "title": "Added",
+            "type": "integer"
+          },
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "added",
+          "removed",
+          "problems"
+        ],
+        "title": "TrailerLastOut",
+        "type": "object"
+      },
+      "TrailerStatusOut": {
+        "additionalProperties": true,
+        "properties": {
+          "films": {
+            "description": "Film clips on disk.",
+            "title": "Films",
+            "type": "integer"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrailerLastOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "no_access": {
+            "description": "People with no access to a trailer library, at the last preparation.",
+            "title": "No Access",
+            "type": "integer"
+          },
+          "preparing": {
+            "description": "A preparation is waiting or running.",
+            "title": "Preparing",
+            "type": "boolean"
+          },
+          "rows": {
+            "description": "Trailer rows that are switched on.",
+            "title": "Rows",
+            "type": "integer"
+          },
+          "safe_mode": {
+            "title": "Safe Mode",
+            "type": "boolean"
+          },
+          "shows": {
+            "description": "TV clips on disk.",
+            "title": "Shows",
+            "type": "integer"
+          },
+          "watchlist_on": {
+            "description": "Send Watchlist titles is on, which a trailer row needs.",
+            "title": "Watchlist On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "watchlist_on",
+          "rows",
+          "films",
+          "shows",
+          "no_access",
+          "safe_mode",
+          "preparing",
+          "last"
+        ],
+        "title": "TrailerStatusOut",
+        "type": "object"
+      },
+      "TrailerStepOut": {
+        "additionalProperties": true,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "ok",
+          "message"
+        ],
+        "title": "TrailerStepOut",
         "type": "object"
       },
       "TransferIn": {
@@ -12426,6 +14471,18 @@
           "rows_disabled": {
             "title": "Rows Disabled",
             "type": "integer"
+          },
+          "trailers_deleted": {
+            "default": 0,
+            "title": "Trailers Deleted",
+            "type": "integer"
+          },
+          "trailers_left": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Trailers Left",
+            "type": "array"
           }
         },
         "required": [
@@ -12546,6 +14603,35 @@
         "title": "UninstallUnreachableOut",
         "type": "object"
       },
+      "UnreadWatchlistOut": {
+        "additionalProperties": true,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          },
+          "why": {
+            "enum": [
+              "not_friend",
+              "private",
+              "failed"
+            ],
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "why"
+        ],
+        "title": "UnreadWatchlistOut",
+        "type": "object"
+      },
       "UpNextRequest": {
         "additionalProperties": false,
         "properties": {
@@ -12604,6 +14690,17 @@
           "display_name": {
             "title": "Display Name",
             "type": "string"
+          },
+          "email_picks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Picks"
           },
           "enabled": {
             "title": "Enabled",
@@ -12721,6 +14818,7 @@
           "restriction_profile",
           "enabled",
           "manage_sharing",
+          "email_picks",
           "cold_start",
           "request_tag",
           "requested_by_tag",
@@ -12734,93 +14832,6 @@
           "departed"
         ],
         "title": "UserOut",
-        "type": "object"
-      },
-      "UserPatch": {
-        "additionalProperties": false,
-        "properties": {
-          "enabled": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Enabled"
-          },
-          "manage_sharing": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Manage Sharing"
-          },
-          "nickname": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Nickname"
-          },
-          "prefs": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/UserPrefs"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "request_tag": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Request Tag"
-          },
-          "requested_by_tag": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Requested By Tag"
-          },
-          "seerr_user_id": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Seerr User Id"
-          }
-        },
-        "title": "UserPatch",
         "type": "object"
       },
       "UserPatchOut": {
@@ -12842,6 +14853,17 @@
           "display_name": {
             "title": "Display Name",
             "type": "string"
+          },
+          "email_picks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Picks"
           },
           "enabled": {
             "title": "Enabled",
@@ -12963,6 +14985,7 @@
           "restriction_profile",
           "enabled",
           "manage_sharing",
+          "email_picks",
           "cold_start",
           "request_tag",
           "requested_by_tag",
@@ -13919,6 +15942,40 @@
         "title": "WatcherOut",
         "type": "object"
       },
+      "WatchlistsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "read_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read At"
+          },
+          "unread": {
+            "items": {
+              "$ref": "#/components/schemas/UnreadWatchlistOut"
+            },
+            "title": "Unread",
+            "type": "array"
+          }
+        },
+        "required": [
+          "active",
+          "read_at",
+          "unread"
+        ],
+        "title": "WatchlistsOut",
+        "type": "object"
+      },
       "WebPromptPreviewIn": {
         "additionalProperties": false,
         "description": "What to preview: a row's instructions, Recent releases, history counts and watch budget, and/or unsaved\nserver-wide text; any may be omitted.",
@@ -14230,6 +16287,183 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/agent-rows/instructions": {
+      "get": {
+        "description": "What the AI is told before the request, so the owner can read the rules it works to.",
+        "operationId": "agent_instructions_api_agent_rows_instructions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "everyone",
+              "enum": [
+                "everyone",
+                "person"
+              ],
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 15,
+              "maximum": 40,
+              "minimum": 5,
+              "title": "Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ask_missing",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Ask Missing",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentInstructionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Agent Instructions",
+        "tags": [
+          "agent rows"
+        ]
+      }
+    },
+    "/api/agent-rows/runs/{run_id}": {
+      "get": {
+        "description": "One run, to poll while its status is \"running\".",
+        "operationId": "get_agent_run_api_agent_rows_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Agent Run",
+        "tags": [
+          "agent rows"
+        ]
+      }
+    },
+    "/api/agent-rows/status": {
+      "get": {
+        "description": "What an AI agent row can use on this install.",
+        "operationId": "agent_status_api_agent_rows_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Agent Status",
+        "tags": [
+          "agent rows"
+        ]
+      }
+    },
+    "/api/agent-rows/try": {
+      "post": {
+        "description": "Make a list without saving it or touching Plex. It costs AI tokens. One at a time.",
+        "operationId": "try_agent_row_api_agent_rows_try_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentTryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentStartedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Try Agent Row",
+        "tags": [
+          "agent rows"
+        ]
+      }
+    },
     "/api/ai/web-prompt-preview": {
       "post": {
         "description": "The system prompt AI web search sends with these instructions. Reads settings; writes nothing.",
@@ -14841,6 +17075,226 @@
         ]
       }
     },
+    "/api/collections/{collection_id}/agent-changes": {
+      "delete": {
+        "description": "Forget one change, named by its added_at.",
+        "operationId": "remove_agent_change_api_collections__collection_id__agent_changes_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "collection_id",
+            "required": true,
+            "schema": {
+              "title": "Collection Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "added_at",
+            "required": true,
+            "schema": {
+              "title": "Added At",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentChangesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Agent Change",
+        "tags": [
+          "agent rows"
+        ]
+      },
+      "post": {
+        "description": "Ask for something different from now on. It applies to the next list made. The newest 10 are kept.",
+        "operationId": "add_agent_change_api_collections__collection_id__agent_changes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "collection_id",
+            "required": true,
+            "schema": {
+              "title": "Collection Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentChangesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Agent Change",
+        "tags": [
+          "agent rows"
+        ]
+      }
+    },
+    "/api/collections/{collection_id}/agent-runs": {
+      "get": {
+        "description": "A row's recent lists and what was looked up for each, one person's with ``user_id``. Tries are not listed.",
+        "operationId": "list_agent_runs_api_collections__collection_id__agent_runs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "collection_id",
+            "required": true,
+            "schema": {
+              "title": "Collection Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Agent Runs",
+        "tags": [
+          "agent rows"
+        ]
+      },
+      "post": {
+        "description": "Make a new list now. It costs AI tokens; the row shows it the next time the row builds.",
+        "operationId": "make_agent_list_api_collections__collection_id__agent_runs_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "collection_id",
+            "required": true,
+            "schema": {
+              "title": "Collection Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AgentRunRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentStartedManyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Make Agent List",
+        "tags": [
+          "agent rows"
+        ]
+      }
+    },
     "/api/collections/{collection_id}/ai-pause": {
       "post": {
         "description": "Pause or resume an AI row's AI. A paused row keeps its theme and keeps building from it; it just never\nspends tokens writing or refining one (409 from the theme endpoints until resumed).",
@@ -15169,6 +17623,49 @@
         ]
       }
     },
+    "/api/collections/{collection_id}/refreshes": {
+      "get": {
+        "description": "The row's newest 20 refreshes after a watch, waiting ones included.",
+        "operationId": "list_refreshes_api_collections__collection_id__refreshes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "collection_id",
+            "required": true,
+            "schema": {
+              "title": "Collection Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RowRefreshesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Refreshes",
+        "tags": [
+          "collections"
+        ]
+      }
+    },
     "/api/collections/{collection_id}/rename": {
       "post": {
         "description": "Rename this row's collections on Plex, streaming SSE events as each user's collection is\nrenamed. Returns a text/event-stream: one 'rename' event per user, then a 'done' event. While Shortlist is\nbusy changing Plex the rename is queued, and the stream is one event with `queued` set and the reason in `error`.",
@@ -15366,6 +17863,108 @@
         "summary": "Regenerate Up Next",
         "tags": [
           "collections"
+        ]
+      }
+    },
+    "/api/email": {
+      "get": {
+        "operationId": "email_status_api_email_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Email Status",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/api/email/preview": {
+      "get": {
+        "operationId": "email_preview_api_email_preview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 8,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Count"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Email Preview",
+        "tags": [
+          "email"
+        ]
+      }
+    },
+    "/api/email/test": {
+      "post": {
+        "operationId": "email_test_api_email_test_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmailTestOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Email Test",
+        "tags": [
+          "email"
         ]
       }
     },
@@ -15608,6 +18207,143 @@
         "summary": "Audit Log",
         "tags": [
           "events"
+        ]
+      }
+    },
+    "/api/movie-nights": {
+      "post": {
+        "description": "Make the row, then start a run of that row alone.",
+        "operationId": "create_movie_night_api_movie_nights_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MovieNightRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieNightOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Movie Night",
+        "tags": [
+          "movie night"
+        ]
+      }
+    },
+    "/api/movie-nights/preview": {
+      "post": {
+        "description": "What a movie night would hold. Writes nothing to Plex and saves nothing. A mood costs AI tokens.",
+        "operationId": "preview_movie_night_api_movie_nights_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MovieNightPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieNightPreviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Movie Night",
+        "tags": [
+          "movie night"
+        ]
+      }
+    },
+    "/api/movie-nights/{collection_id}": {
+      "patch": {
+        "description": "Change when a movie night is removed.",
+        "operationId": "change_movie_night_end_api_movie_nights__collection_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "collection_id",
+            "required": true,
+            "schema": {
+              "title": "Collection Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MovieNightEndsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieNightOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Movie Night End",
+        "tags": [
+          "movie night"
         ]
       }
     },
@@ -16106,6 +18842,18 @@
               "title": "Q",
               "type": "string"
             }
+          },
+          {
+            "description": "Only titles on someone's Plex Watchlist now.",
+            "in": "query",
+            "name": "watchlist",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only titles on someone's Plex Watchlist now.",
+              "title": "Watchlist",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -16512,6 +19260,18 @@
               "title": "Q",
               "type": "string"
             }
+          },
+          {
+            "description": "Only titles on someone's Plex Watchlist now.",
+            "in": "query",
+            "name": "watchlist",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Only titles on someone's Plex Watchlist now.",
+              "title": "Watchlist",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -16808,6 +19568,28 @@
         ]
       }
     },
+    "/api/requests/watchlists": {
+      "get": {
+        "description": "Whose Plex Watchlist the last read could not see, and why. ``private`` covers a hidden list and an empty\none, which look the same.",
+        "operationId": "watchlist_status_api_requests_watchlists_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchlistsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Watchlist Status",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
     "/api/requests/{candidate_id}/request-again": {
       "post": {
         "description": "Move a sent title back to Waiting so it can be requested again.\n\nThe title's finished (``succeeded``) acquisition claims are released, because a claim blocks every second\nrequest of its title. A claim still in flight or of unknown outcome keeps its own review, so the\nrequest is refused while one exists. Shortlist's own auto-send may send the title on the next run.",
@@ -16873,7 +19655,7 @@
         ]
       },
       "get": {
-        "description": "Recent runs, newest first.\n\n`collection` (a row slug) narrows to runs that built that row. `before_id` is a cursor: pass the id of\nthe oldest run you already have to get the next older page.",
+        "description": "Recent runs, newest first.\n\n`collection` (a row slug) narrows to runs that built that row. `before_id` is a cursor: pass the id of\nthe oldest run you already have to get the next older page. `watch` includes the short refreshes made\nafter someone finished something, which are left out otherwise.",
         "operationId": "list_runs_api_runs_get",
         "parameters": [
           {
@@ -16918,6 +19700,16 @@
                 }
               ],
               "title": "Before Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "watch",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Watch",
+              "type": "boolean"
             }
           }
         ],
@@ -18132,6 +20924,129 @@
         "summary": "Put State",
         "tags": [
           "setup"
+        ]
+      }
+    },
+    "/api/suggestions": {
+      "get": {
+        "description": "The open suggestions; none while weekly suggestions are switched off.",
+        "operationId": "list_suggestions_api_suggestions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Suggestions",
+        "tags": [
+          "suggestions"
+        ]
+      }
+    },
+    "/api/suggestions/check": {
+      "post": {
+        "description": "Check the rows now. With an AI provider set up this makes one small AI call.",
+        "operationId": "check_suggestions_api_suggestions_check_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Check Suggestions",
+        "tags": [
+          "suggestions"
+        ]
+      }
+    },
+    "/api/suggestions/{suggestion_id}/accept": {
+      "post": {
+        "description": "Accept one. Turning a row off or refreshing it weekly is saved as an ordinary row edit and answers it.\n\nChoosing people and adding a row change nothing here: the answer says what to open, and the suggestion stays\nopen. A later check drops it once it no longer holds; a new row's goes when a row of that name is created.",
+        "operationId": "accept_suggestion_api_suggestions__suggestion_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "suggestion_id",
+            "required": true,
+            "schema": {
+              "title": "Suggestion Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Accept Suggestion",
+        "tags": [
+          "suggestions"
+        ]
+      }
+    },
+    "/api/suggestions/{suggestion_id}/decline": {
+      "post": {
+        "description": "Not now. The same suggestion for the same row stays away for 90 days.",
+        "operationId": "decline_suggestion_api_suggestions__suggestion_id__decline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "suggestion_id",
+            "required": true,
+            "schema": {
+              "title": "Suggestion Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decline Suggestion",
+        "tags": [
+          "suggestions"
         ]
       }
     },
@@ -19922,6 +22837,50 @@
         ]
       }
     },
+    "/api/trailers": {
+      "get": {
+        "description": "What the trailer row has on file. Reads Shortlist's own database only.",
+        "operationId": "trailer_status_api_trailers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrailerStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Trailer Status",
+        "tags": [
+          "trailers"
+        ]
+      }
+    },
+    "/api/trailers/check": {
+      "post": {
+        "description": "Prove each trailer folder and library. Writes nothing to Plex; sets up an empty folder.",
+        "operationId": "check_trailer_setup_api_trailers_check_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrailerChecksOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Check Trailer Setup",
+        "tags": [
+          "trailers"
+        ]
+      }
+    },
     "/api/users": {
       "get": {
         "description": "Every person with their badges, watch depth, and picks watched in 30 days.",
@@ -20128,7 +23087,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UserPatch"
+                "$ref": "#/components/schemas/OwnerUserPatch"
               }
             }
           },

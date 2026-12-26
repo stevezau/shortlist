@@ -233,9 +233,10 @@ There's a hosted Cloud beta so friends can request without access to your apps.
 ### Kometa
 
 [kometa.wiki](https://kometa.wiki/). Formerly Plex Meta Manager. A metadata and collection builder: it
-creates collections from rules you write in YAML (by genre, by decade, by Trakt list and more) and
-manages artwork and metadata. It does not recommend: it doesn't read anyone's watch history, and its
-collections are library-wide, so it can't give one person their own row.
+creates collections from rules you write in YAML (by genre, by decade, by IMDb or MDBList list and more) and
+manages artwork and metadata. Its charts can show what is popular on your server through Tautulli or Tracearr.
+Its collections are the same for everyone, so it can't give one person their own row. Its playlists can be sent
+to chosen people, each getting the same list.
 
 Shortlist runs alongside it without touching its collections
 ([FAQ](faq.md#will-it-fight-with-kometa)). A workable split is Kometa for the shared shelves (genres,

@@ -76,6 +76,12 @@ class FakeMovie:
     #: ISO release date, as a real PMS serves `originallyAvailableAt` (pms_smart_id_list_row.json). Empty
     #: means the attribute is omitted. Seeded movies get dates that do NOT follow ratingKey order.
     originally_available_at: str = ""
+    #: Plex's own `plex://` guid. Items that share one share every account's watch state, as a title's copies in
+    #: two libraries do on a real PMS. "" gives the item a guid of its own.
+    guid: str = ""
+    #: The file behind the item, as the PMS sees it; "" serves no Media/Part. Set by a folder scan.
+    file: str = ""
+    parent_rating_key: int | None = None  # episodes: the season
 
 
 def share_filter_admits(raw: str, labels, content_rating: str) -> bool:
@@ -124,6 +130,13 @@ class FakeSection:
     type: str  # "movie" | "show"
     title: str
     items: dict[int, FakeMovie] = field(default_factory=dict)
+    #: The library's folders as the PMS sees them (its `<Location>` children).
+    locations: list[str] = field(default_factory=list)
+    #: The real directory behind `locations[0]`, which a folder scan reads.
+    disk: str = ""
+    #: What a scan matches a title folder to instead of the id in its name; None matches nothing.
+    scan_matches: dict[str, int | None] = field(default_factory=dict)
+    recently_added: bool = True
 
 
 def _default_sections() -> dict[int, FakeSection]:
@@ -283,6 +296,8 @@ class FakePlexState:
     hub_order: dict[int, list[str]] = field(default_factory=dict)
     users: dict[int, FakeUser] = field(default_factory=dict)  # owner is NOT in this dict
     history: list[FakeHistoryEntry] = field(default_factory=list)
+    #: Every request either server got that was not a GET: (server, method, path, query).
+    writes: list[tuple[str, str, str, dict[str, str]]] = field(default_factory=list)
     #: Per-account LEAF watch state — `{account_id: {rating_key: [view_count, view_offset_ms]}}`.
     #:
     #: Deliberately separate from `history`, because the real server keeps them separate too: a
@@ -308,6 +323,10 @@ class FakePlexState:
     # distinguish. "The fake must be no easier than the real server" (.claude/rules/testing.md).
     partial_shows: dict[tuple[int, int], int] = field(default_factory=dict)
     next_rating_key: int = 5000
+    plex_pass: bool = True
+    #: Folders a scan was asked for, and edits to library items: {rating_key: {field: value}}.
+    scans: list[int] = field(default_factory=list)
+    item_edits: dict[int, dict[str, str]] = field(default_factory=dict)
     #: Serve `label=`/`label!=` listings as if the filter were not there — what this endpoint does with
     #: a parameter it ignores (the whole library, 200). The real PMS honours both (measured,
     #: `pms_label_filter.json`); this exists to prove a reader does not trust an ignored one.
@@ -461,6 +480,35 @@ class FakePlexState:
                     keys.append(key)
         return keys
 
+    def members_for(self, collection: FakeCollection, token: str) -> list[int]:
+        """`members` as the server answers the holder of `token`.
+
+        A smart row whose rule hides watched titles answers each account without what THAT account watched,
+        the owner included, while `childCount` stays the full number (pms_smart_hide_watched_*.xml.txt).
+        """
+        members = self.members(collection)
+        if collection.smart_ids is None:
+            return members
+        rule = parse_qs(urlsplit(collection.content).query)
+        finished_only = rule.get("show.unwatchedLeaves") == ["1"]
+        account = self.watched_account_id(token)
+        if account is None or not (finished_only or rule.get("unwatched") == ["1"]):
+            return members
+        watched = self.watched_now(account)
+
+        def hidden(item: FakeMovie) -> bool:
+            if item.media_type != "show":
+                return item.rating_key in watched
+            episodes = self.episodes_of(item.rating_key)
+            if episodes:
+                seen = sum(1 for episode in episodes if episode.rating_key in watched)
+                return seen == len(episodes) if finished_only else seen > 0
+            if item.rating_key not in watched:
+                return False
+            return not finished_only or self.show_counts(account, item)[0] >= item.leaf_count
+
+        return [key for key in members if (item := self.item(key)) is None or not hidden(item)]
+
     def smart_members(self, collection: FakeCollection) -> list[int]:
         """A smart id-list collection's children: the listed ids that still exist, in the rule's sort.
 
@@ -529,6 +577,49 @@ class FakePlexState:
         """`[view_count, view_offset_ms]` for one account and one leaf, created empty on first touch."""
         return self.leaf_state.setdefault(account_id, {}).setdefault(rating_key, [0, 0])
 
+    def same_title(self, item: FakeMovie) -> list[FakeMovie]:
+        """Every item whose watch state is this item's: itself, plus any sharing its `guid`."""
+        if not item.guid:
+            return [item]
+        return [
+            other for section in self.sections.values() for other in section.items.values() if other.guid == item.guid
+        ]
+
+    def add_item(self, section_key: int, item: FakeMovie) -> None:
+        """A title arrives in a library, already carrying whatever watch state its `guid` has."""
+        twins = self.same_title(item)
+        self.sections[section_key].items[item.rating_key] = item
+        for twin in twins:
+            if twin is item:
+                continue
+            for account_id, leaves in self.leaf_state.items():
+                if (state := leaves.get(twin.rating_key)) is None:
+                    continue
+                leaves[item.rating_key] = list(state)
+                if (watched_at := self.leaf_watched_at.get((account_id, twin.rating_key))) is not None:
+                    self.leaf_watched_at[(account_id, item.rating_key)] = watched_at
+                if item.media_type == "show":
+                    # None of this copy's episodes are played; its own row says what the guid's row says.
+                    self.partial_shows[(account_id, item.rating_key)] = 0
+                    if state[0]:
+                        self.episodes_removed.add((account_id, item.rating_key))
+
+    def play(self, account_id: int, rating_key: int) -> None:
+        """This account plays one item to its end.
+
+        An episode also leaves a play on its SHOW's row, which un-scrobbling the episode does not clear.
+        """
+        self.scrobble(account_id, rating_key)
+        self.history.append(FakeHistoryEntry(account_id, rating_key, int(time.time())))
+        show = self.item(self.item(rating_key).grandparent_rating_key or 0)
+        if show is None:
+            return
+        for twin in self.same_title(show):
+            self.leaf(account_id, twin.rating_key)[0] += 1
+            seen = sum(1 for e in self.episodes_of(twin.rating_key) if self.leaf_view(account_id, e.rating_key)[0])
+            self.partial_shows[(account_id, twin.rating_key)] = seen
+            self.leaf_watched_at[(account_id, twin.rating_key)] = int(time.time())
+
     def episodes_of(self, show_rating_key: int) -> list[FakeMovie]:
         for section in self.sections.values():
             found = [i for i in section.items.values() if i.grandparent_rating_key == show_rating_key]
@@ -547,14 +638,15 @@ class FakePlexState:
         if item is None:
             return False
         targets = self.episodes_of(rating_key) if item.media_type == "show" else [item]
-        for leaf in targets or [item]:
-            entry = self.leaf(account_id, leaf.rating_key)
-            entry[0] += 1
-            # A scrobble CLEARS an offset the item already carries — probed live, 480,000 read back
-            # as 0 after one scrobble. Leaving it here would make the fake easier than the server and
-            # hide a title losing its position every time its count is topped up.
-            entry[1] = 0
-            self.leaf_watched_at[(account_id, leaf.rating_key)] = int(time.time())
+        for target in targets or [item]:
+            for leaf in self.same_title(target):
+                entry = self.leaf(account_id, leaf.rating_key)
+                entry[0] += 1
+                # A scrobble CLEARS an offset the item already carries — probed live, 480,000 read back
+                # as 0 after one scrobble. Leaving it here would make the fake easier than the server and
+                # hide a title losing its position every time its count is topped up.
+                entry[1] = 0
+                self.leaf_watched_at[(account_id, leaf.rating_key)] = int(time.time())
         return True
 
     def unscrobble(self, account_id: int, rating_key: int) -> bool:
@@ -567,9 +659,17 @@ class FakePlexState:
         if item is None:
             return False
         targets = self.episodes_of(rating_key) if item.media_type == "show" else [item]
-        for leaf in targets or [item]:
-            self.leaf(account_id, leaf.rating_key)[:] = [0, 0]
-            self.leaf_watched_at.pop((account_id, leaf.rating_key), None)
+        if item.media_type == "show":
+            # The show's own row goes too.
+            for show in self.same_title(item):
+                self.leaf(account_id, show.rating_key)[:] = [0, 0]
+                self.leaf_watched_at.pop((account_id, show.rating_key), None)
+                self.partial_shows[(account_id, show.rating_key)] = 0
+                self.episodes_removed.discard((account_id, show.rating_key))
+        for target in targets:
+            for leaf in self.same_title(target):
+                self.leaf(account_id, leaf.rating_key)[:] = [0, 0]
+                self.leaf_watched_at.pop((account_id, leaf.rating_key), None)
         return True
 
     def set_progress(self, account_id: int, rating_key: int, offset_ms: int) -> bool:
@@ -580,12 +680,14 @@ class FakePlexState:
         worked here while leaving 293 items part-watched on a real account — a fake easier than the
         server, which is the one thing it may never be.
         """
-        if self.item(rating_key) is None:
+        item = self.item(rating_key)
+        if item is None:
             return False
         if offset_ms <= 0:
             return True
-        self.leaf(account_id, rating_key)[1] = offset_ms
-        self.leaf_watched_at[(account_id, rating_key)] = int(time.time())
+        for leaf in self.same_title(item):
+            self.leaf(account_id, leaf.rating_key)[1] = offset_ms
+            self.leaf_watched_at[(account_id, leaf.rating_key)] = int(time.time())
         return True
 
     def leaf_view(self, account_id: int, rating_key: int) -> tuple[int, int]:
@@ -833,6 +935,60 @@ def _container(**attrs) -> Element:
     return root
 
 
+def _part_xml(element: Element, item: FakeMovie) -> None:
+    """`<Media><Part file=...>`, as a listing carries it (pms_trailer_library_films.xml.txt)."""
+    if item.file:
+        _el(_el(element, "Media", id=item.rating_key), "Part", id=item.rating_key, file=item.file)
+
+
+def _scan(state: FakePlexState, section: FakeSection) -> None:
+    """A library scan: add an item for each new clip, and drop items whose file has gone, with their show."""
+    root = section.locations[0]
+    for key, item in list(section.items.items()):
+        if item.file and not (Path(section.disk) / item.file[len(root) + 1 :]).is_file():
+            del section.items[key]
+            section.items.pop(item.grandparent_rating_key, None)
+    known = {item.file for item in section.items.values()}
+    for found in sorted(Path(section.disk).rglob("*.mp4")):
+        file = f"{root}/{found.relative_to(section.disk)}"
+        if file in known:
+            continue
+        name = found.relative_to(section.disk).parts[0]
+        matched = re.search(r"\{tmdb-(\d+)\}", name)
+        tmdb_id = section.scan_matches.get(name, int(matched[1]) if matched else None)
+        title = re.sub(r" (\(\d{4}\) )?\{.*$", "", name)
+        owner = state.new_rating_key()
+        movie = FakeMovie(owner, title, 2024, 1_800_000_000, tmdb_id or 0, 7.0, media_type=section.type)
+        section.items[owner] = movie
+        if section.type == "movie":
+            movie.file = file
+            continue
+        movie.leaf_count = 1
+        season, episode = state.new_rating_key(), state.new_rating_key()
+        section.items[episode] = FakeMovie(
+            episode,
+            "Trailer",
+            2024,
+            1_800_000_000,
+            0,
+            0.0,
+            media_type="episode",
+            grandparent_rating_key=owner,
+            parent_rating_key=season,
+            file=file,
+        )
+
+
+def _edit_item(state: FakePlexState, rating_key: int, query, labels: list[str]) -> None:
+    """A field edit on a library item (or a season, which the fake keeps no item for)."""
+    edits = state.item_edits.setdefault(rating_key, {})
+    edits.update({key: value for key, value in query.items() if key not in ("type", "id")})
+    if item := state.item(rating_key):
+        item.labels.extend(label for label in labels if label not in item.labels)
+        if "addedAt.value" in query:
+            item.added_at = int(query["addedAt.value"])
+
+
 def _leaf_xml(parent: Element, item: FakeMovie, view_count: int, view_offset: int, watched_at: int) -> Element:
     """One `<Video>` row of a LEAF read, shaped like the recorded fixtures.
 
@@ -861,6 +1017,9 @@ def _leaf_xml(parent: Element, item: FakeMovie, view_count: int, view_offset: in
         element.set("viewOffset", str(view_offset))
     if (view_count or view_offset) and watched_at:
         element.set("lastViewedAt", str(watched_at))
+    if item.parent_rating_key is not None:
+        element.set("parentRatingKey", str(item.parent_rating_key))
+    _part_xml(element, item)
     return element
 
 
@@ -895,7 +1054,7 @@ def _movie_xml(parent: Element, state: FakePlexState, movie: FakeMovie, *, watch
     element.set("addedAt", str(movie.added_at))
     # A real PMS serves each item's Plex guid inline in a listing. Discover knows an item by the hex in it.
     if movie.media_type in ("movie", "show"):
-        element.set("guid", f"plex://{movie.media_type}/{movie.rating_key:024x}")
+        element.set("guid", movie.guid or f"plex://{movie.media_type}/{movie.rating_key:024x}")
     if movie.edition_title:
         element.set("editionTitle", movie.edition_title)
     if is_show and watched_by is None:
@@ -931,6 +1090,7 @@ def _movie_xml(parent: Element, state: FakePlexState, movie: FakeMovie, *, watch
             if offset:
                 element.set("viewOffset", str(offset))
     _el(element, "Guid", id=f"tmdb://{movie.tmdb_id}")
+    _part_xml(element, movie)
     return element
 
 
@@ -1146,9 +1306,18 @@ def _fake_poster(rating_key: int, title: str = "") -> bytes:
     return buffer.getvalue()
 
 
+def _log_writes(app: FastAPI, state: FakePlexState, server: str) -> None:
+    @app.middleware("http")
+    async def log(request: Request, call_next):
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            state.writes.append((server, request.method, request.url.path, dict(request.query_params)))
+        return await call_next(request)
+
+
 def make_fake_plex(state: FakePlexState) -> FastAPI:
     """PMS surface (path prefix '') — enough for plexapi + the engine's raw /hubs calls."""
     app = FastAPI()
+    _log_writes(app, state, "pms")
 
     def _collection(rating_key: int) -> FakeCollection:
         collection = state.collections.get(rating_key)
@@ -1160,6 +1329,8 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
     @app.get("/identity")
     def root() -> Response:
         attrs = {"friendlyName": state.friendly_name, "machineIdentifier": state.machine_id}
+        if state.plex_pass:
+            attrs["myPlexSubscription"] = "1"
         return _xml(_container(size=0, version=state.version, **attrs))
 
     @app.get("/library")
@@ -1177,7 +1348,7 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         ]
         root = _container(size=len(listed), allowSync="0", title1="Plex Library")
         for section in listed:
-            _el(
+            listed_as = _el(
                 root,
                 "Directory",
                 key=section.key,
@@ -1186,6 +1357,8 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
                 uuid=f"section-uuid-{section.key}",
                 filters="1",
             )
+            for number, location in enumerate(section.locations, 1):
+                _el(listed_as, "Location", id=section.key * 100 + number, path=location)
         return _xml(root)
 
     @app.get("/library/sections/{section_id}/all")
@@ -1250,7 +1423,11 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
             by_show_row = query.get("unwatched") == "0"
             either = by_counts and by_show_row and all(query.get(k) == "1" for k in ("push", "or", "pop"))
 
+            wanted = {"1": "movie", "2": "show"}.get(query.get("type") or "")
+
             def in_read(item: FakeMovie) -> bool:
+                if wanted and item.media_type != wanted:
+                    return False
                 if item.media_type != "show":
                     return True  # a film is in `watched` exactly when `unwatched=0` would return it
                 viewed, played = state.show_counts(account_id, item)
@@ -1301,6 +1478,14 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
             _movie_xml(root, state, item)
         return _xml(root)
 
+    @app.get("/library/sections/{section_id}/refresh")
+    def scan_library(section_id: int, request: Request) -> Response:
+        # Measured on PMS 1.43: a scan of one folder does nothing in a library that has never held anything.
+        if "path" not in request.query_params:
+            state.scans.append(section_id)
+            _scan(state, state.sections[section_id])
+        return Response(status_code=200)
+
     @app.get("/:/scrobble")
     def scrobble(request: Request) -> Response:
         """Mark one key played AS the requesting account.
@@ -1350,6 +1535,8 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         for raw_id in (query.get("id") or "").split(","):
             collection = state.collections.get(int(raw_id)) if raw_id.isdigit() else None
             if collection is None:
+                if raw_id.isdigit():
+                    _edit_item(state, int(raw_id), query, labels)
                 continue
             if query.get("title.value"):
                 # A title is a server-wide tag row: the rename is refused while any OTHER row carries the
@@ -1448,11 +1635,12 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         return _xml(root)
 
     @app.get("/library/collections/{rating_key}/children")
-    def collection_children(rating_key: int) -> Response:
+    def collection_children(rating_key: int, request: Request) -> Response:
         # NOT filtered by the caller's share filter — recorded: a real PMS served every member of a row
         # the account could not see on this path (`pms_share_filter_allow_lists.json`).
         collection = _collection(rating_key)
-        members = state.members(collection)  # shared with any same-titled collection in this library
+        # Shared with any same-titled collection in this library.
+        members = state.members_for(collection, request.headers.get("X-Plex-Token", ""))
         # Shaped as recorded (tests/fixtures/pms_collection_children.xml.txt): the container carries ONLY
         # `size`, and each member names its own library and carries its `tmdb://` guid inline.
         root = _container(size=len(members))
@@ -1483,7 +1671,7 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
             raise HTTPException(status_code=404, detail=f"no collection {rating_key}")
         members = [
             item
-            for key in state.members(collection)
+            for key in state.members_for(collection, request.headers.get("X-Plex-Token", ""))
             if (item := state.item(key)) is not None and state.admits_item(user, item)
         ]
         root = _container(size=len(members), totalSize=len(members))
@@ -1572,7 +1760,10 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
             if (item := state.item(key)) is not None:
                 if not state.admits_item(user, item):
                     continue
-                _movie_xml(root, state, item)
+                element = _movie_xml(root, state, item)
+                account = state.watched_account_id(request.headers.get("X-Plex-Token", ""))
+                if account is not None and (plays := state.leaf_view(account, key)[0]):
+                    element.set("viewCount", str(plays))  # as the account asking, and left out at zero
                 found += 1
             elif key in state.collections:
                 if not state.sees(user, state.collections[key]):
@@ -1633,6 +1824,9 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
                 # A single-hub lookup asks about one COLLECTION, so Plex's own hubs are not in it.
                 if wanted is None:
                     title, promoted = builtins[identifier]
+                    if identifier.endswith(".recentlyadded"):
+                        section = state.sections.get(section_id)
+                        promoted = promoted and (section is None or section.recently_added)
                     _builtin_hub_xml(root, identifier, title, promoted)
                 continue
             collection = state.collections.get(int(identifier.rsplit(".", 1)[-1]))
@@ -1778,6 +1972,10 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         rows = [
             h for h in state.history if (account_id is None or h.account_id == int(account_id)) and h.viewed_at >= since
         ]
+        if of := request.query_params.get("metadataItemID"):
+            # One film's plays, or those of a show's episodes (`pms_trailer_clip_plays.json`).
+            wanted = {int(of)} | {episode.rating_key for episode in state.episodes_of(int(of))}
+            rows = [h for h in rows if h.rating_key in wanted]
         rows.sort(key=lambda h: h.viewed_at, reverse=True)
         start, size = _page(request, len(rows))
         page = rows[start : start + size]
@@ -1798,6 +1996,7 @@ def redirect_plextv(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
 def make_fake_plextv(state: FakePlexState) -> FastAPI:
     """plex.tv surface — mounted as its own app because the engine hits absolute plex.tv URLs."""
     app = FastAPI()
+    _log_writes(app, state, "plextv")
 
     @app.get("/api/users")
     def list_users() -> Response:

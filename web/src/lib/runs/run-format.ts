@@ -54,6 +54,8 @@ const SOURCE_NAMES: Record<string, string> = {
   tmdb_discover: "TMDB",
   trakt: "Trakt",
   llm_web: "AI web search",
+  ai_similar: "AI matches",
+  just_finished: "Just finished",
 };
 
 /** The status in the shapes our clients and libraries write it: "HTTP 503", "(500)", "'502 Bad Gateway'".
@@ -141,6 +143,7 @@ export function bannerListsPeople(run: RunDetail): boolean {
 const STEP_LABELS: Record<string, string> = {
   curate: "final picks",
   llm_web: "web search",
+  ai_similar: "AI matches",
   llm_library: "library scan",
 };
 

@@ -53,6 +53,7 @@ for what AI does and what it costs.
 | --- | --- | --- |
 | <span id="key-curator-provider"></span>`curator.provider` | `none` | `anthropic`, `openai`, `openai_compatible` (any local or self-hosted OpenAI-API server), `google` or `none`. |
 | <span id="key-curator-api-key"></span><span id="key-curator-model"></span>`curator.api_key` / `curator.model` | none | Your own key, with a default model per provider. Optional for `openai_compatible`: a server on your own network needs none, a hosted gateway on the same API (ollama.com, OpenRouter) does. Changing the provider or server address clears the saved key, so enter the new one with it. |
+| <span id="key-curator-agent-model"></span>`curator.agent_model` | none | The model for AI agent rows. Empty uses `curator.model`; with Claude and that empty too, `claude-haiku-5-5`. |
 | <span id="key-curator-image-model"></span>`curator.image_model` | none | The model that draws AI posters. Empty uses the built-in one: `gpt-image-2.5-flare` for OpenAI, `gemini-nano-banana-3` for Google. Google takes Gemini image models only. Clear it if you change provider, or if the model you set is retired. |
 | <span id="key-curator-openai-base-url"></span>`curator.openai_base_url` | none | The URL of your local or self-hosted server (Ollama, llama.cpp, LM Studio, vLLM, LocalAI, OpenRouter). A bare host gains `/v1` automatically. Required with `openai_compatible`: a save that leaves it empty is refused. |
 | <span id="key-llm-web-search-provider"></span>`llm_web.search_provider` | `native` | Which backend the `llm_web` source searches with, one of `native` (the provider's own web-search tool, Claude, GPT or Gemini only), `exa` (the hosted Exa search API), `searxng` (your own SearXNG, with no account, key or per-search bill) or `keenable` (the hosted Keenable search API, which works without a key; see `keenable.apikey`). Any external backend works with every provider, including a local model that can't search on its own. A named backend never falls back to another. |
@@ -77,6 +78,7 @@ AI web search card in Settings shows "Last run: N web searches".
 | --- | --- | --- |
 | <span id="key-row-name-template"></span>`row.name_template` | `✨ {library_name} Picked for You` | `{library_name}` (the delivering library), `{top_seed}` and `{user}` placeholders. The default row's title: editing it renames every person's collection on Plex immediately. A title another row could also use in the same library is refused (422). |
 | <span id="key-row-size"></span>`row.size` | `15` | Any whole number 5-40. Size per library: each library a row targets fills to this. |
+| <span id="key-rows-suggest-enabled"></span>`rows.suggest_enabled` | `true` | **Weekly suggestions** under Settings → System. See [Suggestions](../guides/rows.md#suggestions). |
 | <span id="key-rows-manage-shelf-order"></span>`rows.manage_shelf_order` | `true` | Whether Shortlist sets the Recommended shelf order. `true` applies each row's placement at the end of every run. `false` leaves the order to a tool such as Agregarr or Kometa, and new rows start at the bottom. |
 | <span id="key-recommendations-watched-pct"></span>`recommendations.watched_pct` | `0.0` | Maximum share of a row that may be already-finished titles (0 = all fresh, 1 = no filtering). Per-row overridable. Titles only marked watched count. See [Watched titles](concepts.md#watched-titles-and-why-one-can-still-be-recommended). |
 | <span id="key-recommendations-refresh-days"></span>`recommendations.refresh_days` | `8` | Refresh cadence in days, from 0 to 365: 0 = frozen once built, 1 = rebuild every night, N = every N days. A rebuild keeps the strongest two thirds and swaps the rest. Other nights nothing is written to Plex. Per-row overridable. A row whose name uses `{top_seed}`, or that cycles its seed, always rebuilds nightly, and the editor hides the control for it. |
@@ -93,7 +95,7 @@ AI web search card in Settings shows "Last run: N web searches".
 | <span id="key-recommendations-min-history"></span>`recommendations.min_history` | `10` | How many titles someone must have watched before Shortlist recommends from their taste (1-100). Below it they are a cold start and get what `recommendations.cold_start` says. |
 | <span id="key-recommendations-cold-start"></span>`recommendations.cold_start` | `popular` | What a cold-start person gets. `popular` is a row of the server's highest-rated titles. `skip` builds no row for them and removes any row they already have. Overridable per row. A `{top_seed}` row is not built for a cold-start person either way unless it has a `fallback_name`, because it still needs a title. |
 | <span id="key-recommendations-rating-source"></span>`recommendations.rating_source` | `tmdb` | Whose score a row ordered by **Highest rated** sorts on. `tmdb` is already on every candidate and costs no lookups. `imdb`, `trakt`, `tomatoes` and `metacritic` come from MDBList (one cached lookup per title, shared by every row and person) and need `requests.mdblist.apikey`. Without a key, over the daily quota or with MDBList unreachable, the row is ordered by TMDB. A row Plex sorts uses Plex's own audience rating instead (see [Who sorts this row](../guides/rows/how-a-row-is-filled.md#who-sorts-this-row)). |
-| <span id="key-candidates-sources"></span>`candidates.sources` | `["tmdb_similar","tmdb_discover"]` | Sources to pool: `tmdb_similar`, `tmdb_discover`, `trakt`, `llm_web`. Each enabled source gets a fair share of the pooled candidates. A row can override this with `collections.candidate_sources` (`[]` inherits). |
+| <span id="key-candidates-sources"></span>`candidates.sources` | `["tmdb_similar","tmdb_discover"]` | Sources to pool: `tmdb_similar`, `tmdb_discover`, `trakt`, `llm_web`, `ai_similar` (AI matches, off by default). Each enabled source gets a fair share of the pooled candidates. A row can override this with `collections.candidate_sources` (`[]` inherits). |
 | <span id="key-recommendations-blocked-shared-seeds"></span>`recommendations.blocked_shared_seeds` | `[]` | TMDB ids kept out of every shared row. A bare id blocks the movie and the show with that number; `{"tmdb_id": 1399, "media_type": "show"}` blocks only that one. Separate from each person's own blocked seeds. |
 | <span id="key-recommendations-use-plex-ratings"></span>`recommendations.use_plex_ratings` | `true` | When on, a title someone rated low in Plex stops being used to find similar things for them. Never applied to a shared row. If an account's ratings are mostly fractional (written by a tool such as Kometa), all of them are ignored. |
 | <span id="key-recommendations-dislike-threshold"></span>`recommendations.dislike_threshold` | `2.0` | The 0-10 Plex rating at or below which a title counts as disliked, inclusive. 2 is one star, which is also where a thumbs-down lands. Range 0-6. |
@@ -134,6 +136,8 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 | <span id="key-requests-min-year"></span>`requests.min_year` | `0` | `0` is no lower bound; otherwise request only titles from this year or later (a show is judged by its first-air year). |
 | <span id="key-requests-max-year"></span>`requests.max_year` | `0` | `0` is no upper bound; otherwise request only titles from this year or earlier. With `min_year` this forms a release-year window. A candidate with no known year is excluded whenever either bound is set. |
 | <span id="key-requests-max-per-run"></span>`requests.max_per_run` | `5` | Hard cap on titles auto-requested per run, both apps. When `requests.rating_source` is not `tmdb`, it also sets the run's [MDBList lookup budget](../guides/requests.md#nothing-is-being-requested-at-all), so raising it lets a run rate more titles. |
+| <span id="key-requests-watchlist-mode"></span>`requests.watchlist_mode` | `off` | What happens to a title on someone's Plex Watchlist that your libraries don't have. `off` does nothing, `wait` adds it to Requests, `send_suggested` also sends it if Shortlist suggested it to that person, `send_all` sends it. Titles already on a Watchlist when you turn this on or change it always wait for you. See [Titles from Plex Watchlists](../guides/requests.md#titles-from-plex-watchlists). |
+| <span id="key-requests-watchlist-weekly"></span>`requests.watchlist_weekly` | `5` | The most Watchlist titles sent for one person in seven days (1 to 50). The rest wait. |
 | <span id="key-requests-auto-send"></span>`requests.auto_send` | `true` | `false` queues every qualifying title for manual sending. |
 | <span id="key-requests-hold-genres"></span>`requests.hold_genres` | `[]` | TMDB movie genre ids never requested automatically. A movie in any of them waits in the inbox, and sending it from there still works. |
 | <span id="key-requests-hold-tags"></span>`requests.hold_tags` | `{}` | TMDB tag ids mapped to their names, for example `{"156205": "concert film"}`. A movie carrying any of them waits in the inbox. |
@@ -147,6 +151,38 @@ Radarr, Sonarr and Overseerr requests. Rows can override most of these; see
 | <span id="key-requests-auto-min-rating"></span>`requests.auto_min_rating` | `8.0` | ...and rated at least this on the chosen source. The rest are queued. |
 | <span id="key-requests-tag"></span>`requests.tag` | `shortlist` | Global tag on every requested title, created in the app. `""` means no tag. Arr route only: Overseerr's request carries no tags, so neither this nor `requests.auto_user_tag` travels that route, and the `request_as_user_id` account is the attribution instead. |
 | <span id="key-requests-auto-user-tag"></span>`requests.auto_user_tag` | `false` | Also tag each requested title with the wanting person's slug, so the Arr shows who it was added for. A person's own `request_tag` replaces the slug, and a row may override this either way (`req_auto_user_tag`). See [Requests](../guides/requests.md). |
+
+### Email
+
+The missing picks email sends people a few titles your libraries don't have. See [Email people what's missing](../guides/requests.md#email-people-whats-missing). The assistant can read these settings but not change them.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| <span id="key-email-enabled"></span>`email.enabled` | `false` | Send the email. Needs `requests.watchlist_mode` to be on, a mail server and a from address. |
+| <span id="key-email-server"></span>`email.server` | `""` | The mail server's name or IP address, without a port. |
+| <span id="key-email-port"></span>`email.port` | `587` | The mail server's port. |
+| <span id="key-email-security"></span>`email.security` | `starttls` | `starttls`, `tls` or `none`. `none` sends the password and every address unencrypted. |
+| <span id="key-email-username"></span>`email.username` | `""` | The user name the mail server asks for. Blank sends without signing in. |
+| <span id="key-email-password"></span>`email.password` | `""` | Stored encrypted. It is cleared if you change the server, port or encryption without entering it again. |
+| <span id="key-email-from-name"></span>`email.from_name` | `""` | The name the email comes from. |
+| <span id="key-email-from-address"></span>`email.from_address` | `""` | The address it comes from. Replies and requests to stop go here. |
+| <span id="key-email-when"></span>`email.when` | `weekly` | `weekly` on `email.day`, or `monthly` on the first. |
+| <span id="key-email-day"></span>`email.day` | `4` | The day for a weekly email. Monday is 0, so 4 is Friday. |
+| <span id="key-email-audience"></span>`email.audience` | `nobody` | `nobody`, `chosen` (only people switched on from their page) or `everyone` enabled in Shortlist except those switched off on their page. |
+| <span id="key-email-count"></span>`email.count` | `3` | The most titles in one email: 3, 5 or 8. |
+
+### Trailers
+
+Where the clips for [trailer rows](../guides/requests.md#trailer-rows) go. The assistant can read these
+settings but not change them.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| <span id="key-trailers-movie-path"></span>`trailers.movie_path` | `""` | The film trailers folder, as Shortlist sees it. |
+| <span id="key-trailers-movie-plex-path"></span>`trailers.movie_plex_path` | `""` | The same folder, as Plex sees it. |
+| <span id="key-trailers-show-path"></span>`trailers.show_path` | `""` | The TV trailers folder, as Shortlist sees it. |
+| <span id="key-trailers-show-plex-path"></span>`trailers.show_plex_path` | `""` | The same folder, as Plex sees it. |
+| <span id="key-trailers-max-titles"></span>`trailers.max_titles` | `100` | The most clips kept on disk (1 to 500). |
 
 ### Notifications
 
@@ -172,7 +208,11 @@ Cron expressions for the background jobs. Empty means the default shown, except 
 | <span id="key-rows-visibility-cron"></span>`rows.visibility_cron` | `""` (daily 00:00) | Applies each row's day schedule (`collections.show_days`) and seasons (`collections.seasons`). It runs at midnight so a row changes on the day it should. It does nothing when no row narrows its days and no seasonal row has opened or closed a season in the last seven nights. |
 | <span id="key-sync-check-cron"></span>`sync.check_cron` | `""` (daily 05:45) | The drift check. It writes corrections to Plex, so it can be switched off: **Off** in its frequency picker (Jobs → Check and fix rows on Plex) stores an empty value that the scheduler reads as "off". See [Resetting a schedule](#resetting-a-schedule). Its picker reads the effective cron from `GET /api/schedule`, because `GET /api/settings` can't tell the two apart. The **Built-in (05:45)** chip saves `null`, which deletes the stored value so the job inherits the default again. |
 | <span id="key-maintenance-prune-cron"></span>`maintenance.prune_cron` | `""` (daily 06:15) | The retention prune: applies `runs.retention` and `events.retention`, trims play history and drops expired cache rows. It is also queued after every run; this schedule covers a server with no runs, for example when every row has no cron or **Pause all people** is on. Local database housekeeping. Nothing on Plex changes. |
-| <span id="key-themes-rotate-cron"></span>`themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |
+| <span id="key-email-send-cron"></span>`email.send_cron` | `""` (daily at 06:00) | **Email missing picks**. It sends only on the day chosen under Settings → Email. |
+| <span id="key-watchlists-read-cron"></span>`watchlists.read_cron` | `""` (every 30 minutes) | **Read Plex Watchlists**. It reads nothing unless a row or `requests.watchlist_mode` needs it. |
+| <span id="key-trailers-prepare-cron"></span>`trailers.prepare_cron` | `0 2 * * *` (daily at 02:00) | **Prepare trailers**. It does nothing without a trailer row. |
+| <span id="key-rows-suggest-cron"></span>`rows.suggest_cron` | `""` (Mondays at 06:00) | **Suggest changes to rows**. It does nothing while `rows.suggest_enabled` is off. |
+| <span id="key-themes-rotate-cron"></span>`themes.rotate_cron` | `""` (daily 01:30) | **Pick new row themes**: for every AI row set to Explore, moves each person to their next theme when the current one has run its course, and writes the following theme a day early. It also makes a new list for each AI agent row that is due. Asks your AI provider only when a theme is needed. Changes nothing on Plex; a row picks up its new theme the next time it builds. Like `sync.check_cron`, it can be switched off (Jobs → Pick new row themes → **Off**), and **Built-in** deletes the stored value. |
 
 ### System
 
@@ -219,6 +259,26 @@ Any per-person row may override these in the row editor. Each field below is a r
 
 `requests.enabled`, `requests.rating_source`, `requests.mdblist.apikey`, `requests.max_per_run` and the
 Arr URLs and API keys are server-wide and can't be overridden per row. Shared rows carry none of these.
+
+## Per-row switches
+
+These are set on a row, in its editor or through the [rows API](api.md).
+
+| Field | Default | What it does |
+| ----- | ------- | ------------ |
+| `hide_watched` | `false` | **Hide titles each person has watched**. Only on a row Plex sorts that isn't a Watch it again row. See [Who sorts this row](../guides/rows/how-a-row-is-filled.md#who-sorts-this-row). |
+| `popular_days` | `null` (all time) | **Count what people watched in**, on a shared row: `30`, `90` or `null`. The Popular on this server template starts at `30`. |
+| `triggers` | `[]` (never) | Refresh the row soon after someone in its audience finishes something. A list of `{event, genres, genre_rule, libraries, any_library, in_row}`. `event` is `finished_film`, `finished_episode`, `finished_season` or `finished_show`. `genre_rule` is `only` or `except`; an empty `genres` means any. An empty `libraries` means the row's own; `any_library` counts every library. `in_row` counts only titles that were in the row. |
+| `trigger_gap_minutes` | `null` | Least time between those refreshes: `null` is 10 for a row per person, 60 for a shared row and 720 for an AI agent row. |
+| `theme_mode` | `"fixed"` | `"agent"` makes an [AI agent row](../guides/ai.md#ai-agent-rows), with the settings below. |
+| `agent_prompt` | `""` | **What should this row do?** 10 to 2000 characters. |
+| `agent_scope` | `"everyone"` | **Who it is for**: `everyone` or `person`. |
+| `agent_tools` | `[]` | **What it can look at** besides your library: `trending`, `web`, `popular`, `similar`, `watchlist`. `watchlist` needs a list for each person. |
+| `agent_history` | `50` | How many of a person's newest watched titles it reads (10 to 200). |
+| `agent_ask_missing` | `false` | **Also ask for titles you don't have**. They wait on the Requests page. |
+| `agent_max_searches` | `6` | Most web searches for one list (1 to 20). |
+| `agent_max_steps` | `10` | **Stop after** this many replies from the AI (4 to 30). |
+| `agent_max_tokens` | `150000` | **Use at most** this many tokens for one list (20000 to 500000). |
 
 ## How settings take effect
 
@@ -276,10 +336,9 @@ server-wide. See [Row placement](../guides/rows/placement.md).
 
 ### AI and candidate sources
 
-The AI provider (`curator.provider`) is optional. It powers AI web search (the
-`llm_web` source), AI-written rows and AI poster images. With
-`curator.provider = none` you still get full rows, and all three are off, except that AI web search still
-runs through Exa.
+The AI provider (`curator.provider`) is optional. With `curator.provider = none`
+you still get full rows and everything that uses AI is off, except that AI web search still runs through
+Exa.
 [AI and cost](../guides/ai.md) lists everything that uses the provider.
 
 ### Request tags

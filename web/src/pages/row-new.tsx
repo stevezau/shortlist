@@ -32,8 +32,10 @@ import {
   noRequestSource,
 } from "@/lib/rows/row-kinds";
 import {
+  AGENT_TEMPLATE_GROUP,
   ALL_TEMPLATES,
   findRowTemplate,
+  FINISHED_TEMPLATE_GROUP,
   GALLERY_GROUPS,
   ROW_TEMPLATES,
   type RowTemplate,
@@ -44,6 +46,7 @@ import type { CollectionInput, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { personName } from "@/lib/people/user-names";
 import { coarseHitArea } from "@/lib/hit-area";
+import { useAgentStatus } from "@/lib/rows/agent";
 
 /** The templates of one kind, in the gallery's order. */
 function templatesOfKind(kind: string): RowTemplate[] {
@@ -54,6 +57,8 @@ function templateName(template: RowTemplate): string {
   return template.values.name ?? template.title;
 }
 
+const TILE_GROUPS = [AGENT_TEMPLATE_GROUP, FINISHED_TEMPLATE_GROUP, ...GALLERY_GROUPS];
+
 /** Step 1: the kinds of row, one tile each. */
 function KindTiles({
   selectedKind,
@@ -62,19 +67,35 @@ function KindTiles({
   selectedKind: string;
   onPick: (kind: string) => void;
 }) {
+  const agent = useAgentStatus();
+  // The movie night tile follows the kinds and counts with them for the odd one out.
+  const tileCount = TILE_GROUPS.length + 1;
+  const noProvider = agent.data?.ai_ready === false;
   return (
     <div
-      // Two columns, every tile the height of the tallest, and the odd one out spans the row: seven
-      // tiles in three columns left one alone under six.
+      // Two columns, every tile the height of the tallest, and an odd one out spans the row.
       className="grid gap-3 sm:auto-rows-fr sm:grid-cols-2"
       role="group"
       aria-label="Kinds of row"
     >
-      {GALLERY_GROUPS.map((group, index) => {
+      {TILE_GROUPS.map((group) => {
         const first = templatesOfKind(group.kind)[0];
         if (!first) return null;
-        const oddOneOut = index === GALLERY_GROUPS.length - 1 && GALLERY_GROUPS.length % 2 === 1;
         const active = group.kind === selectedKind;
+        // With no AI provider the agent can't be picked: its tile is the way to add one.
+        if (group.kind === "agent" && noProvider) {
+          return (
+            <Link
+              key={group.kind}
+              to={CONNECTIONS_SETTINGS}
+              className="flex flex-col rounded-xl border bg-card p-4 shadow-elevated hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="font-medium">{group.heading}</span>
+              <span className="mt-1 text-sm text-muted-foreground">{group.description}</span>
+              <span className="mt-2 text-sm text-warning underline underline-offset-2">Needs an AI provider</span>
+            </Link>
+          );
+        }
         return (
           <button
             key={group.kind}
@@ -84,13 +105,22 @@ function KindTiles({
             className={cn(
               // A button centres its content; the tiles are equal height, so the headings would not line up.
               "flex flex-col items-stretch justify-start rounded-xl border bg-card p-4 text-left shadow-elevated transition-colors hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
-              oddOneOut && "sm:col-span-2",
               active && selectedClass,
             )}
           >
-            <span className="flex items-start justify-between gap-2">
+            {/* The long tag drops under the heading on a narrow tile, instead of squeezing it into three lines. */}
+            <span
+              className={cn(
+                "flex items-start justify-between gap-x-2 gap-y-1",
+                first.values.build === "shared" && group.kind !== "agent" && "flex-wrap",
+              )}
+            >
               <span className="font-medium">{group.heading}</span>
-              {first.values.build === "shared" && (
+              {group.kind === "agent" || group.kind === "finished" ? (
+                <Badge variant="outline" className="shrink-0 font-normal text-primary">
+                  New
+                </Badge>
+              ) : first.values.build === "shared" && (
                 <Badge variant="outline" className="shrink-0 whitespace-nowrap font-normal text-muted-foreground">
                   One row for everyone
                 </Badge>
@@ -100,6 +130,25 @@ function KindTiles({
           </button>
         );
       })}
+      {/* Not a kind of template: its people, films and end are chosen on its own screen. */}
+      <Link
+        to="/rows/movie-night"
+        className={cn(
+          "flex flex-col rounded-xl border bg-card p-4 shadow-elevated hover:bg-raised focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          tileCount % 2 === 1 && "sm:col-span-2",
+        )}
+      >
+        <span className="flex items-start justify-between gap-2">
+          <span className="font-medium">Movie night together</span>
+          <Badge variant="outline" className="shrink-0 font-normal text-primary">
+            New
+          </Badge>
+        </span>
+        <span className="mt-1 text-sm text-muted-foreground">
+          One row only the people watching can see, removed afterwards. The Movie night starting point gives each
+          person their own films every week.
+        </span>
+      </Link>
     </div>
   );
 }
@@ -169,6 +218,7 @@ export function RowNewPage() {
   const needsRequestSource =
     template.values.requests_row === true && sources.data !== undefined && noRequestSource(sources.data);
   const isAi = template.kind === "ai";
+  const isAgent = template.kind === "agent";
 
   const pickTemplate = (next: RowTemplate) => {
     setTemplate(next);
@@ -225,8 +275,8 @@ export function RowNewPage() {
   const fullEditor = `/rows/new/full?template=${template.id}`;
 
   const submit = () => {
-    if (isAi) {
-      // An AI row needs its list written first, and that happens in the full editor.
+    if (isAi || isAgent) {
+      // An AI row's list, and what an agent row does, are written in the full editor.
       navigate(fullEditor, { state: answers });
       return;
     }
@@ -291,7 +341,7 @@ export function RowNewPage() {
                   onChange={(event) => setName(event.target.value)}
                   placeholder="e.g. ✨ Hidden Gems for {user}"
                 />
-                <TemplateVarsHint seasonal={template.kind === "seasonal"} themed={isAi} />
+                <TemplateVarsHint seasonal={template.kind === "seasonal"} themed={isAi || isAgent} />
               </div>
               {seen.length > 0 && (
                 <div className="border-t">
@@ -378,7 +428,9 @@ export function RowNewPage() {
             <p className="max-w-md text-sm text-muted-foreground">
               {isAi
                 ? "Next you write the row’s list, then add it."
-                : "Builds at the next run."}{" "}
+                : isAgent
+                  ? "Next you say what the row should do, then add it."
+                  : "Builds at the next run."}{" "}
               <Link to={fullEditor} state={answers} className="underline underline-offset-2 hover:text-foreground">
                 Set every option yourself
               </Link>
@@ -398,7 +450,7 @@ export function RowNewPage() {
                 disabled={toFillIn !== null || needsRequestSource}
                 aria-describedby={toFillIn ? toFillInId : undefined}
               >
-                {isAi ? "Continue" : "Add row"}
+                {isAi || isAgent ? "Continue" : "Add row"}
               </Button>
             </div>
           </div>

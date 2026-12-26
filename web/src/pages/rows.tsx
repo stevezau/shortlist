@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import { PageHeader } from "@/components/page-header";
 import { QueryBoundary, EmptyState } from "@/components/query-boundary";
 import { RowCard } from "@/components/rows/row-card";
+import { SuggestionsPanel } from "@/components/rows/suggestions-panel";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCollections, useUsers } from "@/lib/queries";
@@ -49,6 +50,7 @@ export function RowsPage() {
       <QueryBoundary query={usersQuery} skeleton={<RowsSkeleton />}>
         {(users) => (
           <>
+            <SuggestionsPanel />
             <QueryBoundary
               query={collectionsQuery}
               skeleton={<RowsSkeleton />}

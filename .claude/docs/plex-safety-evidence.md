@@ -217,3 +217,42 @@ with `sorted_by = "plex"` is a smart collection whose rule is a fixed id list
   library), and a later PUT of real ids to it is refused with HTTP 400 (2026-12-13). So a row cannot be created
   empty, labelled and then filled: a switch has the same unlabelled window a first-row create has, and a Plex row
   is never written an empty id list, because it could not be refilled.
+
+### Rows that hide watched titles
+
+Measured on throwaway servers on 2026-12-26 and 2026-12-27. The shapes are in
+`tests/fixtures/pms_smart_hide_watched_*.xml.txt`. The rule gains `&unwatched=1` for films and
+`&show.unwatchedLeaves=1` for shows (`unwatched=1` on shows would drop a show after its first episode).
+
+- Plex applies the condition to whoever is looking, so the children read as the owner leave out what the owner
+  watched. The members are the ids in the rule (`plex_pms.row_members`); the children never decide a diff, a
+  rebuild or a delete.
+- `childCount` stays the full number, and the collection stays in the library's collections listing when its viewer
+  has watched all of it (0 children, still listed). So the check after a trim still sees such a row.
+
+## A refresh after a watch
+
+`engine/refresh.py` changes the members, order and name of a row that exists. It runs none of rule 1's steps,
+because nothing it may do changes who can see a row.
+
+- `clients/plex_guard.py` sits on the HTTP session and refuses every other write to the server before it is sent.
+  A collection can be written only once a fresh read has shown the person label and all seven group labels.
+- It waits for the run lock, and for a `privacy.sync` or `run.promote` job a cut-short run left behind.
+- A row that would need a create, a rebuild, a label or a delete is left for the next run.
+
+## Trailer libraries
+
+`services/trailers/` writes clips to disk and edits the items Plex makes of them. Those are the only items (rather
+than collections) Shortlist writes to. Measured on a throwaway PMS 1.43 on 2026-12-27; shapes in
+`tests/fixtures/pms_trailer_library_*.xml.txt`.
+
+- An item is edited only when its file is the one this pass wrote, in a library a check proved holds nothing else
+  (`trailers/check.py`). The two edits are the added date, locked, and the `trailer-placeholder` label.
+- A file is deleted only when `trailer_files` records it, in the folder it was made in, while that folder still holds
+  the marker file. Never through a link, never recursively, never a file over 5 MB.
+- `GET /library/sections/{key}/refresh?path=…` answers 200 and does nothing in a library that has never held
+  anything, so the whole library is scanned. Two clips were listed, matched, dated and labelled in 7 seconds.
+- `sections()` marks a trailer library, and `content_sections()` leaves it out of every read of what the server
+  holds. The privacy sweep, removals and uninstall walk every library.
+- Overseerr marks a film in any library it scans as available, so the check refuses a library it scans.
+- Not measured: a real Plex Pass server, and a row from a trailer library on someone's Home screen.

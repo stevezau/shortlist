@@ -20,6 +20,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import EngineConfig, RowSpec, RunReport, ShelfRecord
 from shortlist.engine.plex.delivery import row_marker
 from shortlist.server.db.models import Event, Job
@@ -709,12 +710,18 @@ class TestHandlers:
             "sync.users",
             "sync.history",
             "backup.take",
+            "library.index",
             "maintenance.prune",
             # Takes no target either: it converges EVERY row onto the surfaces its own day schedule
             # asks for today, so aiming it at anything is meaningless (issue #102).
             "rows.visibility",
             # Takes no target: one pass over every explore row's people (#138).
             "themes.rotate",
+            "watchlists.read",
+            "email.send",
+            "rows.suggest",
+            "movie_night.end",
+            "trailers.prepare",
         }
 
     def test_the_catalog_describes_every_registered_handler(self):
@@ -743,6 +750,10 @@ class TestHandlers:
             scheduler.MAINTENANCE_PRUNE_JOB_ID,
             scheduler.ROW_VISIBILITY_JOB_ID,
             scheduler.THEMES_ROTATE_JOB_ID,
+            scheduler.WATCHLISTS_JOB_ID,
+            scheduler.ROWS_SUGGEST_JOB_ID,
+            scheduler.EMAIL_JOB_ID,
+            scheduler.TRAILERS_JOB_ID,
         }
         scheduled = {e.schedule_job_id for e in job_catalog.CATALOG if e.schedule_job_id}
         assert scheduled == ids
@@ -775,9 +786,21 @@ class TestHandlers:
         # a run failed would wait on the very thing that just failed.
         assert readers == {
             "sync.history",
+            # Reads Shortlist's database, TMDB and the AI; writes only suggestions.
+            "rows.suggest",
             "backup.take",
+            # Deletes the row from Shortlist's database; the queued change that follows removes it from Plex.
+            "movie_night.end",
             "maintenance.prune",
+            # Reads the libraries, writes only Shortlist's own library.db.
+            "library.index",
+            # Reads Plex; writes Shortlist's database and, when chosen, asks the download apps.
+            "watchlists.read",
             "watch.reconcile",
+            # Reads Plex and plex.tv, writes Shortlist's database and sends mail.
+            "email.send",
+            # Decides which rows a finished playback owes a refresh; a run does the writing.
+            "rows.watch_refresh",
             "notify.send",
             # Reads the libraries, writes only Shortlist's own database (#138).
             "themes.rotate",
@@ -3340,3 +3363,32 @@ class TestSyncCheckAuditsWhatItConverged:
         jobs._HANDLERS["sync.check"](state, payload)
 
         assert self._audited(app_sessions) == []
+
+
+class TestLibraryIndexJob:
+    def _state(self, app_sessions, table, sections, signature="1:1"):
+        plex = MagicMock()
+        plex.sections.return_value = sections
+        plex.section_signature.return_value = signature
+        plex.placeholder_keys.return_value = frozenset()
+        ctx = SimpleNamespace(plex=plex, library_table=table, config=SimpleNamespace(dry_run=False))
+        return SimpleNamespace(sessions=app_sessions, run_service=SimpleNamespace(build_context=lambda **kwargs: ctx))
+
+    def test_it_indexes_every_library_and_forgets_gone_ones(self, app_sessions, tmp_path):
+        table = LibraryTable(tmp_path / "library.db")
+        table.replace_section("9", "old", [])
+        films = MagicMock(key="1", type="movie", title="Films")
+        films.all.return_value = []
+
+        result = jobs._HANDLERS["library.index"](self._state(app_sessions, table, [films]), {})
+
+        assert table.section_keys() == {"1"}
+        assert "0 titles" in result["detail"]
+
+    def test_a_library_that_cannot_be_read_fails_the_job(self, app_sessions, tmp_path):
+        films = MagicMock(key="1", type="movie", title="Films")
+        films.all.side_effect = RuntimeError("Plex is down")
+        state = self._state(app_sessions, LibraryTable(tmp_path / "library.db"), [films])
+
+        with pytest.raises(RuntimeError, match="could not index 1 of 1"):
+            jobs._HANDLERS["library.index"](state, {})

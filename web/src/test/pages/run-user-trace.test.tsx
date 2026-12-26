@@ -1269,6 +1269,14 @@ describe("TraceView for a shared row", () => {
     expect(screen.getByText("What went in Movies, and why")).toBeInTheDocument();
   });
 
+  it("says nothing about watching or counting for an AI agent row", () => {
+    render(<TraceView data={sharedTrace([])} rowName="✨ Quiet weekend" sharedRow agentRow />);
+
+    expect(screen.getByText("What went in Movies, and why")).toBeInTheDocument();
+    expect(screen.queryByText(/What the server watched/)).toBeNull();
+    expect(screen.queryByText("How these titles were chosen")).toBeNull();
+  });
+
   it("says the titles are pooled across the audience when the tally holds none to list", () => {
     renderShared(sharedTrace([]));
 

@@ -357,13 +357,16 @@ export function applyRowKind(input: CollectionInput, choice: RowKindChoice, ctx:
 
 /**
  * The switched row held to the API's pairing rules (`collections._validate_pairing`): Only series they
- * haven't started is refused with rewatch and on a movies-only row. A switch can bring the flag back
+ * haven't started is refused with rewatch and on a movies-only row, and Hide titles each person has watched
+ * with rewatch. A switch can bring the flag back
  * from the baseline after the libraries narrowed to movies under a kind that doesn't show it, so
  * every switch's result goes through here. Returns the input itself when nothing is refused.
  */
 export function normalizeKindResult(input: CollectionInput): CollectionInput {
   const refused = input.unstarted_only && (input.rewatch || input.media === "movie");
-  return refused ? { ...input, unstarted_only: false } : input;
+  const hides = input.hide_watched && input.rewatch;
+  if (!refused && !hides) return input;
+  return { ...input, ...(refused ? { unstarted_only: false } : {}), ...(hides ? { hide_watched: false } : {}) };
 }
 
 /** Every per-row setting the editor can show, in the editor's order. */
@@ -483,6 +486,7 @@ export const FIELD_SETTING: { readonly [K in keyof CollectionInput]-?: RowSettin
   rewatch_cooldown_days: "rewatch_cooldown_days",
   requests_row: "kind",
   watchlist_row: "kind",
+  trailer_row: "kind",
   requests_window_days: "requests_window_days",
   requests_tag_pattern: "requests_tag_pattern",
   requests_early_refresh: "requests_early_refresh",
@@ -498,6 +502,14 @@ export const FIELD_SETTING: { readonly [K in keyof CollectionInput]-?: RowSettin
   // Explore and the over-time controls exist only on an AI row, which has its own section for them.
   theme_mode: "kind",
   explore_brief: "kind",
+  agent_prompt: "kind",
+  agent_scope: "kind",
+  agent_tools: "kind",
+  agent_max_steps: "kind",
+  agent_max_tokens: "kind",
+  agent_max_searches: "kind",
+  agent_history: "kind",
+  agent_ask_missing: "kind",
   theme_days: "kind",
   refresh_share: "kind",
   repeat_cooldown_days: "kind",
@@ -510,6 +522,10 @@ export const FIELD_SETTING: { readonly [K in keyof CollectionInput]-?: RowSettin
   cold_start: "cold_start",
   seed_window: "seed_window",
   sorted_by: "sorted_by",
+  hide_watched: "sorted_by",
+  popular_days: "min_watchers",
+  triggers: "schedule",
+  trigger_gap_minutes: "schedule",
   pick_order: "pick_order",
   placement: "placement",
   placement_friends: "placement",
@@ -581,9 +597,19 @@ export const SORTED_BY_LABELS: Record<CollectionInput["sorted_by"], string> = {
   plex: "Plex",
 };
 
+/** How far back a shared row counts watches, keyed as its control's values. */
+export const POPULAR_WINDOW_LABELS = { "30": "30 days", "90": "90 days", all: "All time" } as const;
+
+export type PopularWindow = keyof typeof POPULAR_WINDOW_LABELS;
+
+export function popularWindow(days: CollectionInput["popular_days"]): PopularWindow {
+  return days === 30 ? "30" : days === 90 ? "90" : "all";
+}
+
 /** The two controls' options, in the order of the maps above. */
 export const PICK_ORDER_OPTIONS = choicesOf(PICK_ORDER_LABELS);
 export const SORTED_BY_OPTIONS = choicesOf(SORTED_BY_LABELS);
+export const POPULAR_WINDOW_OPTIONS = choicesOf(POPULAR_WINDOW_LABELS);
 
 function choicesOf<V extends string>(labels: Record<V, string>): { value: V; label: string }[] {
   return (Object.entries(labels) as [V, string][]).map(([value, label]) => ({ value, label }));
@@ -679,6 +705,33 @@ export function aiRowSettings(): ReadonlySet<RowSettingKey> {
   ]);
 }
 
+/**
+ * What an AI agent row shows. The agent picks the titles, inside the row's length and year limits. A row
+ * for everyone is shared and reads nobody's watching, so it has nothing that depends on a person.
+ */
+export function agentRowSettings(scope: CollectionInput["agent_scope"]): ReadonlySet<RowSettingKey> {
+  return new Set<RowSettingKey>([...(scope === "person" ? aiRowSettings() : ALWAYS_VISIBLE), "limits"]);
+}
+
+/** What a trailer row shows: its titles are chosen by the trailer job, from each person's missing picks. */
+export function trailerRowSettings(): ReadonlySet<RowSettingKey> {
+  const unused = new Set<RowSettingKey>(["kind", "libraries", "sorted_by", "pick_order"]);
+  return new Set(ALWAYS_VISIBLE.filter((key) => !unused.has(key)));
+}
+
+/** Whether the row is built from the newest thing each person finished ("Because you just finished"). */
+export function isFinishedRow(input: Pick<CollectionInput, "candidate_sources">): boolean {
+  return input.candidate_sources.includes("just_finished");
+}
+
+/**
+ * What a "Because you just finished" row shows: its titles come from one finish, so it has no row type, watch
+ * counts or cadence to choose.
+ */
+export function finishedRowSettings(): ReadonlySet<RowSettingKey> {
+  return new Set<RowSettingKey>([...ALWAYS_VISIBLE, "fallback_name", "limits", "requests"]);
+}
+
 /** The sources the engine gathers from for this row (`rows.settings.effective_row_sources`). */
 function rowSources(input: CollectionInput, ctx: Pick<RowKindContext, "globalSources">): readonly string[] {
   const sources = input.candidate_sources.length > 0 ? input.candidate_sources : ctx.globalSources;
@@ -695,6 +748,9 @@ export function visibleSettings(
   input: CollectionInput,
   ctx: Pick<RowKindContext, "isDefault" | "globalMaxSeeds" | "defaultRowName" | "globalSources">,
 ): ReadonlySet<RowSettingKey> {
+  if (input.trailer_row) return trailerRowSettings();
+  if (input.theme_mode === "agent") return agentRowSettings(input.agent_scope);
+  if (isFinishedRow(input)) return finishedRowSettings();
   if (isAiRow(input)) return aiRowSettings();
   const { kind, fill } = rowKindOf(input, ctx);
   const shown = new Set<RowSettingKey>([...ALWAYS_VISIBLE, ...FILL_SETTINGS[fill]]);

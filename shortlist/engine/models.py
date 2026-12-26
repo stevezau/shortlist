@@ -19,6 +19,10 @@ if TYPE_CHECKING:
     from shortlist.engine.themes.themes import ThemeSpec
 
 
+#: Why an agent row (#291) that has never had a list is not built.
+NO_AGENT_LIST = "This row has no list yet. It is built once the AI has made one."
+
+
 class SkipReason(StrEnum):
     """Why a shared row was skipped, stored beside the sentence so nothing has to read the sentence back."""
 
@@ -365,6 +369,8 @@ class Candidate:
     # Every signal that fired for this candidate, for the "why you're seeing this" line. Empty until
     # a signal beyond the plain seed match actually has something to add.
     attributions: list[Attribution] = field(default_factory=list)
+    # The source's own "why", used as the pick's reason instead of the one built from its seeds.
+    reason: str = ""
 
     @property
     def key(self) -> TitleKey:
@@ -388,6 +394,10 @@ class Candidate:
         credited = {(s.tmdb_id, s.media_type) for s in self.web_seeds}
         own = [s for s in self.seeds if (s.tmdb_id, s.media_type) not in credited]
         return max(own, key=lambda s: s.weight) if own else None
+
+
+#: `Pick.sources` of a trailer row's picks: titles the server does not hold, which nothing may count as held.
+TRAILER_SOURCE = "trailer"
 
 
 @dataclass(frozen=True)
@@ -682,6 +692,9 @@ class RowSpec:
     # Specific Plex library section keys to deliver this row into; empty -> every library of the
     # allowed media type (the default, so a server with one movie + one show library is unchanged).
     library_keys: list[str] = field(default_factory=list)
+    # A refresh after a watch writes only the libraries of these kinds; None = every one the row builds in. Not
+    # `media`, which also decides the seeds and the recipe: changing it would rebuild a different row.
+    write_media: frozenset[MediaType] | None = None
     shared: bool = False
     # None -> visible to everyone; otherwise the set of plex_account_ids this row is built for / seen by.
     audience: set[int] | None = None
@@ -846,9 +859,12 @@ class RowSpec:
     requests_window_days: int = 90
     # Owner's own tag format for hand-managed Radarr/Sonarr setups, e.g. "req-{username}". "" = off.
     requests_tag_pattern: str = ""
-    # A "From your watchlist" row: the titles on the person's own Plex watchlist (read through Seerr) that are
+    # A "From your watchlist" row: the titles on the person's own Plex watchlist (plex.tv, else Seerr) that are
     # in the library and unwatched. Built from the watchlist ledger, never from the candidate pool.
     watchlist_row: bool = False
+    # A trailer row: stand-in clips of titles the server lacks, from `EngineContext.trailer_ledger`, built only in
+    # the trailer libraries.
+    trailer_row: bool = False
     # Owner-written instructions for AI web search on this row (#138); None = use the server's.
     ai_instructions: AiInstructions | None = None
     # An AI row (#138): its titles are a theme's, read once per run and ranked per person in code. None on
@@ -860,6 +876,21 @@ class RowSpec:
     person_themes: tuple[tuple[str, ThemeSpec], ...] = ()
     # Appended to preserve positional callers. Frozen with this run's delivery audience.
     muted_accounts: set[int] = field(default_factory=set)
+    # Plex leaves out of each viewer's row the titles that viewer has finished. Ignored on a row Plex does not
+    # sort, which has no rule to carry the filter, and on a rewatch row, whose titles are finished ones.
+    hide_watched: bool = False
+    # A shared row counts only watches from this many days back. None = all time.
+    popular_days: int | None = None
+    # An AI agent row (#291): who its list is for, "everyone" (a shared row) or "person". None on every other row.
+    # Its list is a ``theme`` the agent wrote; until it has one the row builds nothing.
+    agent: str | None = None
+    agent_tools: tuple[str, ...] = ()
+    # A movie night (shared rows only): films every person in `audience` can watch and none has seen
+    # (`rows.movie_night`). `mood` is what the owner asked for, and `night_picks` the saved (tmdb_id, reason)
+    # list, which is all a row with a mood may hold.
+    movie_night: bool = False
+    mood: str = ""
+    night_picks: tuple[tuple[int, str], ...] = ()
 
     def is_for(self, plex_account_id: int) -> bool:
         """Whether this row's audience includes the account. Says nothing about muting (`rows.settings.wants_row`)."""
@@ -876,9 +907,15 @@ class RowSpec:
         return RowLimits(self.max_runtime, self.min_year, self.max_year, self.min_rating)
 
     @property
+    def follows_finish(self) -> bool:
+        """Built from the newest thing this person finished, and not built until they have finished something."""
+        return "just_finished" in self.candidate_sources
+
+    @property
     def ledger_row(self) -> bool:
-        """A requests or watchlist row: built from a per-person ledger read once a run, never from a pool."""
-        return self.requests_row or self.watchlist_row
+        """A requests, watchlist or trailer row: built from a per-person ledger read once a run, never from a
+        pool."""
+        return self.requests_row or self.watchlist_row or self.trailer_row
 
     @property
     def dormant(self) -> bool:
@@ -1145,6 +1182,10 @@ class RequestSources:
 #: The two places a request can be filed. ``arr`` posts to Radarr/Sonarr directly (the original, and
 #: still the default); ``overseerr`` hands the title to Overseerr/Jellyseerr and lets it drive them.
 REQUEST_TARGETS = ("arr", "overseerr")
+
+# What happens to a missing title on someone's Plex Watchlist (`requests.watchlist_mode`), and the weekly limit.
+WATCHLIST_MODES = ("off", "wait", "send_suggested", "send_all")
+MAX_WATCHLIST_WEEKLY = 50
 
 
 @dataclass(frozen=True)
@@ -1710,6 +1751,8 @@ class EngineConfig:
     # web-search tool, Claude/GPT/Gemini only), 'exa', 'searxng' or 'keenable'. Any external is the only path
     # for a local Ollama model.
     web_search_provider: str = "native"
+    # The model the curator asks, recorded on what it writes that is kept ("" for the provider's own default).
+    curator_model: str = ""
     # Server-wide AI web search instructions (#138); "" = Shortlist's built-in guidance.
     web_instructions: str = ""
     # Master switch for touching the Recommended-shelf ORDER. False -> Shortlist never reorders the
@@ -1768,6 +1811,12 @@ class EngineConfig:
     # never build" about a perfectly healthy 10-person row. Default False = "this IS the roster",
     # the honest reading for a direct library caller.
     users_scoped: bool = False
+    # A refresh after a watch (`engine.refresh`): it changes only the members, order and name of rows that exist.
+    contents_only: bool = False
+    # What such a run refreshes: (person's slug, row slug), with "" as the slug for a shared row.
+    refresh_targets: frozenset[tuple[str, str]] = frozenset()
+    # The kinds of title finished, per target. A target not named here has every library refreshed.
+    refresh_media: Mapping[tuple[str, str], frozenset[MediaType]] = field(default_factory=dict)
     # Where a "Your requests" row reads from (issue #127). None -> no requests row can build; the
     # server adapter fills it whenever an Overseerr/Radarr/Sonarr URL + key exist, regardless of
     # `requests` — the row and the request feature are independent.
@@ -1872,6 +1921,8 @@ class CollectionDiff:
     membership_unchanged: bool = False
     # A Plex-sorted row whose sort changed: "<old sort> -> <new sort>"; "" when it did not.
     sort_change: str = ""
+    #: What a Plex-sorted row's rule was set to do with watched titles ("hide watched titles"); "" when unchanged.
+    filter_change: str = ""
 
 
 @dataclass
@@ -1894,6 +1945,32 @@ class OwnedRow:
     section_keys: list[str] = field(default_factory=list, compare=False)
 
 
+@dataclass(frozen=True)
+class PoolTitle:
+    """A title a person's rows wanted that no library holds, with the facts a missing-picks message may use."""
+
+    tmdb_id: int
+    media_type: MediaType
+    title: str
+    year: int | None = None
+    rating: float = 0.0
+    votes: int = 0
+    poster_path: str = ""
+    overview: str = ""
+    genres: tuple[str, ...] = ()
+    seed_title: str = ""
+    score: float = 0.0
+
+
+@dataclass(frozen=True)
+class PickPool:
+    """One person's missing titles as a run saw them. ``partial`` adds to what is stored instead of replacing it:
+    not every row of theirs was gathered, or a source failed, so a title that is absent says nothing."""
+
+    titles: list[PoolTitle]
+    partial: bool = False
+
+
 @dataclass
 class UserRunReport:
     """Outcome of the pipeline for a single user; users never affect each other."""
@@ -1904,6 +1981,8 @@ class UserRunReport:
     picks: list[Pick] = field(default_factory=list)
     counts: StageCounts = field(default_factory=StageCounts)
     diff: CollectionDiff | None = None
+    #: Row slug -> why delivery wrote nothing for it in some library.
+    left_alone: dict[str, str] = field(default_factory=dict)
     # {"row_slug", "library_key"} for every collection this run DELETED in-run (a muted/retired row, or
     # one a cold start skips). The adapter forgets these ledger entries on persist, the same way the
     # on-demand reconciles call `_forget_deliveries`.
@@ -1949,6 +2028,8 @@ class UserRunReport:
     exa_cache_hits: int = 0
     # The candidate sources that failed for this person tonight, including an AI that did not answer.
     failed_sources: set[str] = field(default_factory=set)
+    # The titles their rows wanted that no library holds; None leaves the stored pool as it is.
+    missing_picks: PickPool | None = None
     # A per-user, JSON-serializable record of the whole pipeline — seeds derived, each source's queries
     # and returns, the LLM/Exa prompts, and the ranked pool — so the UI can show "exactly what happened
     # for this person" without re-running anything. Purely diagnostic; the engine never reads it back.

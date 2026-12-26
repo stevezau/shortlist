@@ -11,8 +11,9 @@ import asyncio
 from collections.abc import Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
-from datetime import datetime
-from functools import partial
+from datetime import UTC, datetime
+from functools import lru_cache, partial
+from pathlib import Path
 
 from loguru import logger
 from sqlalchemy import and_, case, func, or_
@@ -20,6 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.clients.mdblist import MdbListClient
 from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.clients.plex_watchlist import KNOWN, PlexWatchlistClient
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.clients.search import (
     DEFAULT_EXA_SEARCH_TYPE,
@@ -31,7 +33,9 @@ from shortlist.engine.clients.search import (
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.clients.trakt import TraktClient
 from shortlist.engine.context import EngineContext
-from shortlist.engine.curator import make_curator
+from shortlist.engine.curator import make_curator, provider_configured
+from shortlist.engine.curator.base import Curator
+from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import (
     ArrTarget,
     EngineConfig,
@@ -83,8 +87,10 @@ from shortlist.server.db.models import (
     iso_utc,
     utcnow,
 )
+from shortlist.server.db.scopes import BUILT_FOR, ON_SERVER
 from shortlist.server.db.session import title_contains
 from shortlist.server.prefs import blocked_keys, blocked_list_keys
+from shortlist.server.services.agents import records as agent_records
 from shortlist.server.services.people.group_codes import claim_group_code
 from shortlist.server.services.people.person_row_overrides import base_row_values, stored_override_values
 from shortlist.server.services.people.user_profiles import user_profile
@@ -100,9 +106,12 @@ from shortlist.server.services.runs.pick_history import DbPickHistory
 from shortlist.server.services.settings.connection_checks import app_address
 from shortlist.server.services.setup.linked_server import SWITCH_SERVERS_HELP, linked_server
 from shortlist.server.services.setup.plex_reachability import explained
+from shortlist.server.services.similar_titles import DbSimilarStore, popular_recent
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.themes.season_catalogue import load_catalogue
 from shortlist.server.services.themes.theme_store import spec_from_row
+from shortlist.server.services.trailers import ledger as trailer_ledger
+from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.settings_store import DEFAULTS, UNINSTALLED_AT_KEY, SettingsStore
 
 #: The season editor's PMS reads (#137). A page waits on them, so a stalled server fails in seconds rather
@@ -111,19 +120,18 @@ from shortlist.server.settings_store import DEFAULTS, UNINSTALLED_AT_KEY, Settin
 EDITOR_PLEX_TIMEOUT_S = 8
 
 
-#: Still on the server, as far as our records say: plex.tv stopped listing a `departed_at` person, and the
-#: owner filed a `removed_at` one away.
-ON_SERVER = (User.departed_at.is_(None), User.removed_at.is_(None))
-
-#: The people a run builds rows for. Departed and removed people are excluded even when switched on (bulk
-#: enable could switch them on): no token can be read for them, so a run would build them a cold-start row.
-BUILT_FOR = (User.enabled.is_(True), *ON_SERVER)
+#: What an AI agent row asks when the owner chose no model at all. A list takes many calls, and Haiku 5.5 made one for
+#: about 1/25 of what the provider's everyday default cost (measured 2026-12-26 on a 14,417-title library).
+_AGENT_MODELS = {"anthropic": "claude-haiku-5-5"}
 
 
-def curator_kwargs(get: Callable[[str], object], *, call_guard: ProviderCallGuard | None = None) -> dict:
+def curator_kwargs(
+    get: Callable[[str], object], *, call_guard: ProviderCallGuard | None = None, agent: bool = False
+) -> dict:
     """Assemble ``make_curator`` kwargs from settings. A local/OpenAI-compatible server takes a
     base_url and an OPTIONAL key; every other provider takes an api_key; an optional model applies
-    to all.
+    to all. ``agent`` asks for the model of AI agent rows: the owner's choice for them, else the main model,
+    else `_AGENT_MODELS`.
 
     The single source of truth the runtime context and the settings 'Test' probe both build from —
     so a change to how a provider is configured can't drift between them."""
@@ -137,15 +145,28 @@ def curator_kwargs(get: Callable[[str], object], *, call_guard: ProviderCallGuar
             kwargs["api_key"] = get("curator.api_key")
     elif get("curator.api_key"):
         kwargs["api_key"] = get("curator.api_key")
-    if get("curator.model"):
-        kwargs["model"] = get("curator.model")
+    model = (get("curator.agent_model") if agent else None) or get("curator.model")
+    if agent and not model:
+        model = _AGENT_MODELS.get(str(provider))
+    if model:
+        kwargs["model"] = model
     if call_guard is not None:
         # With a guard each curator pins its own API address, one attempt and no redirects.
         kwargs["call_guard"] = call_guard
         if provider == "openai_compatible":
             # Bounded runs use the reviewed model, never a later model-list discovery.
-            kwargs["model"] = str(get("curator.model") or "")
+            kwargs["model"] = str(model or "")
     return kwargs
+
+
+def saved_curator(get: Callable[[str], object], *, agent: bool = False) -> Curator | None:
+    """The saved AI provider's client, or None when none is set up. ``agent`` is as in `curator_kwargs`.
+
+    Raises:
+        Exception: whatever the provider's client raises for settings it can't be made from.
+    """
+    provider = str(get("curator.provider") or "").strip().lower()
+    return make_curator(provider, **curator_kwargs(get, agent=agent)) if provider_configured(provider) else None
 
 
 def make_search_client(
@@ -446,10 +467,18 @@ class _PlexConnection:
 class ContextBuilder:
     """Builds an EngineContext and user profiles from DB settings — the engine's server adapter."""
 
-    def __init__(self, session_factory: sessionmaker[Session], secrets, bus: EventBus):
+    def __init__(
+        self, session_factory: sessionmaker[Session], secrets, bus: EventBus, *, library_db: Path | None = None
+    ):
+        self._library_table = LibraryTable(library_db) if library_db else None
         self._sessions = session_factory
         self._secrets = secrets
         self._bus = bus
+
+    @property
+    def library_table(self) -> LibraryTable | None:
+        """The searchable copy of the libraries, or None when this install has no file for it."""
+        return self._library_table
 
     def _connect(self, *, timeout: int | None = None, session: Session | None = None) -> _PlexConnection:
         """Connect to the linked Plex server: the one way every read and write here opens it.
@@ -479,9 +508,11 @@ class ContextBuilder:
                 # per-call timeout gives those headroom instead of timing out + retrying.
                 timeout = int(store.get("plex.timeout_s") or DEFAULTS["plex.timeout_s"])
             throttle = float(store.get("plextv.throttle_s"))
+            trailer_libraries = trailer_state.library_keys(reading)
         # The run page is where this lands, so say where the address is changed.
         with explained(url, fix_hint=" Change the address under Settings → Connections."):
             plex = PlexClient(url, token, timeout=timeout)
+        plex.trailer_library_keys = trailer_libraries
         with opened() as reading:
             _refuse_a_different_server(reading, plex.machine_id)
         plextv = PlexTvClient(token, plex.machine_id, min_write_interval=throttle)
@@ -608,14 +639,19 @@ class ContextBuilder:
                 # viewCount/viewedLeafCount — so a mark-as-watched (which the playback-history API never
                 # returns, and which capped at ~200 plays) is seen, with no PMS database mount.
                 history_source=history,
+                watchlist_client=PlexWatchlistClient(connection.token, known=KNOWN),
+                trailer_ledger=trailer_ledger.load(session),
                 curator=curator,
                 snapshots=DbSnapshotStore(self._sessions),
                 flush_debt=DbFlushDebt(self._sessions),
                 forget_group_verification=partial(forget_group_verification, self._sessions),
                 index_cache=DbCache(self._sessions, kind="library_index"),
+                library_table=self._library_table,
                 # The factory, not a session: the engine reads it from worker threads for the whole run.
                 pick_history=DbPickHistory(self._sessions),
                 web_search_cache=DbCache(self._sessions, kind="websearch"),
+                similar_store=DbSimilarStore(self._sessions),
+                popular_recent=lru_cache(maxsize=1)(partial(popular_recent, self._sessions)),
                 mdblist=self._build_mdblist(store),
                 concurrency=concurrency,
                 previous_picks=previous,
@@ -708,6 +744,7 @@ class ContextBuilder:
             store = SettingsStore(session, self._secrets)
             return EngineContext(
                 config=EngineConfig(dry_run=dry_run),
+                library_table=self._library_table,
                 plex=plex,
                 plextv=plextv,
                 tmdb=TmdbClient(store.get("tmdb.apikey"), cache=DbCache(self._sessions)),
@@ -1225,6 +1262,7 @@ class ContextBuilder:
             blocked_shared_seeds=blocked_list_keys(store.get("recommendations.blocked_shared_seeds")),
             web_search_provider=store.get("llm_web.search_provider") or DEFAULTS["llm_web.search_provider"],
             web_instructions=str(store.get("llm_web.instructions") or ""),
+            curator_model=str(store.get("curator.model") or ""),
             manage_shelf_order=bool(store.get("rows.manage_shelf_order")),
             # A fallback below of 0 or 0.0 keeps a deliberate zero. Every other fallback is the store's own
             # default, taken for a stored blank; the validators (settings/validation.py) refuse 0 for those.
@@ -1319,6 +1357,9 @@ class ContextBuilder:
         # midnight, two rows would otherwise disagree about what day it is.
         now = local_now()
         for collection in collections:
+            # A movie night that is over is never built again, even before `movie_night.end` has removed it.
+            if collection.movie_night and collection.ends_at is not None and collection.ends_at <= datetime.now(UTC):
+                continue
             shared = collection.build == "shared"
             audience = self.subset_audience(collection, account_by_user, audience_by_collection)
             is_default = collection.slug == DEFAULT_SLUG
@@ -1389,6 +1430,8 @@ class ContextBuilder:
                     seed_window=int(collection.seed_window or 1),  # 1 -> always their most recent watch
                     pick_order=collection.pick_order or "best",
                     sorted_by=collection.sorted_by,
+                    hide_watched=bool(collection.hide_watched),
+                    popular_days=collection.popular_days,
                     placement=(collection.placement or "both") if shown else "off",
                     placement_friends=(collection.placement_friends or "both") if shown else "off",
                     hub_anchors=self._row_hub_anchors(collection),
@@ -1401,6 +1444,8 @@ class ContextBuilder:
                     seasons=list(collection.seasons or []),
                     season=season,
                     theme=self.theme_spec(session, collection),
+                    agent=collection.agent_scope if collection.theme_mode == "agent" else None,
+                    agent_tools=tuple(collection.agent_tools or ()),
                     over_time=OverTime(
                         refresh_share=collection.refresh_share,
                         repeat_cooldown_days=collection.repeat_cooldown_days,
@@ -1413,6 +1458,10 @@ class ContextBuilder:
                     ),
                     requests_tag_pattern=(collection.requests_tag_pattern or "").strip(),
                     watchlist_row=bool(collection.watchlist_row),
+                    trailer_row=bool(collection.trailer_row),
+                    movie_night=bool(collection.movie_night),
+                    mood=(collection.agent_prompt or "") if collection.movie_night else "",
+                    night_picks=agent_records.saved_films(session, collection.id) if collection.movie_night else (),
                 )
             )
         return specs
@@ -1427,7 +1476,7 @@ class ContextBuilder:
         built before it runs simply builds with the theme the person still has. Someone with no current
         theme is left out, and the engine gives them the row's own theme.
         """
-        if collection.theme_id is None or collection.theme_mode != "explore":
+        if not collection.has_person_themes:
             return ()
         query = (
             session.query(User.slug, Theme)

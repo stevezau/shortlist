@@ -57,6 +57,7 @@ export function toInput(collection: Collection): CollectionInput {
     requests_tag_pattern: collection.requests_tag_pattern ?? "",
     requests_early_refresh: collection.requests_early_refresh ?? true,
     watchlist_row: collection.watchlist_row ?? false,
+    trailer_row: collection.trailer_row ?? false,
     recency: collection.recency ?? null,
     recent_count: collection.recent_count ?? null,
     favourite_count: collection.favourite_count ?? null,
@@ -92,6 +93,11 @@ export function toInput(collection: Collection): CollectionInput {
     seed_window: collection.seed_window ?? 1,
     pick_order: collection.pick_order ?? "best",
     sorted_by: collection.sorted_by ?? "shortlist",
+    hide_watched: collection.hide_watched ?? false,
+    // The response says any number; the request takes the two windows the control offers.
+    popular_days: (collection.popular_days ?? null) as CollectionInput["popular_days"],
+    triggers: collection.triggers ?? [],
+    trigger_gap_minutes: collection.trigger_gap_minutes ?? null,
     placement: collection.placement ?? "both",
     placement_friends: collection.placement_friends ?? "both",
     show_days: collection.show_days ?? [],
@@ -110,9 +116,18 @@ export function toInput(collection: Collection): CollectionInput {
       mode: collection.ai_instructions?.mode ?? "default",
       text: collection.ai_instructions?.text ?? "",
     },
-    theme_id: collection.theme_id ?? null,
+    // An agent row's theme is the agent's and changes without a save, so the form never holds or sends it.
+    theme_id: collection.theme_mode === "agent" ? null : (collection.theme_id ?? null),
     theme_mode: collection.theme_mode ?? "fixed",
     explore_brief: collection.explore_brief ?? "",
+    agent_prompt: collection.agent_prompt ?? "",
+    agent_scope: collection.agent_scope ?? "everyone",
+    agent_tools: collection.agent_tools ?? [],
+    agent_max_steps: collection.agent_max_steps ?? 10,
+    agent_max_tokens: collection.agent_max_tokens ?? 150000,
+    agent_max_searches: collection.agent_max_searches ?? 6,
+    agent_history: collection.agent_history ?? 50,
+    agent_ask_missing: collection.agent_ask_missing ?? false,
     theme_days: collection.theme_days ?? null,
     refresh_share: collection.refresh_share ?? null,
     repeat_cooldown_days: collection.repeat_cooldown_days ?? null,
@@ -238,7 +253,7 @@ export function rowProblems(
     parts.push("A library it uses is gone from Plex");
   }
 
-  if (collection.theme_id != null && collection.ai_paused) {
+  if ((collection.theme_id != null || collection.theme_mode === "agent") && collection.ai_paused) {
     parts.push("AI paused");
   }
 

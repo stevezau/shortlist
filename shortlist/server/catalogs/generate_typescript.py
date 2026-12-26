@@ -31,10 +31,14 @@ def render_row_templates_typescript() -> str:
             "values": template.values,
         }
 
-    ordinary = [frontend_record(template) for template in templates if template.kind != "ai"]
+    ordinary = [frontend_record(template) for template in templates if template.kind not in ("ai", "agent", "finished")]
     ai = [frontend_record(template) for template in templates if template.kind == "ai"]
+    agent = [frontend_record(template) for template in templates if template.kind == "agent"]
+    finished = [frontend_record(template) for template in templates if template.kind == "finished"]
     payload = json.dumps(ordinary, ensure_ascii=False, indent=2)
     ai_payload = json.dumps(ai, ensure_ascii=False, indent=2)
+    agent_payload = json.dumps(agent, ensure_ascii=False, indent=2)
+    finished_payload = json.dumps(finished, ensure_ascii=False, indent=2)
     defaults_payload = json.dumps(BROWSER_ROW_INPUT_DEFAULTS, ensure_ascii=False, indent=2)
     over_time = {
         key: ROW_INPUT_DEFAULTS[key]
@@ -55,7 +59,9 @@ def render_row_templates_typescript() -> str:
         f"> = {over_time_payload};\n\n"
         f'export const GENERATED_PLEX_SORTABLE_ORDERS: CollectionInput["pick_order"][] = {plex_orders_payload};\n\n'
         f"export const GENERATED_ROW_TEMPLATES: RowTemplate[] = {payload};\n\n"
-        f"export const GENERATED_AI_TEMPLATES: RowTemplate[] = {ai_payload};\n"
+        f"export const GENERATED_AI_TEMPLATES: RowTemplate[] = {ai_payload};\n\n"
+        f"export const GENERATED_AGENT_TEMPLATES: RowTemplate[] = {agent_payload};\n\n"
+        f"export const GENERATED_FINISHED_TEMPLATES: RowTemplate[] = {finished_payload};\n"
     )
 
 

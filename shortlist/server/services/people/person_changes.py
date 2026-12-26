@@ -10,8 +10,8 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import User
+from shortlist.server.db.scopes import ON_SERVER
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.runs.context_builder import ON_SERVER
 
 
 def merged_prefs(stored: dict, sent: BaseModel) -> dict:
@@ -145,6 +145,9 @@ def prepare_person_in_session(
     if patch.manage_sharing is not None and user.user_type != "owner" and patch.manage_sharing != user.manage_sharing:
         values["manage_sharing"] = patch.manage_sharing
         privacy = True
+    email_picks = getattr(patch, "email_picks", None)
+    if email_picks is not None and email_picks != user.email_picks:
+        values["email_picks"] = email_picks
     if privacy:
         steps.append(privacy_sync_step("person visibility or sharing preferences changed"))
     if patch.nickname is not None:

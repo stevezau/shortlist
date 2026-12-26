@@ -16,24 +16,55 @@ detail:
   collections, posters, descriptions and sort titles.
 - [Requests](requests.md#your-requests-rows): Your requests rows and per-row request settings.
 
+## Suggestions
+
+Once a week Shortlist checks how your rows are used and lists changes at the top of the **Rows** page.
+Nothing changes until you accept one. The panel is hidden when there is nothing to suggest.
+
+A row is only looked at once it has been delivered for 21 days without a break of more than a week, and at
+least 5 people have it. Rows that are
+off, seasonal or shown only on some days are left out.
+
+| Suggestion | When it appears | What the button does |
+| --- | --- | --- |
+| Show it to fewer people | Under 1 in 5 of its people played something from it in the last 30 days. | **Choose people** opens who gets the row. |
+| Turn it off | Nobody played anything from it in the last 30 days. | **Turn off** switches the row off. |
+| Refresh it weekly | It refreshes less than weekly and has had no new title for 14 days, although people play from it. | **Accept** sets the row to refresh every 7 days. |
+| Add a row | You have at least 5 titles that are trending on TMDB. Needs an AI provider. | **Try it** opens a new [AI agent](ai.md) row filled in. It is saved only when you press **Add row**. |
+
+**Not now** hides a suggestion for 90 days. **Check now** checks again straight away.
+
+The reasons are Shortlist's own counts. With an AI provider set up, the AI does one thing: it suggests a
+new row, with one small AI call. It gets your row names and the trending titles you have. It never gets a
+person's name or what anyone watched.
+
+**Choose people** and **Try it** save nothing by themselves, so the suggestion stays until you save the
+change or a later check finds it no longer applies.
+
+To stop the weekly check, turn off **Weekly suggestions** under **Settings → System**.
+
 ## Starting from a template
 
 **Rows → Add a row**: pick a kind of row (and a template, if it has more than one), name it, choose who
 gets it, then press **Add row**. Every field stays editable afterwards, and **Set every option yourself**
 opens the full editor instead.
 
-There are twelve templates: one for each of the [row kinds](#row-kinds), plus:
+There is a template for each of the [row kinds](#row-kinds), plus:
 
 - _Fresh finds_: refreshes every night, nothing they've watched.
 - _From the vault_: never re-picked on a schedule. Only titles they watch are replaced, and watched titles
   stay out whatever the global setting says.
 - _Movie night_: ten films per person, refreshed weekly.
 - _More TV to watch_: series they have never opened.
+- _Because you just finished_: follows the newest film or show each person finished, and
+  [refreshes a few minutes after](schedules.md#refresh-after-a-watch). It offers the rest of the series, then
+  titles with a similar story or the same people, then what is popular on your server. A person who has
+  finished nothing gets no row.
 - _Describe a row_: an [AI row](ai.md#an-ai-row), which needs an AI provider. Press **Continue** to write the
   list in the editor.
 
 <figure class="shot">
-  <img src="{{ '/images/templates.webp' | relative_url }}" width="1200" height="1376" loading="lazy"
+  <img src="{{ '/images/templates.webp' | relative_url }}" width="1200" height="1400" loading="lazy"
        alt="The Add a row page: the row kinds to pick from, starting templates, the name each person sees, and a preview of the row on Plex.">
   <figcaption><strong>Rows → Add a row</strong>: the kinds, the templates and the preview.</figcaption>
 </figure>
@@ -41,6 +72,28 @@ There are twelve templates: one for each of the [row kinds](#row-kinds), plus:
 Templates start with **Everyone** as the audience. Popular on this server and Seasonal start as **Shared**
 (one row for all); the rest start as **Per person**. You can change either before saving. Popular starts
 with 20 titles watched by at least three people.
+
+## Movie night together
+
+One row for the people watching together, hidden from everyone else.
+
+1. On **Rows**, add a row and pick **Movie night together**.
+2. Choose two or more people.
+3. Optionally say what you are in the mood for. This needs an AI provider. The AI is not told who is watching or what they have watched, and the AI title sources are not used.
+4. Choose how long to show it: tonight, Sunday, next Sunday or a date within 30 days.
+5. **Preview** shows the films and writes nothing to Plex. **Create row** makes it.
+
+Every film is one that none of them has seen and all of them can watch. If Shortlist cannot read what someone has watched, it says who and adds no films. After the last evening, Shortlist removes the row from Plex at about 06:00. You can change when it ends, or end it early, on the row's page.
+
+The page names accounts that may see the row anyway: ones whose [sharing you leave alone](people-and-sharing.md), and a Plex Older Kid profile. As the owner you can always find it in the library.
+
+<figure class="shot">
+  <img src="{{ '/images/movie-night.webp' | relative_url }}" width="1440" height="860" loading="lazy"
+       alt="The Movie night page: two people picked, a box for the mood, when the row ends, and twelve films neither of them has seen.">
+  <figcaption><strong>Movie night together</strong>: the people, the mood, the end and the films.</figcaption>
+</figure>
+
+The **Movie night** starting point is different: it gives each person their own films every week.
 
 ## Editing a row
 
@@ -65,8 +118,10 @@ In the editor, choose **Per person** or **Shared**, then **Change row type**.
 - **Your requests**: what they asked for, once it's on Plex. Each title leaves once they've watched it. See
   [Your requests rows](requests.md#your-requests-rows).
 - **From your watchlist**: what's on their own Plex watchlist and is now in your library, in watchlist
-  order. Each title leaves once they've watched it. It needs Overseerr connected (**Settings →
-  Connections**) and rebuilds on every run. See [From your watchlist rows](requests.md#from-your-watchlist-rows).
+  order. Each title leaves once they've watched it. It rebuilds on every run. Overseerr covers people whose
+  list Plex doesn't show you. See [From your watchlist rows](requests.md#from-your-watchlist-rows).
+- **Trailers to ask for**: films and shows your libraries don't have. Start from its template: you can't
+  change a row to or from this kind. See [Trailer rows](requests.md#trailer-rows).
 - **Seasonal**: appears only around the holidays you pick. See [Seasonal rows](rows/seasonal.md).
 - **Popular on this server**: what many people here are watching. Everyone sees the same row.
 

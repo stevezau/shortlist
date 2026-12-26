@@ -799,6 +799,10 @@ def _warm_section_picks(
         recently_finished=cooling,
         season=policy.season_titles(spec),
     )
+    if spec.follows_finish:
+        # Built afresh from the newest finish each time: keeping part of the last list would keep titles
+        # chosen for another watch under this one's name.
+        prior_valid = []
     # Per library, as delivered: a candidate's pool ratingKey can belong to a different library than
     # this one, and a pick carried forward from before restrictions were checked has never been.
     seen = policy.visible([sec_idx[c.tmdb_id] for c in sub] + [sec_idx[p.tmdb_id] for p in prior_valid])
@@ -814,6 +818,8 @@ def _warm_section_picks(
     # idle hold intervenes, and both are reported — the trace has to be able to say "it was due
     # tonight and we held it", which a single flag cannot distinguish from "it was not due".
     due = is_refresh_night(spec.slug, user.slug, ctx.run_day, refresh_days)
+    # A refresh after a watch is that row's night, unless the row is set never to refresh.
+    due = due or (ctx.config.contents_only and refresh_days > 0)
     # Two things outrank the hold, both for the reason they outrank the cadence. A deliberate
     # settings edit: making the owner wait out the ceiling to see it reads as the setting being
     # broken. And a MOVED SEED: an un-watch is the one thing that can change what a `{top_seed}`

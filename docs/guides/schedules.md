@@ -43,6 +43,24 @@ full run. Rows that were built but not yet on Home are shown once share filters 
 restart left hidden** on Jobs). If a filter can't be written, nothing is shown, and it keeps trying for
 about two hours.
 
+### Refresh after a watch
+
+Under a row's **Schedule**, turn on **Refresh when someone watches** to change it soon after someone in its
+audience finishes something. It is off by default.
+
+- **When they finish**: a film, an episode, the last episode they had left of a season, or of a whole show.
+- **Genres**: any, only the ones you pick, or all except the ones you pick.
+- **From**: the libraries this row uses, ones you choose, or any library.
+- **Only if it was in this row**: a title from anywhere else changes nothing.
+- **At most once every**: 10 minutes, 1 hour, 6 hours or a day. An AI agent row starts at 12 hours. A shared row can refresh at most once an
+  hour, so a quick change doesn't point to who watched.
+
+On a row with both films and shows, a film updates only the film libraries and a show only the show libraries.
+AI agent rows and rows named after a watched title update both, because one watch changes the whole row.
+
+A refresh changes only the titles, order and name of rows already in Plex. **Last refreshes** lists what each
+one did.
+
 ### Writing a custom schedule
 
 Every **Custom** schedule box takes either:

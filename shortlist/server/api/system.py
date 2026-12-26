@@ -451,6 +451,8 @@ class UninstallOut(PassthroughModel):
     collections_deleted: list[str]  # titles, so the preview names what would go
     # The same collections, each with its library and person.
     collections_detail: list[UninstallCollectionOut] = Field(default_factory=list)
+    trailers_deleted: int = 0
+    trailers_left: list[str] = Field(default_factory=list)  # why each clip still on disk is there
     rows_disabled: int
     # False when Plex may not have applied the restored share filters.
     filters_flushed: bool

@@ -35,16 +35,21 @@ USER_SYNC_JOB_ID = "user-sync"
 BACKUP_JOB_ID = "db-backup"
 PRIVACY_SYNC_JOB_ID = "privacy-sync"
 REQUEST_LANDINGS_JOB_ID = "request-landings"
+MOVIE_NIGHT_END_JOB_ID = "movie-night-end"
 ROW_VISIBILITY_JOB_ID = "rows-visibility"
 SYNC_CHECK_JOB_ID = "sync-check"
 MAINTENANCE_PRUNE_JOB_ID = "maintenance-prune"
 THEMES_ROTATE_JOB_ID = "themes-rotate"
+WATCHLISTS_JOB_ID = "watchlists-read"
+EMAIL_JOB_ID = "email-send"
+TRAILERS_JOB_ID = "trailers-prepare"
+ROWS_SUGGEST_JOB_ID = "rows-suggest"
 JOBS_DRAIN_JOB_ID = "jobs.drain"
 JOBS_SWEEP_JOB_ID = "jobs.sweep"
 
 # The queue worker's own ticks and the early requests-row poll. A late one is caught by the next tick, so
 # recording it would only bury the misses that matter.
-_UNRECORDED_MISSES = frozenset({JOBS_DRAIN_JOB_ID, JOBS_SWEEP_JOB_ID, REQUEST_LANDINGS_JOB_ID})
+_UNRECORDED_MISSES = frozenset({JOBS_DRAIN_JOB_ID, JOBS_SWEEP_JOB_ID, REQUEST_LANDINGS_JOB_ID, MOVIE_NIGHT_END_JOB_ID})
 
 #: How long a fire waits before its one retry of a start that failed: long enough for the lock a backup or a
 #: prune holds on the database to clear.
@@ -420,6 +425,14 @@ _SETTINGS_JOBS: tuple[tuple[str, str, _TaskFactory], ...] = (
     ("maintenance.prune_cron", MAINTENANCE_PRUNE_JOB_ID, _queued("maintenance.prune")),
     # Gives explore rows' people their next theme (#138). Database only.
     ("themes.rotate_cron", THEMES_ROTATE_JOB_ID, _queued("themes.rotate")),
+    # Reads Plex Watchlists; asks the download apps only when watchlist requests are switched on.
+    ("watchlists.read_cron", WATCHLISTS_JOB_ID, _queued("watchlists.read")),
+    # Makes and removes the trailer row's clips; does nothing without a trailer row.
+    ("trailers.prepare_cron", TRAILERS_JOB_ID, _queued("trailers.prepare")),
+    # Sends the missing-picks email when it is due; does nothing while it is off.
+    ("email.send_cron", EMAIL_JOB_ID, _queued("email.send")),
+    # Suggested row changes; does nothing while they are switched off.
+    ("rows.suggest_cron", ROWS_SUGGEST_JOB_ID, _queued("rows.suggest")),
 )
 
 
@@ -466,6 +479,35 @@ def _register_request_landings(scheduler: AsyncIOScheduler, app) -> None:
     scheduler.add_job(
         fire, crontab_trigger("*/5 * * * *"), id=REQUEST_LANDINGS_JOB_ID, replace_existing=True, max_instances=1
     )
+
+
+def _register_movie_night_end(scheduler: AsyncIOScheduler, app) -> None:
+    """Remove movie nights that are over, every 15 minutes (fixed: it follows no setting).
+
+    A job is queued only when one is due, so a server with no movie night has nothing on its Jobs page.
+    """
+
+    async def fire() -> None:
+        # Imported here: the movie night reaches the runs service, which imports this module.
+        from shortlist.server.services import movie_night
+
+        with app.state.sessions() as session:
+            owed = movie_night.due(session)
+        if owed:
+            await _queue_and_drain(app, "movie_night.end")
+
+    scheduler.add_job(
+        fire, crontab_trigger("*/15 * * * *"), id=MOVIE_NIGHT_END_JOB_ID, replace_existing=True, max_instances=1
+    )
+
+
+def _register_watch_refresh(scheduler: AsyncIOScheduler, app) -> None:
+    """Pick up row refreshes a restart left waiting. Nothing is scheduled when none are."""
+    # Imported here: the watch refresh reaches the runs service, which imports this module.
+    from shortlist.server.services.watching import refresh as watch_refresh
+
+    app.state.scheduler = scheduler
+    watch_refresh.arm_if_owed(app.state)
 
 
 def _register_jobs_worker(scheduler: AsyncIOScheduler, app) -> None:
@@ -620,6 +662,8 @@ def build_scheduler(app) -> AsyncIOScheduler:
     _register_settings_driven_jobs(scheduler, app)
     _register_jobs_worker(scheduler, app)
     _register_request_landings(scheduler, app)
+    _register_movie_night_end(scheduler, app)
+    _register_watch_refresh(scheduler, app)
     logger.info("scheduled {}", _describe_schedule(scheduler, len(groups)))
     return scheduler
 

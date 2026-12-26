@@ -24,7 +24,8 @@ from shortlist.engine.rows.titles import render_row_name
 from shortlist.engine.themes.seasons import Catalogue, Season
 from shortlist.engine.themes.themes import ThemeSpec
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Theme, ThemeHistory, User
-from shortlist.server.services.runs.context_builder import BUILT_FOR, ContextBuilder
+from shortlist.server.db.scopes import BUILT_FOR
+from shortlist.server.services.runs.context_builder import ContextBuilder
 from shortlist.server.services.themes.season_catalogue import load_catalogue
 from shortlist.server.services.themes.theme_store import spec_from_row
 from shortlist.server.settings_store import SettingsStore
@@ -162,7 +163,7 @@ def row_title_keys(session, collection: Collection, secrets, *, catalogue: Catal
 
 def _person_theme_specs(session, collection: Collection) -> list[ThemeSpec]:
     """The themes people hold on an explore row as `current` or `next`; empty for any other row."""
-    if collection.theme_id is None or collection.theme_mode != "explore":
+    if not collection.has_person_themes:
         return []
     themes = (
         session.query(Theme)
@@ -203,7 +204,7 @@ def row_view(session, collection: Collection, secrets, account_by_user, audience
         library_keys=tuple(str(k) for k in collection.library_keys or []),
         audience=frozenset_or_none(ContextBuilder.subset_audience(collection, account_by_user, audience_by_collection)),
         base_theme=theme_of(session, collection),
-        explore=collection.theme_mode == "explore",
+        explore=collection.has_person_themes,
         row_id=collection.id,
     )
 

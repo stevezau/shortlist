@@ -25,11 +25,11 @@ from sqlalchemy.orm import Session
 from shortlist.engine.rows.placeholders import names_a_seed
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Event, Job, PickRow, Run, RunSharedRow, User
+from shortlist.server.db.scopes import BUILT_FOR, FULL_RUN
 from shortlist.server.run_measurements import Measurement, newest_measurement, newest_run_with, privacy_findings
 from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE, SCHEDULE_MISSED_SCOPE
 from shortlist.server.services import job_catalog
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE, service_error_filters
-from shortlist.server.services.runs.context_builder import BUILT_FOR
 from shortlist.server.services.watching.stream import STREAM_DOWN_ALERT_MINUTES, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
 from shortlist.server.text import join_names
@@ -519,7 +519,7 @@ def unresolved_run_problem(session: Session) -> Run | None:
     Returns:
         The run, or None when every failure has been made good.
     """
-    real = (Run.dry_run.is_(False), Run.status.in_(("ok", "error")))
+    real = (Run.dry_run.is_(False), Run.status.in_(("ok", "error")), FULL_RUN)
     failed = func.coalesce(func.json_extract(Run.stats, "$.users_error"), 0) + func.coalesce(
         func.json_extract(Run.stats, "$.shared_error"), 0
     )
@@ -546,7 +546,9 @@ def _last_run_problem(session: Session) -> dict | None:
         return None
     failed = run_outcome(problem.status, problem.stats) == "failed"
     alert = run_failed_alert(problem) if failed else run_partial_alert(problem)
-    later = session.query(Run.id).filter(Run.id > problem.id, Run.dry_run.is_(False), Run.status == "ok").first()
+    later = (
+        session.query(Run.id).filter(Run.id > problem.id, Run.dry_run.is_(False), Run.status == "ok", FULL_RUN).first()
+    )
     if later is None:
         return alert
     # Runs since then did not cover the same people and rows, so this one is no longer "the last run".
@@ -1444,6 +1446,8 @@ _SOURCE_NAMES = {
     "tmdb_discover": "TMDB genre discovery",
     "trakt": "Trakt",
     "llm_web": "AI web search",
+    "ai_similar": "AI matches",
+    "just_finished": "Just finished",
     "season": "The season's list",
     "theme": "The AI row's theme",
 }

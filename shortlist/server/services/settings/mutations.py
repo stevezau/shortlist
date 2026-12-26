@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from shortlist.server.db.models import DEFAULT_SLUG, Collection
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.services import job_catalog, jobs
+from shortlist.server.services.requests import watchlists
 from shortlist.server.services.rows import title_clashes
 from shortlist.server.services.settings.validation import (
     audit_change,
@@ -48,6 +49,22 @@ def _ai_key_destination(get: Callable[[str], object]) -> tuple[str, str]:
 def ai_key_moves(saved: Callable[[str], object], proposed: Callable[[str], object]) -> bool:
     """Whether ``proposed`` settings would send the saved AI key to another provider or address."""
     return _ai_key_destination(proposed) != _ai_key_destination(saved)
+
+
+def _mail_destination(get: Callable[[str], object]) -> tuple[str, str, str]:
+    """Where the saved mail password may be sent, and how."""
+    return str(get("email.server") or "").strip().lower(), str(get("email.port")), str(get("email.security"))
+
+
+def _require_email_setup(proposed: Callable[[str], object]) -> None:
+    """Refuse to switch the email on until a message could be sent and acting on it would do something."""
+    if watchlists.effective_mode(proposed) == "off":
+        detail = "Turn on Send Watchlist titles first, under Settings, Requests."
+    elif not str(proposed("email.server") or "").strip() or not str(proposed("email.from_address") or "").strip():
+        detail = "Enter the mail server and the address the email comes from first."
+    else:
+        return
+    raise HTTPException(status_code=422, detail=detail)
 
 
 def prepare_settings_in_session(
@@ -97,6 +114,17 @@ def plan_settings_in_session(
         and ai_key_moves(store.get, proposed)
     ):
         normalized["curator.api_key"] = ""
+
+    # The same rule for the mail password: moving the server, port or encryption without it clears it.
+    if (
+        not normalized.get("email.password")
+        and "email.password" not in reset_keys
+        and store.has_secret("email.password")
+        and _mail_destination(store.get) != _mail_destination(proposed)
+    ):
+        normalized["email.password"] = ""
+    if proposed("email.enabled") and not store.get("email.enabled"):
+        _require_email_setup(proposed)
 
     changed = settings_diff(store, normalized)
     for key in reset_keys:
@@ -164,10 +192,12 @@ def apply_settings_in_session(session: Session, secrets, mutation: SettingsMutat
     steps hold the Plex writer lock and this only waits on TMDB.
     """
     store = SettingsStore(session, secrets)
+    watchlist_mode = watchlists.effective_mode(store.get)
     for key, value in mutation.values.items():
         store.set_in_transaction(key, value)
     for key in mutation.resets:
         store.unset_in_transaction(key)
+    watchlists.mode_changed_in_session(session, secrets, watchlist_mode, watchlists.effective_mode(store.get))
     if "requests.display_language" in mutation.changed:
         jobs.enqueue_in_session(session, "requests.card_text", max_attempts=job_catalog.CARD_TEXT_ATTEMPTS)
     if "plex.url" in mutation.changed:

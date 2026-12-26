@@ -187,6 +187,92 @@ CATALOG: tuple[JobKind, ...] = (
         ),
     ),
     JobKind(
+        kind="library.index",
+        label="Index your libraries",
+        description=(
+            "Reads your film and TV libraries into a searchable copy that Shortlist keeps beside its database. "
+            "A library that has not changed is skipped, and a run keeps the copy current as it goes. Nothing on "
+            "Plex changes."
+        ),
+        manual=True,
+        writes_plex=False,  # reads Plex, writes only its own library.db
+        # Each pass redoes whatever is out of date, so the next clean one is the retry of a failed one.
+        later_success_clears_failure=True,
+    ),
+    JobKind(
+        kind="watchlists.read",
+        label="Read Plex Watchlists",
+        description=(
+            "Reads the Watchlist of everyone switched on. If Send Watchlist titles is on, it adds the titles your "
+            "libraries don't have to Requests, and sends them if you chose that. No Watchlist is changed, and "
+            "nothing on Plex changes."
+            "\n\nRuns every 30 minutes by default, and only while a row or watchlist requests need it."
+        ),
+        manual=True,
+        writes_plex=False,  # reads Plex; writes the database and, when chosen, asks the download apps
+        schedule_job_id="watchlists-read",
+        schedule_setting="watchlists.read_cron",
+        # Each pass reads every list again, so the next clean one is the retry of a failed one.
+        later_success_clears_failure=True,
+    ),
+    JobKind(
+        kind="trailers.prepare",
+        label="Prepare trailers",
+        description=(
+            "Chooses titles for each person's trailer row, adds their clips to your trailer libraries and "
+            "removes the ones no longer needed. In safe mode it only lists what it would do."
+            "\n\nRuns at 02:00 by default, and only while there is a trailer row."
+        ),
+        manual=True,
+        writes_plex=True,
+        schedule_job_id="trailers-prepare",
+        schedule_setting="trailers.prepare_cron",
+        later_success_clears_failure=True,
+    ),
+    JobKind(
+        kind="trailers.unwatch",
+        label="Reset a played trailer",
+        description=(
+            "Plex counts someone who plays a trailer clip as having watched the film or show it stands in for. "
+            "This marks the clip unwatched for that person, so the real title does not arrive already watched. "
+            "It leaves the title alone once your libraries have it, or if they had watched it before."
+            "\n\nQueued when someone plays a trailer clip. There is nothing to schedule or run by hand."
+        ),
+        manual=False,
+        writes_plex=True,
+        trigger=("Runs when a trailer clip stops playing. Prepare trailers also resets any play this one missed."),
+    ),
+    JobKind(
+        kind="rows.suggest",
+        label="Suggest changes to rows",
+        description=(
+            "Counts how many people play from each row and how long its titles have been the same, then offers "
+            "changes on the Rows page. Nothing changes until you accept. With an AI provider set up it makes one "
+            "small AI call to suggest a new row, sending row names and trending titles. Nothing on Plex changes."
+            "\n\nRuns on Mondays at 06:00 by default. Switch it off under Settings, System."
+        ),
+        manual=True,
+        writes_plex=False,  # local database only
+        schedule_job_id="rows-suggest",
+        schedule_setting="rows.suggest_cron",
+        # Each check counts everything again, so the next clean one is the retry of a failed one.
+        later_success_clears_failure=True,
+    ),
+    JobKind(
+        kind="email.send",
+        label="Email missing picks",
+        description=(
+            "Sends each chosen person a few titles your libraries do not have, when the email is on and due. "
+            "Nothing on Plex changes, and in safe mode nothing is sent."
+            "\n\nRuns daily at 06:00 by default, and sends on the day you chose under Settings, Email."
+        ),
+        manual=True,
+        writes_plex=False,  # reads Plex and plex.tv; sends mail
+        supports_dry_run=True,
+        schedule_job_id="email-send",
+        schedule_setting="email.send_cron",
+    ),
+    JobKind(
         kind="backup.take",
         label="Back up the database",
         description=(
@@ -220,6 +306,31 @@ CATALOG: tuple[JobKind, ...] = (
             "Runs when a playback session ends. If it never runs (Shortlist restarted mid-playback, "
             "say), nothing is lost: the nightly watch-history sync reaches the same result."
         ),
+    ),
+    JobKind(
+        kind="rows.watch_refresh",
+        label="Note a finished title",
+        description=(
+            "Works out which rows are set to refresh when someone finishes what they just finished. It only "
+            "reads from Plex."
+            "\n\nThe rows themselves are updated a minute or so later, in a short run of their own."
+        ),
+        manual=False,
+        writes_plex=False,
+        routine=True,  # one per finished playback; see JobKind.routine
+        trigger="Runs when someone finishes a film or an episode, if a row refreshes on that.",
+    ),
+    JobKind(
+        kind="movie_night.end",
+        label="Remove finished movie nights",
+        description=(
+            "Removes each movie night whose time is up, or with fewer than two of its people left, the same way "
+            "deleting the row does."
+        ),
+        manual=True,
+        writes_plex=False,  # deletes the row; the Plex removal is the queued change that follows
+        later_success_clears_failure=True,
+        trigger="Runs every 15 minutes while a movie night is due to be removed.",
     ),
     JobKind(
         kind="maintenance.prune",
@@ -272,6 +383,7 @@ CATALOG: tuple[JobKind, ...] = (
             "run its course, and writes the following theme a day early so you can look at it and change "
             "it. It asks your AI provider for a theme only when one is needed, and the tokens are counted "
             "against that row."
+            "\n\nIt also makes a new list for each AI agent row that is due one."
             "\n\nIt also tops up an AI row's list once: when someone has watched most of the titles the AI "
             "named and their row has started filling with tag and genre matches, it asks the AI for about "
             "40 more titles for that theme and adds them. A theme is topped up once, ever; if the AI "

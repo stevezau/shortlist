@@ -81,9 +81,12 @@ def library_index(
     return index
 
 
-def row_sections(plex: LibraryReader, *, media: str, library_keys: Collection[str]) -> list[LibrarySection]:
-    """The libraries a row with this ``media`` and ``library_keys`` builds in, by `rows.targets.target_sections`."""
-    row = RowSpec(slug="", name_template="", size=0, media=media, library_keys=[str(key) for key in library_keys])
+def row_sections(
+    plex: LibraryReader, *, media: str, library_keys: Collection[str], trailer_row: bool = False
+) -> list[LibrarySection]:
+    """The libraries a row with these settings builds in, by `rows.targets.target_sections`."""
+    keys = [str(key) for key in library_keys]
+    row = RowSpec(slug="", name_template="", size=0, media=media, library_keys=keys, trailer_row=trailer_row)
     return target_sections(plex.sections(), row)
 
 

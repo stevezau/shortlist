@@ -5,7 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 from shortlist.server.catalogs.models import Capability, RowTemplateDefinition
-from shortlist.server.services.rows.models import CollectionIn
+from shortlist.server.services.rows.models import CollectionIn, RowTriggerIn
 
 # The row fields a new assistant row takes, in the order the frontend and assistants list them. Browser-only
 # transient controls such as defer_rename are deliberately absent: template values must be round-trippable.
@@ -35,6 +35,7 @@ _ROW_FIELDS = (
     "requests_tag_pattern",
     "requests_early_refresh",
     "watchlist_row",
+    "trailer_row",
     "unstarted_only",
     "refresh_days",
     "idle_hold_days",
@@ -71,6 +72,10 @@ _ROW_FIELDS = (
     "seed_window",
     "pick_order",
     "sorted_by",
+    "hide_watched",
+    "popular_days",
+    "triggers",
+    "trigger_gap_minutes",
     "placement",
     "placement_friends",
     "show_days",
@@ -82,6 +87,14 @@ _ROW_FIELDS = (
     "ai_instructions",
     "theme_id",
     "theme_mode",
+    "agent_prompt",
+    "agent_scope",
+    "agent_tools",
+    "agent_max_steps",
+    "agent_max_tokens",
+    "agent_max_searches",
+    "agent_history",
+    "agent_ask_missing",
     "explore_brief",
     "theme_days",
     "refresh_share",
@@ -90,6 +103,13 @@ _ROW_FIELDS = (
 )
 # The model requires a name, so it has no default there: a blank one stands for "not chosen yet".
 _MODEL_DEFAULTS = {"name": "", **CollectionIn.model_construct().model_dump()}
+
+
+def _refresh_on(event: str) -> dict:
+    """A trigger with every field at its default, as the editor holds it."""
+    return RowTriggerIn(event=event).model_dump()
+
+
 # Template values are deliberately partial; effective_values resolves them over this mapping for
 # assistant planning.
 ROW_INPUT_DEFAULTS: dict[str, object] = {key: _MODEL_DEFAULTS[key] for key in _ROW_FIELDS}
@@ -177,6 +197,30 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
         "audience_behavior": _ONE_ROW_EACH,
     },
     {
+        "id": "because-you-just-finished",
+        "kind": "finished",
+        "emoji": "🏁",
+        "title": "Because you just finished",
+        "summary": "Changes soon after they finish",
+        "description": "Changes a few minutes after someone finishes a film or show.",
+        "highlights": ("Refreshes after a watch", "15 picks"),
+        "values": {
+            "name": "🏁 Because you just finished {top_seed}",
+            "build": "per_person",
+            "candidate_sources": ["just_finished"],
+            "watched_pct": 0.0,
+            "size": 15,
+            "triggers": [
+                _refresh_on("finished_film"),
+                _refresh_on("finished_show"),
+            ],
+            "trigger_gap_minutes": 10,
+        },
+        "required_services": ("Plex", "TMDB"),
+        "prerequisites": ("Each person needs a finished film or show in their watch history.",),
+        "audience_behavior": "One row for each selected person, following the newest thing they finished.",
+    },
+    {
         "id": "because-you-watched",
         "kind": "byw",
         "emoji": "🎯",
@@ -258,8 +302,29 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
             "watchlist_row": True,
             "size": 20,
         },
-        "required_services": ("Plex", "Overseerr"),
-        "prerequisites": ("Each person must have signed in to Overseerr with Plex. Anyone who hasn't gets no row.",),
+        "required_services": ("Plex",),
+        "prerequisites": ("Plex shows your list and your friends'. Overseerr covers others who signed in to it.",),
+        "audience_behavior": _ONE_ROW_EACH,
+    },
+    {
+        "id": "trailers",
+        "kind": "picked",
+        "emoji": "🎬",
+        "title": "Trailers to ask for",
+        "summary": "Titles your server does not have",
+        "description": (
+            "Titles picked for each person that your server does not have. Adding one to their Plex Watchlist "
+            "asks for it."
+        ),
+        "highlights": ("Trailer libraries",),
+        "values": {
+            "name": "{library_name}: add to your Watchlist to get it",
+            "build": "per_person",
+            "trailer_row": True,
+            "size": 15,
+        },
+        "required_services": ("Plex", "TMDB"),
+        "prerequisites": ("Send Watchlist titles switched on, and a trailer library set up under Settings, Requests.",),
         "audience_behavior": _ONE_ROW_EACH,
     },
     {
@@ -344,6 +409,7 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
             "name": "👥 Popular {library_name} on this server",
             "build": "shared",
             "min_watchers": 3,
+            "popular_days": 30,
             "size": 20,
         },
         "required_services": ("Plex",),
@@ -411,6 +477,30 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
         "required_services": ("Plex", "TMDB", "Configured AI provider"),
         "prerequisites": ("An AI provider must be configured to write the first list.",),
         "audience_behavior": "One row for each selected person, all picking from the same AI-written list.",
+        "required_capabilities": (Capability.ROWS_CREATE, Capability.AI_GENERATE),
+    },
+    {
+        "id": "ai-agent",
+        "kind": "agent",
+        "emoji": "✨",
+        "title": "AI agent",
+        "summary": "The AI looks things up, then picks",
+        "description": (
+            "Say what the row should do. Each time it is due, the AI looks things up and makes a new list from "
+            "titles your libraries hold."
+        ),
+        "highlights": ("A new list every week",),
+        "values": {
+            "name": "✨ {theme}",
+            "build": "shared",
+            "theme_mode": "agent",
+            "agent_prompt": "Films and shows people are talking about right now that we already have.",
+            "agent_tools": ["trending"],
+            "size": 15,
+        },
+        "required_services": ("Plex", "TMDB", "Configured AI provider"),
+        "prerequisites": ("An AI provider must be configured to make the list.",),
+        "audience_behavior": "One shared row, or one row each when the list is made for each person.",
         "required_capabilities": (Capability.ROWS_CREATE, Capability.AI_GENERATE),
     },
 )

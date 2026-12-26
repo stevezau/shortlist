@@ -136,6 +136,28 @@ class AiInstructionsIn(StrictRequestModel):
     text: str = Field(default="", max_length=MAX_INSTRUCTIONS_CHARS)
 
 
+#: What an AI agent row may look at besides the library.
+AgentTool = Literal["trending", "web", "popular", "similar", "watchlist"]
+
+
+class RowTriggerIn(StrictRequestModel):
+    """One kind of finished watch that refreshes a row early."""
+
+    event: Literal["finished_film", "finished_episode", "finished_season", "finished_show"] = Field(
+        description="A film, any episode, or the last episode someone had left of a season or a show."
+    )
+    genres: list[str] = Field(default_factory=list, description="Genres genre_rule applies to; [] is any genre.")
+    genre_rule: Literal["only", "except"] = Field(
+        default="only", description="Only titles with one of genres, or every title except those."
+    )
+    libraries: list[str] = Field(
+        default_factory=list,
+        description="Only titles from these library keys; [] is the libraries the row builds in.",
+    )
+    any_library: bool = Field(default=False, description="Titles from every library count, whatever libraries says.")
+    in_row: bool = Field(default=False, description="Only when the title was in this row.")
+
+
 class CollectionIn(StrictRequestModel):
     name: str = Field(
         min_length=1,
@@ -466,6 +488,17 @@ class CollectionIn(StrictRequestModel):
     )
     pick_order: str = closed_set(ORDERS, "best", "How the delivered collection is ordered.")
     sorted_by: str = closed_set(SORTERS, SORTED_BY_SHORTLIST, "Who sorts the delivered row: Shortlist or Plex.")
+    hide_watched: bool = Field(
+        default=False,
+        description=(
+            "Plex hides from each person the titles they have finished. Only on a row Plex sorts that is not a "
+            "watch it again row."
+        ),
+    )
+    popular_days: Literal[30, 90] | None = Field(
+        default=None,
+        description="On a shared row, count only what people watched in this many days. Null counts all time.",
+    )
     library_keys: list[str] = Field(
         default_factory=list,
         description="Plex library keys the row builds in. Empty means every library of its media type.",
@@ -545,6 +578,15 @@ class CollectionIn(StrictRequestModel):
         ),
     )
 
+    # A row of stand-in clips of titles the server lacks, built only in the trailer libraries.
+    trailer_row: bool = Field(
+        default=False,
+        description=(
+            "Make this a trailer row: clips of titles the server does not have, which a person adds to their "
+            "Plex Watchlist to ask for. Needs Send Watchlist titles switched on and a trailer library."
+        ),
+    )
+
     # The seasons this row follows (discussion #124); [] -> not seasonal. Out of season the row is hidden,
     # and it shows from `season_lead_days` before each season's day to `season_after_days` after it.
     seasons: list[str] = Field(
@@ -572,14 +614,68 @@ class CollectionIn(StrictRequestModel):
 
     # Explore (#138): an AI row that gives each person a new theme every ``theme_days`` days. These and the
     # three controls below exist only on an AI row; every default is today's behaviour.
-    theme_mode: Literal["fixed", "explore"] = Field(
-        default="fixed", description="fixed keeps one theme; explore picks a new one for each person on a schedule."
+    theme_mode: Literal["fixed", "explore", "agent"] = Field(
+        default="fixed",
+        description=(
+            "fixed keeps one theme; explore picks a new one for each person on a schedule; agent is an AI agent "
+            "row, whose list the AI makes from agent_prompt by looking things up."
+        ),
+    )
+    agent_prompt: str = Field(
+        default="", max_length=2000, description="What an AI agent row should do; 10 to 2000 characters."
+    )
+    agent_scope: Literal["everyone", "person"] = Field(
+        default="everyone",
+        description="Who an AI agent row's list is for: everyone (build shared) or each person (build per_person).",
+    )
+    agent_tools: list[AgentTool] = Field(
+        default_factory=list,
+        description=(
+            "What an AI agent row may look at besides the library: trending (TMDB charts), web (web search), popular "
+            "(what several people here watched lately), similar (titles like one it names) and watchlist (that "
+            "person's Plex Watchlist; only when the list is for each person)."
+        ),
+    )
+    agent_history: int = Field(
+        default=50,
+        ge=10,
+        le=200,
+        description="How many of a person's newest watched titles the AI reads, when the list is for each person.",
+    )
+    agent_ask_missing: bool = Field(
+        default=False,
+        description=(
+            "The AI may also name titles your libraries don't have. They wait on the Requests page and are never "
+            "sent without you."
+        ),
+    )
+    triggers: list[RowTriggerIn] = Field(
+        default_factory=list,
+        max_length=12,
+        description="Refresh this row soon after someone in its audience finishes something; [] is never.",
+    )
+    trigger_gap_minutes: int | None = Field(
+        default=None,
+        ge=1,
+        le=10080,
+        description="Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent). "
+        "At least 60 on a shared row.",
+    )
+    agent_max_steps: int = Field(
+        default=10, ge=4, le=30, description="Most AI replies for one list; one reply can look up several things."
+    )
+    agent_max_searches: int = Field(default=6, ge=1, le=20, description="Most web searches for one list.")
+    agent_max_tokens: int = Field(
+        default=150_000, ge=20_000, le=500_000, description="No further AI call once a list has used this many tokens."
     )
     explore_brief: str = Field(
         default="", max_length=500, description="What kind of themes Explore should look for; blank lets the AI choose."
     )
     theme_days: int | None = Field(
-        default=None, ge=1, le=90, description="How many days a theme lasts in Explore; null is 7."
+        default=None,
+        ge=1,
+        le=90,
+        description="How many days a theme (Explore) or an agent row's list lasts; null is 7.",
     )
     refresh_share: float | None = Field(
         default=None, gt=0, le=1, description="The share of picks swapped on a refresh night; null keeps two thirds."
@@ -590,6 +686,11 @@ class CollectionIn(StrictRequestModel):
     avoid_rows: list[str] | None = Field(
         default=None, description="Slugs of other per-person rows whose titles this row keeps out; null is none."
     )
+
+    @field_validator("agent_tools")
+    @classmethod
+    def _check_agent_tools(cls, tools: list[str]) -> list[str]:
+        return list(dict.fromkeys(tools))
 
     @field_validator("avoid_rows")
     @classmethod

@@ -61,6 +61,7 @@ const RowEditPage = page(() => import("@/pages/row-edit"), "RowEditPage");
 const RowNewPage = page(() => import("@/pages/row-new"), "RowNewPage");
 const RowRenamePage = page(() => import("@/pages/row-rename"), "RowRenamePage");
 const RowsPage = page(() => import("@/pages/rows"), "RowsPage");
+const MovieNightPage = page(() => import("@/pages/movie-night"), "MovieNightPage");
 const RunDetailPage = page(() => import("@/pages/run-detail"), "RunDetailPage");
 const RunUserTracePage = page(() => import("@/pages/run-user-trace"), "RunUserTracePage");
 const RunsPage = page(() => import("@/pages/runs"), "RunsPage");
@@ -186,6 +187,7 @@ export function AppRoutes() {
           {/* Before "rows/:id", or "new" would be parsed as a row id. */}
           <Route path="rows/new" element={<RowNewPage />} />
           <Route path="rows/new/full" element={<RowEditPage />} />
+          <Route path="rows/movie-night" element={<MovieNightPage />} />
           <Route path="rows/:id/rename" element={<RowRenamePage />} />
           <Route path="rows/:id" element={<RowEditPage />} />
           <Route path="users" element={<UsersPage />} />

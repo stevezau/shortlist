@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
+from shortlist.engine.models import TRAILER_SOURCE
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import Collection, Delivery, PickRow, RowDeliverySnapshot, Run, User
 
@@ -127,7 +128,10 @@ def record_snapshots(
                 {
                     "tmdb_id": item["tmdb_id"],
                     "media_type": item["media_type"],
-                    "rating_key": int(item.get("rating_key") or 0),
+                    # A trailer stand-in's key stands for no title, so playing it is no watch of one.
+                    "rating_key": 0
+                    if TRAILER_SOURCE in (item.get("sources") or [])
+                    else int(item.get("rating_key") or 0),
                     "title": item.get("title") or "",
                     "pick_id": pick.id if pick is not None else None,
                 }

@@ -247,7 +247,7 @@ def reject_title_clashes(session: Session, secrets, theme: Theme) -> None:
     )
     for entry in held:
         collection = session.get(Collection, entry.collection_id)
-        if collection is not None and collection.theme_mode == "explore":
+        if collection is not None and collection.has_person_themes:
             reject_person_title_clash(session, secrets, collection, entry.user_id, spec)
 
 

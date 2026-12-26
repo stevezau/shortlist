@@ -1,0 +1,143 @@
+{
+  "server": "PMS 1.43.6.11212, a throwaway server with no account and no Plex Pass",
+  "accountID 1": "the owner's local id",
+  "film library": "3",
+  "trailer libraries": [
+    "1",
+    "2"
+  ],
+  "film_played_then_deleted": {
+    "whole_log_afterwards": [
+      {
+        "historyKey": "/status/sessions/history/9",
+        "librarySectionID": "3",
+        "type": "movie",
+        "accountID": 1,
+        "viewedAt": 1798319115
+      }
+    ],
+    "its_clip_before_anyone_opened_it": {
+      "clip": {
+        "ratingKey": "153",
+        "guid": "plex://movie/5d7768292e80df001ebdd261",
+        "type": "movie",
+        "title": "Rocky",
+        "viewCount": 1,
+        "lastViewedAt": 1798319115
+      },
+      "log": []
+    },
+    "its_clip_after_one_play": {
+      "clip": {
+        "ratingKey": "153",
+        "guid": "plex://movie/5d7768292e80df001ebdd261",
+        "type": "movie",
+        "title": "Rocky",
+        "viewCount": 2,
+        "lastViewedAt": 1798319130
+      },
+      "log": [
+        {
+          "historyKey": "/status/sessions/history/10",
+          "ratingKey": "153",
+          "librarySectionID": "1",
+          "type": "movie",
+          "accountID": 1,
+          "viewedAt": 1798319130
+        }
+      ]
+    }
+  },
+  "show_clip_played_once": {
+    "show": {
+      "ratingKey": "162",
+      "guid": "plex://show/5e1622d34f2292003e91314a",
+      "type": "show",
+      "title": "Severance",
+      "viewCount": 1,
+      "lastViewedAt": 1798319141,
+      "leafCount": 1,
+      "viewedLeafCount": 1
+    },
+    "log": [
+      {
+        "historyKey": "/status/sessions/history/11",
+        "ratingKey": "164",
+        "grandparentKey": "/library/metadata/162",
+        "librarySectionID": "2",
+        "type": "episode",
+        "accountID": 1,
+        "viewedAt": 1798319141
+      }
+    ]
+  },
+  "after_unscrobble": {
+    "film": {
+      "clip": {
+        "ratingKey": "153",
+        "guid": "plex://movie/5d7768292e80df001ebdd261",
+        "type": "movie",
+        "title": "Rocky"
+      },
+      "log": [
+        {
+          "historyKey": "/status/sessions/history/10",
+          "ratingKey": "153",
+          "librarySectionID": "1",
+          "type": "movie",
+          "accountID": 1,
+          "viewedAt": 1798319130
+        }
+      ]
+    },
+    "show": {
+      "show": {
+        "ratingKey": "162",
+        "guid": "plex://show/5e1622d34f2292003e91314a",
+        "type": "show",
+        "title": "Severance",
+        "leafCount": 1,
+        "viewedLeafCount": 0
+      },
+      "log": [
+        {
+          "historyKey": "/status/sessions/history/11",
+          "ratingKey": "164",
+          "grandparentKey": "/library/metadata/162",
+          "librarySectionID": "2",
+          "type": "episode",
+          "accountID": 1,
+          "viewedAt": 1798319141
+        }
+      ]
+    }
+  },
+  "clip_played_again_after_unscrobble": {
+    "clip": {
+      "ratingKey": "153",
+      "guid": "plex://movie/5d7768292e80df001ebdd261",
+      "type": "movie",
+      "title": "Rocky",
+      "viewCount": 1,
+      "lastViewedAt": 1798319151
+    },
+    "log": [
+      {
+        "historyKey": "/status/sessions/history/10",
+        "ratingKey": "153",
+        "librarySectionID": "1",
+        "type": "movie",
+        "accountID": 1,
+        "viewedAt": 1798319130
+      },
+      {
+        "historyKey": "/status/sessions/history/12",
+        "ratingKey": "153",
+        "librarySectionID": "1",
+        "type": "movie",
+        "accountID": 1,
+        "viewedAt": 1798319151
+      }
+    ]
+  }
+}

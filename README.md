@@ -78,14 +78,17 @@ nobody sees anyone else's.
 
 ## Features
 
-- Seven kinds of row, from Picked for You to seasonal and themed rows, each with its own audience and
-  schedule.
+- Many kinds of row, from Picked for You to seasonal, themed and movie night rows, each with its own
+  audience and schedule.
+- AI agent rows: say what you want, and the AI looks things up and makes a new list from your library.
 - Works without AI. Add a key for [web search](https://shortlistapp.dev/guides/ai/) that finds new
   releases, and for themed rows you describe in a sentence.
 - [Seasonal rows](https://shortlistapp.dev/guides/rows/seasonal/) for Halloween, Christmas and other holidays
   you pick appear on their own and hide between seasons.
 - Optional requests: picks you don't have go to Radarr, Sonarr or Overseerr, automatically or after
   your OK.
+- People can ask for a title by adding it to their Plex Watchlist. An optional email and a row of trailers
+  suggest titles your server doesn't have.
 - A dashboard shows what people watched from their rows.
 - Rows go on the Home screen, the Recommended shelf, or both, with your own poster art.
 - Safe mode shows what a run would change without writing anything to Plex.

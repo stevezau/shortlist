@@ -140,11 +140,17 @@ class TestDryRunIsRefusedWhereItWouldBeIgnored:
         "sync.check": True,
         "privacy.sync": True,
         "rows.visibility": True,
+        "email.send": True,
         "themes.rotate": True,
         "sync.users": False,
         "sync.history": False,
         "backup.take": False,
+        "library.index": False,
+        "watchlists.read": False,
+        "rows.suggest": False,
         "maintenance.prune": False,
+        "movie_night.end": False,
+        "trailers.prepare": False,
     }
 
     def test_every_manual_kind_says_whether_it_can_preview(self):
@@ -1050,7 +1056,7 @@ class TestRoutineJobsCanBeExcluded:
         """A kind nobody classified must count as news. Defaulting the other way would silence a new
         job kind from the operator's feed by accident — the feed exists to say something happened."""
 
-        assert job_catalog.routine_kinds() == ("watch.reconcile",)
+        assert job_catalog.routine_kinds() == ("watch.reconcile", "rows.watch_refresh")
 
 
 class TestStepsAreNotListedAsJobs:

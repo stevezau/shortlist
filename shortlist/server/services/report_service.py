@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import String, and_, case, cast, func, literal, or_, select, tuple_
 from sqlalchemy.orm import Session
 
-from shortlist.engine.models import DEFAULT_ROW_TEMPLATE
+from shortlist.engine.models import DEFAULT_ROW_TEMPLATE, TRAILER_SOURCE
 from shortlist.engine.rows import placeholders
 from shortlist.server.db.models import (
     DEFAULT_SLUG,
@@ -32,8 +32,8 @@ from shortlist.server.db.models import (
     WatchSession,
     iso_utc,
 )
+from shortlist.server.db.scopes import BUILT_FOR, FULL_RUN
 from shortlist.server.services.report_cache import current_generation, get_cached_report, store_report
-from shortlist.server.services.runs.context_builder import BUILT_FOR
 from shortlist.server.services.runs.pick_outcomes import HIT_WINDOW_DAYS
 from shortlist.server.services.watching.stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
@@ -53,6 +53,8 @@ TREND_WEEKS = 16
 _TITLE = cast(PickRow.tmdb_id, String).concat("-").concat(PickRow.media_type)
 # A title across everyone: prefix the person, so one film recommended to two people counts twice.
 _PERSON_TITLE = cast(PickRow.user_id, String).concat("-").concat(_TITLE)
+#: A trailer row's picks are titles the server lacks: nobody could have watched one, so none counts as shown.
+_PLAYABLE = PickRow.sources != TRAILER_SOURCE
 
 # The same identity for a SHARED-row watch. Shared rows write no `picks`, so their credits live in
 # `shared_row_watches` — and the headline counts must include them, because `overall.bounced` and
@@ -227,7 +229,7 @@ def _counts(session: Session, group_cols, key_expr, start, shared_cols=None, sha
         rows = session.query(*cols, func.count(func.distinct(key_expr))).filter(*extra).group_by(*cols).all()
         return {(r[:-1] if len(cols) > 1 else r[0]): r[-1] for r in rows}
 
-    delivered = scan(*_in_period(PickRow.created_at, start))
+    delivered = scan(_PLAYABLE, *_in_period(PickRow.created_at, start))
     if s_cols is None:
         watched = scan(*_watched_in(start))
         finished = scan(*_finished_in(start))
@@ -321,6 +323,7 @@ def _avg_days_to_watch(session: Session, start, end=None) -> float | None:
             func.min(PickRow.created_at).label("added"),
             func.min(PickRow.watched_at).label("watched"),
         )
+        .filter(_PLAYABLE)
         .group_by(PickRow.user_id, PickRow.tmdb_id, PickRow.media_type)
         .subquery()
     )
@@ -431,7 +434,7 @@ def _landing(session: Session, now: datetime, days: int | None) -> dict:
     """
     matured_until = now - timedelta(days=HIT_WINDOW_DAYS)
     matured_since = matured_until - timedelta(days=days) if days is not None else None
-    cohort = _in_period(PickRow.created_at, matured_since, matured_until)
+    cohort = [_PLAYABLE, *_in_period(PickRow.created_at, matured_since, matured_until)]
     delivered = session.query(func.count(func.distinct(_PERSON_TITLE))).filter(*cohort).scalar() or 0
     watched = (
         session.query(func.count(func.distinct(_PERSON_TITLE))).filter(PickRow.watched_at.isnot(None), *cohort).scalar()
@@ -1176,7 +1179,9 @@ def effectiveness(session: Session, window: str) -> dict:
     avg_prev = _avg_days_to_watch(session, prev_since, since) if comparable else None
 
     delivered_now = (
-        session.query(func.count(func.distinct(_PERSON_TITLE))).filter(*_in_period(PickRow.created_at, since)).scalar()
+        session.query(func.count(func.distinct(_PERSON_TITLE)))
+        .filter(_PLAYABLE, *_in_period(PickRow.created_at, since))
+        .scalar()
         or 0
     )
     landing = _landing(session, now, days)
@@ -1239,15 +1244,16 @@ def effectiveness(session: Session, window: str) -> dict:
     rows_enabled = session.query(func.count(Collection.id)).filter(Collection.enabled.is_(True)).scalar() or 0
 
     # Runs. `total` stays all-time (it is the odometer); `in_window` is what the delta is about.
-    runs_total = session.query(func.count(Run.id)).scalar() or 0
-    runs_in_window = session.query(func.count(Run.id)).filter(*_in_period(Run.started_at, since)).scalar() or 0
+    counted = FULL_RUN
+    runs_total = session.query(func.count(Run.id)).filter(counted).scalar() or 0
+    runs_in_window = session.query(func.count(Run.id)).filter(counted, *_in_period(Run.started_at, since)).scalar() or 0
     # `comparable`, not `since`: a runs delta against a period with no app in it is the same misleading arrow.
     runs_prev = (
-        session.query(func.count(Run.id)).filter(*_in_period(Run.started_at, prev_since, since)).scalar() or 0
+        session.query(func.count(Run.id)).filter(counted, *_in_period(Run.started_at, prev_since, since)).scalar() or 0
         if comparable
         else None
     )
-    last_run = session.query(Run).filter(Run.status.in_(("ok", "error"))).order_by(Run.id.desc()).first()
+    last_run = session.query(Run).filter(counted, Run.status.in_(("ok", "error"))).order_by(Run.id.desc()).first()
     errors_last = (
         session.query(func.count(RunUser.user_id))
         .filter(RunUser.run_id == last_run.id, RunUser.status == "error")
@@ -1595,7 +1601,7 @@ def row_effectiveness(session: Session, slug: str, now: datetime | None = None) 
     runs = session.query(func.count(Run.id)).filter(Run.id.in_(runs_that_built(slug))).scalar() or 0
 
     matured_until = now - timedelta(days=HIT_WINDOW_DAYS)
-    cohort = [PickRow.created_at < matured_until]
+    cohort = [_PLAYABLE, PickRow.created_at < matured_until]
     cohort_delivered, cohort_watched, cohort_finished = counts(cohort)
 
     per_library: list[dict] = []

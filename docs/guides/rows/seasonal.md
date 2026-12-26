@@ -142,7 +142,7 @@ appears at midnight on the first day. It is hidden at midnight after the last. S
 
 ## What a seasonal row does differently
 
-- AI web search is skipped.
+- AI web search and AI matches are skipped.
 - People without enough watch history get the season's best-rated films on your server.
 
 ## How it reads TMDB

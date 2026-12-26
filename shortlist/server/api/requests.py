@@ -17,7 +17,7 @@ from typing import Annotated, Literal
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import ColumnElement, and_, func, or_, select, text, true
+from sqlalchemy import ColumnElement, Select, and_, func, or_, select, text, true
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.tmdb import TmdbError
@@ -26,7 +26,8 @@ from shortlist.engine.requests.holds import held_by, is_story_film, match_except
 from shortlist.engine.threads import map_in_context
 from shortlist.server.api.offload import MIN_SEARCH_CHARS, off_loop, tmdb_or_503
 from shortlist.server.auth import BrowserOwnerDep, require_owner
-from shortlist.server.db.models import Collection, RequestCandidate, User, iso_utc
+from shortlist.server.db.models import Collection, PickOffer, RequestCandidate, User, WatchlistTitle, iso_utc
+from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.db.session import title_contains
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
@@ -44,8 +45,10 @@ from shortlist.server.services.requests.send import (
     fetch_request_statuses,
     send_inbox_requests,
 )
+from shortlist.server.services.requests.watchlists import effective_mode
 from shortlist.server.services.rows.views import row_display_name
 from shortlist.server.services.setup.plex_reachability import log_failure
+from shortlist.server.settings_store import WATCHLIST_STATE_KEY, SettingsStore
 
 router = APIRouter(prefix="/requests", tags=["requests"], dependencies=[Depends(require_owner)])
 
@@ -60,6 +63,14 @@ class RequestWhyOut(PassthroughModel):
     row: str  # the row that wanted it; its name may still hold placeholders such as {library_name}
     seed: str  # the history title behind it ("because you watched …"); "" for seedless sources
     source: str  # the candidate source that produced it
+
+
+class OnWatchlistOut(PassthroughModel):
+    """One person whose Plex Watchlist holds the title. Shown to the owner only."""
+
+    name: str
+    since: str  # when Shortlist first saw it there
+    offered: Literal["", "email", "trailer"] = ""  # where Shortlist last put it in front of them
 
 
 class RequestCandidateOut(PassthroughModel):
@@ -96,6 +107,7 @@ class RequestCandidateOut(PassthroughModel):
     # Which row claimed it — what decides the Sonarr/Radarr target an approval will use.
     # Null for anything queued before per-row settings, which falls back to the global config.
     row_slug: str | None = None
+    watchlist: list[OnWatchlistOut] = Field(default_factory=list)
 
 
 class RequestAction(StrictRequestModel):
@@ -128,6 +140,7 @@ class InboxFilters:
     min_votes: int
     language: str | None  # None = any; "" = the titles with no language recorded
     q: str
+    watchlist: bool = False
 
 
 def inbox_filters(
@@ -154,6 +167,7 @@ def inbox_filters(
             description="Free text, matched against the title and the names of the people who wanted it.",
         ),
     ] = "",
+    watchlist: Annotated[bool, Query(description="Only titles on someone's Plex Watchlist now.")] = False,
 ) -> InboxFilters:
     return InboxFilters(
         status=status,
@@ -164,6 +178,7 @@ def inbox_filters(
         min_votes=min_votes,
         language=language,
         q=q.strip().lower(),
+        watchlist=watchlist,
     )
 
 
@@ -195,6 +210,7 @@ class RequestPageOut(PassthroughModel):
     languages: list[LanguageFacet]  # on this tab, with every filter except `language`
     people: list[PersonFacet]  # on this tab, with every filter except `wanted_by`
     media: MediaCounts  # on this tab, with every filter except `media_type`
+    on_watchlist: int = 0  # on this tab, with every filter except `watchlist`
 
 
 def _wanter_entries(wanters: ColumnElement):
@@ -208,6 +224,49 @@ def _wanters_exist(condition: Callable[[ColumnElement], ColumnElement]) -> Colum
     return select(1).select_from(entries).where(condition(entries.c.value)).correlate(RequestCandidate).exists()
 
 
+def _watchlisted() -> Select:
+    """Watchlist entries that count: still listed, by someone switched on and on the server."""
+    return (
+        select(WatchlistTitle)
+        .join(User, User.id == WatchlistTitle.user_id)
+        .where(WatchlistTitle.gone_at.is_(None), *BUILT_FOR)
+    )
+
+
+def _on_watchlist() -> ColumnElement:
+    return (
+        _watchlisted()
+        .where(WatchlistTitle.tmdb_id == RequestCandidate.tmdb_id, WatchlistTitle.media == RequestCandidate.media_type)
+        .correlate(RequestCandidate)
+        .exists()
+    )
+
+
+def _watchlist_entries(session: Session, page: list[RequestCandidate]) -> dict[TitleKey, list[OnWatchlistOut]]:
+    """Who has each title on this page on their Watchlist, earliest first."""
+    ids = [r.tmdb_id for r in page]
+    offered = {
+        (o.user_id, o.media, o.tmdb_id): o.channel
+        for o in session.scalars(select(PickOffer).where(PickOffer.tmdb_id.in_(ids)).order_by(PickOffer.offered_at))
+    }
+    rows = session.execute(
+        _watchlisted()
+        .add_columns(User)
+        .where(WatchlistTitle.tmdb_id.in_(ids))
+        .order_by(WatchlistTitle.first_seen_at, WatchlistTitle.id)
+    )
+    out: dict[TitleKey, list[OnWatchlistOut]] = {}
+    for entry, user in rows:
+        out.setdefault(TitleKey(entry.tmdb_id, MediaType(entry.media)), []).append(
+            OnWatchlistOut(
+                name=user.display_name or user.username,
+                since=iso_utc(entry.first_seen_at),
+                offered=offered.get((user.id, entry.media, entry.tmdb_id), ""),
+            )
+        )
+    return out
+
+
 def _inbox_conditions(session: Session, f: InboxFilters) -> dict[str, ColumnElement]:
     """One condition per filter, by name, so a facet can leave out its own."""
     conditions: dict[str, ColumnElement] = {
@@ -219,6 +278,8 @@ def _inbox_conditions(session: Session, f: InboxFilters) -> dict[str, ColumnElem
         conditions["media_type"] = RequestCandidate.media_type == f.media_type
     if f.language is not None:
         conditions["language"] = func.coalesce(RequestCandidate.language, "") == f.language
+    if f.watchlist:
+        conditions["watchlist"] = _on_watchlist()
     if f.wanted_by:
         conditions["wanted_by"] = _wanters_exist(lambda value: value.in_(f.wanted_by))
     if f.q:
@@ -269,7 +330,10 @@ def _facet_counts(session: Session, conditions: dict[str, ColumnElement], column
 
 
 def _candidate_out(
-    r: RequestCandidate, row_names: dict[str, str], sent_via: dict[TitleKey, SentService]
+    r: RequestCandidate,
+    row_names: dict[str, str],
+    sent_via: dict[TitleKey, SentService],
+    watchlists: dict[TitleKey, list[OnWatchlistOut]],
 ) -> RequestCandidateOut:
     """``row_names`` is what each row is called now, by slug. The stored name is the fallback for a row that has
     since been deleted, or a title queued before its row's slug was stored."""
@@ -297,6 +361,7 @@ def _candidate_out(
         row_slug=r.row_slug,
         updated_at=iso_utc(r.updated_at),
         sent_via=sent_via.get(_title_key(r)) if r.status == "sent" else None,
+        watchlist=watchlists.get(_title_key(r), []),
     )
 
 
@@ -341,8 +406,10 @@ def list_requests(
         ).all()
         row_names = {row.slug: row_display_name(session, row) for row in session.scalars(select(Collection))}
         sent_via = sent_services(session, [_title_key(r) for r in page if r.status == "sent"])
+        watchlists = _watchlist_entries(session, page)
+        on_watchlist = session.scalar(select(func.count()).where(_matching(conditions, "watchlist"), _on_watchlist()))
     return RequestPageOut(
-        items=[_candidate_out(r, row_names, sent_via) for r in page],
+        items=[_candidate_out(r, row_names, sent_via, watchlists) for r in page],
         total=total or 0,
         counts=StatusCounts(
             pending=by_status.get("pending", 0), sent=by_status.get("sent", 0), rejected=by_status.get("rejected", 0)
@@ -350,7 +417,41 @@ def list_requests(
         languages=[LanguageFacet(code=code, count=n) for code, n in sorted(languages)],
         people=[PersonFacet(username=u, count=n) for u, n in sorted(people, key=lambda kv: (-kv[1], kv[0]))],
         media=MediaCounts(movie=by_media.get("movie", 0), show=by_media.get("show", 0)),
+        on_watchlist=on_watchlist or 0,
     )
+
+
+class UnreadWatchlistOut(PassthroughModel):
+    user_id: int
+    name: str
+    why: Literal["not_friend", "private", "failed"]
+
+
+class WatchlistsOut(PassthroughModel):
+    active: bool  # watchlist requests are switched on
+    read_at: str | None  # the last pass, null before the first
+    unread: list[UnreadWatchlistOut]  # people the last pass could not read
+
+
+@router.get("/watchlists", response_model=WatchlistsOut)
+def watchlist_status(request: Request) -> WatchlistsOut:
+    """Whose Plex Watchlist the last read could not see, and why. ``private`` covers a hidden list and an empty
+    one, which look the same.
+    """
+    state = request.app.state
+    with state.sessions() as session:
+        store = SettingsStore(session, state.secrets)
+        saved = store.get(WATCHLIST_STATE_KEY) or {}
+        unread = saved.get("people") or {}
+        users = session.query(User).filter(User.id.in_([int(k) for k in unread]), *BUILT_FOR)
+        people = [
+            UnreadWatchlistOut(user_id=u.id, name=u.display_name or u.username, why=unread[str(u.id)]) for u in users
+        ]
+        return WatchlistsOut(
+            active=effective_mode(store.get) != "off",
+            read_at=saved.get("read_at"),
+            unread=sorted(people, key=lambda p: p.name.lower()),
+        )
 
 
 @router.get("/ids", response_model=list[int])

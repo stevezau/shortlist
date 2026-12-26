@@ -31,8 +31,10 @@ from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
     DEFAULT_SLUG,
     Collection,
+    RowRefresh,
     Theme,
     ThemeHistory,
+    User,
     iso_utc,
 )
 from shortlist.server.safe_mode import force_dry_run
@@ -71,6 +73,7 @@ from shortlist.server.services.rows.models import (
     ORDERS,
     PLACEMENTS,
     POSTER_MODES,
+    AgentTool,
     CollectionIn,
     PosterIn,
     closed_set_out,
@@ -78,9 +81,9 @@ from shortlist.server.services.rows.models import (
 from shortlist.server.services.rows.mutations import (
     apply_row_edit,
     create_row_in_session,
-    delete_row_in_session,
+    delete_row_and_queue,
     prepare_row_edit,
-    row_delete_steps,
+    save_row_edit,
     set_ai_paused_in_session,
 )
 from shortlist.server.services.rows.serialize import preview_titles, serialize_row
@@ -174,6 +177,38 @@ def _row_field_text(field: str) -> str:
     return CollectionIn.model_fields[field].description or ""
 
 
+class RowTriggerOut(PassthroughModel):
+    event: Literal["finished_film", "finished_episode", "finished_season", "finished_show"]
+    genres: list[str]
+    genre_rule: Literal["only", "except"] = "only"
+    libraries: list[str]
+    any_library: bool = False
+    in_row: bool = False
+
+
+class RowRefreshOut(PassthroughModel):
+    id: int
+    user_id: int | None = Field(description="Null for a shared row.")
+    person: str | None
+    event: Literal["finished_film", "finished_episode", "finished_season", "finished_show"]
+    title: str = Field(description="What was finished. For the owner only: a shared row never says it.")
+    year: int | None
+    status: Literal["waiting", "running", "done", "unchanged", "skipped"]
+    reason: str = Field(description="Why nothing changed, or part of the row did not; blank otherwise.")
+    added: int
+    removed: int
+    at: str
+
+
+class RowRefreshesOut(PassthroughModel):
+    refreshes: list[RowRefreshOut]
+
+
+class AgentChangeOut(PassthroughModel):
+    text: str
+    added_at: str
+
+
 class CollectionOut(PassthroughModel):
     """A curated row definition."""
 
@@ -209,6 +244,7 @@ class CollectionOut(PassthroughModel):
     requests_tag_pattern: str
     requests_early_refresh: bool
     watchlist_row: bool
+    trailer_row: bool
     unstarted_only: bool
     refresh_days: int | None
     idle_hold_days: int | None
@@ -262,6 +298,10 @@ class CollectionOut(PassthroughModel):
     )
     pick_order: str = closed_set_out(ORDERS, "How the delivered collection is ordered.")
     sorted_by: str = closed_set_out(SORTERS, "Who sorts the delivered row: Shortlist or Plex.")
+    hide_watched: bool = Field(description=_row_field_text("hide_watched"))
+    popular_days: int | None = Field(description=_row_field_text("popular_days"))
+    triggers: list[RowTriggerOut] = Field(description=_row_field_text("triggers"))
+    trigger_gap_minutes: int | None = Field(description=_row_field_text("trigger_gap_minutes"))
     placement: str = closed_set_out(PLACEMENTS, "Where the owner's own collection appears.")
     placement_friends: str = closed_set_out(PLACEMENTS, "Where each friend's own collection appears.")
     show_days: list[int] = Field(description=_row_field_text("show_days"))
@@ -286,7 +326,22 @@ class CollectionOut(PassthroughModel):
     theme_emoji: str | None = Field(description="The fixed theme's emoji; null when it has none, or for Explore.")
     ai_paused: bool = Field(description="Whether the row's AI is paused: it keeps its theme but spends no tokens.")
     ai_tokens: int = Field(description="Tokens the AI has spent writing this row's themes.")
-    theme_mode: Literal["fixed", "explore"] = Field(description="Whether an AI row keeps one theme or explores.")
+    theme_mode: Literal["fixed", "explore", "agent"] = Field(
+        description="Whether an AI row keeps one theme, explores, or is an AI agent row."
+    )
+    movie_night: bool = Field(description="A one-off row for a chosen group (POST /api/movie-nights).")
+    ends_at: str | None = Field(description="When a movie night is removed; null on every other row.")
+    agent_prompt: str = Field(description=_row_field_text("agent_prompt"))
+    agent_scope: Literal["everyone", "person"] = Field(description=_row_field_text("agent_scope"))
+    agent_tools: list[AgentTool] = Field(description=_row_field_text("agent_tools"))
+    agent_max_steps: int = Field(description=_row_field_text("agent_max_steps"))
+    agent_max_tokens: int = Field(description=_row_field_text("agent_max_tokens"))
+    agent_max_searches: int = Field(description=_row_field_text("agent_max_searches"))
+    agent_history: int = Field(description=_row_field_text("agent_history"))
+    agent_ask_missing: bool = Field(description=_row_field_text("agent_ask_missing"))
+    agent_changes: list[AgentChangeOut] = Field(
+        description="What the owner asked an AI agent row to do differently since, oldest first."
+    )
     explore_brief: str = Field(description="What Explore is asked to look for; blank lets the AI choose.")
     theme_days: int | None = Field(description="Days a theme lasts in Explore; null is 7.")
     refresh_share: float | None = Field(description="Share of picks swapped on a refresh night; null keeps two thirds.")
@@ -445,33 +500,24 @@ async def update_collection(
         ``preview`` is the change a dry run would make, and None for a save.
         """
         with state.sessions() as session:
-            if not body.dry_run:
-                session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # checked against the rows, then written
-            collection = _require_collection(session, collection_id)
-            catalogue = load_catalogue(session)
-            row_edit = prepare_row_edit(
-                session, state.secrets, collection_id, {field: getattr(body, field) for field in sent}
-            )
-            applied = apply_row_edit(
+            values = {field: getattr(body, field) for field in sent}
+            if body.dry_run:
+                row_edit = prepare_row_edit(session, state.secrets, collection_id, values)
+                applied = apply_row_edit(session, state.secrets, row_edit, apply=False, actor=actor_of(auth, request))
+                row = serialize_row(session, row_edit.collection, catalogue=load_catalogue(session))
+                return row, [], False, "", applied.change
+            collection, steps, queued_effects = save_row_edit(
                 session,
                 state.secrets,
-                row_edit,
-                library_sections=section_snapshot,
-                apply=not body.dry_run,
+                collection_id,
+                values,
                 actor=actor_of(auth, request),
+                library_sections=section_snapshot,
             )
-            if body.dry_run:
-                return serialize_row(session, collection, catalogue=catalogue), [], False, "", applied.change
-            queued_effects = False
-            if applied.steps:
-                job = queue_convergence_in_session(
-                    session, applied.steps, domain="rows", effect_key=f"row-{collection.id}"
-                )
-                queued_effects = job is not None
             updated_slug = collection.slug
-            result = serialize_row(session, collection, catalogue=catalogue)
+            result = serialize_row(session, collection, catalogue=load_catalogue(session))
             session.commit()
-            return result, applied.steps, queued_effects, updated_slug, None
+            return result, steps, queued_effects, updated_slug, None
 
     if body.dry_run:
         preview_row, _steps, _queued, _slug, preview_change = await asyncio.to_thread(edit)
@@ -619,16 +665,7 @@ async def delete_collection(collection_id: int, request: Request, dry_run: bool 
             ).model_dump()
         )
 
-    def delete() -> tuple:
-        with state.sessions() as session:
-            session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # the row is read, then deleted
-            deleted = delete_row_in_session(session, collection_id, template=template)
-            steps = row_delete_steps(slug, build=build, template=template)
-            queue_convergence_in_session(session, steps, domain="rows", effect_key=f"row-{collection_id}-delete")
-            session.commit()
-            return deleted, steps
-
-    deleted, steps = await asyncio.to_thread(delete)
+    deleted, steps = await asyncio.to_thread(delete_row_and_queue, state, collection_id, template=template)
     apply_local_steps(state, steps)
     if deleted.anchors_cleared:
         logger.info(
@@ -901,7 +938,7 @@ class RotationTargetOut(PassthroughModel):
 
 
 class ThemeRotationOut(PassthroughModel):
-    mode: Literal["fixed", "explore"]
+    mode: Literal["fixed", "explore", "agent"]
     days: int = Field(description="How many days a theme lasts.")
     targets: list[RotationTargetOut]
 
@@ -1322,3 +1359,36 @@ def collection_effectiveness(collection_id: int, request: Request) -> dict:
         # Keyed on the SLUG, which is what picks are stamped with — a row renamed or re-created keeps
         # its slug, and that is the identity its history hangs off.
         return report_service.row_effectiveness(session, collection.slug)
+
+
+@router.get("/{collection_id}/refreshes", response_model=RowRefreshesOut)
+def list_refreshes(collection_id: int, request: Request) -> dict:
+    """The row's newest 20 refreshes after a watch, waiting ones included."""
+    with request.app.state.sessions() as session:
+        if session.get(Collection, collection_id) is None:
+            raise HTTPException(status_code=404, detail="No such row.")
+        entries = session.execute(
+            select(RowRefresh, User)
+            .outerjoin(User, User.id == RowRefresh.user_id)
+            .where(RowRefresh.collection_id == collection_id)
+            .order_by(RowRefresh.at.desc(), RowRefresh.id.desc())
+            .limit(20)
+        ).all()
+        return {
+            "refreshes": [
+                {
+                    "id": entry.id,
+                    "user_id": entry.user_id,
+                    "person": None if user is None else user.nickname or user.friendly_name or user.username,
+                    "event": entry.cause.get("event", "finished_film"),
+                    "title": entry.cause.get("title", ""),
+                    "year": entry.cause.get("year"),
+                    "status": entry.status,
+                    "reason": entry.cause.get("reason", ""),
+                    "added": entry.added,
+                    "removed": entry.removed,
+                    "at": iso_utc(entry.at),
+                }
+                for entry, user in entries
+            ]
+        }

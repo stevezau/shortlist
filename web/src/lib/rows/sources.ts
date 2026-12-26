@@ -13,7 +13,7 @@ interface SourceInfo {
   /** Compact name for summaries where the full label won't fit (e.g. a row card). */
   short?: string;
   /** A dependency this source needs before it can run; the toggle is disabled until it's satisfied. */
-  requires?: "trakt" | "web_search";
+  requires?: "trakt" | "web_search" | "ai";
 }
 
 /** Curator providers that can search the web themselves (a native web-search tool). Ollama and OpenAI-compatible servers can't. */
@@ -45,6 +45,13 @@ export const SOURCES: readonly SourceInfo[] = [
     short: "AI web search",
     desc: "Searches the web for well-reviewed titles and keeps those in your library. Claude, GPT and Gemini search themselves; other providers need Exa, SearXNG or Keenable (Settings → Connections).",
     requires: "web_search",
+  },
+  {
+    id: "ai_similar",
+    label: "AI matches",
+    short: "AI matches",
+    desc: "The AI names titles like the ones they watched, from your library.",
+    requires: "ai",
   },
 ];
 
@@ -163,6 +170,7 @@ export function sourceBlockedReason(
   source: SourceInfo,
   settings: Settings,
 ): string | null {
+  if (source.requires === "ai" && !hasCurator(settings)) return "Needs an AI provider (add one in Connections).";
   if (source.requires === "trakt" && !hasTrakt(settings))
     return "Needs a Trakt API key (add it in Connections).";
   if (source.requires === "web_search" && !hasWebSearch(settings)) {

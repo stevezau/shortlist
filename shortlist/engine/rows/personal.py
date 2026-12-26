@@ -18,6 +18,7 @@ from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.models import (
+    NO_AGENT_LIST,
     Candidate,
     CollectionDiff,
     MediaType,
@@ -39,7 +40,7 @@ from shortlist.engine.rows.delivery import (
     remove_row_and_forget,
     row_timer,
 )
-from shortlist.engine.rows.demand import record_demand
+from shortlist.engine.rows.demand import keep_pool, record_demand
 from shortlist.engine.rows.ledger import SOURCES_UNREADABLE, record_selection
 from shortlist.engine.rows.picking import build_section_picks
 from shortlist.engine.rows.placeholders import fill_season, fill_theme
@@ -64,6 +65,7 @@ from shortlist.engine.rows.trace import (
     why_nothing_rebuilt,
     why_season_row_empty,
 )
+from shortlist.engine.rows.trailers import build_trailer_picks
 from shortlist.engine.rows.watched import library_resolvers
 from shortlist.engine.rows.watchlist import build_watchlist_picks
 
@@ -166,7 +168,7 @@ def _warm_start(
     report.counts.candidates = len({c.key for p in pools for c in p[0]})
     report.counts.in_library = len({c.key for p in pools for c in p[1]})
     if demand is not None:
-        record_demand(policy, demand)
+        keep_pool(policy, *record_demand(policy, demand))
     report.status = "ok"
 
 
@@ -221,6 +223,9 @@ def run_user(
     specs = [s for s in owned if not is_muted(user, s) and cfg.should_build(s) and not s.dormant]
     # Each AI row as THIS person sees it, so the recipe, pool key and theme reads all see their theme (#138).
     specs = [s.for_person(user.slug) for s in specs]
+    # An agent row the agent has not made this person a list for builds nothing; what is on Plex stays.
+    listless = [s for s in specs if s.agent is not None and s.theme is None]
+    specs = [s for s in specs if s not in listless]
     # Rows out of season (discussion #124) build nothing, but their collections still have to be HIDDEN,
     # and promotion is where a row's `off` placement is applied — to people this returns True for. So
     # someone whose only row is out of season is still a promotion candidate; otherwise the row they had
@@ -255,7 +260,7 @@ def run_user(
         # while the persisted row kept its default "pending", so a reload showed a user stuck
         # mid-run forever.
         user_report.status = "skipped"
-        user_report.reason = why_no_rows(user, cfg)
+        user_report.reason = NO_AGENT_LIST if listless else why_no_rows(user, cfg)
         return owes_hiding
     emit(ctx, user.slug, "history", {})
     # Reuse a history the CALLER already filled, exactly as the shared-row path does. The server
@@ -376,7 +381,7 @@ def run_user(
             if spec.theme is not None:
                 targets = leave_uncovered_libraries(ctx, user, cfg, spec, targets, user_report)
             section_picks = _row_section_picks(policy, spec, targets, k, cold=cold)
-            if cold and not spec.ledger_row:
+            if cold and not spec.ledger_row and not spec.follows_finish:
                 # Counted per library, and filed even when nothing was built: see `record_cold_start_trace`.
                 for section in targets:
                     cold_origins.setdefault(section_kind(section), set()).add(cold_origin(spec))
@@ -479,6 +484,11 @@ def _row_section_picks(
             return None
         section_picks = build_requests_picks(policy, spec, targets, k, ledger, now=run_now(ctx))
         return _picks_or_remove_empty(policy, spec, targets, section_picks, complete=True)
+    if spec.trailer_row:
+        if ctx.trailer_ledger is None:
+            return None  # the libraries are not set up; nothing to build or remove
+        section_picks = build_trailer_picks(policy, spec, targets, k, ctx.trailer_ledger)
+        return _picks_or_remove_empty(policy, spec, targets, section_picks, complete=True)
     if spec.watchlist_row:
         watchlist = ctx.watchlist_ledger
         if watchlist is None:
@@ -487,6 +497,8 @@ def _row_section_picks(
         return _picks_or_remove_empty(
             policy, spec, targets, section_picks, complete=watchlist.complete_for(user.plex_account_id)
         )
+    # A row built from a finish needs no history depth, so a new person has no cold start on it.
+    cold = cold and not spec.follows_finish
     groups = [(spec, targets)] if cold else policy.library_groups(spec, targets)
     built = [_pooled_section_picks(policy, group_spec, sections, k, cold=cold) for group_spec, sections in groups]
     if all(picks is None for picks in built):

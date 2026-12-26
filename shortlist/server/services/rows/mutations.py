@@ -17,6 +17,7 @@ from shortlist.server.db.models import DEFAULT_SLUG, Collection, CollectionAudie
 from shortlist.server.services.convergence import (
     poster_reset_step,
     privacy_sync_step,
+    queue_convergence_in_session,
     reconcile_step,
     row_rename_step,
     schedule_rebuild_step,
@@ -34,6 +35,7 @@ from shortlist.server.services.rows.changes import (
     plan_row_changes,
 )
 from shortlist.server.services.rows.editing import (
+    AGENT_COLUMNS,
     EXPLORE_COLUMNS,
     REQUEST_COLUMNS,
     TITLE_MOVING_FIELDS,
@@ -42,6 +44,7 @@ from shortlist.server.services.rows.editing import (
     known_seasons,
     merged_template,
     projected_snapshot,
+    refuse_movie_night_edit,
     reject_duplicate_name,
     reject_new_person_title_clash,
     reject_season_name_without_seasons,
@@ -60,9 +63,11 @@ from shortlist.server.services.rows.editing import (
     validate_pairing,
     validate_row,
     validate_theme,
+    validate_trailer_row,
 )
 from shortlist.server.services.rows.models import CollectionIn, PosterIn
 from shortlist.server.services.rows.serialize import serialize_row
+from shortlist.server.services.suggestions.proposal import drop_proposed_row
 from shortlist.server.services.themes.theme_store import delete_themes, themes_only_in
 
 
@@ -83,7 +88,7 @@ def set_ai_paused_in_session(
     """Pause theme generation without changing saved picks or making external calls."""
     from shortlist.server.services.audit import add_audit
 
-    if collection.theme_id is None:
+    if collection.theme_id is None and collection.theme_mode != "agent":
         raise HTTPException(status_code=422, detail="Only an AI row has AI to pause.")
     if collection.ai_paused != paused:
         collection.ai_paused = paused
@@ -98,10 +103,13 @@ def validate_create_row_in_session(session: Session, secrets, body, *, trusted_t
     if body.dry_run:
         raise HTTPException(status_code=422, detail="dry_run is only supported on PATCH and DELETE")
     validate_row(body)
+    agent = body.theme_mode == "agent"
+    if agent and (body.theme_id is not None or trusted_theme is not None):
+        raise HTTPException(status_code=422, detail="An AI agent row makes its own list. Leave theme_id empty.")
     reject_season_name_without_seasons(
         body.name_template or body.name,
         body.seasons,
-        row_has_theme=body.theme_id is not None or trusted_theme is not None,
+        row_has_theme=agent or body.theme_id is not None or trusted_theme is not None,
     )
     catalogue = load_catalogue(session)
     body.seasons = known_seasons(body.seasons, catalogue=catalogue)
@@ -120,7 +128,7 @@ def validate_create_row_in_session(session: Session, secrets, body, *, trusted_t
         {column: getattr(body, column) for column in EXPLORE_COLUMNS},
         theme_id=None if theme is None else theme.id,
         own_slug="",
-        has_theme=theme is not None,
+        has_theme=agent or theme is not None,
     )
     template = body.name_template or body.name
     reject_duplicate_name(
@@ -150,6 +158,7 @@ def create_row_in_session(session: Session, secrets, body) -> Collection:
         enabled=body.enabled,
         theme_id=None if theme is None else theme.id,
         **{column: getattr(body, column) for column in EXPLORE_COLUMNS},
+        **{column: getattr(body, column) for column in AGENT_COLUMNS},
         schedule=body.schedule.strip(),
         size=body.size,
         media=body.media,
@@ -167,6 +176,7 @@ def create_row_in_session(session: Session, secrets, body) -> Collection:
         requests_tag_pattern=body.requests_tag_pattern.strip(),
         requests_early_refresh=body.requests_early_refresh and body.requests_row,
         watchlist_row=body.watchlist_row,
+        trailer_row=body.trailer_row,
         unstarted_only=body.unstarted_only,
         refresh_days=body.refresh_days,
         idle_hold_days=body.idle_hold_days,
@@ -183,6 +193,10 @@ def create_row_in_session(session: Session, secrets, body) -> Collection:
         seed_window=body.seed_window,
         pick_order=body.pick_order,
         sorted_by=body.sorted_by,
+        hide_watched=body.hide_watched,
+        popular_days=body.popular_days,
+        triggers=[trigger.model_dump() for trigger in body.triggers],
+        trigger_gap_minutes=body.trigger_gap_minutes,
         placement=body.placement,
         show_days=body.show_days,
         seasons=body.seasons,
@@ -202,6 +216,7 @@ def create_row_in_session(session: Session, secrets, body) -> Collection:
     session.flush()
     set_audience(session, collection, body)
     session.flush()
+    drop_proposed_row(session, collection.name)
     return collection
 
 
@@ -332,12 +347,13 @@ def _check_row_edit(
     if "hub_anchor" in sent:
         validate_anchor_rows(session, body, editing_slug=collection.slug)
     is_default = collection.slug == DEFAULT_SLUG
-    if is_default and "theme_id" in sent and body.theme_id is not None:
+    agent = body.theme_mode == "agent"
+    if is_default and (agent or ("theme_id" in sent and body.theme_id is not None)):
         raise HTTPException(
             status_code=422,
             detail="The default row can't be an AI row. Add a new row from the AI template.",
         )
-    if sent & {"theme_id", "build", "seasons", "rewatch", "requests_row", "watchlist_row"}:
+    if not agent and sent & {"theme_id", "build", "seasons", "rewatch", "requests_row", "watchlist_row"}:
         validate_theme(
             session,
             body.theme_id,
@@ -348,13 +364,19 @@ def _check_row_edit(
             watchlist_row=body.watchlist_row,
         )
     # The theme the row will follow once this lands: it fills `{theme}` in every title check below.
-    theme = session.get(Theme, body.theme_id) if body.theme_id is not None else None
+    theme_id = body.theme_id
+    if agent:
+        # Whatever was sent: the list is the agent's, and a row newly one has none (`apply_row_patch`).
+        same = (collection.theme_mode, collection.agent_scope) == ("agent", body.agent_scope)
+        theme_id = collection.theme_id if same else None
+    theme = session.get(Theme, theme_id) if theme_id is not None else None
     spec = None if theme is None else spec_from_row(theme)
     if sent & (set(EXPLORE_COLUMNS) | {"theme_id"}):
         validate_explore(
             session,
             {column: getattr(body, column) for column in EXPLORE_COLUMNS},
-            theme_id=body.theme_id,
+            theme_id=theme_id,
+            has_theme=True if agent else None,
             own_slug=collection.slug,
             # Only what this edit sends: clearing the theme resets the Explore columns the row had.
             only=sent & set(EXPLORE_COLUMNS),
@@ -370,9 +392,9 @@ def _check_row_edit(
             )
         if "name" in sent:
             reject_season_name_without_seasons(body.name, [])
-    elif sent & {"name", "name_template", "seasons", "theme_id"}:
+    elif sent & {"name", "name_template", "seasons", "theme_id", "theme_mode"}:
         reject_season_name_without_seasons(
-            merged_template(collection, body, sent), body.seasons, row_has_theme=body.theme_id is not None
+            merged_template(collection, body, sent), body.seasons, row_has_theme=agent or theme_id is not None
         )
 
     def check_title(title: str, **kwargs) -> None:
@@ -459,6 +481,12 @@ def _check_row_edit(
         new_template = body.name.strip()
         if new_template and new_template != (SettingsStore(session, secrets).get("row.name_template") or ""):
             check_title(new_template, build="per_person")
+    refuse_movie_night_edit(session, collection, body, sent)
+    if "trailer_row" in sent and body.trailer_row != bool(collection.trailer_row):
+        raise HTTPException(
+            status_code=422, detail="A row can't be turned into a trailer row, or back. Add a new row instead."
+        )
+    validate_trailer_row(body)
     validate_pairing(rewatch=body.rewatch, unstarted_only=body.unstarted_only, media=body.media)
     validate_ledger_row(
         requests_row=body.requests_row,
@@ -611,6 +639,26 @@ def row_delete_steps(slug: str, *, build: str, template: str) -> list[dict]:
     return steps
 
 
+def save_row_edit(
+    session: Session, secrets, collection_id: int, values: dict, *, actor: dict, library_sections: list | None = None
+) -> tuple[Collection, list[dict], bool]:
+    """Check an edit, write it and queue what it owes Plex. The caller commits, applies the steps and drains.
+
+    Returns:
+        The row, its steps, and whether any was queued.
+
+    Raises:
+        HTTPException: 404 for a row that is gone, 422 when the row refuses the change.
+    """
+    session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # checked against the rows, then written
+    edit = prepare_row_edit(session, secrets, collection_id, values)
+    steps = apply_row_edit(session, secrets, edit, library_sections=library_sections, actor=actor).steps
+    queued = bool(steps) and (
+        queue_convergence_in_session(session, steps, domain="rows", effect_key=f"row-{edit.collection.id}") is not None
+    )
+    return edit.collection, steps, queued
+
+
 def delete_row_in_session(session: Session, collection_id: int, *, template: str = "") -> DeletedRow:
     """Delete one row and its local dependants, leaving commit/effects to the caller."""
     collection = session.get(Collection, collection_id)
@@ -633,15 +681,35 @@ def delete_row_in_session(session: Session, collection_id: int, *, template: str
     return result
 
 
+def delete_row_and_queue(
+    state, collection_id: int, *, template: str, max_attempts: int = 3
+) -> tuple[DeletedRow, list[dict]]:
+    """Delete a row and queue what that owes Plex, in one transaction. The caller applies the steps and drains.
+
+    The one delete: the Rows page and a movie night ending both come through here.
+    """
+    with state.sessions() as session:
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # the row is read, then deleted
+        deleted = delete_row_in_session(session, collection_id, template=template)
+        steps = row_delete_steps(deleted.slug, build=deleted.build, template=template)
+        queue_convergence_in_session(
+            session, steps, domain="rows", effect_key=f"row-{collection_id}-delete", max_attempts=max_attempts
+        )
+        session.commit()
+        return deleted, steps
+
+
 __all__ = [
     "AppliedRowEdit",
     "DeletedRow",
     "RowEdit",
     "apply_row_edit",
     "create_row_in_session",
+    "delete_row_and_queue",
     "delete_row_in_session",
     "prepare_row_edit",
     "row_delete_steps",
+    "save_row_edit",
     "set_ai_paused_in_session",
     "steps_for_row_plan",
     "update_row_in_session",

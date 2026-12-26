@@ -1,0 +1,215 @@
+"""AI agent rows through the API: creating one, trying it, making a list and asking for changes."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from shortlist.server.db.models import Collection, Theme, ThemeHistory, User
+from shortlist.server.services.agents import lists
+from tests.unit.engine.agent.support import SIX, ScriptedCurator, build, library_table, search
+
+ROW = {
+    "name": "✨ {theme}",
+    "build": "shared",
+    "theme_mode": "agent",
+    "agent_prompt": "What people are talking about.",
+    "agent_tools": ["trending"],
+}
+
+
+@pytest.fixture
+def agent(monkeypatch, tmp_path) -> ScriptedCurator:
+    """A scripted model and an indexed library in place of the real ones."""
+    curator = ScriptedCurator(search(), build(SIX))
+    table = library_table(tmp_path)
+
+    def deps(state):
+        return lists.AgentDeps(
+            state.sessions, state.secrets, lambda: lists.AgentTools(curator=curator), table, lambda s, u: None
+        )
+
+    monkeypatch.setattr(lists, "deps_from", deps)
+    return curator
+
+
+def create(client: TestClient, **values) -> dict:
+    response = client.post("/api/collections", json=ROW | values)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_an_agent_row_is_created_and_read_back(client: TestClient):
+    row = create(client)
+
+    assert (row["theme_mode"], row["agent_scope"], row["agent_max_steps"], row["theme_id"]) == (
+        "agent",
+        "everyone",
+        10,
+        None,
+    )
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"agent_prompt": "short"},
+        {"build": "per_person"},
+        {"agent_scope": "person"},
+        {"agent_max_steps": 3},
+        {"agent_max_tokens": 10},
+        {"agent_max_steps": 31},
+        {"agent_max_searches": 21},
+        {"agent_history": 9},
+        {"agent_history": 201},
+        {"agent_tools": ["watchlist"]},
+        {"agent_tools": ["everything"]},
+        {"seasons": ["christmas"]},
+    ],
+)
+def test_an_agent_row_that_cannot_work_is_refused(client: TestClient, values):
+    assert client.post("/api/collections", json=ROW | values).status_code == 422
+
+
+def test_changing_who_it_is_for_drops_the_list(client: TestClient, agent):
+    row = create(client)
+    client.post(f"/api/collections/{row['id']}/agent-runs")
+
+    saved = client.patch(f"/api/collections/{row['id']}", json={"name": row["name"], "theme_id": None}).json()
+    moved = client.patch(
+        f"/api/collections/{row['id']}", json={"name": row["name"], "agent_scope": "person", "build": "per_person"}
+    )
+
+    assert saved["theme_id"] is not None and saved["theme_mode"] == "agent"
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["theme_id"] is None
+
+
+def test_changing_what_the_row_does_ends_the_lists_people_had(client: TestClient, agent):
+    row = create(client, agent_scope="person", build="per_person")
+    with client.app.state.sessions() as session:
+        user = User(plex_account_id=901, username="sam", slug="sam", enabled=True)
+        theme = Theme(slug="space-shows", name="Space shows", brief="", origin="ai")
+        session.add_all([user, theme])
+        session.flush()
+        for state in ("current", "next"):
+            session.add(
+                ThemeHistory(
+                    collection_id=row["id"],
+                    user_id=user.id,
+                    theme_id=theme.id,
+                    theme_name=theme.name,
+                    state=state,
+                    started_at=datetime(2026, 12, 20, tzinfo=UTC),
+                )
+            )
+        session.commit()
+
+    kept = client.patch(f"/api/collections/{row['id']}", json={"name": row["name"], "size": 12})
+    with client.app.state.sessions() as session:
+        before = sorted(session.scalars(select(ThemeHistory.state)))
+    moved = client.patch(
+        f"/api/collections/{row['id']}", json={"name": row["name"], "agent_scope": "everyone", "build": "shared"}
+    )
+
+    assert (kept.status_code, moved.status_code) == (200, 200), moved.text
+    assert before == ["current", "next"]
+    with client.app.state.sessions() as session:
+        assert list(session.scalars(select(ThemeHistory.state))) == ["past"]
+
+
+def test_make_a_list_now_then_read_what_was_looked_up(client: TestClient, agent):
+    row = create(client)
+
+    started = client.post(f"/api/collections/{row['id']}/agent-runs")
+
+    assert started.status_code == 202, started.text
+    (run,) = client.get(f"/api/collections/{row['id']}/agent-runs").json()["runs"]
+    assert (run["id"], run["status"], run["cause"]) == (started.json()["run_ids"][0], "ok", "owner")
+    assert [step["tool"] for step in run["steps"]] == ["search_library", "build_row"]
+    assert len(run["picks"]) == 6
+
+
+def test_try_it_saves_no_row(client: TestClient, agent):
+    with client.app.state.sessions() as session:
+        before = session.query(Collection).count()
+
+    started = client.post("/api/agent-rows/try", json={"prompt": "What people are talking about."})
+
+    assert started.status_code == 202, started.text
+    run = client.get(f"/api/agent-rows/runs/{started.json()['run_id']}").json()
+    assert (run["status"], run["collection_id"], run["cause"]) == ("ok", None, "try")
+    with client.app.state.sessions() as session:
+        assert session.query(Collection).count() == before
+
+
+def test_trying_a_persons_row_needs_a_person(client: TestClient, agent):
+    body = {"prompt": "What people are talking about.", "scope": "person"}
+
+    assert client.post("/api/agent-rows/try", json=body).status_code == 422
+
+
+def test_changes_are_added_and_removed(client: TestClient):
+    url = f"/api/collections/{create(client)['id']}/agent-changes"
+
+    added = client.post(url, json={"text": "  Shorter   films  "}).json()["changes"]
+    left = client.delete(url, params={"added_at": added[0]["added_at"]}).json()["changes"]
+
+    assert [c["text"] for c in added] == ["Shorter films"]
+    assert left == []
+
+
+def test_the_status_says_what_is_missing(client: TestClient):
+    status = client.get("/api/agent-rows/status").json()
+
+    assert status == {
+        "ai_ready": False,
+        "web_search_available": False,
+        "trending_available": False,
+        "library_indexed": False,
+        "popular_available": False,
+        "requests_on": False,
+    }
+
+
+def test_try_it_uses_the_rows_size_and_limits(client: TestClient, agent):
+    body = {"prompt": "What people are talking about.", "size": 8, "min_year": 2007}
+
+    started = client.post("/api/agent-rows/try", json=body)
+
+    run = client.get(f"/api/agent-rows/runs/{started.json()['run_id']}").json()
+    assert run["status"] == "failed", "the script's ids are all from before 2007, so none was handed out"
+    assert "8" in agent.seen[0][0]
+
+
+def test_try_it_refuses_reversed_years(client: TestClient, agent):
+    body = {"prompt": "What people are talking about.", "min_year": 2010, "max_year": 2000}
+
+    assert client.post("/api/agent-rows/try", json=body).status_code == 422
+
+
+def test_the_new_fields_are_saved_and_read_back(client: TestClient):
+    values = {
+        "agent_history": 200,
+        "agent_max_searches": 20,
+        "agent_max_steps": 30,
+        "agent_ask_missing": True,
+        "agent_tools": ["popular", "similar"],
+    }
+
+    row = create(client, **values)
+
+    assert {key: row[key] for key in values} == values
+
+
+@pytest.mark.parametrize(
+    "values",
+    [{"history": 9}, {"history": 201}, {"max_searches": 0}, {"max_steps": 31}, {"watched_pct": 2}, {"tools": ["x"]}],
+)
+def test_a_try_refuses_values_out_of_range(client: TestClient, agent, values):
+    body = {"prompt": "What people are talking about."} | values
+
+    assert client.post("/api/agent-rows/try", json=body).status_code == 422

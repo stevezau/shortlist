@@ -1877,6 +1877,17 @@ describe("RequestsPage", () => {
       ).not.toBeChecked();
     });
 
+    it("names no person for a title an AI agent row asked for on everyone's behalf", async () => {
+      listRequests.mockResolvedValue([
+        candidate({ id: 7, title: "Fallout", why: [{ user: "", row: "What’s new", seed: "", source: "" }] }),
+      ]);
+      renderPage();
+      await screen.findByText("Fallout");
+      await openDetails("Fallout");
+
+      expect(screen.getByText(/^For everyone, in/)).toHaveTextContent("For everyone, in What’s new");
+    });
+
     it("does not tick the row when the click lands on a look-up link or the why expander", async () => {
       // The card was a <label>, which by spec does nothing for clicks targeted at interactive
       // descendants — so links and the expander never selected the row. Re-creating

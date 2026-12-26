@@ -1,0 +1,79 @@
+"""What Shortlist remembers about the trailer libraries."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from shortlist.server.db.models import TRAILER_ON_DISK, TrailerFile
+from shortlist.server.settings_store import TRAILERS_STATE_KEY, SettingsStore
+
+#: ``(media, tmdb id)``, the pair a title is stored under.
+Key = tuple[str, int]
+
+
+@dataclass
+class Outcome:
+    """What one pass did, or in safe mode would do."""
+
+    dry_run: bool
+    added: list[str] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
+    no_access: int = 0
+
+    def detail(self) -> str:
+        if not self.dry_run:
+            parts = [f"Added {len(self.added)} and removed {len(self.removed)} trailers"]
+        else:
+            parts = [f"Would add {len(self.added)} and remove {len(self.removed)} trailers"]
+            parts += [f"Add: {', '.join(self.added)}"] if self.added else []
+            parts += [f"Remove: {', '.join(self.removed)}"] if self.removed else []
+        return ". ".join([*parts, *self.problems])
+
+
+def read(session: Session) -> dict:
+    return dict(SettingsStore(session).get(TRAILERS_STATE_KEY) or {})
+
+
+def update_in_transaction(session: Session, **changes) -> None:
+    """Change parts of the stored state. The caller owns the transaction."""
+    SettingsStore(session).set_in_transaction(TRAILERS_STATE_KEY, {**read(session), **changes})
+
+
+def library_keys(session: Session) -> frozenset[str]:
+    """Every library that holds, or was accepted to hold, trailer stand-ins.
+
+    A library stays one while any clip of ours is recorded in it, and then until `removal.let_go` has seen it
+    empty, so changing the settings never turns stand-ins back into titles the server holds.
+    """
+    store = SettingsStore(session)
+    saved = read(session)
+    accepted = {
+        kind: key for kind, key in (saved.get("libraries") or {}).items() if store.get(f"trailers.{kind}_plex_path")
+    }
+    holding = session.execute(
+        select(TrailerFile.section_key).where(TrailerFile.state.in_(TRAILER_ON_DISK)).distinct()
+    ).scalars()
+    return frozenset(map(str, [*accepted.values(), *(saved.get("leaving") or []), *holding])) - {""}
+
+
+def clip_folders(session: Session, passed: dict[str, str] | None = None) -> dict[str, list[str]]:
+    """Every trailer library not yet handed back, each with every Plex folder our clips were ever in there.
+
+    Folders are only added, so a clip left in one the settings no longer name still keeps its library back.
+
+    Args:
+        session: The database session.
+        passed: The folder each library just passed its check with.
+    """
+    saved = read(session)
+    known = library_keys(session) | {str(key) for key in (saved.get("libraries") or {}).values()} | set(passed or {})
+    folders = {key: set((saved.get("folders") or {}).get(key, [])) for key in known}
+    used = [*session.query(TrailerFile.section_key, TrailerFile.plex_root).distinct(), *(passed or {}).items()]
+    for key, folder in used:
+        if key in folders and folder:
+            folders[key].add(folder)
+    return {key: sorted(paths) for key, paths in folders.items()}

@@ -4,6 +4,86 @@
  */
 
 export interface paths {
+    "/api/agent-rows/instructions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agent Instructions
+         * @description What the AI is told before the request, so the owner can read the rules it works to.
+         */
+        get: operations["agent_instructions_api_agent_rows_instructions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent-rows/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Agent Run
+         * @description One run, to poll while its status is "running".
+         */
+        get: operations["get_agent_run_api_agent_rows_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent-rows/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agent Status
+         * @description What an AI agent row can use on this install.
+         */
+        get: operations["agent_status_api_agent_rows_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/agent-rows/try": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Try Agent Row
+         * @description Make a list without saving it or touching Plex. It costs AI tokens. One at a time.
+         */
+        post: operations["try_agent_row_api_agent_rows_try_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ai/web-prompt-preview": {
         parameters: {
             query?: never;
@@ -303,6 +383,54 @@ export interface paths {
         patch: operations["update_collection_api_collections__collection_id__patch"];
         trace?: never;
     };
+    "/api/collections/{collection_id}/agent-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Agent Change
+         * @description Ask for something different from now on. It applies to the next list made. The newest 10 are kept.
+         */
+        post: operations["add_agent_change_api_collections__collection_id__agent_changes_post"];
+        /**
+         * Remove Agent Change
+         * @description Forget one change, named by its added_at.
+         */
+        delete: operations["remove_agent_change_api_collections__collection_id__agent_changes_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/collections/{collection_id}/agent-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Agent Runs
+         * @description A row's recent lists and what was looked up for each, one person's with ``user_id``. Tries are not listed.
+         */
+        get: operations["list_agent_runs_api_collections__collection_id__agent_runs_get"];
+        put?: never;
+        /**
+         * Make Agent List
+         * @description Make a new list now. It costs AI tokens; the row shows it the next time the row builds.
+         */
+        post: operations["make_agent_list_api_collections__collection_id__agent_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/collections/{collection_id}/ai-pause": {
         parameters: {
             query?: never;
@@ -445,6 +573,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/collections/{collection_id}/refreshes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Refreshes
+         * @description The row's newest 20 refreshes after a watch, waiting ones included.
+         */
+        get: operations["list_refreshes_api_collections__collection_id__refreshes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/collections/{collection_id}/rename": {
         parameters: {
             query?: never;
@@ -523,6 +671,57 @@ export interface paths {
          *     409 while the row's AI is paused, 422 without an AI provider or when the row isn't set to Explore.
          */
         post: operations["regenerate_up_next_api_collections__collection_id__up_next_regenerate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Email Status */
+        get: operations["email_status_api_email_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/email/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Email Preview */
+        get: operations["email_preview_api_email_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/email/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Email Test */
+        post: operations["email_test_api_email_test_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -610,6 +809,66 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/movie-nights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Movie Night
+         * @description Make the row, then start a run of that row alone.
+         */
+        post: operations["create_movie_night_api_movie_nights_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/movie-nights/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Movie Night
+         * @description What a movie night would hold. Writes nothing to Plex and saves nothing. A mood costs AI tokens.
+         */
+        post: operations["preview_movie_night_api_movie_nights_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/movie-nights/{collection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change Movie Night End
+         * @description Change when a movie night is removed.
+         */
+        patch: operations["change_movie_night_end_api_movie_nights__collection_id__patch"];
         trace?: never;
     };
     "/api/notifications": {
@@ -1127,6 +1386,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/requests/watchlists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Watchlist Status
+         * @description Whose Plex Watchlist the last read could not see, and why. ``private`` covers a hidden list and an empty
+         *     one, which look the same.
+         */
+        get: operations["watchlist_status_api_requests_watchlists_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/requests/{candidate_id}/request-again": {
         parameters: {
             query?: never;
@@ -1163,7 +1443,8 @@ export interface paths {
          * @description Recent runs, newest first.
          *
          *     `collection` (a row slug) narrows to runs that built that row. `before_id` is a cursor: pass the id of
-         *     the oldest run you already have to get the next older page.
+         *     the oldest run you already have to get the next older page. `watch` includes the short refreshes made
+         *     after someone finished something, which are left out otherwise.
          */
         get: operations["list_runs_api_runs_get"];
         put?: never;
@@ -1723,6 +2004,89 @@ export interface paths {
         /** Put State */
         put: operations["put_state_api_setup_state_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Suggestions
+         * @description The open suggestions; none while weekly suggestions are switched off.
+         */
+        get: operations["list_suggestions_api_suggestions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/suggestions/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Suggestions
+         * @description Check the rows now. With an AI provider set up this makes one small AI call.
+         */
+        post: operations["check_suggestions_api_suggestions_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/suggestions/{suggestion_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Suggestion
+         * @description Accept one. Turning a row off or refreshing it weekly is saved as an ordinary row edit and answers it.
+         *
+         *     Choosing people and adding a row change nothing here: the answer says what to open, and the suggestion stays
+         *     open. A later check drops it once it no longer holds; a new row's goes when a row of that name is created.
+         */
+        post: operations["accept_suggestion_api_suggestions__suggestion_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/suggestions/{suggestion_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline Suggestion
+         * @description Not now. The same suggestion for the same row stays away for 90 days.
+         */
+        post: operations["decline_suggestion_api_suggestions__suggestion_id__decline_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2794,6 +3158,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/trailers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Trailer Status
+         * @description What the trailer row has on file. Reads Shortlist's own database only.
+         */
+        get: operations["trailer_status_api_trailers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/trailers/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Trailer Setup
+         * @description Prove each trailer folder and library. Writes nothing to Plex; sets up an empty folder.
+         */
+        post: operations["check_trailer_setup_api_trailers_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/users": {
         parameters: {
             query?: never;
@@ -3409,6 +3813,20 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AcceptedOut */
+        AcceptedOut: {
+            /** Collection Id */
+            collection_id: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "fewer_people" | "refresh_days" | "turn_off" | "new_agent_row";
+            /** @description What to fill the row editor with; nothing is saved yet. */
+            new_row: components["schemas"]["NewRowOut"] | null;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * AccountPrivacyOut
          * @description One Plex account's share filter as plex.tv reports it right now.
@@ -3510,6 +3928,293 @@ export interface components {
             expected_status: "outcome_unknown" | "succeeded";
             /** Review Token */
             review_token: string;
+        };
+        /** AgentChangeOut */
+        AgentChangeOut: {
+            /** Added At */
+            added_at: string;
+            /** Text */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentChangeRequest */
+        AgentChangeRequest: {
+            /** Text */
+            text: string;
+        };
+        /** AgentChangesOut */
+        AgentChangesOut: {
+            /**
+             * Changes
+             * @description Oldest first; each has text and added_at.
+             */
+            changes: {
+                [key: string]: string;
+            }[];
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentInstructionsOut */
+        AgentInstructionsOut: {
+            /**
+             * Text
+             * @description What the AI is told before the request, word for word.
+             */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentMissingOut */
+        AgentMissingOut: {
+            /**
+             * Media
+             * @enum {string}
+             */
+            media: "movie" | "show";
+            /** Reason */
+            reason: string;
+            /** Title */
+            title: string;
+            /** Tmdb Id */
+            tmdb_id: number;
+            /** Year */
+            year: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentPickOut */
+        AgentPickOut: {
+            /**
+             * Media
+             * @enum {string}
+             */
+            media: "movie" | "show";
+            /**
+             * Rating Key
+             * @description Its Plex key, for its poster.
+             */
+            rating_key: number;
+            /** Reason */
+            reason: string;
+            /** Title */
+            title: string;
+            /** Tmdb Id */
+            tmdb_id: number;
+            /** Year */
+            year: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentRunOut */
+        AgentRunOut: {
+            /**
+             * Cause
+             * @enum {string}
+             */
+            cause: "schedule" | "try" | "event" | "owner";
+            /**
+             * Collection Id
+             * @description Null for a try.
+             */
+            collection_id: number | null;
+            /** Error */
+            error: string | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Id */
+            id: number;
+            /** Idea */
+            idea: string;
+            /**
+             * Missing
+             * @description Titles it named that your libraries don't have.
+             */
+            missing: components["schemas"]["AgentMissingOut"][];
+            /** Name */
+            name: string;
+            /** Person */
+            person: string | null;
+            /** Picks */
+            picks: components["schemas"]["AgentPickOut"][];
+            /** Started At */
+            started_at: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "ok" | "failed" | "capped";
+            /** Steps */
+            steps: components["schemas"]["AgentStepOut"][];
+            /** Tokens */
+            tokens: number;
+            /**
+             * User Id
+             * @description Null for a list made for everyone.
+             */
+            user_id: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentRunRequest */
+        AgentRunRequest: {
+            /**
+             * User Id
+             * @description On a row made for each person, only this one. Null is everyone it builds for.
+             */
+            user_id?: number | null;
+        };
+        /** AgentRunsOut */
+        AgentRunsOut: {
+            /**
+             * Runs
+             * @description Newest first.
+             */
+            runs: components["schemas"]["AgentRunOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentStartedManyOut */
+        AgentStartedManyOut: {
+            /** Run Ids */
+            run_ids: number[];
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentStartedOut */
+        AgentStartedOut: {
+            /** Run Id */
+            run_id: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentStatusOut */
+        AgentStatusOut: {
+            /**
+             * Ai Ready
+             * @description An AI provider is set up.
+             */
+            ai_ready: boolean;
+            /**
+             * Library Indexed
+             * @description The libraries are indexed, so there is something to search.
+             */
+            library_indexed: boolean;
+            /**
+             * Popular Available
+             * @description Two or more people here watched the same title lately.
+             */
+            popular_available: boolean;
+            /**
+             * Requests On
+             * @description Find missing titles is on, so the AI can name titles to ask for.
+             */
+            requests_on: boolean;
+            /**
+             * Trending Available
+             * @description A TMDB key is set, so a row can read the trending lists.
+             */
+            trending_available: boolean;
+            /**
+             * Web Search Available
+             * @description A web search provider is set up, so a row can search the web.
+             */
+            web_search_available: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentStepOut */
+        AgentStepOut: {
+            /**
+             * Asked
+             * @description What was asked, shortened. For build_row, the row's name.
+             */
+            asked: string;
+            /**
+             * Found
+             * @description How many titles or results came back.
+             */
+            found: number;
+            /** Tool */
+            tool: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentTryRequest */
+        AgentTryRequest: {
+            /**
+             * Ask Missing
+             * @default false
+             */
+            ask_missing: boolean;
+            /**
+             * History
+             * @default 50
+             */
+            history: number;
+            /** Library Keys */
+            library_keys?: string[];
+            /**
+             * Max Runtime
+             * @description Longest title in minutes; null is no limit.
+             */
+            max_runtime?: number | null;
+            /**
+             * Max Searches
+             * @default 6
+             */
+            max_searches: number;
+            /**
+             * Max Steps
+             * @default 10
+             */
+            max_steps: number;
+            /**
+             * Max Tokens
+             * @default 150000
+             */
+            max_tokens: number;
+            /**
+             * Max Year
+             * @description Latest release year; null is no limit.
+             */
+            max_year?: number | null;
+            /**
+             * Media
+             * @default both
+             * @enum {string}
+             */
+            media: "movie" | "show" | "both";
+            /**
+             * Min Year
+             * @description Earliest release year; null is no limit.
+             */
+            min_year?: number | null;
+            /** Prompt */
+            prompt: string;
+            /**
+             * Scope
+             * @default everyone
+             * @enum {string}
+             */
+            scope: "everyone" | "person";
+            /**
+             * Size
+             * @description The row's size; null is the server's.
+             */
+            size?: number | null;
+            /** Tools */
+            tools?: ("trending" | "web" | "popular" | "similar" | "watchlist")[];
+            /**
+             * User Id
+             * @description Who to try it on; needed when scope is person.
+             */
+            user_id?: number | null;
+            /**
+             * Watched Pct
+             * @description The row's share of watched titles; 0 leaves out what they have watched.
+             */
+            watched_pct?: number | null;
         };
         /**
          * AiInstructionsIn
@@ -3938,6 +4643,54 @@ export interface components {
         };
         /** CollectionIn */
         CollectionIn: {
+            /**
+             * Agent Ask Missing
+             * @description The AI may also name titles your libraries don't have. They wait on the Requests page and are never sent without you.
+             * @default false
+             */
+            agent_ask_missing: boolean;
+            /**
+             * Agent History
+             * @description How many of a person's newest watched titles the AI reads, when the list is for each person.
+             * @default 50
+             */
+            agent_history: number;
+            /**
+             * Agent Max Searches
+             * @description Most web searches for one list.
+             * @default 6
+             */
+            agent_max_searches: number;
+            /**
+             * Agent Max Steps
+             * @description Most AI replies for one list; one reply can look up several things.
+             * @default 10
+             */
+            agent_max_steps: number;
+            /**
+             * Agent Max Tokens
+             * @description No further AI call once a list has used this many tokens.
+             * @default 150000
+             */
+            agent_max_tokens: number;
+            /**
+             * Agent Prompt
+             * @description What an AI agent row should do; 10 to 2000 characters.
+             * @default
+             */
+            agent_prompt: string;
+            /**
+             * Agent Scope
+             * @description Who an AI agent row's list is for: everyone (build shared) or each person (build per_person).
+             * @default everyone
+             * @enum {string}
+             */
+            agent_scope: "everyone" | "person";
+            /**
+             * Agent Tools
+             * @description What an AI agent row may look at besides the library: trending (TMDB charts), web (web search), popular (what several people here watched lately), similar (titles like one it names) and watchlist (that person's Plex Watchlist; only when the list is for each person).
+             */
+            agent_tools?: ("trending" | "web" | "popular" | "similar" | "watchlist")[];
             /** @description What AI web search should look for on this row. */
             ai_instructions?: components["schemas"]["AiInstructionsIn"];
             /**
@@ -4016,6 +4769,12 @@ export interface components {
              * @description How many long-time favourites the AI web search also draws on; null inherits recommendations.favourite_count.
              */
             favourite_count?: number | null;
+            /**
+             * Hide Watched
+             * @description Plex hides from each person the titles they have finished. Only on a row Plex sorts that is not a watch it again row.
+             * @default false
+             */
+            hide_watched: boolean;
             /**
              * Hub Anchor
              * @description Where the row sits on each library's Recommended shelf, keyed by Plex section key. Empty is the top of the shelf.
@@ -4108,6 +4867,11 @@ export interface components {
              * @enum {string}
              */
             placement_friends: "both" | "home" | "library" | "off";
+            /**
+             * Popular Days
+             * @description On a shared row, count only what people watched in this many days. Null counts all time.
+             */
+            popular_days?: (30 | 90) | null;
             /** @description The row's custom poster. */
             poster?: components["schemas"]["PosterIn"];
             /**
@@ -4340,7 +5104,7 @@ export interface components {
             sorted_by: "plex" | "shortlist";
             /**
              * Theme Days
-             * @description How many days a theme lasts in Explore; null is 7.
+             * @description How many days a theme (Explore) or an agent row's list lasts; null is 7.
              */
             theme_days?: number | null;
             /**
@@ -4350,11 +5114,27 @@ export interface components {
             theme_id?: number | null;
             /**
              * Theme Mode
-             * @description fixed keeps one theme; explore picks a new one for each person on a schedule.
+             * @description fixed keeps one theme; explore picks a new one for each person on a schedule; agent is an AI agent row, whose list the AI makes from agent_prompt by looking things up.
              * @default fixed
              * @enum {string}
              */
-            theme_mode: "fixed" | "explore";
+            theme_mode: "fixed" | "explore" | "agent";
+            /**
+             * Trailer Row
+             * @description Make this a trailer row: clips of titles the server does not have, which a person adds to their Plex Watchlist to ask for. Needs Send Watchlist titles switched on and a trailer library.
+             * @default false
+             */
+            trailer_row: boolean;
+            /**
+             * Trigger Gap Minutes
+             * @description Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent). At least 60 on a shared row.
+             */
+            trigger_gap_minutes?: number | null;
+            /**
+             * Triggers
+             * @description Refresh this row soon after someone in its audience finishes something; [] is never.
+             */
+            triggers?: components["schemas"]["RowTriggerIn"][];
             /**
              * Unstarted Only
              * @description Shows only: leave out every series the person has started.
@@ -4378,6 +5158,52 @@ export interface components {
          * @description A curated row definition.
          */
         CollectionOut: {
+            /**
+             * Agent Ask Missing
+             * @description The AI may also name titles your libraries don't have. They wait on the Requests page and are never sent without you.
+             */
+            agent_ask_missing: boolean;
+            /**
+             * Agent Changes
+             * @description What the owner asked an AI agent row to do differently since, oldest first.
+             */
+            agent_changes: components["schemas"]["AgentChangeOut"][];
+            /**
+             * Agent History
+             * @description How many of a person's newest watched titles the AI reads, when the list is for each person.
+             */
+            agent_history: number;
+            /**
+             * Agent Max Searches
+             * @description Most web searches for one list.
+             */
+            agent_max_searches: number;
+            /**
+             * Agent Max Steps
+             * @description Most AI replies for one list; one reply can look up several things.
+             */
+            agent_max_steps: number;
+            /**
+             * Agent Max Tokens
+             * @description No further AI call once a list has used this many tokens.
+             */
+            agent_max_tokens: number;
+            /**
+             * Agent Prompt
+             * @description What an AI agent row should do; 10 to 2000 characters.
+             */
+            agent_prompt: string;
+            /**
+             * Agent Scope
+             * @description Who an AI agent row's list is for: everyone (build shared) or each person (build per_person).
+             * @enum {string}
+             */
+            agent_scope: "everyone" | "person";
+            /**
+             * Agent Tools
+             * @description What an AI agent row may look at besides the library: trending (TMDB charts), web (web search), popular (what several people here watched lately), similar (titles like one it names) and watchlist (that person's Plex Watchlist; only when the list is for each person).
+             */
+            agent_tools: ("trending" | "web" | "popular" | "similar" | "watchlist")[];
             ai_instructions: components["schemas"]["AiInstructionsOut"];
             /**
              * Ai Paused
@@ -4423,6 +5249,11 @@ export interface components {
             /** Enabled */
             enabled: boolean;
             /**
+             * Ends At
+             * @description When a movie night is removed; null on every other row.
+             */
+            ends_at: string | null;
+            /**
              * Explore Brief
              * @description What Explore is asked to look for; blank lets the AI choose.
              */
@@ -4431,6 +5262,11 @@ export interface components {
             fallback_name: string;
             /** Favourite Count */
             favourite_count: number | null;
+            /**
+             * Hide Watched
+             * @description Plex hides from each person the titles they have finished. Only on a row Plex sorts that is not a watch it again row.
+             */
+            hide_watched: boolean;
             /** Hub Anchor */
             hub_anchor: {
                 [key: string]: components["schemas"]["HubAnchorOut"];
@@ -4461,6 +5297,11 @@ export interface components {
             min_watchers: number;
             /** Min Year */
             min_year: number | null;
+            /**
+             * Movie Night
+             * @description A one-off row for a chosen group (POST /api/movie-nights).
+             */
+            movie_night: boolean;
             /** Name */
             name: string;
             /** Name Template */
@@ -4487,6 +5328,11 @@ export interface components {
             placement_friends: "both" | "home" | "library" | "off";
             /** Plan */
             plan?: components["schemas"]["PlanEntryOut"][] | null;
+            /**
+             * Popular Days
+             * @description On a shared row, count only what people watched in this many days. Null counts all time.
+             */
+            popular_days: number | null;
             poster: components["schemas"]["PosterOut"];
             /** Preview Incomplete */
             preview_incomplete?: string | null;
@@ -4647,15 +5493,27 @@ export interface components {
             theme_id: number | null;
             /**
              * Theme Mode
-             * @description Whether an AI row keeps one theme or explores.
+             * @description Whether an AI row keeps one theme, explores, or is an AI agent row.
              * @enum {string}
              */
-            theme_mode: "fixed" | "explore";
+            theme_mode: "fixed" | "explore" | "agent";
             /**
              * Theme Name
              * @description The fixed theme's name; null for an ordinary row or an Explore row.
              */
             theme_name: string | null;
+            /** Trailer Row */
+            trailer_row: boolean;
+            /**
+             * Trigger Gap Minutes
+             * @description Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent). At least 60 on a shared row.
+             */
+            trigger_gap_minutes: number | null;
+            /**
+             * Triggers
+             * @description Refresh this row soon after someone in its audience finishes something; [] is never.
+             */
+            triggers: components["schemas"]["RowTriggerOut"][];
             /** Unstarted Only */
             unstarted_only: boolean;
             /** Watched Pct */
@@ -4983,6 +5841,75 @@ export interface components {
             window: "7" | "30" | "90" | "all";
             /** Window Days */
             window_days: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** EmailPersonOut */
+        EmailPersonOut: {
+            /** Address */
+            address: string | null;
+            /** Chosen */
+            chosen: boolean | null;
+            /** Name */
+            name: string;
+            /** Restricted */
+            restricted: boolean;
+            /** User Id */
+            user_id: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** EmailPreviewOut */
+        EmailPreviewOut: {
+            /** Button */
+            button: string;
+            /** Footer */
+            footer: string;
+            /** Heading */
+            heading: string;
+            /** Intro */
+            intro: string;
+            /** Subject */
+            subject: string;
+            /** Titles */
+            titles: components["schemas"]["EmailTitleOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** EmailStatusOut */
+        EmailStatusOut: {
+            /** Addresses Read */
+            addresses_read: boolean;
+            /** People */
+            people: components["schemas"]["EmailPersonOut"][];
+            /** Safe Mode */
+            safe_mode: boolean;
+            /** Watchlist Mode */
+            watchlist_mode: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** EmailTestOut */
+        EmailTestOut: {
+            /** Message */
+            message: string;
+            /** Ok */
+            ok: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** EmailTitleOut */
+        EmailTitleOut: {
+            /** Media */
+            media: string;
+            /** Poster Url */
+            poster_url: string;
+            /** Reason */
+            reason: string;
+            /** Title */
+            title: string;
+            /** Year */
+            year: number | null;
         } & {
             [key: string]: unknown;
         };
@@ -5650,6 +6577,139 @@ export interface components {
          * @enum {string}
          */
         MediaType: "movie" | "show";
+        /** MovieNightEndsRequest */
+        MovieNightEndsRequest: {
+            /** Date */
+            date?: string | null;
+            /**
+             * Ends
+             * @enum {string}
+             */
+            ends: "tonight" | "sunday" | "next_sunday" | "date";
+        };
+        /** MovieNightOut */
+        MovieNightOut: {
+            /** Collection Id */
+            collection_id: number;
+            /** Ends At */
+            ends_at: string;
+            /**
+             * Run Id
+             * @description The run that builds the row.
+             */
+            run_id?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** MovieNightPick */
+        MovieNightPick: {
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Title
+             * @default
+             */
+            title: string;
+            /** Tmdb Id */
+            tmdb_id: number;
+            /** Year */
+            year?: number | null;
+        };
+        /** MovieNightPreviewOut */
+        MovieNightPreviewOut: {
+            /**
+             * Message
+             * @description Why there are no titles.
+             */
+            message: string | null;
+            /**
+             * Titles
+             * @description Best first.
+             */
+            titles: components["schemas"]["MovieNightTitleOut"][];
+            /**
+             * Tokens
+             * @description AI tokens a mood used.
+             */
+            tokens: number;
+            /**
+             * Unreadable
+             * @description People whose history or visibility could not be read.
+             */
+            unreadable: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        /** MovieNightPreviewRequest */
+        MovieNightPreviewRequest: {
+            /**
+             * Mood
+             * @description What they are in the mood for; needs an AI.
+             * @default
+             */
+            mood: string;
+            /**
+             * Skip
+             * @description TMDB ids already shown.
+             */
+            skip?: number[];
+            /**
+             * User Ids
+             * @description Who is watching: two or more people, as ids from GET /api/users.
+             */
+            user_ids: number[];
+        };
+        /** MovieNightRequest */
+        MovieNightRequest: {
+            /** Date */
+            date?: string | null;
+            /**
+             * Ends
+             * @description When the row is removed.
+             * @default tonight
+             * @enum {string}
+             */
+            ends: "tonight" | "sunday" | "next_sunday" | "date";
+            /**
+             * Mood
+             * @description What they are in the mood for; needs an AI.
+             * @default
+             */
+            mood: string;
+            /**
+             * Picks
+             * @description The previewed titles; each is checked again.
+             */
+            picks?: components["schemas"]["MovieNightPick"][];
+            /**
+             * User Ids
+             * @description Who is watching: two or more people. Only they see the row.
+             */
+            user_ids: number[];
+        };
+        /** MovieNightTitleOut */
+        MovieNightTitleOut: {
+            /** Minutes */
+            minutes: number | null;
+            /**
+             * Rating Key
+             * @description The film in your library, for GET /api/picks/{rating_key}/poster.
+             */
+            rating_key: number | null;
+            /** Reason */
+            reason: string;
+            /** Title */
+            title: string;
+            /** Tmdb Id */
+            tmdb_id: number;
+            /** Year */
+            year: number | null;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * NewConnectionIn
          * @description The connection to create while approving a sign-in that reuses none.
@@ -5662,6 +6722,15 @@ export interface components {
             access_role: "view" | "manage";
             /** Name */
             name: string;
+        };
+        /** NewRowOut */
+        NewRowOut: {
+            /** Agent Prompt */
+            agent_prompt: string;
+            /** Name */
+            name: string;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * NotificationOut
@@ -5753,6 +6822,24 @@ export interface components {
             state: string;
         };
         /**
+         * OnWatchlistOut
+         * @description One person whose Plex Watchlist holds the title. Shown to the owner only.
+         */
+        OnWatchlistOut: {
+            /** Name */
+            name: string;
+            /**
+             * Offered
+             * @default
+             * @enum {string}
+             */
+            offered: "" | "email" | "trailer";
+            /** Since */
+            since: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
          * OverallOut
          * @description Headline counts for the window, with the change vs the previous equal period.
          */
@@ -5812,6 +6899,28 @@ export interface components {
             total: number;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * OwnerUserPatch
+         * @description What the owner's own screens may change. The assistant's person patch builds on `UserPatch`, so it
+         *     cannot switch on mail to somebody.
+         */
+        OwnerUserPatch: {
+            /** Email Picks */
+            email_picks?: boolean | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Manage Sharing */
+            manage_sharing?: boolean | null;
+            /** Nickname */
+            nickname?: string | null;
+            prefs?: components["schemas"]["UserPrefs"] | null;
+            /** Request Tag */
+            request_tag?: string | null;
+            /** Requested By Tag */
+            requested_by_tag?: string | null;
+            /** Seerr User Id */
+            seerr_user_id?: number | null;
         };
         /** PendingRestore */
         PendingRestore: {
@@ -6523,6 +7632,8 @@ export interface components {
             vote_count: number;
             /** Wanters */
             wanters: string[];
+            /** Watchlist */
+            watchlist?: components["schemas"]["OnWatchlistOut"][];
             /** Why */
             why: components["schemas"]["RequestWhyOut"][];
             /** Year */
@@ -6538,6 +7649,11 @@ export interface components {
             /** Languages */
             languages: components["schemas"]["LanguageFacet"][];
             media: components["schemas"]["MediaCounts"];
+            /**
+             * On Watchlist
+             * @default 0
+             */
+            on_watchlist: number;
             /** People */
             people: components["schemas"]["PersonFacet"][];
             /** Total */
@@ -6768,6 +7884,55 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** RowRefreshOut */
+        RowRefreshOut: {
+            /** Added */
+            added: number;
+            /** At */
+            at: string;
+            /**
+             * Event
+             * @enum {string}
+             */
+            event: "finished_film" | "finished_episode" | "finished_season" | "finished_show";
+            /** Id */
+            id: number;
+            /** Person */
+            person: string | null;
+            /**
+             * Reason
+             * @description Why nothing changed, or part of the row did not; blank otherwise.
+             */
+            reason: string;
+            /** Removed */
+            removed: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "waiting" | "running" | "done" | "unchanged" | "skipped";
+            /**
+             * Title
+             * @description What was finished. For the owner only: a shared row never says it.
+             */
+            title: string;
+            /**
+             * User Id
+             * @description Null for a shared row.
+             */
+            user_id: number | null;
+            /** Year */
+            year: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** RowRefreshesOut */
+        RowRefreshesOut: {
+            /** Refreshes */
+            refreshes: components["schemas"]["RowRefreshOut"][];
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * RowSourceServerOut
          * @description One Radarr/Sonarr server Overseerr sends to, and whether it stamps the requester's tag.
@@ -6888,6 +8053,77 @@ export interface components {
             [key: string]: unknown;
         };
         /**
+         * RowTriggerIn
+         * @description One kind of finished watch that refreshes a row early.
+         */
+        RowTriggerIn: {
+            /**
+             * Any Library
+             * @description Titles from every library count, whatever libraries says.
+             * @default false
+             */
+            any_library: boolean;
+            /**
+             * Event
+             * @description A film, any episode, or the last episode someone had left of a season or a show.
+             * @enum {string}
+             */
+            event: "finished_film" | "finished_episode" | "finished_season" | "finished_show";
+            /**
+             * Genre Rule
+             * @description Only titles with one of genres, or every title except those.
+             * @default only
+             * @enum {string}
+             */
+            genre_rule: "only" | "except";
+            /**
+             * Genres
+             * @description Genres genre_rule applies to; [] is any genre.
+             */
+            genres?: string[];
+            /**
+             * In Row
+             * @description Only when the title was in this row.
+             * @default false
+             */
+            in_row: boolean;
+            /**
+             * Libraries
+             * @description Only titles from these library keys; [] is the libraries the row builds in.
+             */
+            libraries?: string[];
+        };
+        /** RowTriggerOut */
+        RowTriggerOut: {
+            /**
+             * Any Library
+             * @default false
+             */
+            any_library: boolean;
+            /**
+             * Event
+             * @enum {string}
+             */
+            event: "finished_film" | "finished_episode" | "finished_season" | "finished_show";
+            /**
+             * Genre Rule
+             * @default only
+             * @enum {string}
+             */
+            genre_rule: "only" | "except";
+            /** Genres */
+            genres: string[];
+            /**
+             * In Row
+             * @default false
+             */
+            in_row: boolean;
+            /** Libraries */
+            libraries: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        /**
          * RulesIO
          * @description A theme's hard limits. A missing or null one is no limit.
          */
@@ -6951,7 +8187,7 @@ export interface components {
              * Trigger
              * @enum {string}
              */
-            trigger: "schedule" | "manual" | "wizard" | "resume" | "assistant" | "request_landed";
+            trigger: "schedule" | "manual" | "wizard" | "resume" | "assistant" | "request_landed" | "watch";
             /** Users */
             users: components["schemas"]["RunUserOut"][];
             web_share?: components["schemas"]["WebShareOut"] | null;
@@ -7145,7 +8381,7 @@ export interface components {
              * Trigger
              * @enum {string}
              */
-            trigger: "schedule" | "manual" | "wizard" | "resume" | "assistant" | "request_landed";
+            trigger: "schedule" | "manual" | "wizard" | "resume" | "assistant" | "request_landed" | "watch";
         } & {
             [key: string]: unknown;
         };
@@ -7802,6 +9038,36 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** SuggestionOut */
+        SuggestionOut: {
+            /**
+             * Collection Id
+             * @description The row it is about; null for a row that does not exist yet.
+             */
+            collection_id: number | null;
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "fewer_people" | "refresh_days" | "turn_off" | "new_agent_row";
+            /** Made At */
+            made_at: string;
+            /** Reason */
+            reason: string;
+            /** Title */
+            title: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SuggestionsOut */
+        SuggestionsOut: {
+            /** Suggestions */
+            suggestions: components["schemas"]["SuggestionOut"][];
+        } & {
+            [key: string]: unknown;
+        };
         /** SupportHealthCheckOut */
         SupportHealthCheckOut: {
             /** Detail */
@@ -8317,7 +9583,7 @@ export interface components {
              * Mode
              * @enum {string}
              */
-            mode: "fixed" | "explore";
+            mode: "fixed" | "explore" | "agent";
             /** Targets */
             targets: components["schemas"]["RotationTargetOut"][];
         } & {
@@ -8425,6 +9691,99 @@ export interface components {
              * @enum {string}
              */
             status: "pending" | "sent" | "rejected";
+        } & {
+            [key: string]: unknown;
+        };
+        /** TrailerCheckOut */
+        TrailerCheckOut: {
+            /**
+             * Media
+             * @enum {string}
+             */
+            media: "movie" | "show";
+            /** Notes */
+            notes: string[];
+            /** Ok */
+            ok: boolean;
+            /**
+             * Steps
+             * @description In the order proved; stops at the first that failed.
+             */
+            steps: components["schemas"]["TrailerStepOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** TrailerChecksOut */
+        TrailerChecksOut: {
+            /**
+             * Checks
+             * @description One per kind with both folders set.
+             */
+            checks: components["schemas"]["TrailerCheckOut"][];
+            /** Safe Mode */
+            safe_mode: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** TrailerLastOut */
+        TrailerLastOut: {
+            /** Added */
+            added: number;
+            /** At */
+            at: string;
+            /** Problems */
+            problems: string[];
+            /** Removed */
+            removed: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** TrailerStatusOut */
+        TrailerStatusOut: {
+            /**
+             * Films
+             * @description Film clips on disk.
+             */
+            films: number;
+            last: components["schemas"]["TrailerLastOut"] | null;
+            /**
+             * No Access
+             * @description People with no access to a trailer library, at the last preparation.
+             */
+            no_access: number;
+            /**
+             * Preparing
+             * @description A preparation is waiting or running.
+             */
+            preparing: boolean;
+            /**
+             * Rows
+             * @description Trailer rows that are switched on.
+             */
+            rows: number;
+            /** Safe Mode */
+            safe_mode: boolean;
+            /**
+             * Shows
+             * @description TV clips on disk.
+             */
+            shows: number;
+            /**
+             * Watchlist On
+             * @description Send Watchlist titles is on, which a trailer row needs.
+             */
+            watchlist_on: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** TrailerStepOut */
+        TrailerStepOut: {
+            /** Label */
+            label: string;
+            /** Message */
+            message: string;
+            /** Ok */
+            ok: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -8557,6 +9916,13 @@ export interface components {
             message: string;
             /** Rows Disabled */
             rows_disabled: number;
+            /**
+             * Trailers Deleted
+             * @default 0
+             */
+            trailers_deleted: number;
+            /** Trailers Left */
+            trailers_left?: string[];
         } & {
             [key: string]: unknown;
         };
@@ -8616,6 +9982,20 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** UnreadWatchlistOut */
+        UnreadWatchlistOut: {
+            /** Name */
+            name: string;
+            /** User Id */
+            user_id: number;
+            /**
+             * Why
+             * @enum {string}
+             */
+            why: "not_friend" | "private" | "failed";
+        } & {
+            [key: string]: unknown;
+        };
         /** UpNextRequest */
         UpNextRequest: {
             /** Theme Id */
@@ -8648,6 +10028,8 @@ export interface components {
             departed: boolean;
             /** Display Name */
             display_name: string;
+            /** Email Picks */
+            email_picks: boolean | null;
             /** Enabled */
             enabled: boolean;
             /** Friendly Name */
@@ -8692,22 +10074,6 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
-        /** UserPatch */
-        UserPatch: {
-            /** Enabled */
-            enabled?: boolean | null;
-            /** Manage Sharing */
-            manage_sharing?: boolean | null;
-            /** Nickname */
-            nickname?: string | null;
-            prefs?: components["schemas"]["UserPrefs"] | null;
-            /** Request Tag */
-            request_tag?: string | null;
-            /** Requested By Tag */
-            requested_by_tag?: string | null;
-            /** Seerr User Id */
-            seerr_user_id?: number | null;
-        };
         /**
          * UserPatchOut
          * @description One person after an edit.
@@ -8721,6 +10087,8 @@ export interface components {
             departed: boolean;
             /** Display Name */
             display_name: string;
+            /** Email Picks */
+            email_picks: boolean | null;
             /** Enabled */
             enabled: boolean;
             /** Friendly Name */
@@ -9107,6 +10475,17 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** WatchlistsOut */
+        WatchlistsOut: {
+            /** Active */
+            active: boolean;
+            /** Read At */
+            read_at: string | null;
+            /** Unread */
+            unread: components["schemas"]["UnreadWatchlistOut"][];
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * WebPromptPreviewIn
          * @description What to preview: a row's instructions, Recent releases, history counts and watch budget, and/or unsaved
@@ -9248,6 +10627,123 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    agent_instructions_api_agent_rows_instructions_get: {
+        parameters: {
+            query?: {
+                scope?: "everyone" | "person";
+                size?: number;
+                ask_missing?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentInstructionsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_agent_run_api_agent_rows_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_status_api_agent_rows_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentStatusOut"];
+                };
+            };
+        };
+    };
+    try_agent_row_api_agent_rows_try_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentTryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentStartedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     web_prompt_preview_api_ai_web_prompt_preview_post: {
         parameters: {
             query?: never;
@@ -9753,6 +11249,142 @@ export interface operations {
             };
         };
     };
+    add_agent_change_api_collections__collection_id__agent_changes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentChangesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_agent_change_api_collections__collection_id__agent_changes_delete: {
+        parameters: {
+            query: {
+                added_at: string;
+            };
+            header?: never;
+            path: {
+                collection_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentChangesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_agent_runs_api_collections__collection_id__agent_runs_get: {
+        parameters: {
+            query?: {
+                user_id?: number | null;
+            };
+            header?: never;
+            path: {
+                collection_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    make_agent_list_api_collections__collection_id__agent_runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AgentRunRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentStartedManyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     pause_ai_api_collections__collection_id__ai_pause_post: {
         parameters: {
             query?: never;
@@ -9984,6 +11616,37 @@ export interface operations {
             };
         };
     };
+    list_refreshes_api_collections__collection_id__refreshes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RowRefreshesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     rename_collection_stream_api_collections__collection_id__rename_post: {
         parameters: {
             query?: never;
@@ -10120,6 +11783,78 @@ export interface operations {
             };
         };
     };
+    email_status_api_email_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailStatusOut"];
+                };
+            };
+        };
+    };
+    email_preview_api_email_preview_get: {
+        parameters: {
+            query: {
+                user_id: number;
+                count?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    email_test_api_email_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailTestOut"];
+                };
+            };
+        };
+    };
     stream_api_events_get: {
         parameters: {
             query?: never;
@@ -10221,6 +11956,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_movie_night_api_movie_nights_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MovieNightRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovieNightOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_movie_night_api_movie_nights_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MovieNightPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovieNightPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_movie_night_end_api_movie_nights__collection_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                collection_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MovieNightEndsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MovieNightOut"];
                 };
             };
             /** @description Validation Error */
@@ -10515,6 +12351,8 @@ export interface operations {
                 language?: string | null;
                 /** @description Free text, matched against the title and the names of the people who wanted it. */
                 q?: string;
+                /** @description Only titles on someone's Plex Watchlist now. */
+                watchlist?: boolean;
             };
             header?: never;
             path?: never;
@@ -10727,6 +12565,8 @@ export interface operations {
                 language?: string | null;
                 /** @description Free text, matched against the title and the names of the people who wanted it. */
                 q?: string;
+                /** @description Only titles on someone's Plex Watchlist now. */
+                watchlist?: boolean;
             };
             header?: never;
             path?: never;
@@ -10938,6 +12778,26 @@ export interface operations {
             };
         };
     };
+    watchlist_status_api_requests_watchlists_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WatchlistsOut"];
+                };
+            };
+        };
+    };
     request_again_api_requests__candidate_id__request_again_post: {
         parameters: {
             query?: never;
@@ -10975,6 +12835,7 @@ export interface operations {
                 limit?: number;
                 collection?: string | null;
                 before_id?: number | null;
+                watch?: boolean;
             };
             header?: never;
             path?: never;
@@ -11867,6 +13728,106 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["WizardStateSavedOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_suggestions_api_suggestions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestionsOut"];
+                };
+            };
+        };
+    };
+    check_suggestions_api_suggestions_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestionsOut"];
+                };
+            };
+        };
+    };
+    accept_suggestion_api_suggestions__suggestion_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suggestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptedOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decline_suggestion_api_suggestions__suggestion_id__decline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suggestion_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -13238,6 +15199,46 @@ export interface operations {
             };
         };
     };
+    trailer_status_api_trailers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrailerStatusOut"];
+                };
+            };
+        };
+    };
+    check_trailer_setup_api_trailers_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrailerChecksOut"];
+                };
+            };
+        };
+    };
     list_users_api_users_get: {
         parameters: {
             query?: never;
@@ -13385,7 +15386,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UserPatch"];
+                "application/json": components["schemas"]["OwnerUserPatch"];
             };
         };
         responses: {

@@ -61,7 +61,13 @@ export const queryKeys = {
     ["runs", runId, "trace", "row", slug] as const,
   runLog: (runId: number) => ["run-log", runId] as const,
   settings: ["settings"] as const,
+  email: ["email"] as const,
+  trailers: ["trailers"] as const,
+  emailPreview: (userId: number | null, count: number) => ["email", "preview", userId, count] as const,
   collections: ["collections"] as const,
+  rowRefreshes: (id: number | null) => ["collections", id, "refreshes"] as const,
+  agentInstructions: (scope: string, size: number, askMissing: boolean) =>
+    ["agent-rows", "instructions", scope, size, askMissing] as const,
   requests: ["requests"] as const,
   // The `...All` keys are prefixes, for invalidating every entry of a group at once.
   arrOptionsAll: ["arr-options"] as const,
@@ -551,6 +557,10 @@ function useSettingsChanged() {
     // from a stale row list sends the old name on Save, which the server writes back into Settings.
     queryClient.invalidateQueries({ queryKey: queryKeys.settings });
     queryClient.invalidateQueries({ queryKey: queryKeys.collections });
+    if (keys.some((key) => key.startsWith("email.") || key.startsWith("requests.")))
+      void queryClient.invalidateQueries({ queryKey: queryKeys.email });
+    if (keys.some((key) => key.startsWith("trailers.") || key.startsWith("requests.")))
+      void queryClient.invalidateQueries({ queryKey: queryKeys.trailers });
     // Only for a connection key: every auto-saving section saves through here, and these reads
     // are slow calls to other apps.
     for (const { setting, queries } of CONNECTION_DEPENDENTS) {
@@ -558,6 +568,47 @@ function useSettingsChanged() {
       queries.forEach((queryKey) => void queryClient.invalidateQueries({ queryKey }));
     }
   };
+}
+
+export function useEmailStatus(enabled: boolean) {
+  return useQuery({ queryKey: queryKeys.email, queryFn: api.getEmailStatus, enabled });
+}
+
+export function useEmailPreview(userId: number | null, count: number) {
+  return useQuery({
+    queryKey: queryKeys.emailPreview(userId, count),
+    queryFn: () => api.getEmailPreview(userId!, count),
+    enabled: userId !== null,
+  });
+}
+
+export function useSendEmailTest() {
+  return useMutation({ mutationFn: api.sendEmailTest });
+}
+
+export function useTrailerStatus(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.trailers,
+    queryFn: api.getTrailerStatus,
+    enabled,
+    // While clips are being made, so the counts and problems arrive when they are done.
+    refetchInterval: (query) => {
+      if (!query.state.data?.preparing) return false;
+      return query.state.error ? 15_000 : 3000;
+    },
+  });
+}
+
+export function useCheckTrailers() {
+  return useMutation({ mutationFn: api.checkTrailers });
+}
+
+export function usePrepareTrailers() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.runJob("trailers.prepare", {}, true),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.trailers }),
+  });
 }
 
 export function useSaveSettings() {
@@ -1088,6 +1139,11 @@ export function useRequestsPage(params: RequestListParams) {
     queryFn: () => api.listRequestsPage(params),
     placeholderData: keepPreviousData,
   });
+}
+
+export function useWatchlistStatus() {
+  // Under the inbox's key, so an action there reads it again.
+  return useQuery({ queryKey: [...queryKeys.requests, "watchlists"] as const, queryFn: api.getWatchlistStatus });
 }
 
 /** How many titles are awaiting approval. Under the inbox's own key, so every action there refreshes it. */

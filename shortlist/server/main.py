@@ -25,9 +25,11 @@ import shortlist
 from shortlist.logging_config import configure_logging, normalize_level
 from shortlist.server import auth, sso_store, whats_new
 from shortlist.server.api import (
+    agent_rows,
     ai,
     collections,
     events,
+    movie_nights,
     notifications,
     picks,
     privacy,
@@ -38,13 +40,16 @@ from shortlist.server.api import (
     seasons,
     setup,
     sso,
+    suggestions,
     support,
     system,
     themes,
+    trailers,
     user_rows,
     users,
     watching_account,
 )
+from shortlist.server.api import email as email_api
 from shortlist.server.api import settings as settings_api
 from shortlist.server.base_path import BasePathMiddleware, base_path_from_env, render_shell
 from shortlist.server.body_limit import BodyLimitMiddleware
@@ -189,7 +194,7 @@ def _open_database_and_wire_state(app: FastAPI, config_dir: Path) -> tuple[dict 
     app.state.bus = bus
     app.state.session_secret = _instance_secret(config_dir, "session.secret")
     app.state.client_id = _instance_secret(config_dir, "client.id")[:32]
-    app.state.run_service = RunService(sessions, bus, secret_box)
+    app.state.run_service = RunService(sessions, bus, secret_box, library_db=config_dir / "library.db")
     # Handed back so a finished run can drain the queue it was blocking, instead of the jobs
     # waiting out the worker's next 60s tick. Set after construction because `run_pending` needs
     # the whole state (handlers reach for `runs.service`, `secrets`, `sessions`), and that state
@@ -452,9 +457,16 @@ async def _resume_interrupted_runs(app: FastAPI, unfinished: list[tuple]) -> Non
             logger.exception("could not start the run that finishes an interrupted scheduled run")
 
 
+async def _drain_playback(app: FastAPI) -> None:
+    """Run what a playback event queued. Both kinds read only, so neither can start a Plex write."""
+    from shortlist.server.services import jobs
+
+    await jobs.drain_kind(app.state, "watch.reconcile")
+    await jobs.drain_kind(app.state, "rows.watch_refresh")
+
+
 def _start_watch_stream(app: FastAPI) -> tuple[WatchStream, asyncio.Task]:
     """Start the live playback listener as a background task."""
-    from shortlist.server.services import jobs
 
     # A long-lived socket rather than a scheduled job, because the
     # thing it captures — someone STARTING something and giving up — exists nowhere else: Plex's
@@ -469,7 +481,7 @@ def _start_watch_stream(app: FastAPI) -> tuple[WatchStream, asyncio.Task]:
         app.state.run_service.build_context,
         # `drain_kind`, not `drain_now`: a playback event may only run the read-only credit
         # pass it asked for. Draining the whole queue let pressing play start a plex.tv write.
-        drain=lambda: jobs.drain_kind(app.state, "watch.reconcile"),
+        drain=lambda: _drain_playback(app),
     )
     app.state.watch_stream = watch_stream
     return watch_stream, asyncio.create_task(watch_stream.run())
@@ -659,6 +671,10 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         privacy,
         runs,
         collections,
+        agent_rows,
+        movie_nights,
+        trailers,
+        suggestions,
         seasons,
         themes,
         requests,
@@ -670,6 +686,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         schedule,
         support,
         watching_account,
+        email_api,
     ):
         app.include_router(module.router, prefix="/api")
 

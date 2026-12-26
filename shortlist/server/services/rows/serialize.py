@@ -174,7 +174,7 @@ def serialize_row(
     # An Explore row wears a different theme each period, so only a fixed row has one name to show.
     fixed_theme = (
         session.get(Theme, collection.theme_id)
-        if collection.theme_id is not None and (collection.theme_mode or "fixed") == "fixed"
+        if collection.theme_id is not None and (collection.theme_mode or "fixed") != "explore"
         else None
     )
     return {
@@ -213,6 +213,7 @@ def serialize_row(
         "requests_tag_pattern": collection.requests_tag_pattern or "",
         "requests_early_refresh": bool(collection.requests_early_refresh),
         "watchlist_row": bool(collection.watchlist_row),
+        "trailer_row": bool(collection.trailer_row),
         "unstarted_only": bool(collection.unstarted_only),
         "refresh_days": collection.refresh_days,
         "idle_hold_days": collection.idle_hold_days,
@@ -253,6 +254,10 @@ def serialize_row(
         "req_auto_user_tag": collection.req_auto_user_tag,
         "pick_order": collection.pick_order or "best",
         "sorted_by": collection.sorted_by,
+        "hide_watched": bool(collection.hide_watched),
+        "popular_days": collection.popular_days,
+        "triggers": list(collection.triggers or []),
+        "trigger_gap_minutes": collection.trigger_gap_minutes,
         "placement": collection.placement or "both",
         "show_days": list(collection.show_days or []),
         # Resolved HERE, on the server's clock — the same one the midnight job and Plex follow. A
@@ -282,6 +287,17 @@ def serialize_row(
         "ai_tokens": collection.ai_tokens or 0,
         "theme_mode": collection.theme_mode or "fixed",
         "explore_brief": collection.explore_brief or "",
+        "movie_night": bool(collection.movie_night),
+        "ends_at": None if collection.ends_at is None else iso_utc(collection.ends_at),
+        "agent_prompt": collection.agent_prompt or "",
+        "agent_scope": collection.agent_scope or "everyone",
+        "agent_tools": list(collection.agent_tools or []),
+        "agent_max_steps": collection.agent_max_steps or 10,
+        "agent_max_tokens": collection.agent_max_tokens or 150_000,
+        "agent_max_searches": collection.agent_max_searches or 6,
+        "agent_history": collection.agent_history or 50,
+        "agent_ask_missing": bool(collection.agent_ask_missing),
+        "agent_changes": list(collection.agent_changes or []),
         "theme_days": collection.theme_days,
         "refresh_share": collection.refresh_share,
         "repeat_cooldown_days": collection.repeat_cooldown_days,

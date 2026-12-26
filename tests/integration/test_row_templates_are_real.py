@@ -37,7 +37,7 @@ from dataclasses import replace
 import pytest
 
 from shortlist.engine.models import MediaType
-from tests.conftest import make_profile, make_watched, plextv_user
+from tests.conftest import NOW, make_profile, make_watched, plextv_user
 from tests.fakes.fake_plex import movie_title, show_title
 from tests.integration.row_templates_support import (  # noqa: F401
     EXPECTED_IDS,
@@ -310,6 +310,8 @@ class TestEveryTemplateDelivers:
         assert spec.shared, "the blurb says one row for everyone"
         assert spec.min_watchers == 3, "the tile says it needs 3 watchers"
 
+        # The template counts the last 30 days, so the run has to happen when these watches did.
+        engine_ctx.run_at = NOW
         engine_ctx.tmdb.suggestions.return_value = _movies(10, 20)
         # THREE people watched title 900 and only two watched 901. Two is the engine's own floor for a
         # shared row, so only the template's 3 keeps 901 out.

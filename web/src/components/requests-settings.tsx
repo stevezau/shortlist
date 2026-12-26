@@ -91,6 +91,8 @@ interface RequestsForm {
   minDemand: number;
   minYear: number;
   maxYear: number;
+  watchlistMode: WatchlistMode;
+  watchlistWeekly: number;
   maxPerRun: number;
   autoSend: boolean;
   movieHolds: HoldDraft;
@@ -163,6 +165,8 @@ function readForm(settings: Settings): RequestsForm {
     minYear: settingNumber(settings, "requests.min_year", 0),
     maxYear: settingNumber(settings, "requests.max_year", 0),
     maxPerRun: settingNumber(settings, "requests.max_per_run", 5),
+    watchlistMode: asWatchlistMode(settings["requests.watchlist_mode"]),
+    watchlistWeekly: settingNumber(settings, "requests.watchlist_weekly", 5),
     autoSend: settingBool(settings, "requests.auto_send", true),
     movieHolds: readHolds(settings, "movie"),
     showHolds: readHolds(settings, "show"),
@@ -173,6 +177,20 @@ function readForm(settings: Settings): RequestsForm {
     displayLanguage: settingString(settings, "requests.display_language", DEFAULT_DISPLAY_LANGUAGE),
   };
 }
+
+type WatchlistMode = "off" | "wait" | "send_suggested" | "send_all";
+
+const WATCHLIST_MODES: { value: WatchlistMode; label: string }[] = [
+  { value: "off", label: "Off" },
+  { value: "wait", label: "Wait for me" },
+  { value: "send_suggested", label: "Send the ones Shortlist suggested" },
+  { value: "send_all", label: "Send all" },
+];
+/** The server's ceiling (`MAX_WATCHLIST_WEEKLY`). */
+const MAX_WATCHLIST_WEEKLY = 50;
+
+const asWatchlistMode = (value: unknown): WatchlistMode =>
+  WATCHLIST_MODES.find((mode) => mode.value === value)?.value ?? "off";
 
 /** One app's where-to-file choices for requests (Radarr for movies, Sonarr for shows). The
  *  connection itself — address + API key — lives in Settings → Connections; this only picks the
@@ -460,6 +478,8 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
       "requests.min_year": form.minYear,
       "requests.max_year": form.maxYear,
       "requests.max_per_run": form.maxPerRun,
+      "requests.watchlist_mode": form.watchlistMode,
+      "requests.watchlist_weekly": form.watchlistWeekly,
       "requests.auto_send": form.autoSend,
       ...writeSavableHolds(form.movieHolds, "movie"),
       ...writeSavableHolds(form.showHolds, "show"),
@@ -489,6 +509,8 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
   const autoRatingId = useId();
   const tagId = useId();
   const autoUserTagId = useId();
+  const watchlistModeId = useId();
+  const watchlistWeeklyId = useId();
   const displayLanguageId = useId();
   const ratingLabel = RATING_LABELS[form.ratingSource];
   // MDBList reports a vote count only for the audience-scored sources; the engine's rating gate
@@ -852,6 +874,48 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                 onShows={(showHolds) => set({ showHolds: capExceptionRating(showHolds) })}
               />
             )}
+
+            <fieldset className="space-y-4">
+              <legend className="w-full border-t pt-5 font-medium">Watchlists</legend>
+              <div className="space-y-2">
+                <Label htmlFor={watchlistModeId} className="block">
+                  Send Watchlist titles
+                </Label>
+                <Select
+                  id={watchlistModeId}
+                  className="w-full sm:max-w-xs"
+                  value={form.watchlistMode}
+                  onChange={(e) => set({ watchlistMode: asWatchlistMode(e.target.value) })}
+                >
+                  {WATCHLIST_MODES.map((mode) => (
+                    <option key={mode.value} value={mode.value}>
+                      {mode.label}
+                    </option>
+                  ))}
+                </Select>
+                {form.watchlistMode !== "off" && (
+                  <p className="text-sm text-muted-foreground">
+                    Checked every 30 minutes. Titles already on a Watchlist when you change this wait for you, and
+                    titles you deleted before are left out.
+                  </p>
+                )}
+              </div>
+              {(form.watchlistMode === "send_all" || form.watchlistMode === "send_suggested") && (
+                <div className="space-y-2">
+                  <Label htmlFor={watchlistWeeklyId} className="block">
+                    Most sent for one person in a week
+                  </Label>
+                  <NumberInput
+                    id={watchlistWeeklyId}
+                    min={1}
+                    max={MAX_WATCHLIST_WEEKLY}
+                    value={form.watchlistWeekly}
+                    onCommit={(watchlistWeekly) => set({ watchlistWeekly })}
+                    className="w-24"
+                  />
+                </div>
+              )}
+            </fieldset>
 
             <fieldset className="space-y-4">
               <legend className="w-full border-t pt-5 font-medium">Guardrails</legend>

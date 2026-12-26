@@ -11,11 +11,13 @@ from typing import TYPE_CHECKING, Any, Literal
 from fastapi import HTTPException
 from loguru import logger
 
+from shortlist.engine.clients.plex_pms import content_sections
 from shortlist.engine.clients.plex_shelf import can_anchor
 from shortlist.engine.curator import provider_configured
 from shortlist.engine.models import ArrTarget
 from shortlist.engine.plex.marker import has_marker
 from shortlist.server.services.settings.connection_checks import app_address
+from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.settings_store import SettingsStore
 
 if TYPE_CHECKING:
@@ -114,10 +116,13 @@ def read_libraries(state: Any) -> list[dict[str, str]]:
     def read() -> list[dict[str, str]]:
         with state.sessions() as session:
             client = saved_plex_client(SettingsStore(session, state.secrets))
+            trailer_libraries = trailer_state.library_keys(session)
         if client is None:
             raise HTTPException(status_code=409, detail="Plex isn't connected yet")
+        client.trailer_library_keys = trailer_libraries
         return [
-            {"key": str(section.key), "title": section.title, "type": section.type} for section in client.sections()
+            {"key": str(section.key), "title": section.title, "type": section.type}
+            for section in content_sections(client.sections())
         ]
 
     return cached_plex_read(state, "libraries", read)

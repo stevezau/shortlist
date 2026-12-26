@@ -135,6 +135,9 @@ export type WebPromptPreview = Schemas["WebPromptPreviewOut"];
 export type Season = Schemas["SeasonOut"];
 /** Where a seasonal row is today. */
 export type SeasonStatus = Schemas["SeasonStatusOut"];
+/** One finished-watch trigger of a row, and one refresh it caused. */
+export type RowTrigger = Schemas["RowTriggerIn"];
+export type RowRefresh = Schemas["RowRefreshOut"];
 /** A ready-made season not added yet (GET /api/seasons/presets). */
 export type SeasonPreset = Schemas["PresetOut"];
 /** A season to save (POST /api/seasons, PUT /api/seasons/{slug}). Refuses any field it doesn't name. */
@@ -162,6 +165,23 @@ export type LibraryTitle = Schemas["LibraryTitleOut"];
 export type RowEffectiveness = Schemas["RowEffectivenessOut"];
 
 /** GET /api/themes/capabilities: whether an AI provider is set, so the AI row editor can offer its AI half. */
+/** One attempt by an AI agent row: the list, what was looked up and what it cost (GET /api/agent-rows/runs/{id}). */
+export type AgentRun = Schemas["AgentRunOut"];
+export type AgentStep = Schemas["AgentStepOut"];
+export type AgentStatus = Schemas["AgentStatusOut"];
+export type AgentInstructions = Schemas["AgentInstructionsOut"];
+/** POST /api/movie-nights/preview: what a movie night would hold. */
+export type MovieNightPreview = Schemas["MovieNightPreviewOut"];
+export type MovieNightTitle = Schemas["MovieNightTitleOut"];
+export type MovieNightPreviewInput = Partial<Schemas["MovieNightPreviewRequest"]> & { user_ids: number[] };
+export type MovieNightInput = Partial<Schemas["MovieNightRequest"]> & { user_ids: number[] };
+export type MovieNightEndsInput = Schemas["MovieNightEndsRequest"];
+export type MovieNight = Schemas["MovieNightOut"];
+/** GET /api/suggestions: the open suggested changes to the rows. */
+export type Suggestions = Schemas["SuggestionsOut"];
+export type Suggestion = Schemas["SuggestionOut"];
+export type AcceptedSuggestion = Schemas["AcceptedOut"];
+export type AgentTryInput = Partial<Schemas["AgentTryRequest"]> & { prompt: string };
 export type ThemeCapabilities = Schemas["CapabilitiesOut"];
 /** GET /api/themes/prompts: the guidance "Write the list" starts from, and the mechanics no one may edit. */
 export type ThemePrompts = Schemas["PromptsOut"];
@@ -209,7 +229,7 @@ export type ImageProviderStatus = Schemas["ImageProviderOut"];
  */
 export type UserPrefs = Schemas["UserPrefs"];
 
-export type UserPatch = Omit<Schemas["UserPatch"], "prefs"> & {
+export type UserPatch = Omit<Schemas["OwnerUserPatch"], "prefs"> & {
   prefs?: UserPrefs | null;
 };
 
@@ -403,8 +423,18 @@ export type RunUserTraceResponse = {
 /** GET /api/requests — one wanted-but-missing title in the Sonarr/Radarr approval inbox. */
 export type RequestCandidate = Schemas["RequestCandidateOut"];
 
+/** One person whose Plex Watchlist holds a title in the inbox. */
+export type OnWatchlist = Schemas["OnWatchlistOut"];
+
+/** GET /api/requests/watchlists — whose Watchlist the last read couldn't see. */
+export type WatchlistStatus = Schemas["WatchlistsOut"];
+
 /** GET /api/requests: one page of one tab, plus the counts the filter controls need. */
-export type RequestPage = { items: RequestCandidate[] } & Schemas["RequestPageOut"];
+// Key by key rather than `Omit`, which loses every named field of a schema that allows extra ones.
+type PageFields = {
+  [K in keyof Schemas["RequestPageOut"] as K extends "items" | "on_watchlist" ? never : K]: Schemas["RequestPageOut"][K];
+};
+export type RequestPage = { items: RequestCandidate[]; on_watchlist?: number } & PageFields;
 
 /** GET /api/requests and /api/requests/ids query parameters, as the server names them. */
 export type RequestListParams = NonNullable<
@@ -1092,3 +1122,12 @@ export interface SupportResult {
 
 /** Type-ahead data for the "Have an issue?" checks that take a person or a title. */
 export type SupportSuggestions = Schemas["SupportSuggestionsOut"];
+
+/** GET /api/email. Addresses are masked. */
+export type EmailStatus = Schemas["EmailStatusOut"];
+export type EmailPreview = Schemas["EmailPreviewOut"];
+export type EmailTestResult = Schemas["EmailTestOut"];
+
+/** GET /api/trailers and POST /api/trailers/check. */
+export type TrailerStatus = Schemas["TrailerStatusOut"];
+export type TrailerChecks = Schemas["TrailerChecksOut"];
