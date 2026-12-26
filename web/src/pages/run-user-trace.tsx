@@ -1327,7 +1327,7 @@ function ratingsSummary(ratings: TraceRatings): string {
   // "can't be used as seeds", not "stopped being seeds": most of these were never in the running.
   // Seeds come from the most recent watches, so a title rated low years ago is excluded from a set it
   // would never have reached — claiming it was removed would overstate what the run did.
-  return `Plex ratings are on. Across everything they’ve watched, ${plural(ratings.blocked, "title")} they rated ${line} or lower aren’t used to find picks.${skipped}`;
+  return `Plex ratings are on. Across everything they’ve watched, ${plural(ratings.blocked, "title")} they rated ${line} or lower ${ratings.blocked === 1 ? "isn’t" : "aren’t"} used to find picks.${skipped}`;
 }
 
 /** The rating policy this run used, plus the watches it actually kept out of the seed list.

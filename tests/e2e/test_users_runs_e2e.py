@@ -18,20 +18,6 @@ from tests.fakes.fake_plex import DEMO_MOVIES, DEMO_SHOWS, FakePlexState
 pytestmark = pytest.mark.e2e
 
 
-def open_rows(page) -> None:
-    """Open every collapsed row card on a run page.
-
-    A person's results live inside the row that built them, and a row with siblings starts closed.
-    Re-queries each time rather than iterating a snapshot: clicking one row re-renders the list, which
-    detaches every handle taken before it.
-    """
-    for _ in range(8):
-        closed = page.get_by_role("button", expanded=False)
-        if not closed.count():
-            return
-        closed.first.click()
-
-
 LOAD = 20_000
 SLOW = 90_000
 
@@ -282,12 +268,11 @@ class TestRuns:
 
         page.get_by_role("link", name="#1").click()
         expect(page.get_by_role("heading", name="Run #1")).to_be_visible(timeout=LOAD)
-        # Run detail is tabbed, and Rows lands first. A person's results live inside the row that
-        # built them, so open every row before reading them.
-        open_rows(page)
-        # Every user is a clickable tab in the run's nav; the selected one's rows show below it.
+        # A finished run of several people opens on Rows; who was built for is on the People tab.
+        page.get_by_role("tab", name="People", exact=True).click()
+        people = page.get_by_role("tablist", name="People in this run")
         for username in ("sarah", "mike", "jess"):
-            expect(page.get_by_role("tab", name=re.compile(username, re.IGNORECASE))).to_be_visible()
+            expect(people.get_by_role("tab", name=re.compile(username, re.IGNORECASE))).to_be_visible()
 
         # The engine must record a per-(row, library) breakdown — the whole run page is built from it.
         run = app.api("GET", f"/api/runs/{first['id']}").json()
@@ -295,22 +280,23 @@ class TestRuns:
 
         page.goto(f"/runs/{first['id']}")
         expect(page.get_by_role("heading", name=f"Run #{first['id']}")).to_be_visible(timeout=LOAD)
-        open_rows(page)
-        # First run: every pick is new, so the selected user's row shows a "+N new" badge and nothing
-        # removed. Picks render as a ranked list, and their titles are answerable from here.
-        expect(page.get_by_text(re.compile(r"\+\d+ new")).first).to_be_visible()
-        expect(page.get_by_text(re.compile(r"\d+ removed"))).to_have_count(0)
+        page.get_by_role("tab", name="People", exact=True).click()
+        sarah = people.get_by_role("tab", name=re.compile("sarah", re.IGNORECASE))
+        sarah.click()
+        # First run: the titles are all new to her, and nothing was removed.
+        expect(sarah).to_contain_text(re.compile(r"\d+ new"))
+        panel = page.get_by_role("tabpanel", name="sarah", exact=True)
+        expect(panel.get_by_text(re.compile(r"\d+ titles? removed"))).to_have_count(0)
         # Asserted against a title the API says was actually delivered, rather than a pattern the
         # demo library's names happen to match — those are real film and show titles now, chosen so
         # the docs screenshots look like a real library, and they will change again.
-        delivered = next(p["title"] for u in run["users"] for b in u["breakdown"] for p in b["picks"])
-        expect(page.locator("body")).to_contain_text(delivered)
+        entry = next(u["breakdown"] for u in run["users"] if u["slug"] == "sarah")[0]
+        expect(panel).to_contain_text(min(entry["picks"], key=lambda pick: pick["rank"])["title"])
 
         before = _row_sizes(state)
         second = build_real_rows(app)
         page.goto(f"/runs/{second['id']}")
         expect(page.get_by_role("heading", name=f"Run #{second['id']}")).to_be_visible(timeout=LOAD)
-        open_rows(page)
 
         assert _row_sizes(state) == before, "a re-run must keep every row exactly as full as it was"
 
@@ -319,8 +305,9 @@ class TestRuns:
             assert diffs[slug]["added"], f"{slug}: a refresh night swapped nothing in"
         for slug, diff in diffs.items():
             assert len(diff["added"]) == len(diff["removed"]), f"{slug}: a rotated-out title must be replaced"
-        # The second run's page renders its users (the per-user nav), so its results are reachable.
-        expect(page.get_by_role("tab").first).to_be_visible(timeout=LOAD)
+        # The second run's page lists its people, so their results are reachable.
+        page.get_by_role("tab", name="People", exact=True).click()
+        expect(people.get_by_role("tab")).to_have_count(3, timeout=LOAD)
 
     def test_a_row_that_never_refreshes_keeps_its_titles(self, app: ShortlistApp):
         picked = app.row("picked")

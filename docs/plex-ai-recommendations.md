@@ -61,8 +61,8 @@ Cost depends on how many people you have, how many runs per night and how much g
 Sending raw history instead of a summary, and rebuilding rows that haven't changed, make it larger.
 [AI and cost](guides/ai.md) has figures and the settings that keep the bill down.
 
-{% include seo-closing.html shot="run-detail.webp" shot_w="1440" shot_h="1000"
-   shot_alt="A finished run in Shortlist: the result, duration, people and privacy summary, then the picks built for sarah, each with the reason it was chosen, such as Because you watched drama like GoodFellas."
+{% include seo-closing.html shot="run-detail.webp" shot_w="1440" shot_h="1400"
+   shot_alt="A finished run in Shortlist: the result, duration, people and privacy summary, then the picks built for sarah, each with the reason it was chosen, such as Because you watched GoodFellas."
    shot_caption="A nightly run: every row says which watch it follows, so a bad pick can be traced to the watch behind it." %}
 
 ## Related

@@ -5,13 +5,10 @@ import {
   inFlight,
   startedLatest,
   errorBucket,
-  webSearchSummary,
   friendlyError,
-  rankClass,
-  rowTimingTitle,
   runRefetchIntervalMs,
   runsListRefetchIntervalMs,
-  tokenStepBreakdown,
+  tokenSteps,
 } from "@/lib/runs/run-format";
 import type { RunDetail, RunLogEntry } from "@/lib/types";
 
@@ -98,81 +95,14 @@ describe("friendlyError on the engine's own messages", () => {
   });
 });
 
-describe("rankClass", () => {
-  it("is neutral: the first ten at full strength, the rest muted", () => {
-    expect(rankClass(1)).not.toContain("amber");
-    expect(rankClass(4)).not.toContain("amber");
-    expect(rankClass(10)).not.toContain("muted");
-    expect(rankClass(11)).toContain("muted");
-  });
-});
-
-describe("tokenStepBreakdown", () => {
-  it("formats the by-step map, biggest first, dropping zeros", () => {
-    expect(
-      tokenStepBreakdown({ curate: 251295, llm_web: 126133, llm_library: 0 }),
-    ).toBe("final picks 251,295 · web search 126,133");
-  });
-
-  it("returns '' for undefined — the single shape both callers (parens or not) build on", () => {
-    expect(tokenStepBreakdown(undefined)).toBe("");
-  });
-
-  // Web search has been the only AI step since final picks moved into code, so a run from then on
-  // always records one step, and "360,939 · web search 360,939" just says the total twice.
-  it("returns '' when only one step used any tokens", () => {
-    expect(tokenStepBreakdown({ llm_web: 360939 })).toBe("");
-    expect(tokenStepBreakdown({ llm_web: 360939, curate: 0 })).toBe("");
-  });
-});
-
-describe("webSearchSummary", () => {
-  it("says nothing when zero or undefined", () => {
-    expect(webSearchSummary(undefined)).toBe("");
-    expect(webSearchSummary(0)).toBe("");
-  });
-
-  it("pluralises correctly", () => {
-    expect(webSearchSummary(1)).toBe(" · 1 web search");
-    expect(webSearchSummary(2)).toBe(" · 2 web searches");
-  });
-
-  it("does not name a vendor — the same counter serves Exa and SearXNG", () => {
-    // The stat counts external searches whichever backend ran them; saying "Exa" here would be
-    // simply false on a self-hosted server.
-    expect(webSearchSummary(3)).not.toMatch(/Exa/i);
-  });
-});
-
-describe("rowTimingTitle", () => {
-  // Waiting and shared setup are engineer concepts the owner does not act on, so only the total
-  // goes on screen. This is the explanation behind it.
-  const ms = (n: number) => `${n}ms`;
-
-  it("says nothing when there is nothing to explain", () => {
-    // A row with no waiting and no shared setup — the number on screen IS the whole story, and a
-    // tooltip restating it is noise.
-    expect(rowTimingTitle(25, 0, 0, ms)).toBe("");
-    expect(rowTimingTitle(25, 0, undefined, ms)).toBe("");
-  });
-
-  it("splits waiting out of the total, naming what it waited for", () => {
-    expect(rowTimingTitle(33, 8, 0, ms)).toBe(
-      "33ms for this row: 25ms working, 8ms waiting for the Plex write lock.",
-    );
-  });
-
-  it("keeps shared setup OUTSIDE the row's total, because it is not this row's alone", () => {
-    // Adding it in would count the same milliseconds once per person in the run.
-    const title = rowTimingTitle(33, 8, 159, ms);
-    expect(title).toContain("33ms for this row");
-    expect(title).toContain("a further 159ms of setup was shared across");
-  });
-
-  it("explains shared setup on its own when nothing waited", () => {
-    expect(rowTimingTitle(25, 0, 159, ms)).toBe(
-      "25ms for this row: a further 159ms of setup was shared across everyone in this run.",
-    );
+describe("tokenSteps", () => {
+  it("words each step that spent tokens, and says nothing about a lone web search", () => {
+    expect(tokenSteps({ curate: 251295, llm_web: 126133, llm_library: 0 })).toEqual([
+      "final picks 251,295",
+      "web search 126,133",
+    ]);
+    expect(tokenSteps({ llm_web: 360939, curate: 0 })).toEqual([]);
+    expect(tokenSteps(undefined)).toEqual([]);
   });
 });
 

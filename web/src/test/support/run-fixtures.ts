@@ -1,4 +1,4 @@
-import type { RunDetail, RunUserResult } from "@/lib/types";
+import type { Pick, RunDetail, RunUserResult } from "@/lib/types";
 
 /**
  * A finished, successful run with no people and no rows. Both builders spell out every field with no
@@ -44,6 +44,40 @@ export function makeRunUser(patch: Partial<RunUserResult> = {}): RunUserResult {
     exclusions_skipped: [],
     picks: [],
     breakdown: [],
+    ...patch,
+  };
+}
+
+/** One title in a row, with nothing known about it beyond its place and name. */
+export function makePick(patch: Partial<Pick> = {}): Pick {
+  return {
+    rank: 1,
+    title: "Sicario",
+    reason: "",
+    // 0 = never matched to a library item, so no poster is requested.
+    rating_key: 0,
+    seed_title: null,
+    sources: [],
+    affinity: null,
+    ...patch,
+  };
+}
+
+type Entry = RunUserResult["breakdown"][number];
+
+/** What a run did to one row in one library; by default the Movies library of `picked`, unchanged. */
+export function makeEntry(patch: Partial<Entry> = {}): Entry {
+  return {
+    row_slug: "picked",
+    row_title: "Picked for You",
+    library_key: "1",
+    library_title: "Movies",
+    added: [],
+    removed: [],
+    kept: [],
+    deleted: [],
+    created: false,
+    picks: [],
     ...patch,
   };
 }

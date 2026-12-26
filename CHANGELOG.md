@@ -30,6 +30,7 @@ All notable changes to this project are documented here. This project follows
 - An assistant's **archive** now only hides sent requests. Removing waiting or rejected titles is a separate **delete** action. Turning on AI web search for every row through an assistant needs paid AI permission and your approval.
 - Removing someone who has left your server also erases their watch history and personal details, and they can't be switched back on.
 - Text posters now draw accented, Greek and Cyrillic letters.
+- A run's page is simpler: **People** shows one person at a time with their titles in order, and **Rows** has one line for each row.
 - Run pages, run lists, the Rows page and the dashboard load faster on large histories.
 - Screen reader and keyboard use is better across rows, runs, settings and the people lists.
 - Wording, counts, durations, tabs and copy buttons now read the same on every screen.

@@ -1,5 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useLocation, useNavigate } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
@@ -8,7 +9,8 @@ import { RunDetailPage } from "@/pages/run-detail";
 import type { RunLogEntry, RunDetail, RunUserResult } from "@/lib/types";
 import { FakeEventSource } from "@/test/support/fake-event-source";
 import { renderWithProviders } from "@/test/support/render-app";
-import { makeRun, makeRunUser } from "@/test/support/run-fixtures";
+import { makeEntry, makePick, makeRun, makeRunUser } from "@/test/support/run-fixtures";
+import { timeOfDay } from "@/lib/when";
 
 const { getRun, getUsers, getRunLog, listCollections, startRun, cancelRun } = vi.hoisted(() => ({
   startRun: vi.fn(),
@@ -62,7 +64,7 @@ function run(breakdown: RunUserResult["breakdown"]): RunDetail {
   });
 }
 
-/** Open the run page. `query` deep-links a tab (`?tab=log`). */
+/** Open the run page. `query` deep-links a tab (`?tab=log`) or a person (`?user=guest`). */
 function renderDetail(query = "") {
   renderWithProviders(<RunDetailPage />, { at: `/runs/2${query}`, path: "/runs/:id" });
 }
@@ -84,7 +86,189 @@ beforeEach(() => {
   FakeEventSource.instances = [];
 });
 
-describe("RunDetailPage — grouped by library", () => {
+/** The tab the page is on, once it has loaded. */
+async function openTab(): Promise<HTMLElement> {
+  const tabs = await screen.findByRole("tablist", { name: "Run detail sections" });
+  return within(tabs).getByRole("tab", { selected: true });
+}
+
+/** A finished run of two people, each with a title in the Picked for You row. */
+function pairRun(patch: Partial<RunDetail> = {}): RunDetail {
+  const person = (slug: string) =>
+    makeRunUser({
+      username: slug,
+      slug,
+      display_name: slug,
+      rows_considered: { picked: "due" },
+      breakdown: [makeEntry({ picks: [makePick({ title: `${slug}’s film` })] })],
+    });
+  return makeRun({ id: 2, users: [person("sarah"), person("mike")], ...patch });
+}
+
+/** A run still going, with these people not finished. The API synthesises a `pending` entry for each. */
+function liveRun(slugs: string[], patch: Partial<RunDetail> = {}): RunDetail {
+  return makeRun({
+    id: 2,
+    status: "running",
+    finished_at: null,
+    stats: { users_ok: 0, users_error: 0, expected_users: slugs.map((slug) => ({ slug })) },
+    users: slugs.map((slug) => makeRunUser({ username: slug, slug, display_name: slug, status: "pending" })),
+    ...patch,
+  });
+}
+
+function logLines(lines: { user: string; stage: string; counts?: RunLogEntry["counts"] }[]): RunLogEntry[] {
+  return lines.map((line, seq) => ({ seq, ts: "2026-08-17T03:30:00Z", run_id: 2, counts: {}, ...line }));
+}
+
+describe("RunDetailPage — which tab it opens on", () => {
+  it.each([
+    ["a finished run of several people", pairRun(), "", "Rows"],
+    ["a run still going", liveRun(["sarah", "mike"]), "", "People"],
+    ["a finished run of one person", run([]), "", "People"],
+    [
+      "a finished run that recorded no rows",
+      makeRun({ id: 2, users: [makeRunUser({ slug: "sarah" }), makeRunUser({ slug: "mike" })] }),
+      "",
+      "People",
+    ],
+    ["a link to someone in the run", pairRun(), "?user=mike", "People"],
+    ["a link to someone who isn't in the run", pairRun(), "?user=jess", "Rows"],
+    ["a tab named beside a person", pairRun(), "?tab=rows&user=mike", "Rows"],
+    ["the log named beside a person", pairRun(), "?user=mike&tab=log", "Log"],
+    ["a tab name that doesn't exist", pairRun(), "?tab=nope", "Rows"],
+  ])("opens %s on the right tab", async (_, detail, query, tab) => {
+    getRun.mockResolvedValue(detail);
+    renderDetail(query);
+
+    expect(await openTab()).toHaveAccessibleName(tab);
+  });
+
+  it("shows the person a link names, not the first in the list", async () => {
+    getRun.mockResolvedValue(pairRun());
+    renderDetail("?user=sarah");
+
+    expect(await screen.findByRole("tab", { name: /sarah/, selected: true })).toBeInTheDocument();
+    expect(screen.getByText("sarah’s film")).toBeInTheDocument();
+    expect(screen.queryByText("mike’s film")).not.toBeInTheDocument();
+  });
+
+  it("offers no People tab on a run with nobody in it, even when a link asks for it", async () => {
+    getRun.mockResolvedValue(makeRun({ id: 2 }));
+    renderDetail("?tab=people");
+
+    expect(await openTab()).toHaveAccessibleName("Rows");
+    expect(screen.queryByRole("tab", { name: "People" })).not.toBeInTheDocument();
+    expect(screen.getByText("The Log tab has what the run recorded.")).toBeInTheDocument();
+  });
+
+  it("stays on People when the run finishes while it is open", async () => {
+    getRun.mockResolvedValue(liveRun(["sarah", "mike"]));
+    renderDetail();
+    expect(await openTab()).toHaveAccessibleName("People");
+
+    getRun.mockResolvedValue(pairRun());
+    await act(async () => {
+      FakeEventSource.instances.at(-1)?.emit("run.finished", { run_id: 2, status: "ok" });
+    });
+
+    // The summary is drawn only for a finished run, so the new result has arrived.
+    expect(await screen.findByRole("region", { name: "Run summary" })).toBeInTheDocument();
+    expect(await openTab()).toHaveAccessibleName("People");
+  });
+});
+
+/** The page beside what a browser gives it: the address, and Back and Forward. */
+function BrowsedRunPage() {
+  const navigate = useNavigate();
+  return (
+    <>
+      <output aria-label="Address">{useLocation().search}</output>
+      <button onClick={() => void navigate(-1)}>Browser back</button>
+      <button onClick={() => void navigate(1)}>Browser forward</button>
+      <RunDetailPage />
+    </>
+  );
+}
+
+function renderBrowsed(query = "") {
+  renderWithProviders(<BrowsedRunPage />, { at: `/runs/2${query}`, path: "/runs/:id" });
+}
+
+const address = () => screen.getByRole("status", { name: "Address" }).textContent;
+
+describe("RunDetailPage — getting about a run", () => {
+  /** `pairRun` with a second row, so no row is open to start with. */
+  function twoRows(): RunDetail {
+    const base = pairRun();
+    const users = base.users.map((user) => ({
+      ...user,
+      rows_considered: { picked: "due", gems: "due" },
+      breakdown: [...user.breakdown, makeEntry({ row_slug: "gems", row_title: "💎 Hidden Gems" })],
+    }));
+    return { ...base, users };
+  }
+
+  it("finds the row still open after Back from a person, even once All people was tapped", async () => {
+    getRun.mockResolvedValue(twoRows());
+    renderBrowsed();
+    const row = await screen.findByRole("button", { name: /Hidden Gems/, expanded: false });
+    await userEvent.click(row);
+
+    await userEvent.click(screen.getByRole("link", { name: /sarah/ }));
+    expect(await openTab()).toHaveAccessibleName("People");
+    // Not reached from the list, so there is no list to go back to: the address is replaced.
+    await userEvent.click(screen.getByRole("button", { name: "All people" }));
+    expect(await openTab()).toHaveAccessibleName("People");
+    expect(address()).not.toContain("user=");
+
+    await userEvent.click(screen.getByRole("button", { name: "Browser back" }));
+
+    expect(await openTab()).toHaveAccessibleName("Rows");
+    expect(screen.getByRole("button", { name: /Hidden Gems/ })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: /Picked for You/ })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("goes back in history on All people when the person was opened from the list", async () => {
+    getRun.mockResolvedValue(pairRun());
+    renderBrowsed("?tab=people");
+
+    await userEvent.click(await screen.findByRole("tab", { name: /sarah/ }));
+    expect(address()).toContain("user=sarah");
+    await userEvent.click(screen.getByRole("button", { name: "All people" }));
+    expect(address()).toBe("?tab=people");
+
+    // Only a step back leaves somewhere to go forward to.
+    await userEvent.click(screen.getByRole("button", { name: "Browser forward" }));
+    expect(address()).toContain("user=sarah");
+  });
+
+  it("stays on People after All people when a link opened the person", async () => {
+    getRun.mockResolvedValue(pairRun());
+    renderBrowsed("?user=sarah");
+
+    await userEvent.click(await screen.findByRole("button", { name: "All people" }));
+
+    expect(await openTab()).toHaveAccessibleName("People");
+    expect(address()).toBe("?tab=people");
+  });
+
+  it("opens a run of one row on it, and lets it be closed", async () => {
+    getRun.mockResolvedValue(pairRun());
+    renderDetail();
+
+    const row = await screen.findByRole("button", { name: /Picked for You/ });
+    expect(row).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: /sarah/ })).toBeInTheDocument();
+
+    await userEvent.click(row);
+
+    expect(row).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("link", { name: /sarah/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("RunDetailPage — one person's result", () => {
   it("says why a person's rows are identical to last night's, above their picks", async () => {
     // The second run of a night redelivers most people unchanged. Without this the panel shows the
     // same titles as the run before it and says nothing, which reads as a run that did nothing
@@ -123,97 +307,72 @@ describe("RunDetailPage — grouped by library", () => {
     getRun.mockResolvedValue(detail);
     renderDetail();
 
-
     expect(
       await screen.findByText(/night to rebuild, so last run's titles/),
     ).toBeInTheDocument();
   });
-
-  it("shows each library as its own group with its own picks, not one merged list", async () => {
+  it("shows one library's picks at a time, with where a title came from behind its name", async () => {
     getRun.mockResolvedValue(
       run([
-        {
-          row_slug: "picked",
-          row_title: "✨ Picked for You",
-          library_key: "1",
-          library_title: "Movies",
-          added: ["Saving Private Ryan"],
-          removed: [],
-          kept: [],
-          deleted: [],
-          created: true,
+        makeEntry({
           picks: [
-            {
-              rank: 1,
-              rating_key: 0,
+            makePick({
               title: "Saving Private Ryan",
               reason: "war epic",
               seed_title: "Pressure",
               sources: ["tmdb_similar"],
               affinity: 0.42,
-            },
+            }),
           ],
-        },
-        {
-          row_slug: "picked",
-          row_title: "✨ Picked for You",
+        }),
+        makeEntry({
           library_key: "2",
           library_title: "TV Shows",
-          added: ["Deadliest Catch"],
-          removed: [],
-          kept: [],
-          deleted: [],
-          created: true,
-          picks: [
-            {
-              rank: 1,
-              rating_key: 0,
-              title: "Deadliest Catch",
-              reason: "survival series",
-              seed_title: "Gold Rush",
-              sources: [],
-              affinity: null,
-            },
-          ],
-        },
+          picks: [makePick({ title: "Deadliest Catch", reason: "survival series" })],
+        }),
       ]),
     );
 
     renderDetail();
 
+    const libraries = await screen.findByRole("group", { name: "Library" });
+    expect(within(libraries).getByRole("button", { name: "Movies" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("war epic")).toBeInTheDocument();
+    expect(screen.queryByText("survival series")).not.toBeInTheDocument();
+    expect(screen.queryByText(/loosely related/i)).not.toBeInTheDocument();
 
-    // A row spanning two libraries shows them as TABS — the selected library's picks only, so the
-    // page stays short. Movies is selected first; TV Shows appears when you click it.
-    expect(
-      within(await screen.findByRole("group", { name: /librar/i })).getByRole(
-        "button",
-        { name: /Movies/ },
-      ),
-    ).toBeInTheDocument();
-    expect(
-      within(screen.getByRole("group", { name: /librar/i })).getByRole(
-        "button",
-        { name: /TV Shows/ },
-      ),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/war epic/)).toBeInTheDocument();
-    // This page is where "why did it pick that?" gets asked, and it has its OWN pick renderer
-    // rather than using PickList — so the provenance line has to be asserted here separately.
-    // Just the match quality now. "suggested by TMDB" was dropped from this line because it put
-    // the word TMDB three times in one row — the score, the source, and the link chip.
-    expect(
-      screen.getByText(/loosely related/),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/survival series/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Saving Private Ryan/ }));
+    expect(screen.getByText(/loosely related/i)).toBeInTheDocument();
 
-    await userEvent.click(
-      within(screen.getByRole("group", { name: /librar/i })).getByRole(
-        "button",
-        { name: /TV Shows/ },
-      ),
+    await userEvent.click(within(libraries).getByRole("button", { name: "TV Shows" }));
+    expect(screen.getByText("survival series")).toBeInTheDocument();
+    expect(screen.queryByText("war epic")).not.toBeInTheDocument();
+  });
+
+  it("lists titles by rank, marks the new ones and keeps the removed ones folded away", async () => {
+    getRun.mockResolvedValue(
+      run([
+        makeEntry({
+          added: ["Fresh One"],
+          removed: ["Old One", "Older One"],
+          picks: [makePick({ rank: 2, title: "Kept One" }), makePick({ rank: 1, title: "Fresh One" })],
+        }),
+      ]),
     );
-    expect(screen.getByText(/survival series/)).toBeInTheDocument();
-    expect(screen.queryByText(/war epic/)).not.toBeInTheDocument();
+
+    renderDetail();
+
+    const [first, second] = within((await screen.findByText("Fresh One")).closest("ol")!).getAllByRole("listitem");
+    expect(first).toHaveTextContent("Fresh One");
+    expect(within(first!).getByText("New")).toBeInTheDocument();
+    expect(second).toHaveTextContent("Kept One");
+    expect(within(second!).queryByText("New")).not.toBeInTheDocument();
+
+    const summary = screen.getByText("2 titles removed");
+    expect(summary.closest("details")).not.toHaveAttribute("open");
+    await userEvent.click(summary);
+    expect(summary.closest("details")).toHaveAttribute("open");
+    expect(screen.getByText("Old One, Older One")).toBeInTheDocument();
   });
 
   it("shows the finished-run stats as at-a-glance tiles", async () => {
@@ -230,21 +389,18 @@ describe("RunDetailPage — grouped by library", () => {
     };
     getRun.mockResolvedValue(r);
 
-    renderDetail("");
+    renderDetail();
 
-
-    // Duration is computed from started_at → finished_at (04:18 → 04:24 = 6 minutes).
-    expect((await screen.findAllByText("Duration"))[0]).toBeInTheDocument();
-    expect(screen.getByText("6m 0s")).toBeInTheDocument();
-    expect(screen.getByText("People").parentElement?.textContent).toContain("1 failed");
-    expect(screen.getByText("1 failed")).toBeInTheDocument(); // 1 of the 3 users errored
-    expect(screen.getByText("+5 / −3")).toBeInTheDocument();
-    expect(screen.getByText("377,428")).toBeInTheDocument();
-    expect(screen.getByText("AI tokens").closest("[title]")?.getAttribute("title")).toMatch(
-      /final picks 251,295/,
-    );
-    expect(screen.getByText("Web searches")).toBeInTheDocument();
-    expect(screen.getByText("46")).toBeInTheDocument();
+    const summary = within(await screen.findByRole("region", { name: "Run summary" }));
+    // Duration is computed from began_at → finished_at (04:18 → 04:24 = 6 minutes).
+    expect(summary.getByText("6m 0s")).toBeInTheDocument();
+    expect(summary.getByText(`Started ${timeOfDay("2026-07-15T04:18:00Z")}`)).toBeInTheDocument();
+    expect(summary.getByText("1 failed")).toBeInTheDocument();
+    expect(summary.getByText("Title changes").parentElement).toHaveTextContent("+5 / −3");
+    expect(summary.getByText("377,428")).toBeInTheDocument();
+    expect(summary.getByText("AI tokens").closest("[title]")?.getAttribute("title")).toMatch(/final picks 251,295/);
+    expect(summary.getByText("Web searches")).toBeInTheDocument();
+    expect(summary.getByText("46")).toBeInTheDocument();
   });
 
   it("shows cache hits so a fully-cached run doesn't look like the source did nothing", async () => {
@@ -263,12 +419,12 @@ describe("RunDetailPage — grouped by library", () => {
     };
     getRun.mockResolvedValue(r);
 
-    renderDetail("");
+    renderDetail();
 
-
-    expect((await screen.findAllByText("Web searches"))[0]).toBeInTheDocument();
-    expect(screen.getByText("7")).toBeInTheDocument(); // actually searched
-    expect(screen.getByText(/793 more from cache/)).toBeInTheDocument();
+    const summary = within(await screen.findByRole("region", { name: "Run summary" }));
+    expect(summary.getByText("Web searches")).toBeInTheDocument();
+    expect(summary.getByText("7")).toBeInTheDocument(); // actually searched
+    expect(summary.getByText(/793 more from cache/)).toBeInTheDocument();
   });
 
   it("hides the AI/Exa tiles and says nothing under People on a clean AI-free run", async () => {
@@ -283,158 +439,57 @@ describe("RunDetailPage — grouped by library", () => {
       exa_searches: 0,
     };
     getRun.mockResolvedValue(r);
+    renderDetail();
 
-    renderDetail("");
-
-
-    expect((await screen.findByText("People")).parentElement?.textContent).toBe("People3");
+    const summary = within(await screen.findByRole("region", { name: "Run summary" }));
+    expect(summary.getByText("People").parentElement?.textContent).toBe("People3");
     // No AI this run → those tiles don't render at all (0-value tiles would be noise).
-    expect(screen.queryByText("AI tokens")).not.toBeInTheDocument();
-    expect(screen.queryByText("Web searches")).not.toBeInTheDocument();
+    expect(summary.queryByText("AI tokens")).not.toBeInTheDocument();
+    expect(summary.queryByText("Web searches")).not.toBeInTheDocument();
   });
 
-  it("renders the row title for the SELECTED library, not the first one", async () => {
-    // A `{library_name}` title renders differently per library. The header must follow the tab —
-    // it used to stay stuck on the first library's title even after switching tabs.
+  it("names a row as the SELECTED library had it, without repeating the library", async () => {
+    // A row named after a title they watched is called something else in each library.
+    listCollections.mockResolvedValue([{ slug: "picked", name: "{library_name} because you watched {top_seed}" }]);
     getRun.mockResolvedValue(
       run([
-        {
-          row_slug: "picked",
-          row_title: "Movies Picked for You",
-          library_key: "1",
-          library_title: "Movies",
-          added: [],
-          removed: [],
-          kept: [],
-          deleted: [],
-          created: true,
-          picks: [
-            {
-              rank: 1,
-              rating_key: 0,
-              title: "Heat",
-              reason: "crime",
-              seed_title: "",
-              sources: [],
-              affinity: null,
-            },
-          ],
-        },
-        {
-          row_slug: "picked",
-          row_title: "TV Shows Picked for You",
-          library_key: "2",
-          library_title: "TV Shows",
-          added: [],
-          removed: [],
-          kept: [],
-          deleted: [],
-          created: true,
-          picks: [
-            {
-              rank: 1,
-              rating_key: 0,
-              title: "Fargo",
-              reason: "crime",
-              seed_title: "",
-              sources: [],
-              affinity: null,
-            },
-          ],
-        },
+        makeEntry({ row_title: "Movies because you watched Heat" }),
+        makeEntry({ row_title: "TV Shows because you watched Fargo", library_key: "2", library_title: "TV Shows" }),
       ]),
     );
 
     renderDetail();
 
-    // Until the rows config loads, the header shows the delivered title; wait for the configured one.
-    await screen.findByRole("button", { name: /✨ Movies Picked for You/ });
-
-    expect(
-      (await screen.findAllByText("Movies Picked for You"))[0],
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByText("TV Shows Picked for You"),
-    ).not.toBeInTheDocument();
-
-    await userEvent.click(
-      within(screen.getByRole("group", { name: /librar/i })).getByRole(
-        "button",
-        { name: /TV Shows/ },
-      ),
-    );
-    expect(screen.getByText("TV Shows Picked for You")).toBeInTheDocument();
-    expect(screen.queryByText("Movies Picked for You")).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 3, name: "Because you watched Heat" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "TV Shows" }));
+    expect(screen.getByRole("heading", { level: 3, name: "Because you watched Fargo" })).toBeInTheDocument();
   });
 
-  it("groups entries by row, so two different rows render as separate groups", async () => {
+  it("gives each row its own chip and shows that row's titles", async () => {
     getRun.mockResolvedValue(
       run([
-        {
-          row_slug: "picked",
-          row_title: "✨ Picked for You",
-          library_key: "1",
-          library_title: "Movies",
-          added: ["A"],
-          removed: [],
-          kept: [],
-          deleted: [],
-          created: true,
-          picks: [
-            {
-              rank: 1,
-              rating_key: 0,
-              title: "A",
-              reason: "a",
-              seed_title: null,
-              sources: [],
-              affinity: null,
-            },
-          ],
-        },
-        {
-          row_slug: "hidden_gems",
-          row_title: "💎 Hidden Gems",
-          library_key: "1",
-          library_title: "Movies",
-          added: ["B"],
-          removed: [],
-          kept: [],
-          deleted: [],
-          created: true,
-          picks: [
-            {
-              rank: 1,
-              rating_key: 0,
-              title: "B",
-              reason: "b",
-              seed_title: null,
-              sources: [],
-              affinity: null,
-            },
-          ],
-        },
+        makeEntry({ picks: [makePick({ title: "Alien" })] }),
+        makeEntry({ row_slug: "gems", row_title: "💎 Hidden Gems", picks: [makePick({ title: "Brick" })] }),
       ]),
     );
 
     renderDetail();
 
-    // Two rows start collapsed, under the names the config gives them.
-    for (const name of [/Movies Picked for You/, /Hidden Gems/]) {
-      await userEvent.click(await screen.findByRole("button", { name, expanded: false }));
-    }
+    const rows = await screen.findByRole("group", { name: "Row" });
+    expect(within(rows).getAllByRole("button")).toHaveLength(2);
+    expect(screen.getByText("Alien")).toBeInTheDocument();
+    expect(screen.queryByText("Brick")).not.toBeInTheDocument();
 
-    // Each row shows as its own group header — not collapsed into one.
-    expect(
-      (await screen.findAllByText("✨ Picked for You"))[0],
-    ).toBeInTheDocument();
-    expect(screen.getAllByText("💎 Hidden Gems")[0]).toBeInTheDocument();
+    await userEvent.click(within(rows).getByRole("button", { name: "💎 Hidden Gems" }));
+    expect(screen.getByText("Brick")).toBeInTheDocument();
+    expect(screen.queryByText("Alien")).not.toBeInTheDocument();
   });
 
   it("shows the run's activity log, seeded from the server buffer", async () => {
     getRun.mockResolvedValue(run([]));
     getRunLog.mockResolvedValue([
       {
+        seq: 0,
         ts: "2026-07-15T04:18:05Z",
         run_id: 2,
         user: "guest",
@@ -533,8 +588,7 @@ describe("RunDetailPage — grouped by library", () => {
       },
     ]);
 
-    renderDetail("");
-
+    renderDetail();
 
     expect(await screen.findByText(/Finishing up/)).toBeInTheDocument();
     // Named by the header's phase line and by the live-progress card.
@@ -545,27 +599,14 @@ describe("RunDetailPage — grouped by library", () => {
 
   it("counts people mid-run instead of claiming a run 1-of-3 in is finishing up", async () => {
     // Run #10 (2026-08-17): the header read "Finishing up · getting ready: reading your libraries"
-    // while the Rows tab beside it read "9 of 46 people done". `preparing` is the newest SERVER
+    // while the list beside it read "9 of 46 people done". `preparing` is the newest SERVER
     // line for the whole per-user stretch, so reading back to it reported the index build long
     // after it ended — under a lead-in that said the run was nearly over.
-    const base = run([]);
-    getRun.mockResolvedValue({
-      ...base,
-      finished_at: null,
-      status: "running",
-      // The roster the run declared, and the one person it has reported on — the same two fields
-      // the Rows tab counts, so the header cannot disagree with the card beside it.
-      stats: {
-        ...base.stats,
-        expected_users: [
-          { slug: "guest" },
-          { slug: "sarah" },
-          { slug: "mike" },
-        ],
-      },
-    });
+    const base = liveRun(["guest", "sarah", "mike"]);
+    // One person's result is in; the other two are still `pending`.
+    getRun.mockResolvedValue({ ...base, users: [{ ...base.users[0]!, status: "ok" }, ...base.users.slice(1)] });
     getRunLog.mockResolvedValue(
-      [
+      logLines([
         { user: "guest", stage: "queued" },
         { user: "sarah", stage: "queued" },
         { user: "mike", stage: "queued" },
@@ -576,46 +617,22 @@ describe("RunDetailPage — grouped by library", () => {
         { user: "shared_popular", stage: "delivering" },
         { user: "guest", stage: "done" },
         { user: "sarah", stage: "curating" },
-      ].map((line, seq) => ({
-        seq,
-        ts: "2026-08-17T03:30:00Z",
-        run_id: 2,
-        counts: {},
-        ...line,
-      })),
+      ]),
     );
 
-    renderDetail("");
+    renderDetail();
 
-    expect(
-      await screen.findByText("building rows: 1 of 3 people done"),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Building rows" })).toBeVisible();
+    const card = await screen.findByRole("region", { name: "Live run progress" });
+    expect(await within(card).findByText("1 of 3 people")).toBeInTheDocument();
+    expect(within(card).getByRole("heading", { name: "Building rows" })).toBeVisible();
+    expect(within(card).getByText("Working on sarah")).toBeInTheDocument();
     expect(screen.queryByText(/Finishing up/)).toBeNull();
   });
 
   /** A run mid-flight with sarah not finished yet, whose latest live-log line is `line`. */
-  function sarahMidRun(line: Pick<RunLogEntry, "stage" | "counts">) {
-    const base = run([]);
-    getRun.mockResolvedValue({
-      ...base,
-      finished_at: null,
-      status: "running",
-      stats: { ...base.stats, expected_users: [{ slug: "sarah" }] },
-      // The API synthesises a `pending` entry for anyone not finished yet.
-      users: [
-        {
-          ...base.users[0]!,
-          username: "sarah",
-          slug: "sarah",
-          display_name: "sarah",
-          status: "pending",
-        },
-      ],
-    });
-    getRunLog.mockResolvedValue([
-      { seq: 1, ts: "2026-08-17T03:30:00Z", run_id: 2, user: "sarah", ...line },
-    ]);
+  function sarahMidRun(line: { stage: string; counts: RunLogEntry["counts"] }) {
+    getRun.mockResolvedValue(liveRun(["sarah"]));
+    getRunLog.mockResolvedValue(logLines([{ user: "sarah", ...line }]));
   }
 
   it("tells you what a person's row is getting while it is being written", async () => {
@@ -627,7 +644,7 @@ describe("RunDetailPage — grouped by library", () => {
       counts: { row: "Picked", library: "TV Shows", adding: 10, removing: 3 },
     });
 
-    renderDetail("");
+    renderDetail();
 
     const steps = await screen.findByRole("list", { name: "sarah’s progress" });
     const active = within(steps)
@@ -642,7 +659,7 @@ describe("RunDetailPage — grouped by library", () => {
     // one-line status; the full detail is in the run log.
     sarahMidRun({ stage: "curating", counts: { candidates: 160, row: "Picked" } });
 
-    renderDetail("");
+    renderDetail();
 
     const steps = await screen.findByRole("list", { name: "sarah’s progress" });
     const active = within(steps)
@@ -651,148 +668,44 @@ describe("RunDetailPage — grouped by library", () => {
     expect(active).toHaveTextContent("Choose titles");
     expect(active).toHaveTextContent("Picked");
     expect(active).not.toHaveTextContent("160");
-    // Nothing on the panel claims a timing for a person still being built.
-    expect(screen.queryByText("Timing not recorded for this run")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Took /)).not.toBeInTheDocument();
   });
 
-  it("says what the run is doing for each person still in progress", async () => {
-    // "43 of 46 people done" with "sam — writing the row to Plex" in the sidebar for
-    // minutes: neither said which row, which library, or whether it was waiting on someone else.
-    const base = run([]);
-    const pending = (slug: string, display_name: string) => ({
-      ...base.users[0]!,
-      slug,
-      username: slug,
-      display_name,
-      status: "pending",
-    });
-    getRun.mockResolvedValue({
-      ...base,
-      finished_at: null,
-      status: "running",
-      stats: {
-        ...base.stats,
-        expected_users: [{ slug: "guest" }, { slug: "sam" }, { slug: "mike" }],
-      },
-      users: [base.users[0]!, pending("sam", "Samantha"), pending("mike", "")],
-    });
+  it("says under each name in the list what the run is doing for them", async () => {
+    // "43 of 46 people done" with "sam — writing the row to Plex" for minutes: neither said which
+    // library, or whether it was waiting on someone else.
+    getRun.mockResolvedValue(liveRun(["sam", "mike", "jess"]));
     getRunLog.mockResolvedValue(
-      [
+      logLines([
         { user: "sam", stage: "queued" },
         { user: "mike", stage: "queued" },
-        { user: "guest", stage: "done" },
+        { user: "jess", stage: "queued" },
         { user: "mike", stage: "delivering", counts: { row: "Picked", picks: 20 } },
-        { user: "sam", stage: "delivering", counts: { row: "Picked", picks: 20 } },
-        {
-          user: "sam",
-          stage: "delivering",
-          counts: { row: "Because you watched Dune", library: "TV Shows", adding: 3, removing: 2 },
-        },
-      ].map((line, seq) => ({
-        seq,
-        ts: "2026-08-17T03:30:00Z",
-        run_id: 2,
-        counts: {},
-        ...line,
-      })),
+        { user: "sam", stage: "delivering", counts: { row: "Picked", library: "TV Shows", adding: 3, removing: 2 } },
+      ]),
     );
 
-    renderDetail("");
+    renderDetail();
 
-    const list = await screen.findByRole("list", { name: "In progress" });
-    const people = within(list).getAllByRole("listitem");
-    expect(within(people[0]!).getByText("Samantha")).toBeVisible();
-    expect(people[0]).toHaveTextContent("Because you watched Dune");
-    expect(within(people[0]!).getByText("Adding 3 titles, removing 2 titles")).toBeVisible();
-    expect(within(people[1]!).getByText("mike")).toBeVisible();
-    expect(people[1]).toHaveTextContent("Waiting for Plex");
+    const list = within(await screen.findByRole("tablist", { name: "People in this run" }));
+    await waitFor(() => expect(list.getByRole("tab", { name: /sam/ })).toHaveTextContent("Writing to TV Shows"));
+    expect(list.getByRole("tab", { name: /mike/ })).toHaveTextContent("Waiting for Plex");
+    expect(list.getByText("Working now")).toHaveTextContent("Working now 2");
+    expect(list.getByText("Waiting")).toHaveTextContent("Waiting 1");
   });
 
-  it("splits unfinished people into in progress and waiting, and says the row is building", async () => {
-    // Everyone unfinished read "Pending" with a spinner, so the list could not say who the run was
-    // actually working on.
-    const base = run([]);
-    const pending = (slug: string) => ({
-      ...base.users[0]!,
-      slug,
-      username: slug,
-      display_name: slug,
-      status: "pending",
-    });
-    getRun.mockResolvedValue({
-      ...base,
-      finished_at: null,
-      status: "running",
-      stats: { ...base.stats, expected_users: [{ slug: "sam" }, { slug: "mike" }] },
-      users: [pending("sam"), pending("mike")],
-    });
-    getRunLog.mockResolvedValue(
-      [
-        { user: "sam", stage: "queued" },
-        { user: "mike", stage: "queued" },
-        { user: "sam", stage: "curating", counts: { row: "Picked" } },
-      ].map((line, seq) => ({ seq, ts: "2026-08-17T03:30:00Z", run_id: 2, counts: {}, ...line })),
-    );
+  it("calls someone it never got to 'Not reached' once the run has stopped, not waiting", async () => {
+    const base = liveRun(["sam", "mike"], { status: "aborted", finished_at: "2026-08-17T03:40:00Z" });
+    getRun.mockResolvedValue({ ...base, users: [base.users[0]!, { ...base.users[1]!, status: "ok" }] });
+    getRunLog.mockResolvedValue(logLines([{ user: "sam", stage: "curating" }]));
 
-    renderDetail("");
+    renderDetail("?user=sam");
 
-    const people = await screen.findByRole("tablist", { name: "People in this run" });
-    expect(within(people).getByText("In progress · 1")).toBeVisible();
-    expect(within(people).getByText("Waiting · 1")).toBeVisible();
-    expect(within(people).getByRole("tab", { name: /sam/ })).toHaveTextContent("Choosing titles");
-    expect(within(people).getByRole("tab", { name: /mike/ })).toHaveTextContent("Waiting");
-    // One on the row card and one on sam's panel.
-    expect(screen.getAllByText("Building")).toHaveLength(2);
-    expect(screen.queryByText("Pending")).not.toBeInTheDocument();
-  });
-
-  it("says a row is waiting, not building, when its only started person has finished", async () => {
-    const base = run([]);
-    getRun.mockResolvedValue({
-      ...base,
-      finished_at: null,
-      status: "running",
-      stats: { ...base.stats, expected_users: [{ slug: "guest" }, { slug: "mike" }] },
-      users: [
-        base.users[0]!,
-        { ...base.users[0]!, slug: "mike", username: "mike", display_name: "mike", status: "pending" },
-      ],
-    });
-    getRunLog.mockResolvedValue(
-      [
-        { user: "guest", stage: "queued" },
-        { user: "mike", stage: "queued" },
-        { user: "guest", stage: "history" },
-        { user: "guest", stage: "done" },
-      ].map((line, seq) => ({ seq, ts: "2026-08-17T03:30:00Z", run_id: 2, counts: {}, ...line })),
-    );
-
-    renderDetail("");
-
-    const people = await screen.findByRole("tablist", { name: "People in this run" });
-    expect(within(people).getByText("Waiting · 1")).toBeVisible();
-    expect(screen.queryByText("Building")).not.toBeInTheDocument();
-  });
-
-  it("does not call anyone waiting on a run that has stopped", async () => {
-    const base = run([]);
-    getRun.mockResolvedValue({
-      ...base,
-      status: "aborted",
-      stats: { ...base.stats, expected_users: [{ slug: "sam" }] },
-      users: [{ ...base.users[0]!, slug: "sam", username: "sam", display_name: "sam", status: "pending" }],
-    });
-    getRunLog.mockResolvedValue([
-      { seq: 0, ts: "2026-08-17T03:30:00Z", run_id: 2, user: "sam", stage: "curating", counts: {} },
-    ]);
-
-    renderDetail("");
-
-    expect(await screen.findByText("The run stopped before their row was built.")).toBeVisible();
-    const people = screen.getByRole("tablist", { name: "People in this run" });
-    expect(within(people).getByText("Pending · 1")).toBeVisible();
-    expect(screen.queryByText("Waiting")).not.toBeInTheDocument();
-    expect(screen.queryByText("Building")).not.toBeInTheDocument();
+    expect(await screen.findByText("The run stopped before it got to them.")).toBeVisible();
+    const list = within(screen.getByRole("tablist", { name: "People in this run" }));
+    expect(list.getByText("Not reached")).toHaveTextContent("Not reached 1");
+    expect(list.queryByText("Waiting")).not.toBeInTheDocument();
+    expect(list.queryByText("Working now")).not.toBeInTheDocument();
   });
 
   it("falls back to the flat pick list for legacy runs with no breakdown", async () => {
@@ -836,61 +749,7 @@ describe("RunDetailPage — grouped by library", () => {
 
     renderDetail();
 
-
     expect((await screen.findAllByText("Old Title"))[0]).toBeInTheDocument();
-  });
-
-  it("shows a legend and explains removed titles instead of a bare count", async () => {
-    getRun.mockResolvedValue(
-      run([
-        {
-          row_slug: "picked",
-          row_title: "✨ Picked for You",
-          library_key: "1",
-          library_title: "Movies",
-          added: ["Fresh One"],
-          removed: ["Old One", "Older One"],
-          kept: [],
-          deleted: [],
-          created: false,
-          picks: [
-            {
-              rank: 1,
-              rating_key: 0,
-              title: "Fresh One",
-              reason: "new pick",
-              seed_title: "X",
-              sources: [],
-              affinity: null,
-            },
-          ],
-        },
-      ]),
-    );
-
-    renderDetail();
-
-    await screen.findAllByText("Fresh One");
-
-    // The key explains every visual cue the results use, so nothing needs a hover to decode.
-    expect(screen.getByText(/What changed/i)).toBeInTheDocument();
-    expect(screen.getByText("New this run")).toBeInTheDocument();
-    expect(screen.getByText("Kept from last run")).toBeInTheDocument();
-    expect(screen.getByText("Removed this run")).toBeInTheDocument();
-    expect(screen.getByText("Top picks")).toBeInTheDocument();
-
-    // getByText matches a TEXT NODE, so every assertion above passes even when the legend's
-    // accessible text runs two labels together — which is exactly what JSX does to
-    // `<span>Title</span>` followed by bare text on the next line: the newline adjacent to the tag
-    // is dropped, giving "TitleRemoved this run". Flexbox `gap` hides it visually, so this is
-    // a screen-reader and copy-paste defect rather than a layout one, and only a textContent
-    // assertion can see it at all.
-    const legend = screen.getByText(/What changed/i).parentElement!;
-    expect(legend.textContent).toContain("Title Removed this run");
-    expect(legend.textContent).toContain("#1-3 Top picks");
-
-    // The footer counts and names them, and claims no reason the run did not record.
-    expect(screen.getByText("−2 removed:").parentElement!.textContent).toBe("−2 removed: Old One, Older One");
   });
 });
 
@@ -935,12 +794,10 @@ describe("RunDetail — a skipped person is not a success", () => {
     ] as unknown as RunDetail["users"];
     getRun.mockResolvedValue(r);
 
-    renderDetail();
+    renderDetail("?tab=people");
 
-
-    expect(await screen.findByText(/Succeeded · 1/i)).toBeInTheDocument();
-    expect(screen.getByText(/Skipped · 1/i)).toBeInTheDocument();
-    expect(screen.getByText(/Failed · 1/i)).toBeInTheDocument();
+    const list = await screen.findByRole("tablist", { name: "People in this run" });
+    expect(list.textContent).toMatch(/^Failed 1mike.*Done 1sarah.*Skipped 1jess/);
   });
 
   it("counts everyone as skipped, not as a success, when all were skipped", async () => {
@@ -958,12 +815,10 @@ describe("RunDetail — a skipped person is not a success", () => {
     ) as unknown as RunDetail["users"];
     getRun.mockResolvedValue(r);
 
-    renderDetail("");
+    renderDetail();
 
-
-    // The People tile's hint.
-    expect((await screen.findByText(/^3 skipped$/i)).textContent).toBe("3 skipped");
-    expect(screen.getByText("People").parentElement?.textContent).toBe("People03 skipped");
+    const summary = within(await screen.findByRole("region", { name: "Run summary" }));
+    expect(summary.getByText("People").parentElement?.textContent).toBe("People03 skipped");
   });
 
   it("explains a skip on the person's own panel too", async () => {
@@ -979,13 +834,9 @@ describe("RunDetail — a skipped person is not a success", () => {
     ) as unknown as RunDetail["users"];
     getRun.mockResolvedValue(r);
 
-    renderDetail("");
+    renderDetail("?tab=people");
 
-
-    expect(
-      await screen.findByText(/3 skipped, nothing built/i),
-    ).toBeInTheDocument();
-    // …and the person panel explains WHY rather than leaving them on "Working on this person…".
+    // The person panel explains WHY rather than leaving them on "Working on this person…".
     expect(
       await screen.findByText(/no per-person rows to build/i),
     ).toBeInTheDocument();
@@ -1012,8 +863,7 @@ describe("RunDetail — a skipped person is not a success", () => {
     ] as unknown as RunDetail["users"];
     getRun.mockResolvedValue(r);
 
-    renderDetail("");
-
+    renderDetail();
 
     expect(
       await screen.findByText(/not enough watch history yet/i),
@@ -1041,7 +891,6 @@ describe("RunDetail — shows the display name, not the bare username", () => {
 
     renderDetail();
 
-
     // The name now appears in both the user sidebar row and the panel header (the sidebar shows
     // even for a single user), so assert it's present rather than unique — the point is the bare
     // Plex login "guest" never renders as text (it's kept only for the avatar + search).
@@ -1064,8 +913,7 @@ describe("RunDetail — a failed run says why", () => {
     ];
     getRun.mockResolvedValue(r);
 
-    renderDetail("");
-
+    renderDetail();
 
     expect(
       await screen.findByText(/Plex wouldn’t accept a share filter/i),
@@ -1079,7 +927,7 @@ describe("RunDetail — a failed run says why", () => {
 
   it("stays quiet on a clean run", async () => {
     getRun.mockResolvedValue(run([]));
-    renderDetail("");
+    renderDetail();
     // The tiles only render once a run has finished — wait for one, then assert no alarm.
     expect((await screen.findAllByText("People"))[0]).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
@@ -1114,7 +962,7 @@ describe("RunDetail — 'N people failed with the same problem'", () => {
     ] as unknown as RunDetail["users"];
     getRun.mockResolvedValue(r);
 
-    renderDetail("");
+    renderDetail();
 
     // Scoped to the banner itself: the selected (first) failed person's own panel repeats the same
     // friendly sentence below it, so an unscoped query matches both and proves nothing about the
@@ -1139,10 +987,9 @@ describe("RunDetail — 'N people failed with the same problem'", () => {
     ] as unknown as RunDetail["users"];
     getRun.mockResolvedValue(r);
 
-    renderDetail("");
+    renderDetail();
 
-
-    await screen.findAllByText(/failed/i);
+    await openTab();
     expect(screen.queryByText(/failed with the same problem/i)).toBeNull();
   });
 });
@@ -1175,13 +1022,12 @@ describe("RunDetail — where the phase breakdown lives", () => {
     ] as unknown as RunLogEntry[]);
   });
 
-  it("keeps the headline tiles on the Rows tab but not the phase breakdown", async () => {
+  it("keeps the headline tiles off the Log tab but not the phase breakdown", async () => {
     // The tiles are the run's summary. "Where the time went" is read off the log's own timings and
     // answers a question you're asking while reading the log — not while reading the rows.
     getRun.mockResolvedValue(run([]));
 
-    renderDetail("");
-
+    renderDetail();
 
     expect(await screen.findByRole("region", { name: "Run summary" })).toBeVisible();
     expect(screen.queryByText(/Where the time went/i)).toBeNull();
@@ -1226,52 +1072,60 @@ describe("RunDetail — where the phase breakdown lives", () => {
 });
 
 describe("RunDetail — SSE stage events only refetch THIS run", () => {
+  /** Emit a stage event and let whatever refetch it queues start. */
+  let seq = 0;
+  async function stage(user: string, name: string, runId = 2) {
+    seq += 1;
+    await act(async () => {
+      FakeEventSource.instances.at(-1)?.emit("run.user.stage", { seq, user, stage: name, counts: {}, run_id: runId });
+    });
+  }
+
   it("does not refetch when the stage event belongs to a different run", async () => {
     // Sitting on finished run #2 while another run (#40) streams its own stage events used to
-    // refetch #2 on every single one of them — `onRunUserStage` had no run_id guard at all, unlike
-    // `onRunFinished` right below it, which correctly checked `event.run_id === runId`.
+    // refetch #2 on every one of them.
     getRun.mockResolvedValue(run([]));
-    renderDetail("");
-    await screen.findAllByText("People");
+    renderDetail();
+    await openTab();
+    const reads = getRun.mock.calls.length;
 
-    const callsBefore = getRun.mock.calls.length;
-    const source = FakeEventSource.instances.at(-1);
-    // act() flushes the invalidation a wrong handler would queue, so the absence below is checked
-    // after the refetch would already have started rather than after an arbitrary sleep.
-    await act(async () => {
-      source?.emit("run.user.stage", {
-        user: "someoneelse",
-        stage: "curating",
-        counts: {},
-        run_id: 999, // this page is showing run #2
-      });
-    });
-    expect(getRun.mock.calls.length).toBe(callsBefore);
+    await stage("someoneelse", "done", 999);
+
+    expect(getRun.mock.calls.length).toBe(reads);
   });
 
-  it("does refetch on a stage event for this run", async () => {
-    getRun.mockResolvedValue(run([]));
-    renderDetail("");
-    await screen.findAllByText("People");
+  it.each(["done", "error", "skipped", "cold_start"])(
+    "reads the run again on someone's last stage (%s), and only logs the ones before it",
+    async (last) => {
+      getRun.mockResolvedValue(liveRun(["sarah", "mike"]));
+      renderDetail("?tab=log");
+      await screen.findByRole("log", { name: /Run activity log/i });
+      const reads = getRun.mock.calls.length;
 
-    const callsBefore = getRun.mock.calls.length;
-    const source = FakeEventSource.instances.at(-1);
-    source?.emit("run.user.stage", {
-      user: "guest",
-      stage: "curating",
-      counts: {},
-      run_id: 2, // this page is showing run #2
-    });
+      await stage("sarah", "curating");
+      expect(within(screen.getByRole("log")).getByText(/choosing titles/)).toBeInTheDocument();
+      expect(getRun.mock.calls.length).toBe(reads);
 
-    await waitFor(() =>
-      expect(getRun.mock.calls.length).toBeGreaterThan(callsBefore),
-    );
+      await stage("sarah", last);
+      await waitFor(() => expect(getRun.mock.calls.length).toBeGreaterThan(reads));
+    },
+  );
+
+  it("reads a queued run again on any stage, since it has just started", async () => {
+    getRun.mockResolvedValue(liveRun([], { status: "queued", began_at: null }));
+    renderDetail();
+    await openTab();
+    const reads = getRun.mock.calls.length;
+
+    await stage("Shortlist", "preparing");
+
+    await waitFor(() => expect(getRun.mock.calls.length).toBeGreaterThan(reads));
   });
 
   it("re-reads the run and its log when the stream comes back", async () => {
     getRun.mockResolvedValue(run([]));
-    renderDetail("");
-    await screen.findAllByText("People");
+    renderDetail();
+    await openTab();
     FakeEventSource.instances.at(-1)?.emit("hello", {});
     const runReads = getRun.mock.calls.length;
     const logReads = getRunLog.mock.calls.length;
@@ -1286,8 +1140,8 @@ describe("RunDetail — SSE stage events only refetch THIS run", () => {
     // The warnings and errors a run logs reach its log through the log endpoint only — the SSE stage
     // stream carries narration. Without a re-read, someone who watched the run live never saw one.
     getRun.mockResolvedValue(run([]));
-    renderDetail("");
-    await screen.findAllByText("People");
+    renderDetail();
+    await openTab();
 
     const logReads = getRunLog.mock.calls.length;
     FakeEventSource.instances.at(-1)?.emit("run.finished", { run_id: 2, status: "ok" });
@@ -1340,17 +1194,6 @@ describe("RunDetailPage — a queued run has not started", () => {
     expect(getRun).not.toHaveBeenCalled();
   });
 
-  it("still says 'still running' for a run that genuinely is", async () => {
-    getRun.mockResolvedValue({
-      ...run([]),
-      status: "running",
-      finished_at: null,
-    });
-    renderDetail();
-
-    expect(await screen.findByText(/still running/i)).toBeInTheDocument();
-    expect(screen.queryByText(/waiting to start/i)).toBeNull();
-  });
 });
 
 describe("RunDetailPage — a run that failed for PEOPLE, not for itself", () => {
@@ -1439,7 +1282,7 @@ describe("RunDetailPage — a run that failed for PEOPLE, not for itself", () =>
     expect(within(alert).getAllByText(/internal_server_error/i)).toHaveLength(
       1,
     );
-    // The plain sentence sits with the raw text, and the Rows tab does not report the outage again.
+    // The plain sentence sits with the raw text, and nothing above the tabs reports the outage again.
     expect(alert).toHaveTextContent(/returned a 500 error/);
     await screen.findAllByText(/Guest/);
     expect(screen.queryByText(/failed with the same problem/i)).toBeNull();
@@ -1474,16 +1317,21 @@ describe("RunDetailPage — a run that failed for PEOPLE, not for itself", () =>
     expect(alert).toHaveTextContent(/Engine blew up before it started/);
   });
 
-  it("keeps the Rows tab's common failure when the banner is showing a run-level reason", async () => {
-    const base = runWithFailures([
-      { name: "Jarrah", error: "HTTP 500 while updating collection 12" },
-      { name: "Sam", error: "HTTP 500 while updating collection 99" },
-    ]);
-    getRun.mockResolvedValue({ ...base, error: "Engine blew up before it started" });
-    renderDetail();
+  it.each(["people", "rows", "log"])(
+    "says a shared cause above the tabs on the %s tab when the banner shows a run-level reason",
+    async (tab) => {
+      const base = runWithFailures([
+        { name: "Jarrah", error: "HTTP 500 while updating collection 12" },
+        { name: "Sam", error: "HTTP 500 while updating collection 99" },
+      ]);
+      getRun.mockResolvedValue({ ...base, error: "Engine blew up before it started" });
+      renderDetail(`?tab=${tab}`);
 
-    expect(await screen.findByText(/2 people failed with the same problem/i)).toBeInTheDocument();
-  });
+      const line = await screen.findByText("2 people failed with the same problem.");
+      const tabs = screen.getByRole("tablist", { name: "Run detail sections" });
+      expect(line.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    },
+  );
 
   it("names people, not their internal slugs, on the Log tab", async () => {
     getRun.mockResolvedValue(runWithFailures([{ name: "Jarrah", error: PLEX_409 }]));
@@ -1574,7 +1422,10 @@ describe("RunDetailPage — header actions", () => {
     expect(header.textContent).not.toMatch(/started |still running/);
     // No dot chain, and the relative time is glued to its date so it never wraps alone on a phone.
     expect(header.textContent).not.toContain("·");
-    expect(header.textContent).toMatch(/finished .+\u00a0\(.+ago\)/);
+    expect(header.textContent).toMatch(/finished .+ \(.+ago\)/);
+    expect(within(header).getByText(/^\(.+ago\)$/)).toHaveClass("whitespace-nowrap");
+    // The Result cell says how it went.
+    expect(within(header).queryByText("OK")).toBeNull();
   });
 
   it("dates a running run by when it started", async () => {
@@ -1582,8 +1433,9 @@ describe("RunDetailPage — header actions", () => {
     renderDetail();
 
     const header = (await screen.findByRole("heading", { level: 1 })).closest("header")!;
-    expect(header.textContent).toMatch(/started .*still running/);
-    expect(header.textContent).not.toMatch(/finished /);
+    expect(header.textContent).toMatch(/started /);
+    // The live card says it is running.
+    expect(header.textContent).not.toMatch(/finished |waiting to start|running|ago/i);
   });
 
   it("stops this run and holds the button at Stopping…", async () => {

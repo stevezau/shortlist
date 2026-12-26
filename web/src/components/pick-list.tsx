@@ -26,8 +26,8 @@ function seedNote(pick: Pick): string {
 }
 
 /**
- * The ranked "#1 Title — why we picked it · inspired by Seed" list, shared by the per-user row card
- * and the run-detail results. Sorts by rank so callers can pass picks in any order.
+ * The ranked "#1 Title — why we picked it · inspired by Seed" list, for the AI row editor's **Try it**
+ * and for runs recorded before results were kept per row. Sorts by rank so callers can pass picks in any order.
  *
  * `collapseAfter` caps how many rows show at first, with a "+N more" toggle — a person's row can hold
  * 40 titles, and a page of several rows is a wall without it. Omit it to always show every pick.

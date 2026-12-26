@@ -66,7 +66,12 @@ filters.
 
 ## Runs
 
-A run's page opens on its rows, each with what happened for every person. In the summary strip:
+A finished run with several people opens on **Rows**, one line for each row in the run. Open a row to see who got
+it, or a shared row to see its titles. **People** shows one person at a time: their titles in order, what is new, and
+**How we picked** for the reasons. Click a title for its TMDB, IMDb and Trakt links. A run still going opens on
+**People**, with failures first and then whoever it is working on.
+
+In the summary strip:
 
 - **Result** says **OK**, **Failed**, or **OK · N warnings** when the run finished but left an account able
   to see other people's rows.
@@ -76,7 +81,7 @@ A run's page opens on its rows, each with what happened for every person. In the
   missing.
 
 <div class="preview-gallery">
-  <figure><a href="{{ '/images/preview-run-live.webp' | relative_url }}"><img src="{{ '/images/preview-run-live.webp' | relative_url }}" alt="A run's summary strip with Privacy and each person's progress" loading="lazy"></a></figure>
+  <figure><a href="{{ '/images/preview-run-live.webp' | relative_url }}"><img src="{{ '/images/preview-run-live.webp' | relative_url }}" alt="A finished run with its summary strip and one line for each row it built" loading="lazy"></a></figure>
 </div>
 
 While a run is going you can open a person to see each step. The **Log** tab streams the run; warnings and

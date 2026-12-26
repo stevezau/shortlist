@@ -1,4 +1,4 @@
-import { plural, people } from "@/lib/format";
+import { joinList, people } from "@/lib/format";
 import {
   LIBRARY_NAME,
   PLACEHOLDER_EXACT,
@@ -8,20 +8,14 @@ import {
   TOP_SEED,
   USER,
 } from "@/lib/placeholders";
-import type {
-  RunDetail,
-  RunPoolCost,
-  RunRowCost,
-  RunSharedRowResult,
-  RunUserResult,
-} from "@/lib/types";
+import type { RunDetail, RunLibraryBreakdown, RunSharedRowResult, RunUserResult } from "@/lib/types";
 
 /** What a run decided about one row FOR ONE PERSON, before anything was built.
  *
  *  `due` is intent, not outcome — it says the run meant to build the row, and the person's own
  *  `status` says what became of it. A run recorded before this existed has none of these, which is
  *  `null` here and must read as "not recorded", never as "no rows were considered". */
-type RowDecision =
+export type RowDecision =
   | "due"
   | "not_due"
   | "muted"
@@ -30,35 +24,10 @@ type RowDecision =
 
 export type RunRowPerson = {
   decision: RowDecision | null;
-  /** Present only for people still on the Users page — a departed account has no page to link to. */
-  userId?: number;
   /**
    * Their whole run result, with `breakdown` and `picks` narrowed to THIS row.
-   *
-   * Kept as a `RunUserResult` rather than a reduced shape of its own so the row view can render it
-   * with the run page's own components — the search-and-filter person list and the formatted picks
-   * panel — rather than thinner versions of them.
    */
   result: RunUserResult;
-  /** THIS row's own cost, or null on a run recorded before it was measured — which must render as
-   *  "not recorded", never as 0s. `duration_ms` includes `blocked_ms`; work time is the difference. */
-  cost: RunRowCost | null;
-  /**
-   * Did this row actually deliver anything to them?
-   *
-   * `cost` alone cannot answer it. The row timer starts BEFORE the cancel check and before a dead
-   * candidate source can bail out, so a row that was never written still records a cost — and a
-   * cancelled person then rendered as a green tick beside "0s", which reads as "built instantly".
-   *
-   * `null` on a legacy run — one that recorded no per-row cost at all. Nothing was measured, which is
-   * not the same as nothing happening, and claiming "not built" there would be a worse lie than the
-   * tick was. Keyed on the COST rather than on an empty breakdown, because a person whose only row
-   * was skipped has an empty breakdown too, and that is precisely the case this exists to catch.
-   */
-  built: boolean | null;
-  /** The person's SHARED setup, repeated on each of their rows because it belongs to none of them.
-   *  All AI spend lives here, attributed per pool — never divided between rows. */
-  setup: { setup_ms: number; pools: RunPoolCost[] } | null;
 };
 
 /** One row as this run built it. Per-person rows carry their people; a shared row carries its result.
@@ -69,7 +38,8 @@ export type RunRowGroup = {
   slug: string;
   /** The row's name with its placeholders stripped: one stable string for sorting and prose. */
   title: string;
-  /** The row's configured name as-is, for the header, where `RowName` marks each placeholder. */
+  /** The row's configured name as-is, for `RowName` to put its placeholders into words. A themed or seasonal
+   *  row has the name it was delivered under. */
   template: string;
   /** How many people this row still has to get through — 0 once everyone is done. */
   pending: number;
@@ -80,7 +50,7 @@ export type RunRowGroup = {
   shared: RunSharedRowResult | null;
 };
 
-type RunRowsView = {
+export type RunRowsView = {
   /** Rows this run BUILT (or meant to). */
   groups: RunRowGroup[];
   /** Rows that exist but were not part of this run — a scoped run's unselected rows, or a seasonal row
@@ -161,19 +131,47 @@ export function resolveRowName(
   return capitaliseFirstLetter(rowDisplayName(filled));
 }
 
+/** A row's template without its `{library_name}`, for a page that names the libraries beside it. The other
+ *  placeholders stay, for `RowName` to put into words. */
+export function withoutLibrary(template: string): string {
+  const plain = template.replaceAll(LIBRARY_NAME, " ").replace(/\s+/g, " ").trim();
+  // A placeholder at the front is not a word to capitalise: "{User}" is no longer one.
+  return /^[^\p{L}]*\{/u.test(plain) ? plain : capitaliseFirstLetter(plain);
+}
+
+/** The name a row was given on Plex, without the library its template put there. */
+export function deliveredRowName(
+  entry: Pick<RunLibraryBreakdown, "row_title" | "library_title">,
+  template: string | undefined,
+): string {
+  if (!template?.includes(LIBRARY_NAME)) return entry.row_title;
+  const plain = entry.row_title.replace(entry.library_title, " ").replace(/\s+/g, " ").trim();
+  return capitaliseFirstLetter(plain) || entry.row_title;
+}
+
+/** What a themed or seasonal row was called this time, when everyone got the same name: its template only says
+ *  "theme" or "season". Before one has been delivered it is "AI row" or "Seasonal". Null for any other row. */
+function namedThisTime(group: RunRowGroup): string | null {
+  if (!group.template.includes(THEME) && !group.template.includes(SEASON)) return null;
+  const entries: { breakdown: RunLibraryBreakdown[] }[] = group.shared
+    ? [group.shared]
+    : group.people.map((person) => person.result);
+  const names = new Set(
+    entries.flatMap((one) => one.breakdown.map((entry) => deliveredRowName(entry, group.template))),
+  );
+  return names.size === 1 ? ([...names][0] ?? group.title) : group.title;
+}
+
 /**
  * Group a run by ROW rather than by person, scoped to the rows the run actually ran.
  *
  * @param run The run detail payload.
  * @param titles Row slug → the row's configured name (template form). The source of a row's
  *   identity; delivered titles are only a fallback for a row no longer in the config.
- * @param idBySlug User slug → id, for deep-linking a person. Someone removed from Plex since the
- *   run will not be in it.
  */
 export function groupRunByRow(
   run: RunDetail,
   titles: Record<string, string> = {},
-  idBySlug: Map<string, number> = new Map(),
 ): RunRowsView {
   // A row is IN this run if the run meant to build it for somebody, or actually delivered it.
   // Everything else is a row that merely exists — listing those made a scoped run ("rebuild just
@@ -243,7 +241,6 @@ export function groupRunByRow(
       const mine = breakdown.filter((entry) => entry.row_slug === slug);
       ensure(slug, "per_person").people.push({
         decision: asDecision(decisions[slug]),
-        userId: idBySlug.get(user.slug),
         // `picks` is the person's list across EVERY row and cannot be split by row (the API does not
         // carry a pick's row), so it is dropped when this row delivered nothing to them — otherwise
         // another row's picks would show under this one.
@@ -255,11 +252,6 @@ export function groupRunByRow(
           breakdown: mine as RunUserResult["breakdown"],
           picks: mine.length || user.breakdown.length === 0 ? user.picks : [],
         },
-        built: user.cost ? mine.length > 0 : null,
-        cost: user.cost?.rows?.[slug] ?? null,
-        setup: user.cost
-          ? { setup_ms: user.cost.setup_ms ?? 0, pools: user.cost.pools ?? [] }
-          : null,
       });
     }
   }
@@ -299,8 +291,9 @@ export function groupRunByRow(
 
   // Rows the run said it would build, drawn even before anyone has finished. `rows_considered` only
   // lands per user AS EACH COMPLETES, so without this a running run had no rows to show at all.
+  const reportedShared = new Set(shared.map((row) => row.slug));
   for (const row of expected) {
-    if (!row?.slug || !ran.has(row.slug)) continue;
+    if (!row?.slug || !ran.has(row.slug) || reportedShared.has(row.slug)) continue;
     const group = ensure(
       row.slug,
       row.build === "shared" ? "shared" : "per_person",
@@ -321,16 +314,19 @@ export function groupRunByRow(
       if (reported.has(user.slug)) continue;
       group.people.push({
         decision: null,
-        userId: idBySlug.get(user.slug),
-        cost: null,
-        setup: null,
         result: user,
-        built: false,
       });
     }
     group.pending = group.people.filter(
       (person) => person.result.status === "pending",
     ).length;
+  }
+
+  for (const group of [...groups.values(), ...shared]) {
+    const name = namedThisTime(group);
+    if (name === null) continue;
+    group.template = name;
+    group.title = name;
   }
 
   const notInRun = [...considered]
@@ -342,12 +338,16 @@ export function groupRunByRow(
     }))
     .sort((a, b) => a.title.localeCompare(b.title));
 
-  const byTitle = (a: RunRowGroup, b: RunRowGroup) =>
-    a.title.localeCompare(b.title);
+  // Shared rows last: they belong to nobody, so they are the odd ones out. Within each, the owner's own order.
+  const order = Object.keys(titles);
+  const place = (group: RunRowGroup) => (order.includes(group.slug) ? order.indexOf(group.slug) : order.length);
   return {
-    // Per-person first, then shared: a shared row is the odd one out on most servers, and burying it
-    // between two per-person rows is how it went unnoticed to begin with.
-    groups: [...[...groups.values()].sort(byTitle), ...shared.sort(byTitle)],
+    groups: [...groups.values(), ...shared].sort(
+      (a, b) =>
+        Number(a.kind === "shared") - Number(b.kind === "shared") ||
+        place(a) - place(b) ||
+        a.title.localeCompare(b.title),
+    ),
     notInRun,
   };
 }
@@ -364,90 +364,52 @@ export function builtRowSlugs(users: RunUserResult[]): Set<string> {
   return slugs;
 }
 
-/** Counts behind a per-person row's one-line summary. */
+/** How many titles a run put into these rows that were not there before. */
+export function newTitles(entries: RunLibraryBreakdown[]): number {
+  return entries.reduce((total, entry) => total + entry.added.length, 0);
+}
+
+/** Whether a row is meant for this person. Until the run has reached them, nobody knows that it is not. */
+export function isFor(person: RunRowPerson): boolean {
+  return person.decision === null || person.decision === "due";
+}
+
+/** What a per-person row did for the people it is for. Anyone it is not for is in `leftOut`, by reason, and
+ *  is not one of its `people`. */
 export function rowCounts(group: RunRowGroup): {
   people: number;
   built: number;
   failed: number;
-  muted: number;
-  notInAudience: number;
+  added: number;
+  leftOut: Map<RowDecision, number>;
 } {
-  const counts = {
-    people: group.people.length,
-    built: 0,
-    failed: 0,
-    muted: 0,
-    notInAudience: 0,
-  };
-  for (const person of group.people) {
-    if (person.result.status === "pending") continue;
-    if (person.result.status === "error") counts.failed += 1;
-    else if (person.decision === "muted") counts.muted += 1;
-    else if (person.decision === "not_in_audience") counts.notInAudience += 1;
-    else if (
-      person.result.breakdown.length > 0 ||
-      person.result.status === "ok"
-    )
-      counts.built += 1;
+  const counts = { people: 0, built: 0, failed: 0, added: 0, leftOut: new Map<RowDecision, number>() };
+  for (const { decision, result } of group.people) {
+    if (decision && decision !== "due") {
+      counts.leftOut.set(decision, (counts.leftOut.get(decision) ?? 0) + 1);
+      continue;
+    }
+    counts.people += 1;
+    if (result.status === "error") counts.failed += 1;
+    else if (result.breakdown.length > 0) counts.built += 1;
+    counts.added += newTitles(result.breakdown);
   }
   return counts;
 }
 
-/** The line under a row's name: "46 of 46 built", or a shared row's own result. */
-export function rowSummary(group: RunRowGroup): string {
+/** The line under a row's name: who it was built for, and in which libraries. */
+export function rowSummary(group: RunRowGroup, running: boolean): string {
+  const where = group.libraries.length > 0 ? `, in ${joinList(group.libraries)}` : "";
   if (group.kind === "shared") {
-    const row = group.shared;
-    if (!row) return "";
-    const picks = row.picks.length;
-    const added = row.diff?.added?.length ?? 0;
-    const removed = row.diff?.removed?.length ?? 0;
-    const parts = [plural(picks, "pick")];
-    if (added || removed) parts.push(`+${added} −${removed}`);
-    return parts.join(" · ");
+    if (group.shared) return `Shared${where}`;
+    return running ? "Shared, builds after everyone’s own rows" : "Shared, not built";
   }
-  // Mid-run the row is still working through PEOPLE, and who is LEFT is the thing you are watching.
-  // Every per-person row shows the same count on purpose: a person's rows are built in one pass and
-  // all land together, so there is no per-row progress to report. Saying "people" stops that reading
-  // as two rows racing each other.
-  //
-  // `group.people.length` rather than `rowCounts(group).people` (same number for a real row — see
-  // `rowCounts`) because rowCounts also reads each person's `.result.status`/`.decision`, which a
-  // pending row that has not finished yet does not need and should not require just to say how many
-  // are left.
-  if (group.pending > 0) {
-    const total = group.people.length;
-    return `${total - group.pending} of ${people(total)} done`;
+  const counts = rowCounts(group);
+  if (running && group.pending > 0) {
+    // Who the row is for is only known once each person has been reached, so there is no total to count to.
+    if (counts.built > 0) return `Built for ${people(counts.built)} so far${where}`;
+    return counts.failed > 0 ? "Not built for anyone yet" : "Waiting to start";
   }
-  const c = rowCounts(group);
-  const parts = [`${c.built} of ${c.people} built`];
-  if (c.failed) parts.push(`${c.failed} failed`);
-  if (c.muted) parts.push(`${c.muted} muted`);
-  if (c.notInAudience) parts.push(`${c.notInAudience} not in the audience`);
-  return parts.join(" · ");
-}
-
-/** How long a row took, for its card header — or null when there is no honest number to show.
- *
- *  A shared row is one build and carries its own time. A per-person row is many small builds, and its
- *  card shows a time too, so three row cards on one run never read as two with a figure missing.
- *  Its time is each person's own work on the row added up — the same `duration_ms - blocked_ms` their
- *  line in the person list shows — which at a run's concurrency is more than the wall clock, so the
- *  card labels it as a total. Null while anyone is still pending (a partial sum reads as final) and on
- *  a run that never measured per-row cost. */
-export function rowTimeMs(group: RunRowGroup): number | null {
-  if (group.kind === "shared") return group.shared?.duration_ms || null;
-  if (group.pending > 0) return null;
-  let total = 0;
-  let measured = false;
-  for (const person of group.people) {
-    if (!person.cost || person.built === false) continue;
-    total += person.cost.duration_ms - person.cost.blocked_ms;
-    measured = true;
-  }
-  return measured ? total : null;
-}
-
-/** "Movies · TV Shows", or "" when the row delivered nothing to name. */
-export function libraryLabel(group: RunRowGroup): string {
-  return group.libraries.join(" · ");
+  const who = counts.built === counts.people ? people(counts.people) : `${counts.built} of ${people(counts.people)}`;
+  return `${who}${where}`;
 }

@@ -246,17 +246,11 @@ export function sentenceCase(text: string): string {
 
 type StageCounts = Record<string, number | string>;
 
-export type PersonPhase = "writing" | "waiting" | "working";
-
-/** Where one person's build is right now, in the few words that fit beside their name. */
-export function personStatus(
-  stage: string,
-  counts: StageCounts = {},
-): { text: string; phase: PersonPhase } {
+/** Where one person's build is right now, in the few words that fit under their name. */
+export function personStatus(stage: string, counts: StageCounts = {}): string {
   const delivery = deliveryPhase(stage, counts);
-  if (delivery === "writing") return { text: `Writing to ${String(counts.library)}`, phase: "writing" };
-  if (delivery === "waiting") return { text: sentenceCase(WAITING_FOR_PLEX), phase: "waiting" };
-  return { text: sentenceCase(STAGE_LABELS[stage] ?? stage), phase: "working" };
+  if (delivery === "writing") return `Writing to ${String(counts.library)}`;
+  return sentenceCase(delivery === "waiting" ? WAITING_FOR_PLEX : (STAGE_LABELS[stage] ?? stage));
 }
 
 type PersonStepState = "done" | "active" | "todo";

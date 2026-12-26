@@ -4,14 +4,14 @@ import type { LucideIcon } from "lucide-react";
 
 import { StatusCell, StatusRow, StatusStrip } from "@/components/status-strip";
 import { Badge } from "@/components/ui/badge";
-import { failedSummary, formatDuration, people, runElapsedMs, runStatusLabel } from "@/lib/format";
+import { failedSummary, formatDuration, people, plural, runElapsedMs, runStatusLabel } from "@/lib/format";
 import { sourceLabel } from "@/lib/runs/pick-provenance";
 import { nameList, runPrivacyVerdict } from "@/lib/runs/run-privacy";
 import { builtRowSlugs } from "@/lib/runs/run-rows";
 import { tokenSteps } from "@/lib/runs/run-format";
 import { runHealth } from "@/lib/runs/run-status";
 import type { RunDetail } from "@/lib/types";
-import { clockTime } from "@/lib/when";
+import { timeOfDay } from "@/lib/when";
 import type { DisplayNameLookup } from "@/lib/people/user-names";
 
 /** A finished run's summary: one strip of facts read at a glance, rather than one dense text line. */
@@ -120,19 +120,14 @@ export function RunStatTiles({ run, displayName }: { run: RunDetail; displayName
       {/* The answer to "how did it go", in the order it is asked: did it work, how long, for whom,
           is everything still private, what changed. The privacy column is the widest because its
           value is a sentence, not a number. */}
-      <StatusRow className="lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1.65fr)_minmax(0,1fr)] lg:[&>*:last-child:nth-child(odd)]:col-span-1">
+      <StatusRow className="lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1fr)_minmax(0,0.75fr)_minmax(0,1.65fr)_minmax(0,1.1fr)] lg:[&>*:last-child:nth-child(odd)]:col-span-1">
         <ResultCell run={run} />
         <StatusCell
           icon={Clock}
           label="Duration"
           value={elapsed != null ? formatDuration(elapsed) : "—"}
           sub={
-            elapsed != null && run.began_at && run.finished_at ? (
-              <>
-                <span className="whitespace-nowrap">{clockTime(run.began_at)} →</span>{" "}
-                <span className="whitespace-nowrap">{clockTime(run.finished_at)}</span>
-              </>
-            ) : undefined
+            elapsed != null && run.began_at ? `Started ${timeOfDay(run.began_at)}` : undefined
           }
         />
         <StatusCell
@@ -163,7 +158,7 @@ export function RunStatTiles({ run, displayName }: { run: RunDetail; displayName
         <PrivacyCell run={run} displayName={displayName} />
         <StatusCell
           icon={Shuffle}
-          label="Titles added / removed"
+          label="Title changes"
           value={`+${s.titles_added ?? 0} / −${s.titles_removed ?? 0}`}
         />
       </StatusRow>
@@ -314,6 +309,10 @@ function ResultCell({ run }: { run: RunDetail }) {
   return <StatusCell label="Result" tone="neutral" value={runStatusLabel(run.status)} />;
 }
 
+function hidingLine(hiding: number, total: number): string {
+  return `${hiding} of ${plural(total, "account")} ${total === 1 ? "hides" : "hide"} every row`;
+}
+
 /**
  * How many accounts hide every row that is not theirs, as far as THIS run can vouch for.
  *
@@ -363,7 +362,7 @@ function PrivacyCell({ run, displayName }: { run: RunDetail; displayName: Displa
         <StatusCell
           label="Privacy"
           tone={verdict.hiding === verdict.total ? "ok" : "warn"}
-          value={`${verdict.hiding} of ${verdict.total} accounts hide every row`}
+          value={hidingLine(verdict.hiding, verdict.total)}
           sub={
             flaggedLink(verdict.flagged) ??
             (verdict.enforcementChecked ? undefined : "Share filters saved; Plex’s enforcement wasn’t checked")
@@ -384,7 +383,7 @@ function PrivacyCell({ run, displayName }: { run: RunDetail; displayName: Displa
           label="Privacy"
           // Left alone is the owner's own choice, so on its own it is no warning — but never the green all-clear.
           tone={faults > 0 ? "warn" : "neutral"}
-          value={`${verdict.hiding} of ${verdict.total} accounts hide every row`}
+          value={hidingLine(verdict.hiding, verdict.total)}
           sub={sentences([...gaps, link])}
         />
       );

@@ -806,6 +806,12 @@ describe("TraceView · what Plex ratings did", () => {
     expect(screen.getByText(/The Room \(2003\) · 1★/)).toBeTruthy();
   });
 
+  it("says one blocked title isn't used, in the singular", () => {
+    render(<TraceView data={withRatings(policy({ blocked: 1, rated: 9, rated_human: 9 }), ratedOut)} />);
+
+    expect(screen.getByText(/1 title they rated 1★ or lower isn’t used to find picks/)).toBeTruthy();
+  });
+
   it("scopes its count to the whole account, not the library tab it renders in", () => {
     // The number is account-wide and the badges are one library's recent sample. On a TV tab with no
     // dropped shows in view, an unscoped "3 titles were dropped" reads as three SHOWS — sending
