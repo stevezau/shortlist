@@ -737,7 +737,8 @@ class JobCatalogEntryOut(PassthroughModel):
     total: int
     queued: int
     running: int
-    failed: int
+    failed: int  # failures no later success has made good, as the bell counts them
+    failed_alert_id: str | None  # the bell's one alert for every kind's failures; None when this kind has none
 
 
 @_authed.get("/jobs/catalog", response_model=list[JobCatalogEntryOut])
@@ -751,6 +752,7 @@ async def jobs_catalog(request: Request) -> list[dict]:
     from sqlalchemy import func
 
     from shortlist.server.db.models import Job
+    from shortlist.server.notifications import failed_jobs_alert_id, unrepaired_failed_jobs
     from shortlist.server.services.job_catalog import CATALOG
 
     with request.app.state.sessions() as session:
@@ -765,6 +767,8 @@ async def jobs_catalog(request: Request) -> list[dict]:
             job.kind: job
             for job in session.query(Job).filter(Job.id.in_(session.query(func.max(Job.id)).group_by(Job.kind))).all()
         }
+        failed = unrepaired_failed_jobs(session)
+        alert_id = failed_jobs_alert_id(failed) if failed else None
         out = []
         for entry in CATALOG:
             counts = {status: n for (kind, status), n in tallies.items() if kind == entry.kind}
@@ -791,7 +795,8 @@ async def jobs_catalog(request: Request) -> list[dict]:
                     "total": sum(counts.values()),
                     "queued": counts.get("queued", 0),
                     "running": counts.get("running", 0),
-                    "failed": counts.get("failed", 0),
+                    "failed": sum(job.kind == entry.kind for job in failed),
+                    "failed_alert_id": alert_id if any(job.kind == entry.kind for job in failed) else None,
                 }
             )
         return out

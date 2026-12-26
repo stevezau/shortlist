@@ -1413,7 +1413,7 @@ class TestSafeMode:
         assert wrote == []
         assert result["dry_run"] is True
         assert result["restored"] == [42]
-        assert result["detail"] == "Would put 1 row(s) back for sarah"
+        assert result["detail"] == "Would put 1 row back for sarah"
 
     def test_hiding_a_paused_user_writes_nothing_but_still_reports_the_plan(self, app_sessions):
         """A preview has to say what WOULD change, or an operator cannot tell "nothing to do" from
@@ -1669,7 +1669,7 @@ class TestRetentionPruning:
         result = jobs._HANDLERS["maintenance.prune"](SimpleNamespace(sessions=app_sessions), {})
 
         assert result["runs"] == 1 and result["events"] == 1
-        assert "Pruned 1 run(s)" in result["detail"]
+        assert result["detail"] == "Cleared out 1 run and 1 change log entry"
         with app_sessions() as session:
             assert session.get(Run, run_id) is None
 
@@ -1818,7 +1818,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         assert seen == [True], "a preview must be allowed to REPORT what a real pass would delete"
         assert result["orphans"] == ["shortlist_ghost"]
         # Worded as a warning about the future, not a record of a deletion that happened.
-        assert "1 orphaned collection(s) to remove" in result["detail"]
+        assert "1 orphaned collection to remove" in result["detail"]
         # "Press Run and it tells you what it would change without touching anything" — the
         # shelf pass is inside that promise too, so it must be asked for as a DRY RUN and worded so.
         ctx = state.contexts[0]
@@ -2008,7 +2008,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         result = jobs._HANDLERS["sync.check"](self._state(), {"confirmed": True})
 
         assert seen == [True]
-        assert "removed 1 orphaned collection(s)" in result["detail"]
+        assert "removed 1 orphaned collection" in result["detail"]
 
     def test_safe_mode_downgrades_a_confirmed_fix_back_to_a_preview(self, monkeypatch):
         """SHORTLIST_DRY_RUN forces the context dry, and the handler's `dry_run` picks that up — so
@@ -2019,7 +2019,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         result = jobs._HANDLERS["sync.check"](state, {"confirmed": True})
 
         assert seen == [True]
-        assert "1 orphaned collection(s) to remove" in result["detail"]
+        assert "1 orphaned collection to remove" in result["detail"]
         assert "removed" not in result["detail"]
         # Safe mode has to reach the shelf pass too — it is a Plex write like any other here.
         assert state.contexts[0].plex.place_rows.call_args.kwargs["dry_run"] is True

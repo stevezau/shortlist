@@ -20,7 +20,9 @@ from shortlist.server.db.models import (
     WatchEvent,
     WatchSession,
 )
+from shortlist.server.services.audit import ERRORS_CLEARED_KEY
 from shortlist.server.services.runs.outcomes import run_outcome_status, run_usages
+from shortlist.server.settings_store import SettingsStore
 
 #: Watch history is kept this long, or for `runs.retention` when that is longer; "keep runs forever" (0) still
 #: prunes it here. It is the one table here that grows with the whole server's viewing rather than with
@@ -166,4 +168,8 @@ def prune_events(session: Session, retention_months: int) -> int:
     if retention_months <= 0:
         return 0
     cutoff = datetime.now(UTC) - timedelta(days=retention_months * 30)
-    return session.query(Event).filter(Event.ts < cutoff).delete(synchronize_session=False)
+    removed = session.query(Event).filter(Event.ts < cutoff).delete(synchronize_session=False)
+    # SQLite numbers an emptied table from 1 again, so a kept "errors cleared up to" mark would hide new errors.
+    if removed and session.query(Event.id).first() is None:
+        SettingsStore(session).set_in_transaction(ERRORS_CLEARED_KEY, 0)
+    return removed

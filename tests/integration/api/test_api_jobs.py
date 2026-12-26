@@ -3,6 +3,7 @@ by mutations, the job kind catalogue, the schedule API, and backup/restore."""
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import ClassVar
 
@@ -86,6 +87,7 @@ class TestJobsApi:
                 "queued",
                 "running",
                 "failed",
+                "failed_alert_id",
             }, entry["kind"]
         # `last` is a nested job, and null for a kind that has never run — both branches, one request.
         assert set(by_kind["sync.check"]["last"]) == set(client.get("/api/system/jobs").json()[0])
@@ -188,7 +190,7 @@ class TestFailedJobNotifications:
         job_note = next((n for n in notes if n["id"].startswith("failed-jobs-")), None)
         assert job_note is not None
         assert job_note["severity"] == "error"
-        assert "user.cleanup" in job_note["body"]
+        assert "Remove a disabled person's rows" in job_note["body"]
         assert job_note["action_url"] == "/activity?tab=jobs"
 
     def test_a_job_still_retrying_raises_nothing(self, client: TestClient):
@@ -890,6 +892,70 @@ class TestJobStatusIsAClosedSet:
         assert len(failed) == 3
         assert {j["status"] for j in failed} == {"failed"}
         assert {j["error"] for j in failed} == {"boom"}, "the reason is the point of looking"
+
+    def test_the_card_counts_only_failures_no_later_success_has_repaired(self, client: TestClient):
+        """The same rule as the bell's: a privacy sync that has passed since repairs an earlier failure."""
+        from shortlist.server.db.models import Job
+
+        now = datetime.now(UTC)
+        with client.app.state.sessions() as session:
+            session.add(Job(kind="privacy.sync", status="failed", finished_at=now - timedelta(hours=2)))
+            session.add(Job(kind="privacy.sync", status="done", finished_at=now - timedelta(hours=1)))
+            stuck = Job(kind="user.cleanup", status="failed", finished_at=now)
+            session.add(stuck)
+            session.commit()
+            stuck_id = stuck.id
+
+        cards = {c["kind"]: c for c in client.get("/api/system/jobs/catalog").json()}
+
+        assert (cards["privacy.sync"]["failed"], cards["privacy.sync"]["failed_alert_id"]) == (0, None)
+        assert (cards["user.cleanup"]["failed"], cards["user.cleanup"]["failed_alert_id"]) == (
+            1,
+            f"failed-jobs-{stuck_id}",
+        )
+        bell = client.get("/api/notifications").json()["notifications"]
+        assert f"failed-jobs-{stuck_id}" in [n["id"] for n in bell]
+
+    def test_every_failing_card_carries_the_newest_failures_alert_id(self, client: TestClient):
+        """There is one alert for all of them, so dismissing from any card must be that alert."""
+        from shortlist.server.db.models import Job
+
+        with client.app.state.sessions() as session:
+            session.add(Job(kind="sync.users", status="failed", finished_at=datetime.now(UTC)))
+            newest = Job(kind="user.cleanup", status="failed", finished_at=datetime.now(UTC))
+            session.add(newest)
+            session.commit()
+            newest_id = newest.id
+
+        cards = {c["kind"]: c for c in client.get("/api/system/jobs/catalog").json()}
+
+        assert cards["sync.users"]["failed_alert_id"] == f"failed-jobs-{newest_id}"
+        assert cards["user.cleanup"]["failed_alert_id"] == f"failed-jobs-{newest_id}"
+
+    def test_a_job_that_gives_up_later_brings_a_dismissed_alert_back(self, client: TestClient):
+        """Job 1 is still retrying while job 2 fails and is dismissed: job 1 giving up is news."""
+        from shortlist.server.db.models import Job
+
+        now = datetime.now(UTC)
+        with client.app.state.sessions() as session:
+            early = Job(kind="user.cleanup", status="queued")
+            session.add(early)
+            session.flush()
+            late = Job(kind="sync.users", status="failed", finished_at=now - timedelta(hours=1))
+            session.add(late)
+            session.commit()
+            early_id, late_id = early.id, late.id
+        client.post("/api/notifications/dismiss", json={"id": f"failed-jobs-{late_id}"})
+
+        with client.app.state.sessions() as session:
+            job = session.get(Job, early_id)
+            job.status, job.finished_at = "failed", now
+            session.commit()
+
+        cards = {c["kind"]: c for c in client.get("/api/system/jobs/catalog").json()}
+        assert cards["sync.users"]["failed_alert_id"] == f"failed-jobs-{early_id}"
+        bell = client.get("/api/notifications").json()["notifications"]
+        assert f"failed-jobs-{early_id}" in [n["id"] for n in bell]
 
     def test_the_status_filter_composes_with_kind(self, client: TestClient):
         """Both narrowings at once — a job row asking "has THIS kind been failing?"."""

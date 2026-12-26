@@ -546,6 +546,49 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/events/errors/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Clear Errors
+         * @description Hide the errors up to `through_id` from `errors=true` and from the bell's error alert.
+         *
+         *     Nothing is deleted: the audit feed still lists them. The mark only moves up, and never past the newest
+         *     event, so an error recorded later always shows.
+         */
+        post: operations["clear_errors_api_events_errors_clear_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/events/errors/cleared": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cleared Errors
+         * @description Whether clearing is hiding any error, and up to which event id.
+         */
+        get: operations["cleared_errors_api_events_errors_cleared_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/events/log": {
         parameters: {
             query?: never;
@@ -2867,6 +2910,28 @@ export interface paths {
         patch: operations["patch_user_api_users__user_id__patch"];
         trace?: never;
     };
+    "/api/users/{user_id}/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * User Avatar
+         * @description This person's own Plex profile picture, or 204 when there is none to show.
+         *
+         *     Not 404 for "none": the browser logs an error for each, and most people have no picture.
+         */
+        get: operations["user_avatar_api_users__user_id__avatar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/users/{user_id}/blocked-seeds": {
         parameters: {
             query?: never;
@@ -3779,6 +3844,14 @@ export interface components {
              */
             dry_run: boolean;
         };
+        /** ClearErrors */
+        ClearErrors: {
+            /**
+             * Through Id
+             * @description The newest error id on screen. Newer errors are kept in view.
+             */
+            through_id: number;
+        };
         /** ClearedDeletedRowsOut */
         ClearedDeletedRowsOut: {
             /** Cleared */
@@ -3787,6 +3860,22 @@ export interface components {
             picks: number;
             /** Slugs */
             slugs: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        /** ClearedErrorsOut */
+        ClearedErrorsOut: {
+            /** Cleared Through Id */
+            cleared_through_id: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ClearedErrorsStatusOut */
+        ClearedErrorsStatusOut: {
+            /** Cleared Through Id */
+            cleared_through_id: number;
+            /** Hidden */
+            hidden: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -5283,6 +5372,8 @@ export interface components {
             description: string;
             /** Failed */
             failed: number;
+            /** Failed Alert Id */
+            failed_alert_id: string | null;
             /** Kind */
             kind: string;
             /** Label */
@@ -6582,10 +6673,6 @@ export interface components {
             per_library: components["schemas"]["RowLibraryEffectiveness"][];
             /** Runs */
             runs: number;
-            /** Shared Titles */
-            shared_titles: {
-                [key: string]: number;
-            } | null;
             /** Watched */
             watched: number;
         } & {
@@ -10053,6 +10140,59 @@ export interface operations {
             };
         };
     };
+    clear_errors_api_events_errors_clear_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClearErrors"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClearedErrorsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cleared_errors_api_events_errors_cleared_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClearedErrorsStatusOut"];
+                };
+            };
+        };
+    };
     audit_log_api_events_log_get: {
         parameters: {
             query?: {
@@ -10063,6 +10203,8 @@ export interface operations {
                 plex_writes?: boolean;
                 /** @description Only the errors recorded outside a run that no other alert covers: what the bell's error count counts, without its one-day window. */
                 errors?: boolean;
+                /** @description With `errors`, also list the errors you have cleared. */
+                include_cleared?: boolean;
                 limit?: number;
                 before_id?: number | null;
             };
@@ -13255,6 +13397,51 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["UserPatchOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    user_avatar_api_users__user_id__avatar_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": unknown;
+                };
+            };
+            /** @description No picture of their own */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The browser's copy is current */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

@@ -1224,7 +1224,7 @@ class TestUserSync:
             "added": 2,
             "updated": 2,
             "total": 4,
-            "detail": "Synced 4 account(s): 2 new, 2 updated",
+            "detail": "Synced 4 accounts: 2 new, 2 updated",
             "queued": False,
         }
 

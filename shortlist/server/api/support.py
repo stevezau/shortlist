@@ -2111,7 +2111,7 @@ def sharing(request: Request) -> dict:
         # servers nothing is left alone, and qualifying the count there would make every reader ask
         # what the qualifier excludes.
         counted = "managed accounts" if left_alone else "accounts"
-        block.line(f"{healthy} of {managed_total} {counted} hide every row that is not theirs.")
+        block.line(f"{healthy} of {managed_total} {counted} hide every other person's row.")
         block.line(f"({len(all_labels)} per-person row(s) exist on Plex right now.)")
         if left_alone:
             # Split on what the FILTER actually says, not on the setting. The setting is the owner's

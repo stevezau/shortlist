@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
+from pydantic import Field
+from sqlalchemy import func
 from starlette.responses import StreamingResponse
 
 from shortlist.server.api.schemas_events import (
@@ -17,8 +19,9 @@ from shortlist.server.api.schemas_events import (
 from shortlist.server.api.schemas_runs import RunLogLineOut
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import Event, iso_utc
-from shortlist.server.schema_base import PassthroughModel
-from shortlist.server.services.audit import PLEX_WRITE_SCOPES, service_error_filters
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
+from shortlist.server.services.audit import ERRORS_CLEARED_KEY, PLEX_WRITE_SCOPES, service_error_filters
+from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/events", tags=["events"], dependencies=[Depends(require_owner)])
 
@@ -96,6 +99,7 @@ async def audit_log(
         description="Only the errors recorded outside a run that no other alert covers: what the bell's error "
         "count counts, without its one-day window.",
     ),
+    include_cleared: bool = Query(False, description="With `errors`, also list the errors you have cleared."),
     limit: int = Query(200, ge=1, le=1000),
     before_id: int | None = None,
 ) -> list[dict]:
@@ -114,10 +118,54 @@ async def audit_log(
         if plex_writes:
             query = query.filter(Event.scope.in_(PLEX_WRITE_SCOPES))
         if errors:
-            query = query.filter(*service_error_filters())
+            query = query.filter(*service_error_filters(session, include_cleared=include_cleared))
         if before_id is not None:
             query = query.filter(Event.id < before_id)
         return [
             {"id": e.id, "ts": iso_utc(e.ts), "level": e.level, "scope": e.scope, "message": e.message}
             for e in query.limit(limit).all()
         ]
+
+
+class ClearErrors(StrictRequestModel):
+    through_id: int = Field(ge=0, description="The newest error id on screen. Newer errors are kept in view.")
+
+
+class ClearedErrorsOut(PassthroughModel):
+    cleared_through_id: int
+
+
+class ClearedErrorsStatusOut(PassthroughModel):
+    cleared_through_id: int
+    hidden: bool  # is any error being left out of `errors=true`?
+
+
+@router.get("/errors/cleared", response_model=ClearedErrorsStatusOut)
+def cleared_errors(request: Request) -> dict:
+    """Whether clearing is hiding any error, and up to which event id."""
+    with request.app.state.sessions() as session:
+        mark = int(SettingsStore(session).get(ERRORS_CLEARED_KEY) or 0)
+        # The mark alone won't do: retention can have pruned everything under it.
+        cleared = session.query(Event.id).filter(
+            Event.id <= mark, *service_error_filters(session, include_cleared=True)
+        )
+        return {"cleared_through_id": mark, "hidden": cleared.first() is not None}
+
+
+@router.post("/errors/clear", response_model=ClearedErrorsOut)
+def clear_errors(body: ClearErrors, request: Request) -> dict:
+    """Hide the errors up to `through_id` from `errors=true` and from the bell's error alert.
+
+    Nothing is deleted: the audit feed still lists them. The mark only moves up, and never past the newest
+    event, so an error recorded later always shows.
+    """
+    with request.app.state.sessions() as session:
+        # Read and write under one write lock, or two clears could leave the lower mark.
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        store = SettingsStore(session)
+        current = int(store.get(ERRORS_CLEARED_KEY) or 0)
+        newest = session.query(func.max(Event.id)).scalar() or 0
+        cleared = max(current, min(body.through_id, newest))
+        if cleared != current:
+            store.set(ERRORS_CLEARED_KEY, cleared)
+    return {"cleared_through_id": cleared}

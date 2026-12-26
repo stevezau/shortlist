@@ -59,6 +59,7 @@ The `/api/auth/sso` routes are [single sign-on](../guides/single-sign-on.md). `s
 
 ```
 GET    /api/users
+GET    /api/users/{id}/avatar
 PATCH  /api/users/{id} {enabled?, manage_sharing?, nickname?, request_tag?, requested_by_tag?, seerr_user_id?, prefs?}
 DELETE /api/users/{id}
 POST   /api/users/sync
@@ -70,6 +71,7 @@ POST   /api/users/set-enabled {enabled}
 - `nickname` (string, max 255) is what Shortlist calls this person, `{user}` in a row name included. `""` goes back to
   their Tautulli or Plex name. A name that would give two people the same row title is refused.
 - A `prefs` key sent as `null` clears that preference. Omitted keys keep their stored value.
+- `GET /api/users/{id}/avatar` answers 200 with this person's Plex profile picture (WebP, at most 96x96), or 204 with no body when they have none of their own, are unknown or were removed.
 - `DELETE` only works for someone plex.tv no longer lists (409 for anyone still on the share). It drops their picks and run history and hides them from the list. Their user record and saved share-filter snapshot stay, for uninstall.
 - `PATCH` with `enabled: true` returns 409 for someone who has left the server or been removed. Switching them off still works.
 - `sync` pulls shared and Home users from plex.tv, plus the server owner, whom that list never returns. It answers `{added, updated, total, queued}`, 502 with the reason when the read fails, and 409 when Plex is not connected.
@@ -352,7 +354,7 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
   - `kind` narrows to one job type.
   - `status` narrows to `queued`, `running`, `done` or `failed`. Anything else is refused with 422.
   - `exclude_routine=true` drops the high-volume automatic kinds unless they failed.
-- `GET /api/system/jobs/catalog` -> `[{kind, label, description, manual, trigger, scheduled, next_run, last, total, queued, running, failed}]`. Every job Shortlist can run, with its schedule, tallies and most recent run. `user.hide`, `user.restore` and `row.reconcile` run inside `assistant.converge` and are listed only while the history still holds jobs of them.
+- `GET /api/system/jobs/catalog` -> `[{kind, label, description, manual, trigger, scheduled, next_run, last, total, queued, running, failed, failed_alert_id}]`. Every job Shortlist can run, with its schedule, tallies and most recent run. `failed` counts the failures no later success has made good; `failed_alert_id` is the id of the bell's one alert for them, null when this kind has none. `user.hide`, `user.restore` and `row.reconcile` run inside `assistant.converge` and are listed only while the history still holds jobs of them.
 - `GET /api/schedule` -> `{jobs[{kind, label, setting, cron, using_default, default_cron, optional, writes_plex, next_run}], rows[{cron, rows[], next_run}]}`. Everything on a timer, with rows grouped by shared cron. `cron` is the effective one with defaults resolved. `default_cron` is the built-in it falls back to when nothing is stored, and `using_default` says whether it is running on that. Read-only: edit crons through `PUT /api/settings` and `PATCH /api/collections`.
 
 `POST /api/system/jobs {kind, payload?, background?}` returns the job after an inline drain, or as soon as it is queued when `background` is set. 
@@ -472,7 +474,9 @@ The list returns only claims with status `outcome_unknown`. Release accepts `out
 ## Events and notifications
 
 - `GET /api/events` is an SSE stream.
-- `GET /api/events/log?scope=&scope_prefix=&plex_writes=&errors=&limit=&before_id=` (`limit` 1-1000, default 200) -> `[{id, ts, level, scope, message}]`, the audit feed. `before_id` is a cursor, since events are appended while you read. `scope_prefix` matches scopes that start with it (case-insensitive on SQLite). `plex_writes=true` keeps only the scopes that record a write to Plex or plex.tv, dry-run previews included (they carry `message.dry_run: true`). `errors=true` keeps only the errors recorded outside a run that no other alert covers, which is what the bell's error alert counts. Filters combine.
+- `GET /api/events/log?scope=&scope_prefix=&plex_writes=&errors=&include_cleared=&limit=&before_id=` (`limit` 1-1000, default 200) -> `[{id, ts, level, scope, message}]`, the audit feed. `before_id` is a cursor, since events are appended while you read. `scope_prefix` matches scopes that start with it (case-insensitive on SQLite). `plex_writes=true` keeps only the scopes that record a write to Plex or plex.tv, dry-run previews included (they carry `message.dry_run: true`). `errors=true` keeps only the errors recorded outside a run that no other alert covers, which is what the bell's error alert counts, leaving out any you have cleared unless `include_cleared=true`. Filters combine.
+- `POST /api/events/errors/clear {through_id}` -> `{cleared_through_id}` hides the errors up to that event id from `errors=true` and the bell. Send the newest id you have seen. Nothing is deleted, and the mark only moves up.
+- `GET /api/events/errors/cleared` -> `{cleared_through_id, hidden}`: `hidden` is true while clearing is leaving any error out of the list.
 - `GET /api/notifications` -> `{items[]}`. `POST /api/notifications/dismiss {id}` dismisses one alert.
 - `GET /api/notifications/whats-new` -> `{version, releases[{version, url, published_at, notes}]}`: the release notes the owner has not read since upgrading, newest first, taken from the GitHub releases. Empty on a fresh install, on a downgrade, and once closed. `POST /api/notifications/whats-new/seen {version}` records the newest release the dialog showed and never moves backwards. A version newer than the running build is refused (422).
 

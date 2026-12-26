@@ -133,13 +133,23 @@ PLEX_WRITE_SCOPES: frozenset[str] = frozenset(
 _ERRORS_ALERTED_ELSEWHERE = ("job.failed",)
 
 
-def service_error_filters() -> tuple[ColumnElement[bool], ...]:
-    """The errors recorded outside a run that no other alert covers.
+#: The newest error id the owner cleared from the Errors tab. Errors at or below it are hidden, never deleted.
+ERRORS_CLEARED_KEY = "errors.cleared_through_id"
+
+
+def service_error_filters(session: Session, *, include_cleared: bool = False) -> tuple[ColumnElement[bool], ...]:
+    """The errors recorded outside a run that no other alert covers, and that the owner hasn't cleared.
 
     The one definition behind the bell's error count and the Activity page's Errors tab (`errors=true` on the
     event log), so the alert and the list it links to cannot disagree. A run's errors are on the Runs page.
+    `include_cleared` is the tab's "Show cleared errors"; the bell never passes it.
     """
+    # Imported here: `settings_store` reaches this module through `schedule_defaults`.
+    from shortlist.server.settings_store import SettingsStore
+
+    mark = 0 if include_cleared else int(SettingsStore(session).get(ERRORS_CLEARED_KEY) or 0)
     return (
+        Event.id > mark,
         Event.level == "error",
         ~Event.scope.startswith("run"),
         Event.scope.not_in(_ERRORS_ALERTED_ELSEWHERE),

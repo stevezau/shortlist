@@ -699,7 +699,7 @@ def _recent_service_errors(session: Session) -> dict | None:
     as old events age out of the window, which would re-surface an alert nothing new had happened to.
     """
     since = datetime.now(UTC) - timedelta(days=1)
-    recent = session.query(Event).filter(Event.ts >= since, *service_error_filters())
+    recent = session.query(Event).filter(Event.ts >= since, *service_error_filters(session))
     count = recent.count()
     if not count:
         return None
@@ -989,18 +989,11 @@ def _star_on_github(session: Session, dismissed: set[str] | None = None) -> dict
     }
 
 
-def _failed_jobs(session: Session) -> dict | None:
-    """Background jobs that ran out of retries.
+def unrepaired_failed_jobs(session: Session) -> list[Job]:
+    """Jobs that ran out of retries and that no later success has made good, newest first.
 
-    Without this the retry machinery is invisible exactly when it matters. A job only reaches
-    `failed` after exhausting every attempt, and these are the destructive/privacy-relevant ones —
-    removing a disabled user's rows, hiding a paused user's, writing share filters. A silent failure
-    there means Plex is left in a state the operator believes was corrected.
-
-    The id encodes the newest failed job id, so a NEW failure re-surfaces after a dismissal rather
-    than staying hidden behind the old one.
+    The bell and the Jobs tab both count with this, so they cannot disagree.
     """
-
     failed = session.query(Job).filter(Job.status == "failed").order_by(Job.id.desc()).all()
     # A failure a later successful run of the same whole-job kind has already repaired is not news. By FINISH
     # time, not id: ids follow queue order, and a pass retrying through an outage can fail after a later one
@@ -1013,6 +1006,30 @@ def _failed_jobs(session: Session) -> dict | None:
                 for job in failed
                 if not (job.kind == kind and job.finished_at is not None and job.finished_at < last_success)
             ]
+    return failed
+
+
+def failed_jobs_alert_id(failed: list[Job]) -> str:
+    """The id of the bell's failed-jobs alert, from :func:`unrepaired_failed_jobs` (not empty).
+
+    It names the failure that finished last (ties: the highest id), so a later one brings a dismissed alert
+    back. Not the highest id: a job queued first can give up after one queued later. The Jobs page is sent this
+    id, so dismissing there and in the bell are the same dismissal.
+    """
+    latest = max(failed, key=lambda job: (job.finished_at is not None, job.finished_at, job.id))
+    return f"failed-jobs-{latest.id}"
+
+
+def _failed_jobs(session: Session) -> dict | None:
+    """Background jobs that ran out of retries.
+
+    Without this the retry machinery is invisible exactly when it matters. A job only reaches
+    `failed` after exhausting every attempt, and these are the destructive/privacy-relevant ones —
+    removing a disabled user's rows, hiding a paused user's, writing share filters. A silent failure
+    there means Plex is left in a state the operator believes was corrected.
+    """
+
+    failed = unrepaired_failed_jobs(session)
     if not failed:
         return None
     kinds = sorted({job.kind for job in failed})
@@ -1022,15 +1039,16 @@ def _failed_jobs(session: Session) -> dict | None:
     # for `backup.take` and `maintenance.prune`.
 
     entries = {e.kind: e for e in job_catalog.CATALOG}
+    labels = sorted({entries[k].label if k in entries else "a background job" for k in kinds})
     touched_plex = any(entries[k].writes_plex for k in kinds if k in entries)
     rerunnable = any(entries[k].manual for k in kinds if k in entries)
     consequence = " Plex may not reflect what you asked for." if touched_plex else " Nothing on Plex changed."
     remedy = " Open Jobs to see the error and run it again." if rerunnable else " Open Jobs to see the error."
     return {
-        "id": f"failed-jobs-{failed[0].id}",
+        "id": failed_jobs_alert_id(failed),
         "severity": "error",
         "title": f"{len(failed)} background job{'s' if len(failed) != 1 else ''} failed",
-        "body": (f"Shortlist gave up on {', '.join(kinds)} after retrying.{consequence}{remedy}"),
+        "body": (f"Shortlist gave up on {join_names(labels)} after retrying.{consequence}{remedy}"),
         "action_url": "/activity?tab=jobs",
         "action_label": "See jobs",
         "dismissable": True,

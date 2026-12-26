@@ -1010,6 +1010,22 @@
         "title": "CleanupRequest",
         "type": "object"
       },
+      "ClearErrors": {
+        "additionalProperties": false,
+        "properties": {
+          "through_id": {
+            "description": "The newest error id on screen. Newer errors are kept in view.",
+            "minimum": 0.0,
+            "title": "Through Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "through_id"
+        ],
+        "title": "ClearErrors",
+        "type": "object"
+      },
       "ClearedDeletedRowsOut": {
         "additionalProperties": true,
         "properties": {
@@ -1035,6 +1051,39 @@
           "slugs"
         ],
         "title": "ClearedDeletedRowsOut",
+        "type": "object"
+      },
+      "ClearedErrorsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "cleared_through_id": {
+            "title": "Cleared Through Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cleared_through_id"
+        ],
+        "title": "ClearedErrorsOut",
+        "type": "object"
+      },
+      "ClearedErrorsStatusOut": {
+        "additionalProperties": true,
+        "properties": {
+          "cleared_through_id": {
+            "title": "Cleared Through Id",
+            "type": "integer"
+          },
+          "hidden": {
+            "title": "Hidden",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cleared_through_id",
+          "hidden"
+        ],
+        "title": "ClearedErrorsStatusOut",
         "type": "object"
       },
       "ClearedOut": {
@@ -4502,6 +4551,17 @@
             "title": "Failed",
             "type": "integer"
           },
+          "failed_alert_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failed Alert Id"
+          },
           "kind": {
             "title": "Kind",
             "type": "string"
@@ -4578,7 +4638,8 @@
           "total",
           "queued",
           "running",
-          "failed"
+          "failed",
+          "failed_alert_id"
         ],
         "title": "JobCatalogEntryOut",
         "type": "object"
@@ -7577,20 +7638,6 @@
             "title": "Runs",
             "type": "integer"
           },
-          "shared_titles": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "integer"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Shared Titles"
-          },
           "watched": {
             "title": "Watched",
             "type": "integer"
@@ -7604,7 +7651,6 @@
           "first_delivered_at",
           "last_delivered_at",
           "matured_days",
-          "shared_titles",
           "matured",
           "per_library"
         ],
@@ -15365,6 +15411,70 @@
         ]
       }
     },
+    "/api/events/errors/clear": {
+      "post": {
+        "description": "Hide the errors up to `through_id` from `errors=true` and from the bell's error alert.\n\nNothing is deleted: the audit feed still lists them. The mark only moves up, and never past the newest\nevent, so an error recorded later always shows.",
+        "operationId": "clear_errors_api_events_errors_clear_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClearErrors"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClearedErrorsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Clear Errors",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/api/events/errors/cleared": {
+      "get": {
+        "description": "Whether clearing is hiding any error, and up to which event id.",
+        "operationId": "cleared_errors_api_events_errors_cleared_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClearedErrorsStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cleared Errors",
+        "tags": [
+          "events"
+        ]
+      }
+    },
     "/api/events/log": {
       "get": {
         "description": "The audit trail, newest first.\n\n`before_id` is a cursor: pass the id of the oldest entry you already have to get the next older page.\nEvery filter given applies.",
@@ -15425,6 +15535,18 @@
               "default": false,
               "description": "Only the errors recorded outside a run that no other alert covers: what the bell's error count counts, without its one-day window.",
               "title": "Errors",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "With `errors`, also list the errors you have cleared.",
+            "in": "query",
+            "name": "include_cleared",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "With `errors`, also list the errors you have cleared.",
+              "title": "Include Cleared",
               "type": "boolean"
             }
           },
@@ -20035,6 +20157,51 @@
           }
         },
         "summary": "Patch User",
+        "tags": [
+          "users"
+        ]
+      }
+    },
+    "/api/users/{user_id}/avatar": {
+      "get": {
+        "description": "This person's own Plex profile picture, or 204 when there is none to show.\n\nNot 404 for \"none\": the browser logs an error for each, and most people have no picture.",
+        "operationId": "user_avatar_api_users__user_id__avatar_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/webp": {}
+            },
+            "description": "Successful Response"
+          },
+          "204": {
+            "description": "No picture of their own"
+          },
+          "304": {
+            "description": "The browser's copy is current"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "User Avatar",
         "tags": [
           "users"
         ]

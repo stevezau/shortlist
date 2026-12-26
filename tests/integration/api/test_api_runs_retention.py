@@ -117,3 +117,21 @@ class TestRunRetention:
             prune_events(session, retention_months=3)
             session.commit()
             assert session.query(Event).count() == 1
+
+    def test_pruning_every_event_forgets_how_far_the_errors_were_cleared(self, client: TestClient):
+        """An emptied table is numbered from 1 again, so a kept mark would hide the next errors."""
+        from shortlist.server.db.models import Event
+        from shortlist.server.services.retention import prune_events
+
+        with client.app.state.sessions() as session:
+            session.add(Event(scope="requests.failed", level="error", message={}, ts=datetime.now(UTC)))
+            session.commit()
+            (only,) = session.query(Event.id).one()
+        client.post("/api/events/errors/clear", json={"through_id": only})
+        with client.app.state.sessions() as session:
+            session.query(Event).update({Event.ts: datetime.now(UTC) - timedelta(days=400)})
+            prune_events(session, retention_months=3)
+            session.add(Event(scope="requests.failed", level="error", message={}, ts=datetime.now(UTC)))
+            session.commit()
+
+        assert len(client.get("/api/events/log", params={"errors": True}).json()) == 1

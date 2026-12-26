@@ -480,10 +480,11 @@ class RowNamer:
         # database carrying a stale value (written before the API guarded it) shows the old name for
         # ever, while delivery uses the global. Ignoring it makes this match delivery on both old and
         # new databases, so no migration is needed to clean the column up.
+        rows = session.query(Collection).all()
         self._templates = {
-            c.slug: (default_template if c.slug == DEFAULT_SLUG else (c.name_template or c.name))
-            for c in session.query(Collection).all()
+            c.slug: (default_template if c.slug == DEFAULT_SLUG else (c.name_template or c.name)) for c in rows
         }
+        self._names = {c.slug: c.name for c in rows}
 
     def template(self, slug: str) -> str | None:
         """This row's name template, or None once the row itself is gone."""
@@ -510,11 +511,14 @@ class RowNamer:
         name = _PLACEHOLDER.sub(lambda m: library if m.group(0) == placeholders.LIBRARY_NAME else "\u2026", template)
         # Collapse the space the placeholder left behind, so it reads "watched…" not "watched …".
         name = " ".join(name.split()).replace(" \u2026", "\u2026")
-        # A template that is NOTHING but a per-person placeholder — `{top_seed}` alone, which
-        # `_non_blank_row_template` permits — would otherwise render as a bare "…", which names
-        # nothing. It fell back to the default before the ellipsis existed and still should: the
-        # ellipsis is there to show that a name has been shortened, not to BE the name.
-        return name if name.strip("\u2026 ") else "Picked for You"
+        if any(char.isalnum() for char in name):
+            return name
+        # A template that is nothing but a placeholder ("{top_seed}" alone) would render as a bare "…".
+        if not name.strip("\u2026 "):
+            return "Picked for You"
+        # An emoji and an ellipsis ("🧭 {theme}") names nothing either: the row's stored name does.
+        stored = " ".join(_PLACEHOLDER.sub("", self._names.get(slug, "")).split())
+        return stored if any(char.isalnum() for char in stored) else "Picked for You"
 
 
 def _breakdown(raw: dict, label) -> list[dict]:
@@ -1516,24 +1520,6 @@ def row_effectiveness(session: Session, slug: str, now: datetime | None = None) 
         _SHARED_PERSON_TITLE,
         [SharedRowWatch.finished_at.isnot(None), *shared_watch],
     )
-    shared_delivery_filters = shared_delivery_filters_for([slug])
-    # How many titles the shared copy holds right now: the newest real delivery's picks, which span every
-    # library the row builds. None when no shared delivery is on record (a per-person row, or one never built).
-    latest_picks = (
-        session.query(RunSharedRow.picks)
-        .join(Run, Run.id == RunSharedRow.run_id)
-        .filter(*shared_delivery_filters)
-        .order_by(RunSharedRow.delivered_at.desc())
-        .limit(1)
-        .scalar()
-    )
-    shared_titles: dict[str, int] | None = None
-    if latest_picks is not None:
-        distinct = {(pick.get("media_type"), pick.get("tmdb_id")) for pick in latest_picks}
-        shared_titles = {}
-        for media_type, _ in sorted(distinct, key=lambda key: (str(key[0]), str(key[1]))):
-            kind = str(media_type or "")
-            shared_titles[kind] = shared_titles.get(kind, 0) + 1
     # The list the panel's Runs tile links to selects with the same `runs_that_built`: a tile that says 40 above a
     # list of 11 is worse than no tile.
     # Both therefore count runs STILL ON RECORD: `runs.retention` prunes old runs and nulls the
@@ -1577,7 +1563,6 @@ def row_effectiveness(session: Session, slug: str, now: datetime | None = None) 
         "first_delivered_at": iso_utc(first) if first else None,
         "last_delivered_at": iso_utc(last) if last else None,
         "matured_days": HIT_WINDOW_DAYS,
-        "shared_titles": shared_titles,
         # None, not a zeroed dict: "no cohort yet" and "a cohort that landed nothing" are different
         # answers and the panel says different things about them.
         "matured": (
