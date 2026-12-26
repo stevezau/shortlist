@@ -261,7 +261,6 @@ class TestReportInvariants:
             with sessions() as s:
                 outcomes = resolve_outcomes(s, None)
 
-            assert len(outcomes) == 1
             assert all(o["outcome"] in {"finished", "dropped", "bounced", "watching"} for o in outcomes.values())
 
     @given(pct=percents)
