@@ -696,6 +696,8 @@ class TestUpgradingAnOldInstall:
         run_migrations(tmp_path)
 
         after = _row_counts(tmp_path)
+        # 0134 drops the assistant's lifetime provider budgets on purpose.
+        before.pop("assistant_budgets", None)
         assert {table: after.get(table) for table in before} == before
         assert _diffs(tmp_path) == []
 
@@ -1078,7 +1080,8 @@ class TestRunsBeganAt:
             con.close()
 
         command.stamp(alembic_config(tmp_path), "0067")
-        run_migrations(tmp_path)
+        # Only 0068: a database holds one revision's changes without its stamp, never a whole later schema.
+        command.upgrade(alembic_config(tmp_path), "0068")
 
         assert self._began(tmp_path)[1] == "2026-05-05 05:05:05"
 
@@ -1431,14 +1434,14 @@ def test_0083_adds_the_complete_column_to_a_database_already_stamped_0082(tmp_pa
     raises `no such column` — loud rather than lossy, but the feature is dead on exactly the machine
     it was built against. Same shape as 0032, a migration that was a no-op on every real database.
 
-    This test recreates the old table shape and stamps the DB back to 0082, which is the only way to
-    reproduce what the live server actually looks like.
+    This test builds the schema at 0082 and recreates the old table shape, which is what the live server
+    actually looked like.
     """
     import sqlalchemy as sa
 
     from shortlist.server.db.session import make_engine, run_migrations
 
-    run_migrations(tmp_path)
+    upgrade_to(alembic_config(tmp_path), "0082")
     engine = make_engine(tmp_path)
     try:
         with engine.begin() as conn:
@@ -1452,8 +1455,6 @@ def test_0083_adds_the_complete_column_to_a_database_already_stamped_0082(tmp_pa
                     "state JSON NOT NULL, FOREIGN KEY(user_id) REFERENCES users (id))"
                 )
             )
-            # Stamped back to 0082 — the state the development server is actually in.
-            conn.execute(sa.text("UPDATE alembic_version SET version_num = '0082'"))
     finally:
         engine.dispose()
     _insert_rows(tmp_path, _A_PERSON, ("watch_state_snapshots", {"user_id": 1}))
