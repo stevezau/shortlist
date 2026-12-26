@@ -1309,6 +1309,14 @@ def _watch_reconcile(state, payload: dict) -> dict:
     return {"users_credited": changed, "detail": detail}
 
 
+@handler("rows.watch_refresh")
+def _rows_watch_refresh(state, payload: dict) -> dict:
+    """Record which rows a finished playback owes a refresh. Reads only; a run does the writing."""
+    from shortlist.server.services.watching import refresh as watch_refresh
+
+    return {"detail": watch_refresh.decide(state, payload)}
+
+
 @handler("themes.rotate")
 def _themes_rotate(state, payload: dict) -> dict:
     """Promote and author explore rows' per-person themes (#138), and make due AI agent rows their new list
@@ -1400,6 +1408,7 @@ def _maintenance_prune(state, payload: dict) -> dict:
     from shortlist.server.services.retention import prune_events, prune_expired_cache, prune_runs
     from shortlist.server.services.rows.poster_service import prune_generated
     from shortlist.server.services.themes.theme_store import prune_rotated_themes
+    from shortlist.server.services.watching import refresh as watch_refresh
 
     with state.sessions() as session:
         store = SettingsStore(session)
@@ -1411,6 +1420,7 @@ def _maintenance_prune(state, payload: dict) -> dict:
         cached = prune_expired_cache(session)
         themes = prune_rotated_themes(session)
         agent_runs = prune_agent_runs(session)
+        refreshes = watch_refresh.prune(session, months)
         finished_jobs = prune_jobs(session, months)
         posters = prune_generated(session)
         # Fixed windows, not owner settings: these rows are working state (codes, tokens, unapplied plans).
@@ -1425,6 +1435,7 @@ def _maintenance_prune(state, payload: dict) -> dict:
         "cache_rows": cached,
         "themes": themes,
         "agent_runs": agent_runs,
+        "row_refreshes": refreshes,
         "jobs": finished_jobs,
         "posters": posters,
         "assistant": assistant,

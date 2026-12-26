@@ -34,6 +34,7 @@ from shortlist.engine.models import (
     TitleKey,
     UserProfile,
     UserRunReport,
+    WatchedItem,
     WriteEvent,
     WrittenDetails,
 )
@@ -296,6 +297,9 @@ class EngineContext:
     #: person in it with a disabled or paused person's requests. None (a direct engine caller) means
     #: `users` is the roster.
     roster: list[UserProfile] | None = None
+    # Person's slug -> what they just finished, which the history source may not report yet. A contents-only
+    # refresh counts it as watched.
+    just_watched: dict[str, list[WatchedItem]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         # Wired on the client, so every write is covered, whoever makes it.

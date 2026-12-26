@@ -386,7 +386,7 @@ def _leave_uncovered(ctx: EngineContext, spec: RowSpec, sections: list, user_rep
     Delivery skips a library with no picks, which would leave the last list there under its old name. Only
     collections under this row's own label go. The caller has ruled out reads that cannot be vouched for.
     """
-    if not sections:
+    if not sections or ctx.config.contents_only:
         return
     gone: list[tuple[str, str]] = []
     try:
@@ -453,6 +453,8 @@ def _deliver_shared(
     delivered = deliver_with_retry(
         ctx, user_report, who=slug, row_slug=spec.slug, libraries=len(section_picks), deliver=deliver
     )
+    if unwritten:
+        user_report.left_alone[spec.slug] = " ".join(dict.fromkeys(unwritten.values()))
     if delivered:
         # Only once delivery returned: a failed row must not be saved listing picks it never wrote.
         user_report.picks = [pick for pick in picks if pick.section_key not in unwritten]

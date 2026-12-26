@@ -501,7 +501,7 @@ def _probe_last_run(session) -> tuple[bool, str]:
     problem = unresolved_run_problem(session)
     run = problem or (
         session.query(Run)
-        .filter(Run.dry_run.is_(False), Run.status.in_(("ok", "error")))
+        .filter(Run.dry_run.is_(False), Run.status.in_(("ok", "error")), Run.trigger != "watch")
         .order_by(Run.id.desc())
         .first()
     )
@@ -2448,7 +2448,7 @@ def recent_runs(request: Request) -> dict:
     with request.app.state.sessions() as session:
         users = {u.id: u.slug for u in session.query(User).all()}
         out: list[dict] = []
-        for run in session.query(Run).order_by(Run.id.desc()).limit(5).all():
+        for run in session.query(Run).filter(Run.trigger != "watch").order_by(Run.id.desc()).limit(5).all():
             per_user = session.query(RunUser).filter(RunUser.run_id == run.id).all()
             failed = [
                 {"user": users.get(ru.user_id, str(ru.user_id)), "error": scrub_text(ru.error or "")[:200]}

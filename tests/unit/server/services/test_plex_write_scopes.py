@@ -48,6 +48,8 @@ NOT_PLEX_WRITES = frozenset(
         "collection.up_next",
         "job.attempt_failed",
         "job.failed",
+        # One refresh's outcome; what it wrote is in that run's `run.user` and `run.shared` entries.
+        "row.refresh",
         "report.clear_deleted_rows",
         "requests.claim_release",
         "requests.clear",

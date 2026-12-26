@@ -519,7 +519,7 @@ def unresolved_run_problem(session: Session) -> Run | None:
     Returns:
         The run, or None when every failure has been made good.
     """
-    real = (Run.dry_run.is_(False), Run.status.in_(("ok", "error")))
+    real = (Run.dry_run.is_(False), Run.status.in_(("ok", "error")), Run.trigger != "watch")
     failed = func.coalesce(func.json_extract(Run.stats, "$.users_error"), 0) + func.coalesce(
         func.json_extract(Run.stats, "$.shared_error"), 0
     )
@@ -546,7 +546,11 @@ def _last_run_problem(session: Session) -> dict | None:
         return None
     failed = run_outcome(problem.status, problem.stats) == "failed"
     alert = run_failed_alert(problem) if failed else run_partial_alert(problem)
-    later = session.query(Run.id).filter(Run.id > problem.id, Run.dry_run.is_(False), Run.status == "ok").first()
+    later = (
+        session.query(Run.id)
+        .filter(Run.id > problem.id, Run.dry_run.is_(False), Run.status == "ok", Run.trigger != "watch")
+        .first()
+    )
     if later is None:
         return alert
     # Runs since then did not cover the same people and rows, so this one is no longer "the last run".

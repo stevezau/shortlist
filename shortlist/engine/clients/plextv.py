@@ -23,6 +23,7 @@ from loguru import logger
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.guids import parse_tmdb_guid
 from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.plex_guard import ContentsOnlyRefused
 from shortlist.engine.models import UserType
 
 PLEXTV = "https://plex.tv"
@@ -149,6 +150,7 @@ class PlexTvClient:
         self._last_read: tuple[float, dict[int, PlexTvUser]] = (0.0, {})
         # Run before every share-filter write; `EngineContext` wires it to record that a flush is now owed.
         self.before_filter_write: Callable[[], None] = lambda: None
+        self._filter_writes_refused = False
 
     def _slow_down(self) -> None:
         """A 429 means we're going too fast — widen the spacing for the writes that follow."""
@@ -399,6 +401,10 @@ class PlexTvClient:
             if not page or len(items) >= min(container.get("totalSize", 0), len(keys)):
                 return items
 
+    def refuse_filter_writes(self) -> None:
+        """For a contents-only refresh, which may never change who sees what."""
+        self._filter_writes_refused = True
+
     def update_user_filters(self, plex_account_id: int, fields: dict[str, str]) -> None:
         """PUT only the given filter fields (never rebuilds), adaptively throttled with 429 backoff.
 
@@ -414,6 +420,9 @@ class PlexTvClient:
             RuntimeError: Any other refusal, or every attempt failed.
             httpx.TimeoutException: No answer in time. The write may or may not have been stored.
         """
+        if self._filter_writes_refused:
+            logger.error("contents-only refresh: refused a share-filter write for account {}", plex_account_id)
+            raise ContentsOnlyRefused("a contents-only refresh may not write a share filter")
         # Before the first attempt, not after a clean one: a write that raised may still have been stored.
         self.before_filter_write()
         self._last_read[1].pop(plex_account_id, None)

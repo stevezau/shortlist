@@ -283,6 +283,8 @@ class FakePlexState:
     hub_order: dict[int, list[str]] = field(default_factory=dict)
     users: dict[int, FakeUser] = field(default_factory=dict)  # owner is NOT in this dict
     history: list[FakeHistoryEntry] = field(default_factory=list)
+    #: Every request either server got that was not a GET: (server, method, path, query).
+    writes: list[tuple[str, str, str, dict[str, str]]] = field(default_factory=list)
     #: Per-account LEAF watch state — `{account_id: {rating_key: [view_count, view_offset_ms]}}`.
     #:
     #: Deliberately separate from `history`, because the real server keeps them separate too: a
@@ -1175,9 +1177,18 @@ def _fake_poster(rating_key: int, title: str = "") -> bytes:
     return buffer.getvalue()
 
 
+def _log_writes(app: FastAPI, state: FakePlexState, server: str) -> None:
+    @app.middleware("http")
+    async def log(request: Request, call_next):
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            state.writes.append((server, request.method, request.url.path, dict(request.query_params)))
+        return await call_next(request)
+
+
 def make_fake_plex(state: FakePlexState) -> FastAPI:
     """PMS surface (path prefix '') — enough for plexapi + the engine's raw /hubs calls."""
     app = FastAPI()
+    _log_writes(app, state, "pms")
 
     def _collection(rating_key: int) -> FakeCollection:
         collection = state.collections.get(rating_key)
@@ -1828,6 +1839,7 @@ def redirect_plextv(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
 def make_fake_plextv(state: FakePlexState) -> FastAPI:
     """plex.tv surface — mounted as its own app because the engine hits absolute plex.tv URLs."""
     app = FastAPI()
+    _log_writes(app, state, "plextv")
 
     @app.get("/api/users")
     def list_users() -> Response:

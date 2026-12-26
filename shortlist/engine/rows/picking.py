@@ -814,6 +814,8 @@ def _warm_section_picks(
     # idle hold intervenes, and both are reported — the trace has to be able to say "it was due
     # tonight and we held it", which a single flag cannot distinguish from "it was not due".
     due = is_refresh_night(spec.slug, user.slug, ctx.run_day, refresh_days)
+    # A refresh after a watch is that row's night, unless the row is set never to refresh.
+    due = due or (ctx.config.contents_only and refresh_days > 0)
     # Two things outrank the hold, both for the reason they outrank the cadence. A deliberate
     # settings edit: making the owner wait out the ceiling to see it reads as the setting being
     # broken. And a MOVED SEED: an un-watch is the one thing that can change what a `{top_seed}`

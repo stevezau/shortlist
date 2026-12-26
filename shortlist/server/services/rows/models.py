@@ -136,6 +136,18 @@ class AiInstructionsIn(StrictRequestModel):
     text: str = Field(default="", max_length=MAX_INSTRUCTIONS_CHARS)
 
 
+class RowTriggerIn(StrictRequestModel):
+    """One kind of finished watch that refreshes a row early."""
+
+    event: Literal["finished_film", "finished_episode", "finished_show"] = Field(
+        description="A film, any episode, or the last episode someone had left of a show."
+    )
+    genres: list[str] = Field(default_factory=list, description="Only titles with one of these genres; [] is any.")
+    libraries: list[str] = Field(
+        default_factory=list, description="Only titles from these library keys; [] is any library."
+    )
+
+
 class CollectionIn(StrictRequestModel):
     name: str = Field(
         min_length=1,
@@ -600,6 +612,17 @@ class CollectionIn(StrictRequestModel):
     agent_tools: list[Literal["trending", "web"]] = Field(
         default_factory=list,
         description="What an AI agent row may look at besides the library: trending lists and web search.",
+    )
+    triggers: list[RowTriggerIn] = Field(
+        default_factory=list,
+        max_length=12,
+        description="Refresh this row soon after someone in its audience finishes something; [] is never.",
+    )
+    trigger_gap_minutes: int | None = Field(
+        default=None,
+        ge=1,
+        le=10080,
+        description="Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent).",
     )
     agent_max_steps: int = Field(default=10, ge=4, le=20, description="Most AI replies for one list.")
     agent_max_tokens: int = Field(

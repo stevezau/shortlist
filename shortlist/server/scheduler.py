@@ -468,6 +468,15 @@ def _register_request_landings(scheduler: AsyncIOScheduler, app) -> None:
     )
 
 
+def _register_watch_refresh(scheduler: AsyncIOScheduler, app) -> None:
+    """Pick up row refreshes a restart left waiting. Nothing is scheduled when none are."""
+    # Imported here: the watch refresh reaches the runs service, which imports this module.
+    from shortlist.server.services.watching import refresh as watch_refresh
+
+    app.state.scheduler = scheduler
+    watch_refresh.arm_if_owed(app.state)
+
+
 def _register_jobs_worker(scheduler: AsyncIOScheduler, app) -> None:
     """Drain the durable job queue on a short interval, and sweep abandoned jobs and runs on a long one.
 
@@ -620,6 +629,7 @@ def build_scheduler(app) -> AsyncIOScheduler:
     _register_settings_driven_jobs(scheduler, app)
     _register_jobs_worker(scheduler, app)
     _register_request_landings(scheduler, app)
+    _register_watch_refresh(scheduler, app)
     logger.info("scheduled {}", _describe_schedule(scheduler, len(groups)))
     return scheduler
 

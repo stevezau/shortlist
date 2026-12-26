@@ -19,6 +19,7 @@ from loguru import logger
 from plexapi.collection import Collection
 
 import shortlist.engine.rows.personal as rows
+from shortlist.engine import refresh
 from shortlist.engine.clients.http_retry import describe_error, redact
 from shortlist.engine.clients.plextv import FilterWriteRefused, PlexTvUser
 from shortlist.engine.context import EngineContext, emit
@@ -145,6 +146,10 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
         # disagree about which night this is.
         ctx.run_at = report.started_at
 
+    # A refresh after a watch takes its own, much shorter path: nothing below this line runs for it.
+    if ctx.config.contents_only:
+        return refresh.run(ctx, users, report)
+
     # Tell the UI the full queue up front — cards can say "queued (3rd in line)"
     # instead of a bare "waiting…" while the indexes build.
     for position, user in enumerate(users, start=1):
@@ -161,7 +166,7 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
     # Plex cannot hide. Fail closed.
     if not _sweep_phase(ctx, report):
         return report
-    seed_index, library_index, owned_at_start = _read_server(ctx, users, sections, report)
+    seed_index, library_index, owned_at_start = read_server(ctx, users, sections, report)
 
     # Label casing + collection ids from the PMS — the source of truth survives restarts and covers users whose
     # delivery fails this run.
@@ -316,7 +321,7 @@ def _outcome_tally(reports: list[UserRunReport]) -> str:
     return f"{ok} ok, {failed} failed, {len(reports) - ok - failed} skipped"
 
 
-def _read_server(
+def read_server(
     ctx: EngineContext, users: list[UserProfile], sections: list, report: RunReport
 ) -> tuple[dict[int, int], dict[MediaType, dict[int, int]], dict[str, OwnedRow]]:
     """The reads a run needs before it can build: the library indexes, Discover, and the rows already on the server."""

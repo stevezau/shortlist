@@ -36,6 +36,7 @@ from plexapi.utils import joinArgs
 
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.guids import parse_tmdb_guid
+from shortlist.engine.clients.plex_guard import ContentsGuard
 from shortlist.engine.clients.plex_http import (
     failure_summary,
     forbid_redirects,
@@ -572,6 +573,7 @@ class PlexClient:
         # session's backoff still covers real transients, and the reorder does not hold the write-lock (deferred,
         # best-effort), so there is no reason to keep the ceiling high for it.
         session = retrying_session()
+        self._contents_guard: ContentsGuard | None = None
         if not follow_redirects:
             # `net_guard.check_url` validates the ADDRESS, and its own docstring says the check is
             # worthless unless the caller also refuses redirects — a permitted host can answer 302 and
@@ -584,6 +586,7 @@ class PlexClient:
         # per-user: `play_history` is one call covering every account, where the watched-state read is
         # made as each user with their own share token.
         self._token = token
+        self._base_url = base_url
         # Every raw (non-plexapi) PMS read in this class must use THIS, not a hardcoded number —
         # plexapi's own calls already get `timeout` via the PlexServer above; `user_hubs` and
         # `_read_watched_page` take it here too, so the operator's configured `plex.timeout_s`
@@ -606,6 +609,49 @@ class PlexClient:
         # What has already been warned about, so a fault every person's read meets is logged once.
         self._warned_future_stamps: set[str] = set()
         self._warned_unmatched: set[str] = set()
+
+    def contents_only(self) -> None:
+        """From here on this client refuses every write but members, item order and name (`plex_guard`)."""
+        if self._contents_guard is None:
+            self._contents_guard = ContentsGuard()
+            self._contents_guard.install(self._http)
+
+    def allow_contents(self, rating_key: int) -> None:
+        """Let a `contents_only` client write this collection. A client that writes freely ignores it."""
+        if self._contents_guard is not None:
+            self._contents_guard.allow(rating_key)
+
+    def as_account(self, token: str) -> PlexClient:
+        """The same server read as another account, refusing every write. The caller closes it."""
+        client = PlexClient(self._base_url, token, timeout=self._timeout)
+        client.contents_only()
+        return client
+
+    def title_facts(self, rating_key: int) -> dict | None:
+        """One title's library, TMDB id, name, year and genres, or None when Plex has no such item."""
+        try:
+            item = self._server.fetchItem(int(rating_key))
+        except NotFound:
+            return None
+        if item is None:
+            return None
+        tmdb = next((g.id[len("tmdb://") :] for g in item.guids if g.id.startswith("tmdb://")), "")
+        return {
+            "section_key": str(item.librarySectionID),
+            "tmdb_id": int(tmdb) if tmdb.isdigit() else None,
+            "title": item.title,
+            "year": getattr(item, "year", None),
+            "genres": [genre.tag for genre in getattr(item, "genres", None) or []],
+        }
+
+    def watch_counts(self, rating_key: int) -> tuple[int, int, int]:
+        """(times viewed, episodes watched, episodes held) of one item, as this client's account sees it."""
+        item = self._server.fetchItem(int(rating_key))
+        return (
+            int(getattr(item, "viewCount", 0) or 0),
+            int(getattr(item, "viewedLeafCount", 0) or 0),
+            int(getattr(item, "leafCount", 0) or 0),
+        )
 
     def close(self) -> None:
         """Close the HTTP connections this client holds, for a client used once and dropped."""

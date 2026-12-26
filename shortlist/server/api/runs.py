@@ -129,15 +129,19 @@ def list_runs(
     limit: int = Query(50, ge=1, le=200),
     collection: str | None = None,
     before_id: int | None = None,
+    watch: bool = False,
 ) -> list[dict]:
     """Recent runs, newest first.
 
     `collection` (a row slug) narrows to runs that built that row. `before_id` is a cursor: pass the id of
-    the oldest run you already have to get the next older page.
+    the oldest run you already have to get the next older page. `watch` includes the short refreshes made
+    after someone finished something, which are left out otherwise.
     """
     # A cursor rather than an offset because runs are inserted while the caller reads.
     with request.app.state.sessions() as session:
         query = session.query(Run).order_by(Run.id.desc())
+        if not watch:
+            query = query.filter(Run.trigger != "watch")
         if collection:
             query = query.filter(Run.id.in_(runs_that_built(collection)))
         if before_id is not None:
@@ -150,13 +154,16 @@ def list_runs(
 def runs_summary(request: Request) -> dict:
     """Totals for the Runs page header: how many runs, how many succeeded/failed, and the last one."""
     with request.app.state.sessions() as session:
-        total = session.query(func.count(Run.id)).scalar() or 0
-        ok = session.query(func.count(Run.id)).filter(Run.status == "ok").scalar() or 0
-        error = session.query(func.count(Run.id)).filter(Run.status == "error").scalar() or 0
-        last = session.query(Run).filter(Run.status.in_(("ok", "error"))).order_by(Run.id.desc()).first()
+        counted = Run.trigger != "watch"
+        total = session.query(func.count(Run.id)).filter(counted).scalar() or 0
+        ok = session.query(func.count(Run.id)).filter(counted, Run.status == "ok").scalar() or 0
+        error = session.query(func.count(Run.id)).filter(counted, Run.status == "error").scalar() or 0
+        last = session.query(Run).filter(counted, Run.status.in_(("ok", "error"))).order_by(Run.id.desc()).first()
         warned, newest_warned = 0, None
         # Only the columns `_run_privacy` reads: the whole history is walked here.
-        measured = session.query(Run.id, Run.stats, Run.dry_run).filter(Run.status == "ok").order_by(Run.id.desc())
+        measured = (
+            session.query(Run.id, Run.stats, Run.dry_run).filter(counted, Run.status == "ok").order_by(Run.id.desc())
+        )
         for run in measured:
             privacy = _run_privacy(run)
             if _has_privacy_warning(privacy):

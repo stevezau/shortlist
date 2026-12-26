@@ -268,6 +268,8 @@ def remove_row_and_forget(
     Returns:
         The section keys a collection was removed from.
     """
+    if cfg.contents_only is True:  # a refresh after a watch never takes a row down; the next run does
+        return []
     if report.diff is None:
         report.diff = CollectionDiff()
     removed_in: list[str] = []
@@ -304,6 +306,8 @@ def remove_muted_and_retired(ctx: EngineContext, user: UserProfile, cfg: EngineC
     whose every row was switched off is still cleaned up, and only ever makes the server MORE private,
     so it happens regardless of whether the user has any row this time.
     """
+    if cfg.contents_only:
+        return
     muted = [s for s in cfg.per_person_rows() if s.is_for(user.plex_account_id) and is_muted(user, s)]
     retired = [s for s in cfg.retired_rows if not s.shared and s.is_for(user.plex_account_id)]
     for spec in (*muted, *retired):
@@ -381,7 +385,7 @@ def deliver_row(
             unwritten=unwritten,
         )
 
-    return deliver_with_retry(
+    delivered = deliver_with_retry(
         ctx,
         user_report,
         who=user.username,
@@ -389,6 +393,9 @@ def deliver_row(
         libraries=len(section_picks),
         deliver=deliver,
     )
+    if unwritten:
+        user_report.left_alone[spec.slug] = " ".join(dict.fromkeys(unwritten.values()))
+    return delivered
 
 
 def drawn_posters(
@@ -400,7 +407,7 @@ def drawn_posters(
     section_picks: dict[str, list[Pick]],
 ) -> PosterArtist | None:
     """`draw_posters` for one row of this run, before it queues for the write-lock; nothing once cancelled."""
-    if ctx.cancelled():
+    if ctx.cancelled() or cfg.contents_only:  # a refresh leaves posters alone
         return None
     return draw_posters(
         profile,

@@ -453,9 +453,16 @@ async def _resume_interrupted_runs(app: FastAPI, unfinished: list[tuple]) -> Non
             logger.exception("could not start the run that finishes an interrupted scheduled run")
 
 
+async def _drain_playback(app: FastAPI) -> None:
+    """Run what a playback event queued. Both kinds read only, so neither can start a Plex write."""
+    from shortlist.server.services import jobs
+
+    await jobs.drain_kind(app.state, "watch.reconcile")
+    await jobs.drain_kind(app.state, "rows.watch_refresh")
+
+
 def _start_watch_stream(app: FastAPI) -> tuple[WatchStream, asyncio.Task]:
     """Start the live playback listener as a background task."""
-    from shortlist.server.services import jobs
 
     # A long-lived socket rather than a scheduled job, because the
     # thing it captures — someone STARTING something and giving up — exists nowhere else: Plex's
@@ -470,7 +477,7 @@ def _start_watch_stream(app: FastAPI) -> tuple[WatchStream, asyncio.Task]:
         app.state.run_service.build_context,
         # `drain_kind`, not `drain_now`: a playback event may only run the read-only credit
         # pass it asked for. Draining the whole queue let pressing play start a plex.tv write.
-        drain=lambda: jobs.drain_kind(app.state, "watch.reconcile"),
+        drain=lambda: _drain_playback(app),
     )
     app.state.watch_stream = watch_stream
     return watch_stream, asyncio.create_task(watch_stream.run())

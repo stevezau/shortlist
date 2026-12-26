@@ -73,6 +73,8 @@ _ROW_FIELDS = (
     "sorted_by",
     "hide_watched",
     "popular_days",
+    "triggers",
+    "trigger_gap_minutes",
     "placement",
     "placement_friends",
     "show_days",

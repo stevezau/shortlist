@@ -570,6 +570,124 @@ class RowDeliveryRetry:
         self.confirmations[identity] = entry
 
 
+def _update_contents(
+    plex: PlexClient,
+    section,
+    profile: UserProfile,
+    picks: list[Pick],
+    template: str,
+    wanted_label: str,
+    marker: str,
+    sole_row: bool,
+    *,
+    title_picks: list[Pick],
+    fallback_name: str,
+    delivered_key: int | None,
+    claimed_keys: frozenset[int],
+    claimed_names: frozenset[str],
+    dry_run: bool,
+    plex_sort: str | None,
+    hide_watched: bool,
+) -> tuple[CollectionDiff, str, object] | str:
+    """`_deliver_one` for a refresh after a watch: new members, order and name for a collection that exists.
+
+    It never creates, deletes, rebuilds, labels, promotes or draws a poster. Anything that would need one of
+    those returns the reason, and the next run does it. Before the first write a fresh read must show the row's
+    own label and every group label its owner has, since those are all that hides it.
+    """
+    library = getattr(section, "title", "?")
+    display = render_row_name(
+        template, profile, seed_source(picks, title_picks), library_name=library, fallback_name=fallback_name
+    )
+    if not display:
+        return f"The row has no name for them in {library}."
+    title = display + marker
+    owned = [c for c in plex.find_owned_collections(section, wanted_label) if _rating_key(c) not in claimed_keys]
+    if any(
+        _rating_key(c) == delivered_key and c.title != title and strip_marker(c.title) in claimed_names for c in owned
+    ):
+        delivered_key = None
+    found = _find_this_rows_collection(plex, section, owned, title, marker, delivered_key, sole_row, profile.username)
+    found = _prefer_wanted_kind(plex, section, owned, found, title, wants_smart=plex_sort is not None)
+    if found is None:
+        return f"The row is not in {library} yet. The next run builds it."
+    collection = plex.reread_collection(found)
+    shown = {str(getattr(label, "tag", "")).lower() for label in collection.labels}
+    needed = (wanted_label, *_required_group_labels(profile))
+    if any(label.lower() not in shown for label in needed):
+        logger.warning(
+            "{}: not refreshing the row in '{}': it does not carry every label that hides it", profile.username, library
+        )
+        return f"The row in {library} is missing a label that hides it, so it was not touched. The next run fixes it."
+    if not collection.title.endswith(marker):
+        return f"The row in {library} has to be rebuilt, which the next run does."
+    if is_smart(collection) != (plex_sort is not None):
+        return f"Who sorts the row changed, so the next run rebuilds it in {library}."
+    members, gone = row_members(plex, collection)
+    existing = cast("list[Any]", members)
+    wanted_keys = [p.rating_key for p in picks]
+    wanted_set, current = set(wanted_keys), {item.ratingKey for item in existing}
+    title_by_key = {p.rating_key: p.title for p in picks}
+    diff = CollectionDiff(
+        added=[title_by_key.get(k, str(k)) for k in wanted_keys if k not in current],
+        added_keys=[k for k in wanted_keys if k not in current],
+        removed=[item.title for item in existing if item.ratingKey not in wanted_set]
+        + [title_by_key.get(k, str(k)) for k in gone],
+        kept=[title_by_key.get(k, str(k)) for k in wanted_keys if k in current],
+        collection_title=display,
+    )
+    if not dry_run:
+        add_items, vanished = plex.fetch_items(diff.added_keys)
+        if dead := set(vanished):
+            diff.added = [title_by_key.get(k, str(k)) for k in diff.added_keys if k not in dead]
+            diff.added_keys = [k for k in diff.added_keys if k not in dead]
+            wanted_keys = [k for k in wanted_keys if k not in dead]
+        if not wanted_keys:
+            return f"Nothing new is left to put in the row in {library}, so it was left as it was."
+        plex.allow_contents(_rating_key(collection))
+        if plex_sort is not None:
+            unchanged = (
+                set(wanted_keys) == current
+                and not gone
+                and smart_row_sort(collection) == plex_sort
+                and smart_row_hides_watched(collection) == hide_watched
+            )
+            if not unchanged:
+                plex.set_smart_items(
+                    collection, wanted_keys, plex_sort, attempts=_ROW_WRITE_ATTEMPTS, **_filter_args(hide_watched)
+                )
+        else:
+            if add_items or any(item.ratingKey not in wanted_set for item in existing):
+                try:
+                    plex.set_items(collection, existing, add_items, wanted_keys, attempts=_ROW_WRITE_ATTEMPTS)
+                except CollectionRejectedItems:
+                    return f"Plex refused new titles for the row in {library}. The next run rebuilds it."
+            plex.order_collection(collection, wanted_keys)
+        if collection.title != title:
+            try:
+                collection.editTitle(title)
+                collection.title = title
+                found.title = title  # the run's cached listing
+            except Exception as exc:
+                if plex_status(exc) != 409:
+                    raise
+                _log_kept(profile, collection, title, section, "that name is taken, and only a rebuild can use it")
+                diff.collection_title = strip_marker(collection.title)
+    diff.rating_key = _rating_key(collection)
+    diff.delivered_keys = wanted_keys
+    diff.membership_unchanged = not diff.added and not diff.removed
+    logger.info(
+        "{}{}: refreshed '{}' in '{}' (+{} -{})",
+        "[dry-run] " if dry_run else "",
+        profile.username,
+        display,
+        library,
+        len(diff.added),
+        len(diff.removed),
+    )
+    return diff, wanted_label, collection
+
+
 def deliver_rows(
     plex: PlexClient,
     profile: UserProfile,
@@ -675,6 +793,10 @@ def deliver_rows(
     for section in target_sections(sections, spec):
         this_section = library_picks(section, section_picks, section_index)
         if not this_section:
+            if config.contents_only and unwritten is not None:
+                unwritten[str(section.key)] = (
+                    f"Nothing new to put in the row in {section.title}, so it was left as it was."
+                )
             continue
         identity = (profile.plex_account_id, profile.slug, spec.slug, str(section.key))
         # An attempt that fails before confirming must invalidate continuity. Its earlier known
@@ -685,39 +807,60 @@ def deliver_rows(
         # PMS timing adapter breaks each of those calls down further (perf diag 2026-07-19).
         _one_start = time.monotonic()
         duplicates_before = len(combined.duplicates_removed)
-        written = _deliver_one(
-            plex,
-            section,
-            profile,
-            this_section,
-            template,
-            wanted_label,
-            marker,
-            sole_row,
-            # The row's whole pick list for the TITLE; `this_section` is the content. See _deliver_one.
-            title_picks=picks,
-            # Must be the SAME value every other renderer of this row's title uses — remove, the
-            # placement stamp, promote, rename. A site that forgets it renders a different title, and
-            # then looks for a collection delivery never wrote (issue #84).
-            fallback_name=spec.fallback_name,
-            # This library's entry only: a row has one collection per library, and a key from a
-            # DIFFERENT library must never be allowed to match here.
-            delivered_key=(delivered_keys or {}).get(str(section.key)),
-            claimed_keys=(other_rows_keys or {}).get(str(section.key), frozenset()),
-            claimed_names=frozenset(name for key, name in other_rows_names or () if key == str(section.key)),
-            dry_run=dry_run,
-            # Filled as each delete lands rather than merged from `one` below: if this library's own write then
-            # raises, `one` never comes back and a delete that happened would reach no events row (rule 10).
-            duplicates_audit=combined.duplicates_removed,
-            poster=season_poster(spec),
-            artist=poster_artist,
-            order_work=order_work,
-            on_write=on_write,
-            plex_sort=plex_sort,
-            # From the spec here, where `plex_sort` already says whether Plex sorts the row at all.
-            hide_watched=plex_sort is not None and spec.hide_watched and not spec.rewatch,
-            removals=retry_state.removals if retry_state is not None else None,
-        )
+        hide = plex_sort is not None and spec.hide_watched and not spec.rewatch
+        if config.contents_only:
+            written = _update_contents(
+                plex,
+                section,
+                profile,
+                this_section,
+                template,
+                wanted_label,
+                marker,
+                sole_row,
+                title_picks=picks,
+                fallback_name=spec.fallback_name,
+                delivered_key=(delivered_keys or {}).get(str(section.key)),
+                claimed_keys=(other_rows_keys or {}).get(str(section.key), frozenset()),
+                claimed_names=frozenset(name for key, name in other_rows_names or () if key == str(section.key)),
+                dry_run=dry_run,
+                plex_sort=plex_sort,
+                hide_watched=hide,
+            )
+        else:
+            written = _deliver_one(
+                plex,
+                section,
+                profile,
+                this_section,
+                template,
+                wanted_label,
+                marker,
+                sole_row,
+                # The row's whole pick list for the TITLE; `this_section` is the content. See _deliver_one.
+                title_picks=picks,
+                # Must be the SAME value every other renderer of this row's title uses — remove, the
+                # placement stamp, promote, rename. A site that forgets it renders a different title, and
+                # then looks for a collection delivery never wrote (issue #84).
+                fallback_name=spec.fallback_name,
+                # This library's entry only: a row has one collection per library, and a key from a
+                # DIFFERENT library must never be allowed to match here.
+                delivered_key=(delivered_keys or {}).get(str(section.key)),
+                claimed_keys=(other_rows_keys or {}).get(str(section.key), frozenset()),
+                claimed_names=frozenset(name for key, name in other_rows_names or () if key == str(section.key)),
+                dry_run=dry_run,
+                # Filled as each delete lands rather than merged from `one` below: if this library's own write then
+                # raises, `one` never comes back and a delete that happened would reach no events row (rule 10).
+                duplicates_audit=combined.duplicates_removed,
+                poster=season_poster(spec),
+                artist=poster_artist,
+                order_work=order_work,
+                on_write=on_write,
+                plex_sort=plex_sort,
+                # From the spec here, where `plex_sort` already says whether Plex sorts the row at all.
+                hide_watched=hide,
+                removals=retry_state.removals if retry_state is not None else None,
+            )
         if isinstance(written, str):  # left alone: nothing was written, so there is nothing to record
             if unwritten is not None:
                 unwritten[str(section.key)] = written
@@ -816,14 +959,14 @@ def deliver_rows(
         # `label!=Shortlist_bob,,Shortlist_mike`: malformed, and no exclude at all for that person
         # while it stands. This function's own docstring already promised it ("The stored label is
         # None when nothing was delivered"); the code did not keep the promise.
-        if stored_labels is not None and not dry_run and stored:
+        if stored_labels is not None and not dry_run and stored and not config.contents_only:
             stored_labels[stored_key] = stored
             if on_label_stored is not None:
                 on_label_stored()
         # AFTER the first-row exclude above, never before it: a person's first row is hidden from
         # everyone else before anything cosmetic is written to it (plex-safety rule 1). Named from the
         # same picks `_deliver_one` named the title from, so `{top_seed}` agrees with the title.
-        if one.collection_title:
+        if one.collection_title and not config.contents_only:
             record, changes = apply_row_details(
                 plex,
                 collection,

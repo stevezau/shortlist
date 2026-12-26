@@ -31,8 +31,10 @@ from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
     DEFAULT_SLUG,
     Collection,
+    RowRefresh,
     Theme,
     ThemeHistory,
+    User,
     iso_utc,
 )
 from shortlist.server.safe_mode import force_dry_run
@@ -174,6 +176,30 @@ def _row_field_text(field: str) -> str:
     return CollectionIn.model_fields[field].description or ""
 
 
+class RowTriggerOut(PassthroughModel):
+    event: Literal["finished_film", "finished_episode", "finished_show"]
+    genres: list[str]
+    libraries: list[str]
+
+
+class RowRefreshOut(PassthroughModel):
+    id: int
+    user_id: int | None = Field(description="Null for a shared row.")
+    person: str | None
+    event: Literal["finished_film", "finished_episode", "finished_show"]
+    title: str = Field(description="What was finished. For the owner only: a shared row never says it.")
+    year: int | None
+    status: Literal["waiting", "running", "done", "unchanged", "skipped"]
+    reason: str = Field(description="Why nothing changed, or part of the row did not; blank otherwise.")
+    added: int
+    removed: int
+    at: str
+
+
+class RowRefreshesOut(PassthroughModel):
+    refreshes: list[RowRefreshOut]
+
+
 class AgentChangeOut(PassthroughModel):
     text: str
     added_at: str
@@ -269,6 +295,8 @@ class CollectionOut(PassthroughModel):
     sorted_by: str = closed_set_out(SORTERS, "Who sorts the delivered row: Shortlist or Plex.")
     hide_watched: bool = Field(description=_row_field_text("hide_watched"))
     popular_days: int | None = Field(description=_row_field_text("popular_days"))
+    triggers: list[RowTriggerOut] = Field(description=_row_field_text("triggers"))
+    trigger_gap_minutes: int | None = Field(description=_row_field_text("trigger_gap_minutes"))
     placement: str = closed_set_out(PLACEMENTS, "Where the owner's own collection appears.")
     placement_friends: str = closed_set_out(PLACEMENTS, "Where each friend's own collection appears.")
     show_days: list[int] = Field(description=_row_field_text("show_days"))
@@ -1339,3 +1367,36 @@ def collection_effectiveness(collection_id: int, request: Request) -> dict:
         # Keyed on the SLUG, which is what picks are stamped with — a row renamed or re-created keeps
         # its slug, and that is the identity its history hangs off.
         return report_service.row_effectiveness(session, collection.slug)
+
+
+@router.get("/{collection_id}/refreshes", response_model=RowRefreshesOut)
+def list_refreshes(collection_id: int, request: Request) -> dict:
+    """The row's newest 20 refreshes after a watch, waiting ones included."""
+    with request.app.state.sessions() as session:
+        if session.get(Collection, collection_id) is None:
+            raise HTTPException(status_code=404, detail="No such row.")
+        entries = session.execute(
+            select(RowRefresh, User)
+            .outerjoin(User, User.id == RowRefresh.user_id)
+            .where(RowRefresh.collection_id == collection_id)
+            .order_by(RowRefresh.at.desc(), RowRefresh.id.desc())
+            .limit(20)
+        ).all()
+        return {
+            "refreshes": [
+                {
+                    "id": entry.id,
+                    "user_id": entry.user_id,
+                    "person": None if user is None else user.nickname or user.friendly_name or user.username,
+                    "event": entry.cause.get("event", "finished_film"),
+                    "title": entry.cause.get("title", ""),
+                    "year": entry.cause.get("year"),
+                    "status": entry.status,
+                    "reason": entry.cause.get("reason", ""),
+                    "added": entry.added,
+                    "removed": entry.removed,
+                    "at": iso_utc(entry.at),
+                }
+                for entry, user in entries
+            ]
+        }

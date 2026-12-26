@@ -584,9 +584,9 @@ class CollectionUserOverride(Base):
 
 
 #: What started a run. `schedule` is the APScheduler tick, `manual` is POST /runs, `resume` is a run started
-#: again after a restart, `assistant` the durable MCP queue and `request_landed` a landed request. `wizard`
-#: remains for legacy rows.
-RunTrigger = Literal["schedule", "manual", "wizard", "resume", "assistant", "request_landed"]
+#: again after a restart, `assistant` the durable MCP queue, `request_landed` a landed request and `watch` a
+#: contents-only refresh after someone finished something. `wizard` remains for legacy rows.
+RunTrigger = Literal["schedule", "manual", "wizard", "resume", "assistant", "request_landed", "watch"]
 
 
 class Run(Base):

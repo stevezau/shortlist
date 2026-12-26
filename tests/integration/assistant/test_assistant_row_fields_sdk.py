@@ -40,6 +40,8 @@ ROW_CASES = {
         "pick_order": "newest",
         "sorted_by": "plex",
         "hide_watched": True,
+        "triggers": [{"event": "finished_film", "genres": ["Crime"], "libraries": ["1"]}],
+        "trigger_gap_minutes": 30,
         "placement": "library",
         "placement_friends": "home",
         "show_days": [1, 3, 5],

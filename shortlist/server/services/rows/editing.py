@@ -783,6 +783,8 @@ PATCHABLE_COLUMNS = (
     "sorted_by",
     "hide_watched",
     "popular_days",
+    "triggers",
+    "trigger_gap_minutes",
     "placement",
     "placement_friends",
     "show_days",
@@ -874,7 +876,10 @@ def apply_row_patch(
             # in one caller.
             if column == "name_template" and is_default:
                 continue
-            setattr(collection, column, getattr(body, column))
+            value = getattr(body, column)
+            if column == "triggers":
+                value = [trigger.model_dump() for trigger in value]
+            setattr(collection, column, value)
     if not collection.requests_row:
         collection.requests_early_refresh = False  # only a requests row has requests to wait for
     elif not was_requests_row and "requests_early_refresh" not in sent:

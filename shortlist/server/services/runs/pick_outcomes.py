@@ -16,6 +16,7 @@ from shortlist.server.db.models import (
     PickRow,
     SharedRowWatch,
     User,
+    WatchSession,
 )
 from shortlist.server.services.rows.delivery_snapshots import (
     current_pick_ids,
@@ -48,6 +49,12 @@ HIT_WINDOW_DAYS = 30
 #: Films only, and that needs no guard: `session_progress` returns None for a series, because one
 #: episode's progress is not the show's (migration 0077).
 FINISHED_PERCENT = 90
+
+
+def session_finished(offset_ms: int, duration_ms: int | None) -> bool:
+    """Whether a playback this far through counts as finished, by the test pick credit uses."""
+    percent = WatchSession(max_offset_ms=offset_ms, duration_ms=duration_ms).percent
+    return percent is not None and percent >= FINISHED_PERCENT
 
 
 def live_pick_ids(session: Session, *, user_id: int | None = None) -> dict[int, set[int]]:

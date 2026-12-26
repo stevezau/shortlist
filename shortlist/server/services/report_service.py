@@ -1239,15 +1239,16 @@ def effectiveness(session: Session, window: str) -> dict:
     rows_enabled = session.query(func.count(Collection.id)).filter(Collection.enabled.is_(True)).scalar() or 0
 
     # Runs. `total` stays all-time (it is the odometer); `in_window` is what the delta is about.
-    runs_total = session.query(func.count(Run.id)).scalar() or 0
-    runs_in_window = session.query(func.count(Run.id)).filter(*_in_period(Run.started_at, since)).scalar() or 0
+    counted = Run.trigger != "watch"
+    runs_total = session.query(func.count(Run.id)).filter(counted).scalar() or 0
+    runs_in_window = session.query(func.count(Run.id)).filter(counted, *_in_period(Run.started_at, since)).scalar() or 0
     # `comparable`, not `since`: a runs delta against a period with no app in it is the same misleading arrow.
     runs_prev = (
-        session.query(func.count(Run.id)).filter(*_in_period(Run.started_at, prev_since, since)).scalar() or 0
+        session.query(func.count(Run.id)).filter(counted, *_in_period(Run.started_at, prev_since, since)).scalar() or 0
         if comparable
         else None
     )
-    last_run = session.query(Run).filter(Run.status.in_(("ok", "error"))).order_by(Run.id.desc()).first()
+    last_run = session.query(Run).filter(counted, Run.status.in_(("ok", "error"))).order_by(Run.id.desc()).first()
     errors_last = (
         session.query(func.count(RunUser.user_id))
         .filter(RunUser.run_id == last_run.id, RunUser.status == "error")

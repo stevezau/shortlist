@@ -782,6 +782,8 @@ class TestHandlers:
             # Reads the libraries, writes only Shortlist's own library.db.
             "library.index",
             "watch.reconcile",
+            # Decides which rows a finished playback owes a refresh; a run does the writing.
+            "rows.watch_refresh",
             "notify.send",
             # Reads the libraries, writes only Shortlist's own database (#138).
             "themes.rotate",

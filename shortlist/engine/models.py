@@ -1781,6 +1781,10 @@ class EngineConfig:
     # never build" about a perfectly healthy 10-person row. Default False = "this IS the roster",
     # the honest reading for a direct library caller.
     users_scoped: bool = False
+    # A refresh after a watch (`engine.refresh`): it changes only the members, order and name of rows that exist.
+    contents_only: bool = False
+    # What such a run refreshes: (person's slug, row slug), with "" as the slug for a shared row.
+    refresh_targets: frozenset[tuple[str, str]] = frozenset()
     # Where a "Your requests" row reads from (issue #127). None -> no requests row can build; the
     # server adapter fills it whenever an Overseerr/Radarr/Sonarr URL + key exist, regardless of
     # `requests` — the row and the request feature are independent.
@@ -1919,6 +1923,8 @@ class UserRunReport:
     picks: list[Pick] = field(default_factory=list)
     counts: StageCounts = field(default_factory=StageCounts)
     diff: CollectionDiff | None = None
+    #: Row slug -> why delivery wrote nothing for it in some library.
+    left_alone: dict[str, str] = field(default_factory=dict)
     # {"row_slug", "library_key"} for every collection this run DELETED in-run (a muted/retired row, or
     # one a cold start skips). The adapter forgets these ledger entries on persist, the same way the
     # on-demand reconciles call `_forget_deliveries`.

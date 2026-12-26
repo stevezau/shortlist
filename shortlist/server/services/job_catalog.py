@@ -235,6 +235,19 @@ CATALOG: tuple[JobKind, ...] = (
         ),
     ),
     JobKind(
+        kind="rows.watch_refresh",
+        label="Note a finished title",
+        description=(
+            "Works out which rows are set to refresh when someone finishes what they just finished. It only "
+            "reads from Plex."
+            "\n\nThe rows themselves are updated a minute or so later, in a short run of their own."
+        ),
+        manual=False,
+        writes_plex=False,
+        routine=True,  # one per finished playback; see JobKind.routine
+        trigger="Runs when someone finishes a film or an episode, if a row refreshes on that.",
+    ),
+    JobKind(
         kind="maintenance.prune",
         label="Clear out old records",
         description=(

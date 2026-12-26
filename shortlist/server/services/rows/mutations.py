@@ -190,6 +190,8 @@ def create_row_in_session(session: Session, secrets, body) -> Collection:
         sorted_by=body.sorted_by,
         hide_watched=body.hide_watched,
         popular_days=body.popular_days,
+        triggers=[trigger.model_dump() for trigger in body.triggers],
+        trigger_gap_minutes=body.trigger_gap_minutes,
         placement=body.placement,
         show_days=body.show_days,
         seasons=body.seasons,

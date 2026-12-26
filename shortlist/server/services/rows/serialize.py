@@ -255,6 +255,8 @@ def serialize_row(
         "sorted_by": collection.sorted_by,
         "hide_watched": bool(collection.hide_watched),
         "popular_days": collection.popular_days,
+        "triggers": list(collection.triggers or []),
+        "trigger_gap_minutes": collection.trigger_gap_minutes,
         "placement": collection.placement or "both",
         "show_days": list(collection.show_days or []),
         # Resolved HERE, on the server's clock — the same one the midnight job and Plex follow. A

@@ -235,7 +235,8 @@ class MonitoringService:
             # Which runs are visible is decided from their contents, so the offset counts reports: read
             # newest first until the page and one more are found.
             for start in range(0, _SCANNED_RUNS, _RUN_CHUNK):
-                chunk = session.scalars(select(Run).order_by(Run.id.desc()).offset(start).limit(_RUN_CHUNK)).all()
+                query = select(Run).where(Run.trigger != "watch").order_by(Run.id.desc())
+                chunk = session.scalars(query.offset(start).limit(_RUN_CHUNK)).all()
                 reports += self._reports(session, chunk, rows)
                 if len(chunk) < _RUN_CHUNK or len(reports) > offset + limit:
                     break

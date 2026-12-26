@@ -161,7 +161,10 @@ def still_owed(session: Session, owed: list[Owed]) -> list[Owed]:
             set((run.stats.get("scope") or {}).get("user_slugs", [])),
         )
         for run in session.scalars(
-            select(Run).where(Run.dry_run.is_(force_dry_run()), Run.started_at > since).order_by(Run.started_at)
+            select(Run)
+            # A refresh after a watch only touches rows that exist, so it settles no request.
+            .where(Run.dry_run.is_(force_dry_run()), Run.started_at > since, Run.trigger != "watch")
+            .order_by(Run.started_at)
         )
     ]
     traces: dict[tuple[int, int], dict | None] = {}
