@@ -3,19 +3,35 @@
 from __future__ import annotations
 
 import threading
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
+from types import SimpleNamespace
+from typing import ClassVar
 
 import pytest
 from fastapi import HTTPException
 from sqlalchemy import select
 
 from shortlist.engine.curator.base import CuratorError
-from shortlist.engine.models import MediaType
+from shortlist.engine.models import MediaType, RequestConfig
 from shortlist.server.api import agent_rows
-from shortlist.server.db.models import AgentRun, Collection, Event, Theme, ThemeHistory, User
+from shortlist.server.db.models import (
+    AgentRun,
+    Collection,
+    Event,
+    RequestCandidate,
+    Theme,
+    ThemeHistory,
+    User,
+    WatchedTitle,
+    WatchlistTitle,
+)
 from shortlist.server.services.agents import lists, records, rotation
+from shortlist.server.services.requests import watchlists
+from shortlist.server.settings_store import SettingsStore
 from tests.conftest import make_profile, make_watched
-from tests.unit.engine.agent.support import SIX, ScriptedCurator, build, library_table, search
+from tests.unit.engine.agent.support import SIX, ScriptedCurator, build, calls, library_table, search
 
 NOW = datetime.now(UTC)
 
@@ -391,3 +407,184 @@ def test_a_provider_that_is_down_is_not_asked_for_everyone(sessions, tmp_path):
     assert len(curator.seen) == 5
     assert stored(sessions, claimed[-1][0])["error"] == agent_rows.NOT_ANSWERING
     assert not records._ACTIVE
+
+
+class _Tmdb:
+    """Knows four films the library (ids 1-12) does not hold."""
+
+    TITLES: ClassVar = {901: "Heat", 902: "Ran", 903: "Vertigo", 904: "Brazil"}
+
+    def search_all(self, name, media):
+        return [{"id": i, "title": t, "release_date": "1995-01-01"} for i, t in self.TITLES.items() if t == name]
+
+    def details(self, tmdb_id, media_type):
+        return {"title": self.TITLES[tmdb_id], "release_date": "1995-01-01", "vote_average": 7.0, "vote_count": 500}
+
+
+def wants(*names: str) -> ScriptedCurator:
+    missing = [{"title": n, "year": 1995, "kind": "film", "reason": "Fits."} for n in names]
+    arguments = {"name": "Right now", "idea": "An idea.", "titles": [{"id": i} for i in SIX], "missing": missing}
+    return ScriptedCurator(search(), calls(("build_row", arguments)))
+
+
+def asking(sessions, tmp_path, monkeypatch, curator, *, owned=(), requests_on=True):
+    """Deps whose saved lists can file titles, with auto-send switched on everywhere it can be."""
+    monkeypatch.setattr(watchlists, "owned_titles", lambda _state, keys: set(owned) & set(keys))
+    with sessions() as s:
+        store = SettingsStore(s, Secrets())
+        store.set("requests.enabled", requests_on)
+        store.set("requests.auto_send", True)
+        store.set("requests.watchlist_mode", "send_all")
+        s.commit()
+    cfg = RequestConfig(enabled=True, auto_send=True, auto_user_tag=True) if requests_on else None
+    state = SimpleNamespace(
+        sessions=sessions,
+        secrets=Secrets(),
+        run_service=SimpleNamespace(build_requests_context=lambda: (cfg, _Tmdb())),
+    )
+    made = deps(sessions, tmp_path, curator)
+    tools = lists.AgentTools(curator=curator, tmdb=_Tmdb(), file_missing=partial(watchlists.file_waiting, state))
+    return replace(made, tools=lambda: tools)
+
+
+def requests_filed(sessions) -> list[RequestCandidate]:
+    with sessions() as s:
+        rows = list(s.scalars(select(RequestCandidate).order_by(RequestCandidate.tmdb_id)))
+        s.expunge_all()
+        return rows
+
+
+def test_missing_titles_wait_for_the_owner_even_with_auto_send_on(sessions, tmp_path, monkeypatch):
+    row_id, user_id = seed(
+        sessions, agent_scope="person", build="per_person", agent_ask_missing=True, req_auto_send=True
+    )
+
+    _run, result = make(asking(sessions, tmp_path, monkeypatch, wants("Heat")), sessions, row_id, user_id)
+
+    assert result.status == "ok", result.error
+    (filed,) = requests_filed(sessions)
+    assert (filed.tmdb_id, filed.status, filed.row_slug, filed.sent_at) == (901, "pending", "agent", None)
+    assert (filed.wanters, filed.tags, filed.why[0]["row_slug"]) == (["Zelda Quint"], ["zelda"], "agent")
+
+
+def test_a_list_for_everyone_files_with_no_person(sessions, tmp_path, monkeypatch):
+    row_id, _user = seed(sessions, agent_ask_missing=True)
+
+    make(asking(sessions, tmp_path, monkeypatch, wants("Heat")), sessions, row_id)
+
+    (filed,) = requests_filed(sessions)
+    assert (filed.wanters, filed.tags, filed.why[0]["user"]) == ([], [], "")
+
+
+def test_a_try_files_nothing(sessions, tmp_path, monkeypatch):
+    row_id, _user = seed(sessions, agent_ask_missing=True)
+    made = asking(sessions, tmp_path, monkeypatch, wants("Heat"))
+    with sessions() as s:
+        brief = lists.brief_of(s, Secrets(), s.get(Collection, row_id))
+        run_id = records.claim(s, collection_id=None, user_id=None, cause="try")
+
+    lists.try_it(made, run_id, brief, None)
+
+    assert [m["tmdb_id"] for m in stored(sessions, run_id)["missing"]] == [901]
+    assert requests_filed(sessions) == []
+
+
+def test_owned_declined_and_once_held_titles_are_not_filed(sessions, tmp_path, monkeypatch):
+    row_id, user_id = seed(sessions, agent_ask_missing=True)
+    with sessions() as s:
+        s.add(RequestCandidate(tmdb_id=902, media_type="movie", title="Ran", status="rejected"))
+        s.add(
+            WatchedTitle(
+                user_id=user_id,
+                tmdb_id=903,
+                media_type="movie",
+                title="Vertigo",
+                viewed_at=NOW,
+                section_key="1",
+                rating_key=1,
+            )
+        )
+        s.commit()
+    made = asking(sessions, tmp_path, monkeypatch, wants("Heat", "Ran", "Vertigo", "Brazil"), owned={("movie", 901)})
+
+    make(made, sessions, row_id)
+
+    assert [(r.tmdb_id, r.status) for r in requests_filed(sessions)] == [(902, "rejected"), (904, "pending")]
+
+
+def test_with_requests_off_the_list_is_saved_and_nothing_filed(sessions, tmp_path, monkeypatch):
+    row_id, _user = seed(sessions, agent_ask_missing=True)
+    made = asking(sessions, tmp_path, monkeypatch, wants("Heat"), requests_on=False)
+
+    _run, result = make(made, sessions, row_id)
+
+    assert result.status == "ok" and requests_filed(sessions) == []
+
+
+def test_filing_that_fails_keeps_the_saved_list(sessions, tmp_path, monkeypatch):
+    row_id, _user = seed(sessions, agent_ask_missing=True)
+    made = asking(sessions, tmp_path, monkeypatch, wants("Heat"))
+
+    def broken(**_kwargs):
+        raise RuntimeError("down")
+
+    tools = replace(made.tools(), file_missing=broken)
+    _run, result = make(replace(made, tools=lambda: tools), sessions, row_id)
+
+    assert result.status == "ok" and row(sessions, row_id)[0] is not None
+
+
+def test_a_persons_list_reads_their_history_to_the_rows_length_and_their_watchlist(sessions, tmp_path):
+    row_id, user_id = seed(
+        sessions, agent_scope="person", build="per_person", agent_history=10, agent_tools=["watchlist"]
+    )
+    with sessions() as s:
+        other = User(plex_account_id=2, username="Ivo Marsh", slug="ivo", enabled=True)
+        s.add(other)
+        s.flush()
+        for owner, tmdb_id, days in ((user_id, 7, 2), (user_id, 8, 1), (other.id, 9, 1)):
+            s.add(WatchlistTitle(user_id=owner, tmdb_id=tmdb_id, media="movie", first_seen_at=NOW - timedelta(days)))
+        s.add(WatchlistTitle(user_id=user_id, tmdb_id=10, media="movie", first_seen_at=NOW, gone_at=NOW))
+        s.commit()
+    curator = ScriptedCurator(calls(("person_taste", {}), ("their_watchlist", {})), search(), build(SIX))
+    films = [make_watched(f"Seen {i}", tmdb_id=800 + i, days_ago=i) for i in range(1, 31)]
+
+    def history(_session, _user_id):
+        return make_profile(history=films)
+
+    _run, result = make(deps(sessions, tmp_path, curator, history), sessions, row_id, user_id)
+
+    assert result.status == "ok", result.error
+    taste, watchlist = (answer.text for answer in curator.seen[1][1][-1])
+    assert taste.count("\n- ") == 10
+    assert [line.split(" | ")[0] for line in watchlist.splitlines()] == ["m8", "m7"]
+
+
+@pytest.mark.parametrize(
+    ("row_share", "server_share", "offered"), [(None, 0.0, False), (None, 0.5, True), (0.0, 0.5, False)]
+)
+def test_the_rows_share_of_watched_titles_else_the_servers(sessions, tmp_path, row_share, server_share, offered):
+    row_id, user_id = seed(sessions, agent_scope="person", build="per_person", watched_pct=row_share)
+    with sessions() as s:
+        SettingsStore(s, Secrets()).set("recommendations.watched_pct", server_share)
+        s.commit()
+    curator = ScriptedCurator(search(), build(SIX))
+
+    def profile(session, _user_id):
+        return make_profile(history=[make_watched("Film 12", tmdb_id=12)])
+
+    make(deps(sessions, tmp_path, curator, profile), sessions, row_id, user_id)
+
+    assert ("m12 |" in curator.seen[1][1][-1][0].text) is offered
+
+
+def test_the_next_list_is_told_the_last_five_names(sessions, tmp_path):
+    row_id, _user = seed(sessions)
+    for n in range(7):
+        make(deps(sessions, tmp_path, good(f"List {n}")), sessions, row_id)
+    curator = good("Next")
+
+    make(deps(sessions, tmp_path, curator), sessions, row_id)
+
+    message = curator.seen[0][1][0].text
+    assert "Last time's row was List 6" in message and "List 2" in message and "List 1" not in message

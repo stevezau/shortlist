@@ -181,12 +181,13 @@ theme. If the AI is unreachable or TMDB has no key, they keep it too and the pro
 
 An **AI agent** row is for a request that changes with time, such as "what people are talking about this
 week". Each time it is due, the AI looks things up in steps and makes a new list from titles your
-libraries already hold. It never requests a title. It needs an AI provider and a model that can use tools.
+libraries already hold. It needs an AI provider and a model that can use tools.
 
 To make one:
 
 1. Click **Add a row**, pick **AI agent**, name it, choose who gets it, then click **Continue**.
-2. Under **What should this row do?**, write 10 to 2000 characters, or tap one of the examples.
+2. Under **What should this row do?**, write 10 to 2000 characters, or pick one of the **Starting ideas**. An idea
+   fills in the request and the settings below it, and you can change any of them.
 3. Click **Try it** to see the list, each title's reason and what the AI looked up. Nothing is saved or
    written to Plex, but it costs tokens.
 4. Click **Add row**. Then open the row and click **Make a new list now**, or wait for the **Pick new row
@@ -201,20 +202,23 @@ To make one:
 The settings:
 
 - **Who it is for** is one list for everyone, or a list for each person. For everyone, it is one shared
-  row and nobody's watch history is read. For each person, the titles they watched recently go to your AI
-  provider without their name, and each person's list costs tokens. Changing this on a saved row drops its
-  list.
+  row and nobody's watch history is read. For each person, each list costs tokens. Changing this on a saved row
+  drops its list.
 - **New list** is every day, every 3 days or every week.
-- **What the agent can look at** adds TMDB's trending charts and web search to your libraries. Web search
-  uses the search provider under **Settings → Connections**: Exa, SearXNG or Keenable. A list searches at
-  most 6 times. On a row with a list for each person, a search can name titles that person watched. It
-  never names the person.
-- **Stop after** (4 to 20 look-ups) and **Use at most** (20,000 to 500,000 tokens) limit what one list
-  costs. A look-up can use several thousand tokens.
+- **What it can look at** is [what the AI may use](#what-an-ai-agent-can-look-at) to choose titles.
+- **Also ask for titles you don't have** lets it name up to 10 titles a list that your libraries lack. They wait on
+  the [Requests page](requests.md). **Find missing titles** has to be on.
+- **Stop after** (4 to 30 replies) and **Use at most** (20,000 to 500,000 tokens) limit what one list costs. One
+  reply can hold several look-ups. Once a row has a list, the page shows what it used and what that comes to in
+  a month.
+- **What the AI is told** shows the instructions sent before your request.
 
 Under **Change something**, say what to do differently. It applies from the next list, and the last 10
 changes are kept. If a list fails, the reason shows there and on **Activity → Errors**. The run pages'
 **How we picked** shows what the AI looked up.
+
+On a list for each person, titles they have blocked are left out before the AI chooses. So are titles they have
+watched, unless the row's **Already-watched titles** setting allows some.
 
 The agent is only offered titles inside the row's year and running-time limits. A minimum rating applies
 only to a row with a list for each person.
@@ -225,6 +229,19 @@ works at once. A row with no list yet is not built. The libraries must be indexe
 libraries** on **Activity → Jobs**, or wait for a nightly run.
 
 To give these rows their own model, set **Model for AI agent rows** under **Settings → Connections**.
+
+#### What an AI agent can look at
+
+- **Your library**, always: titles, plots, genres, cast, year, length, rating and when each was added. Only titles
+  on your server can go in the row.
+- **What they watched**, on a list for each person: their newest 20 to 200 titles, when they watched each, how much
+  of it, and their rating. These go to your AI provider without the person's name.
+- **Their Watchlist**, on a list for each person: titles on it that your libraries have.
+- **Similar titles**: titles in your library that are like one it names.
+- **What people here watch**: titles two or more people watched in the last 30 days. Nobody is named.
+- **Trending charts**: what is popular on TMDB today and this week.
+- **Web search**: up to 20 searches a list, through the search provider under **Settings → Connections** (Exa,
+  SearXNG or Keenable). On a list for each person, a search can name titles that person watched, never the person.
 
 ### How a row changes over time
 

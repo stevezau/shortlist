@@ -230,3 +230,55 @@ def test_the_guard_refuses_a_collection_no_label_check_allowed(fakes):
         collection.editTitle("Renamed")
 
     assert server.state.writes == []
+
+
+FILM, SHOW = frozenset({MediaType.MOVIE}), frozenset({MediaType.SHOW})
+
+
+def _both_kinds(fakes, row) -> BuiltServer:
+    """A server whose row has a film and a show collection, with two people who watched a show."""
+    state = fakes[0]
+    for account in (201, 202):
+        for rating_key in list(state.shows)[:2]:
+            _watch(state, account, rating_key)
+    server = BuiltServer(fakes, [row])
+    assert {c.section_id for c in _row_of(server, row)} == {1, 2}
+    return server
+
+
+def _row_of(server: BuiltServer, row) -> list:
+    return server.rows(f"shortlist__shared_{row.slug}" if row.shared else "shortlist_sarah")
+
+
+def _writes_naming(server: BuiltServer, collection) -> list:
+    key = str(collection.rating_key)
+    return [w for w in server.state.writes if f"/{key}/" in w[2] or w[3].get("id") == key]
+
+
+@pytest.mark.parametrize("kind", ["hand_sorted", "shared"])
+@pytest.mark.parametrize(("finished", "libraries"), [(SHOW, {"2"}), (FILM, {"1"}), (SHOW | FILM, {"1", "2"})])
+def test_only_the_libraries_of_what_was_finished_are_rebuilt(fakes, kind, finished, libraries):
+    row = ROWS[kind]
+    server = _both_kinds(fakes, row)
+    target = ("", row.slug) if row.shared else ("sarah", row.slug)
+
+    report = server.refresh({target}, refresh_media={target: finished})
+
+    [built] = report.users
+    assert report.ok, built.error
+    assert {str(b["library_key"]) for b in built.breakdown} == libraries
+    server.assert_only_contents_written()
+    for collection in _row_of(server, row):
+        if str(collection.section_id) not in libraries:
+            assert _writes_naming(server, collection) == []
+
+
+def test_a_finished_film_rebuilds_every_film_library(fakes):
+    state = fakes[0]
+    fourk = state.add_section(key=3, kind="movie", title="4K Movies")
+    fourk.items.update({key + 5000: replace(movie, rating_key=key + 5000) for key, movie in state.movies.items()})
+    server = BuiltServer(fakes, [ROWS["hand_sorted"]])
+
+    report = server.refresh({("sarah", "picked")}, refresh_media={("sarah", "picked"): FILM})
+
+    assert {str(b["library_key"]) for b in report.users[0].breakdown} == {"1", "3"}

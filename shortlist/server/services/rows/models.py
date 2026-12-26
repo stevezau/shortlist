@@ -136,16 +136,26 @@ class AiInstructionsIn(StrictRequestModel):
     text: str = Field(default="", max_length=MAX_INSTRUCTIONS_CHARS)
 
 
+#: What an AI agent row may look at besides the library.
+AgentTool = Literal["trending", "web", "popular", "similar", "watchlist"]
+
+
 class RowTriggerIn(StrictRequestModel):
     """One kind of finished watch that refreshes a row early."""
 
-    event: Literal["finished_film", "finished_episode", "finished_show"] = Field(
-        description="A film, any episode, or the last episode someone had left of a show."
+    event: Literal["finished_film", "finished_episode", "finished_season", "finished_show"] = Field(
+        description="A film, any episode, or the last episode someone had left of a season or a show."
     )
-    genres: list[str] = Field(default_factory=list, description="Only titles with one of these genres; [] is any.")
+    genres: list[str] = Field(default_factory=list, description="Genres genre_rule applies to; [] is any genre.")
+    genre_rule: Literal["only", "except"] = Field(
+        default="only", description="Only titles with one of genres, or every title except those."
+    )
     libraries: list[str] = Field(
-        default_factory=list, description="Only titles from these library keys; [] is any library."
+        default_factory=list,
+        description="Only titles from these library keys; [] is the libraries the row builds in.",
     )
+    any_library: bool = Field(default=False, description="Titles from every library count, whatever libraries says.")
+    in_row: bool = Field(default=False, description="Only when the title was in this row.")
 
 
 class CollectionIn(StrictRequestModel):
@@ -618,9 +628,26 @@ class CollectionIn(StrictRequestModel):
         default="everyone",
         description="Who an AI agent row's list is for: everyone (build shared) or each person (build per_person).",
     )
-    agent_tools: list[Literal["trending", "web"]] = Field(
+    agent_tools: list[AgentTool] = Field(
         default_factory=list,
-        description="What an AI agent row may look at besides the library: trending lists and web search.",
+        description=(
+            "What an AI agent row may look at besides the library: trending (TMDB charts), web (web search), popular "
+            "(what several people here watched lately), similar (titles like one it names) and watchlist (that "
+            "person's Plex Watchlist; only when the list is for each person)."
+        ),
+    )
+    agent_history: int = Field(
+        default=50,
+        ge=10,
+        le=200,
+        description="How many of a person's newest watched titles the AI reads, when the list is for each person.",
+    )
+    agent_ask_missing: bool = Field(
+        default=False,
+        description=(
+            "The AI may also name titles your libraries don't have. They wait on the Requests page and are never "
+            "sent without you."
+        ),
     )
     triggers: list[RowTriggerIn] = Field(
         default_factory=list,
@@ -634,7 +661,10 @@ class CollectionIn(StrictRequestModel):
         description="Least time between those refreshes. Null is 10 (per person), 60 (shared) or 720 (AI agent). "
         "At least 60 on a shared row.",
     )
-    agent_max_steps: int = Field(default=10, ge=4, le=20, description="Most AI replies for one list.")
+    agent_max_steps: int = Field(
+        default=10, ge=4, le=30, description="Most AI replies for one list; one reply can look up several things."
+    )
+    agent_max_searches: int = Field(default=6, ge=1, le=20, description="Most web searches for one list.")
     agent_max_tokens: int = Field(
         default=150_000, ge=20_000, le=500_000, description="No further AI call once a list has used this many tokens."
     )

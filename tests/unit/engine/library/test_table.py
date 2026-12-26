@@ -87,6 +87,37 @@ class TestSearch:
         assert titles(table.search("heist")).count("The Heist") == 1
 
 
+class TestFiltersAndSorts:
+    def test_without_genres_and_a_lowest_rating(self, table: LibraryTable):
+        assert titles(table.search(without_genres=["comedy"])) == ["Quiet Harbour"]
+        assert titles(table.search(min_rating=6)) == ["Quiet Harbour"]
+
+    def test_added_since_leaves_out_older_and_undated(self, table: LibraryTable):
+        table.replace_section("2", "s", [row(5, "Fresh", added_at=2000), row(6, "Stale", added_at=10)])
+
+        assert titles(table.search(added_since=1000)) == ["Fresh"]
+
+    @pytest.mark.parametrize(
+        ("sort", "first"),
+        [
+            ("newest added", "Fresh"),
+            ("newest release", "The Heist"),
+            ("highest rated", "Quiet Harbour"),
+            ("shortest", "Quiet Harbour"),
+            ("nonsense", "Quiet Harbour"),
+        ],
+    )
+    def test_each_sort(self, table: LibraryTable, sort: str, first: str):
+        table.replace_section("2", "s", [row(5, "Fresh", added_at=2000)])
+
+        assert titles(table.search(sort=sort))[0] == first
+
+    def test_a_title_passed_over_does_not_count_towards_the_limit(self, table: LibraryTable):
+        found = table.search(limit=1, keep=lambda r: r.title != "Quiet Harbour")
+
+        assert titles(found) == ["The Heist"]
+
+
 class TestLookups:
     def test_get_keeps_the_order_asked_and_leaves_out_unknown_keys(self, table: LibraryTable):
         assert titles(table.get([3, 99, 1])) == ["Untimed", "Quiet Harbour"]

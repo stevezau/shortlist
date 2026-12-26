@@ -76,6 +76,7 @@ export function AgentSection({
               <AgentSettings
                 input={input}
                 set={set}
+                collection={collection}
                 status={status.data}
                 settings={settings}
                 reach={audience.length}

@@ -418,18 +418,24 @@ class Collection(Base):
     agent_prompt: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
     # Who one list is for: "everyone" reads nobody's viewing, "person" makes one from each person's own.
     agent_scope: Mapped[str] = mapped_column(String(16), nullable=False, server_default="everyone")
-    # The outside look-ups the owner allows ("trending", "web"), since these send requests off the server.
+    # What the owner lets it look at besides the library: "trending", "web", "popular", "similar", "watchlist".
     agent_tools: Mapped[list] = mapped_column(JSON, nullable=False, server_default="[]")
     # [{"text", "added_at"}]: the owner's later corrections, kept so the next list does not forget them.
     agent_changes: Mapped[list] = mapped_column(JSON, nullable=False, server_default="[]")
     # Ceilings on one agent run, because each step is a paid call.
     agent_max_steps: Mapped[int] = mapped_column(Integer, nullable=False, server_default="10")
     agent_max_tokens: Mapped[int] = mapped_column(Integer, nullable=False, server_default="150000")
+    agent_max_searches: Mapped[int] = mapped_column(Integer, nullable=False, server_default="6")
+    # How many of a person's newest watched titles it reads, when the list is for one person.
+    agent_history: Mapped[int] = mapped_column(Integer, nullable=False, server_default="50")
+    # Whether it may also name titles no library holds; they wait on the Requests page.
+    agent_ask_missing: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="0")
     # A popular row counts only watches this recent; NULL = all time, which existing rows keep.
     popular_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Lets Plex filter a row it sorts for whoever is looking, so a finished title leaves without a run.
     hide_watched: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="0")
-    # [{"event", "genres", "libraries"}]: which watches refresh this row early; [] = none.
+    # [{"event", "genres", "genre_rule", "libraries", "any_library", "in_row"}] (`rows.models.RowTriggerIn`): which
+    # watches refresh this row early; [] = none.
     triggers: Mapped[list] = mapped_column(JSON, nullable=False, server_default="[]")
     # Least time between those refreshes; NULL = the default for the kind of row.
     trigger_gap_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)

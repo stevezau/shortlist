@@ -197,7 +197,7 @@ Selection:
 - `seed_window`: how many recent watches a one-title row cycles between, one per day (1-20, default 1 = always their most recent; no global to inherit).
 - `sorted_by`: who sorts the delivered row (default `shortlist`). `plex` makes it a Plex smart collection that Plex sorts, and needs `pick_order` of `rating`, `newest` or `shuffle`; any other pairing is a 422. Requests and watchlist rows take only `shortlist`; `plex` is a 422 for them.
 - `hide_watched`: Plex hides from each person the titles they have finished (default `false`). Needs `sorted_by` of `plex` and `rewatch` off; any other pairing is a 422.
-- `triggers`: `[{event, genres, libraries}]`, default `[]`. Refreshes the row soon after someone in its audience finishes something (`finished_film`, `finished_episode`, `finished_show`). The refresh changes only the titles, order and name of rows that already exist.
+- `triggers`: `[{event, genres, genre_rule, libraries, any_library, in_row}]`, default `[]`. Refreshes the row soon after someone in its audience finishes something (`finished_film`, `finished_episode`, `finished_season`, `finished_show`). `genre_rule` is `only` (default) or `except`. An empty `libraries` is the row's own libraries; `any_library: true` counts every library. `in_row: true` counts only titles that were in the row. The refresh changes only the titles, order and name of rows that already exist.
 - `trigger_gap_minutes`: least time between those refreshes. `null` is 10 (per person), 60 (shared) or 720 (AI agent). Under 60 on a shared row is a 422.
 - `GET /api/collections/{id}/refreshes` -> `{refreshes: [{id, user_id, person, event, title, year, status, reason, added, removed, at}]}`, newest 20. `status` is `waiting`, `running`, `done`, `unchanged` or `skipped`.
 - `GET /api/runs` leaves those refreshes out; `?watch=true` includes them.
@@ -351,7 +351,8 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
 
 ```http
 GET    /api/agent-rows/status
-POST   /api/agent-rows/try {prompt, scope?, tools?, max_steps?, max_tokens?, media?, library_keys?, user_id?, size?, max_runtime?, min_year?, max_year?}
+GET    /api/agent-rows/instructions?scope=&size=&ask_missing=
+POST   /api/agent-rows/try {prompt, scope?, tools?, max_steps?, max_tokens?, max_searches?, history?, ask_missing?, watched_pct?, media?, library_keys?, user_id?, size?, max_runtime?, min_year?, max_year?}
 GET    /api/agent-rows/runs/{run_id}
 GET    /api/collections/{id}/agent-runs?user_id=
 POST   /api/collections/{id}/agent-runs {user_id?}
@@ -359,11 +360,12 @@ POST   /api/collections/{id}/agent-changes {text}
 DELETE /api/collections/{id}/agent-changes?added_at=
 ```
 
-- A row is an AI agent row when `theme_mode` is `"agent"`. It takes `agent_prompt` (10 to 2000 characters), `agent_scope` (`"everyone"` with `build: "shared"`, or `"person"` with `build: "per_person"`), `agent_tools` (`"trending"`, `"web"`), `agent_max_steps` (4-20, default 10), `agent_max_tokens` (20000-500000, default 150000) and `theme_days` (null for 7). `theme_id` is set by Shortlist, so leave it out. `agent_changes` is read-only there. Seasons, rewatch, requests and watchlist rows are refused.
-- `status` -> `{ai_ready, web_search_available, trending_available, library_indexed}`.
+- A row is an AI agent row when `theme_mode` is `"agent"`. It takes `agent_prompt` (10 to 2000 characters), `agent_scope` (`"everyone"` with `build: "shared"`, or `"person"` with `build: "per_person"`), `agent_tools` (`"trending"`, `"web"`, `"popular"`, `"similar"`, and `"watchlist"` with scope `"person"`), `agent_history` (10-200, default 50), `agent_ask_missing` (default false), `agent_max_searches` (1-20, default 6), `agent_max_steps` (4-30, default 10), `agent_max_tokens` (20000-500000, default 150000) and `theme_days` (null for 7). `theme_id` is set by Shortlist, so leave it out. `agent_changes` is read-only there. Seasons, rewatch, requests and watchlist rows are refused.
+- `status` -> `{ai_ready, web_search_available, trending_available, library_indexed, popular_available, requests_on}`.
+- `instructions` -> `{text}`: what the AI is told before the request. `scope`, `size` and `ask_missing` choose which version.
 - `try` -> 202 `{run_id}`. `scope` `"person"` needs `user_id`. It saves only the run. `size` is the row's size (null is the server's). 409 while another try is running.
 - `agent-runs` (POST) -> 202 `{run_ids}`, one per list being made. People whose list is already being made are skipped; 409 when that is everyone.
-- A run is `{id, collection_id, user_id, person, status, cause, name, idea, picks: [{tmdb_id, media, title, year, reason}], steps: [{tool, asked, found}], tokens, error, started_at, finished_at}`. Poll while `status` is `running`. It ends `ok`, `failed` or `capped`, and `error` says why. `cause` is `schedule`, `try`, `event` or `owner`.
+- A run is `{id, collection_id, user_id, person, status, cause, name, idea, picks: [{tmdb_id, media, title, year, reason}], missing: [{tmdb_id, media, title, year, reason}], steps: [{tool, asked, found}], tokens, error, started_at, finished_at}`. Poll while `status` is `running`. It ends `ok`, `failed` or `capped`, and `error` says why. `cause` is `schedule`, `try`, `event` or `owner`.
 - `agent-runs` (GET) -> `{runs}`, the newest 30, newest first; `user_id` narrows it to one person. The newest 10 runs of each row and person are kept, plus the last good one.
 - `agent-changes` -> `{changes: [{text, added_at}]}`, oldest first, the newest 10. `text` is up to 300 characters.
 

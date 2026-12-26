@@ -90,6 +90,7 @@ import {
   normalizeKindResult,
   renameAt,
   renameAtNote,
+  namesASeed,
   needsPlexOrder,
   PICK_ORDER_OPTIONS,
   plexCanSort,
@@ -105,7 +106,7 @@ import {
   type RowKindContext,
   type RowFill,
 } from "@/lib/rows/row-kinds";
-import { sharedGapPatch } from "@/lib/rows/triggers";
+import { sharedGapPatch, triggersForMedia } from "@/lib/rows/triggers";
 import { nextRunWords, titlesChangeWords } from "@/lib/rows/row-schedule-words";
 import { sentenceCaseHighlights, type RowTemplate } from "@/lib/rows/row-templates";
 import { followRow, selectsNothing, toSaveBody, useSaveTheme, type PendingTheme } from "@/lib/rows/themes";
@@ -692,7 +693,7 @@ export function RowEditor({
     if (scope === input.agent_scope) return;
     // Back to the saved answer drops nothing, so it asks nothing.
     if (savedRow && scope !== savedRow.agent_scope) setPendingScope(scope);
-    else set(agentScopePatch(scope));
+    else set(agentScopePatch(scope, input.agent_tools));
   };
 
   const sections: RowSection[] = [
@@ -1051,6 +1052,10 @@ export function RowEditor({
                     onChange={(next) =>
                       set({
                         ...next,
+                        // A film row can never fire on an episode, so its events go with the media.
+                        ...(next.media && next.media !== input.media
+                          ? { triggers: triggersForMedia(input.triggers, next.media) }
+                          : {}),
                         // `media` is DERIVED from the libraries picked, so a row can narrow to movies-only
                         // without anyone touching the flag. Its control is hidden then, and the API refuses
                         // that one combination — a save failing with no visible cause.
@@ -1292,7 +1297,12 @@ export function RowEditor({
 
               {/* Out of season a seasonal row is hidden and left alone, so there is nothing to refresh. */}
               {!trailerRow && !(isSeasonal && collection?.season_status && !collection.season_status.showing) && (
-                <RowTriggersField input={draft} set={set} rowId={collection?.id ?? null} />
+                <RowTriggersField
+                  input={draft}
+                  set={set}
+                  rowId={collection?.id ?? null}
+                  seedNamed={namesASeed(draft, kindCtx)}
+                />
               )}
 
               <p className="rounded-md bg-elevated px-3 py-2 text-sm text-muted-foreground">
@@ -1513,7 +1523,7 @@ export function RowEditor({
           describe={() => describeScopeChange(savedRow, pendingScope)}
           onCancel={() => setPendingScope(null)}
           onConfirm={() => {
-            set(agentScopePatch(pendingScope));
+            set(agentScopePatch(pendingScope, input.agent_tools));
             setPendingScope(null);
           }}
         />

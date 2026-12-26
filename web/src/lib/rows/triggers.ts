@@ -8,11 +8,23 @@ import { TMDB_MOVIE_GENRES } from "@/lib/seasons/season-draft";
 import type { CollectionInput, RowRefresh, RowTrigger } from "@/lib/types";
 import { dayTime, midSentence, timeOfDay } from "@/lib/when";
 
-export const TRIGGER_EVENTS: readonly { event: RowTrigger["event"]; label: string }[] = [
-  { event: "finished_film", label: "A film" },
-  { event: "finished_episode", label: "An episode" },
-  { event: "finished_show", label: "A whole show" },
+export const TRIGGER_EVENTS: readonly { event: RowTrigger["event"]; label: string; media: "movie" | "show" }[] = [
+  { event: "finished_film", label: "A film", media: "movie" },
+  { event: "finished_episode", label: "An episode", media: "show" },
+  { event: "finished_season", label: "A season", media: "show" },
+  { event: "finished_show", label: "A whole show", media: "show" },
 ];
+
+/** The events a row holding this media can refresh on. */
+export function eventsFor(media: CollectionInput["media"]) {
+  return TRIGGER_EVENTS.filter((one) => media === "both" || one.media === media);
+}
+
+/** The row's triggers without those its new media can never fire. */
+export function triggersForMedia(triggers: CollectionInput["triggers"], media: CollectionInput["media"]) {
+  const offered = new Set(eventsFor(media).map((one) => one.event));
+  return (triggers ?? []).filter((trigger) => offered.has(trigger.event));
+}
 
 /** Every genre name a film or show can carry. */
 export const TRIGGER_GENRES: readonly string[] = [

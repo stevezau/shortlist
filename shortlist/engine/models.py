@@ -692,6 +692,9 @@ class RowSpec:
     # Specific Plex library section keys to deliver this row into; empty -> every library of the
     # allowed media type (the default, so a server with one movie + one show library is unchanged).
     library_keys: list[str] = field(default_factory=list)
+    # A refresh after a watch writes only the libraries of these kinds; None = every one the row builds in. Not
+    # `media`, which also decides the seeds and the recipe: changing it would rebuild a different row.
+    write_media: frozenset[MediaType] | None = None
     shared: bool = False
     # None -> visible to everyone; otherwise the set of plex_account_ids this row is built for / seen by.
     audience: set[int] | None = None
@@ -1812,6 +1815,8 @@ class EngineConfig:
     contents_only: bool = False
     # What such a run refreshes: (person's slug, row slug), with "" as the slug for a shared row.
     refresh_targets: frozenset[tuple[str, str]] = frozenset()
+    # The kinds of title finished, per target. A target not named here has every library refreshed.
+    refresh_media: Mapping[tuple[str, str], frozenset[MediaType]] = field(default_factory=dict)
     # Where a "Your requests" row reads from (issue #127). None -> no requests row can build; the
     # server adapter fills it whenever an Overseerr/Radarr/Sonarr URL + key exist, regardless of
     # `requests` — the row and the request feature are independent.

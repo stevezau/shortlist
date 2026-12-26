@@ -10,16 +10,22 @@ import re
 import unicodedata
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from itertools import zip_longest
 from typing import Literal
 
 from loguru import logger
 
+from shortlist.engine.agent.history import NOTHING_WATCHED, Viewer
 from shortlist.engine.clients.search import WebSearchProvider
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.curator.base import ToolSpec
-from shortlist.engine.library.table import LibraryTable, TitleRow
-from shortlist.engine.models import MediaType, RowLimits
+from shortlist.engine.library.table import SORTS, LibraryTable, TitleRow
+from shortlist.engine.models import MediaType, RowLimits, is_blocked
+from shortlist.engine.picking.ai_similar import telling_words
+from shortlist.engine.picking.just_finished import Popular
 from shortlist.engine.picking.limits import outside_year, runs_over
+from shortlist.engine.picking.title_match import best_match, release_year
 
 LINES_MAX = 25
 TEXT_MAX = 6000
@@ -29,8 +35,11 @@ WEB_RESULTS = 5
 _PLOT_MAX = 160
 _SNIPPET_MAX = 600
 _ASKED_MAX = 80
-#: How many matches a search reads when a limit will drop some of them.
-_UNFILTERED_MAX = 1000
+_GENRES_MAX = 10
+#: Most titles a list may ask the owner for.
+MISSING_MAX = 10
+#: A title added longer ago than this is not news worth a field.
+_NEW_DAYS = 90
 _KINDS = {"film": MediaType.MOVIE, "show": MediaType.SHOW}
 
 
@@ -50,6 +59,31 @@ def one_line(text: object, limit: int) -> str:
     return " ".join(cleaned.split())[:limit].strip()
 
 
+def _added(added_at: int | None) -> str:
+    if not added_at:
+        return ""
+    days = int((datetime.now(UTC).timestamp() - added_at) // 86400)
+    if days > _NEW_DAYS:
+        return ""
+    return f"added {days} days ago" if days > 1 else "added today" if days <= 0 else "added yesterday"
+
+
+def _named_year(name: str) -> tuple[str, int | None]:
+    """``"Heat (1995)"`` as its title and year."""
+    match = re.fullmatch(r"(.*?)\s*\((\d{4})\)", name)
+    return (match[1], int(match[2])) if match else (name, None)
+
+
+def _genre_list(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [name for name in (one_line(g, 40) for g in value[:_GENRES_MAX] if isinstance(g, str)) if name]
+
+
+def _number(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
 def _key(title: str) -> str:
     return "".join(ch for ch in title.casefold() if ch.isalnum())
 
@@ -61,6 +95,7 @@ def _schema(properties: dict, required: Sequence[str] = ()) -> dict:
 _KIND = {"type": "string", "enum": ["film", "show"]}
 _TEXT = {"type": "string"}
 _NUMBER = {"type": "integer"}
+_NAMES = {"type": "array", "items": _TEXT}
 
 
 class Toolbox:
@@ -70,12 +105,18 @@ class Toolbox:
         table: The library table.
         media: The kinds of title the row holds.
         section_keys: The row's libraries; empty is every library.
-        tmdb: For ``trending``; None leaves that tool out.
+        tmdb: For ``trending``, ``similar_titles`` and titles asked for; None leaves ``trending`` out.
         search: The owner's web search provider; None leaves ``web_search`` out.
-        taste: What ``person_taste`` answers, a list of recent titles; None for a row made for everyone.
+        viewer: The person the row is for; None for a row made for everyone.
         limits: The row's limits. A title outside its years or running time gets no ID. The lowest rating is
             not applied: the table holds Plex's rating and the limit is on TMDB's.
         only: The only titles that may be listed or handed an ID, as (media, tmdb_id); None is no restriction.
+        trending: Whether ``trending`` is offered.
+        similar: Whether ``similar_titles`` is offered.
+        popular: What several people here watched lately; None leaves ``popular_here`` out.
+        watchlist: The person's Watchlist as (media, tmdb_id), newest first; None leaves ``their_watchlist`` out.
+        max_searches: Most web searches.
+        ask_missing: Whether ``build_row`` takes titles the library lacks. Needs ``tmdb``.
     """
 
     def __init__(
@@ -86,16 +127,28 @@ class Toolbox:
         section_keys: Collection[str] = (),
         tmdb: TmdbClient | None = None,
         search: WebSearchProvider | None = None,
-        taste: str | None = None,
+        viewer: Viewer | None = None,
         limits: RowLimits | None = None,
         only: Collection[tuple[MediaType, int]] | None = None,
+        trending: bool = True,
+        similar: bool = False,
+        popular: Sequence[Popular] | None = None,
+        watchlist: Sequence[tuple[MediaType, int]] | None = None,
+        max_searches: int = SEARCHES_MAX,
+        ask_missing: bool = False,
     ):
         self._table = table
         self.media = tuple(media)
         self._sections = tuple(str(key) for key in section_keys)
         self._tmdb = tmdb
         self._search = search
-        self._taste = taste
+        self._viewer = viewer
+        self._trending_on = trending
+        self._similar_on = similar
+        self._popular = popular
+        self._watchlist = watchlist
+        self._max_searches = max_searches
+        self.ask_missing = ask_missing and tmdb is not None
         self._limits = limits or RowLimits()
         self._only = None if only is None else frozenset(only)
         self._searches = 0
@@ -107,20 +160,25 @@ class Toolbox:
         specs = [
             ToolSpec(
                 "search_library",
-                "Find titles the library holds by words in the title, plot, genres or cast, and by filters.",
+                "Find titles the library holds by words in the title, plot, genres or cast, and by filters. "
+                "genres matches any of them.",
                 _schema(
                     {
                         "words": _TEXT,
                         "kind": _KIND,
-                        "genre": _TEXT,
+                        "genres": _NAMES,
+                        "without_genres": _NAMES,
                         "year_from": _NUMBER,
                         "year_to": _NUMBER,
                         "max_minutes": _NUMBER,
+                        "min_rating": {"type": "number"},
+                        "added_within_days": _NUMBER,
+                        "sort": {"type": "string", "enum": ["best match", *SORTS]},
                     }
                 ),
             )
         ]
-        if self._tmdb is not None:
+        if self._tmdb is not None and self._trending_on:
             specs.append(
                 ToolSpec(
                     "trending",
@@ -129,8 +187,21 @@ class Toolbox:
                 )
             )
         if self._search is not None:
+            limit = f"Search the web. At most {self._max_searches} searches."
+            specs.append(ToolSpec("web_search", limit, _schema({"query": _TEXT}, ["query"])))
+        if self._popular is not None:
+            specs.append(ToolSpec("popular_here", "What several people on this server watched lately.", _schema({})))
+        if self._similar_on:
             specs.append(
-                ToolSpec("web_search", "Search the web. At most 6 searches.", _schema({"query": _TEXT}, ["query"]))
+                ToolSpec(
+                    "similar_titles",
+                    'Titles in the library like one you name, by ID or as "Heat (1995)".',
+                    _schema({"like": _TEXT}, ["like"]),
+                )
+            )
+        if self._watchlist is not None:
+            specs.append(
+                ToolSpec("their_watchlist", "What this person saved to watch that the library holds.", _schema({}))
             )
         specs.append(
             ToolSpec(
@@ -139,23 +210,21 @@ class Toolbox:
                 _schema({"names": {"type": "array", "items": _TEXT}}, ["names"]),
             )
         )
-        if self._taste is not None:
+        if self._viewer is not None:
             specs.append(ToolSpec("person_taste", "What this person watched recently.", _schema({})))
+        build = {
+            "name": _TEXT,
+            "idea": _TEXT,
+            "titles": {"type": "array", "items": _schema({"id": _TEXT, "reason": _TEXT}, ["id", "reason"])},
+        }
+        if self.ask_missing:
+            wanted = {"title": _TEXT, "year": _NUMBER, "kind": _KIND, "reason": _TEXT}
+            build["missing"] = {"type": "array", "items": _schema(wanted, ["title", "year", "kind"])}
         specs.append(
             ToolSpec(
                 "build_row",
                 "Finish: name the row and list its titles by ID, best first.",
-                _schema(
-                    {
-                        "name": _TEXT,
-                        "idea": _TEXT,
-                        "titles": {
-                            "type": "array",
-                            "items": _schema({"id": _TEXT, "reason": _TEXT}, ["id", "reason"]),
-                        },
-                    },
-                    ["name", "idea", "titles"],
-                ),
+                _schema(build, ["name", "idea", "titles"]),
             )
         )
         return specs
@@ -171,12 +240,27 @@ class Toolbox:
             return Answer(f"There is no tool called {one_line(name, 40)}.", is_error=True)
         return getattr(self, f"_{name}")(arguments)
 
-    def _allowed(self, row: TitleRow) -> bool:
-        if self._only is not None and (row.media, row.tmdb_id) not in self._only:
-            return False
+    def _refusal(self, row: TitleRow) -> str:
+        """Why ``row`` gets no ID, or "" when it may."""
         limit = self._limits.max_runtime
-        too_long = limit is not None and runs_over(row.minutes, limit)
-        return not too_long and not outside_year(row.year, self._limits)
+        if (
+            (self._only is not None and (row.media, row.tmdb_id) not in self._only)
+            or (limit is not None and runs_over(row.minutes, limit))
+            or outside_year(row.year, self._limits)
+        ):
+            return "outside this row's limits"
+        if (viewer := self._viewer) is None:
+            return ""
+        if is_blocked(viewer.blocked, row.tmdb_id, row.media):
+            return "not available for this row"
+        if (row.tmdb_id, row.media) in viewer.hidden:
+            return "they have already watched it"
+        if viewer.excluded_genres & {genre.casefold() for genre in row.genres.split("\n")}:
+            return "outside this row's limits"
+        return ""
+
+    def _allowed(self, row: TitleRow) -> bool:
+        return not self._refusal(row)
 
     def _line(self, row: TitleRow) -> str:
         identifier = f"{'m' if row.media is MediaType.MOVIE else 's'}{row.tmdb_id}"
@@ -188,6 +272,8 @@ class Toolbox:
             one_line(row.genres.replace("\n", ", "), 60),
             f"{row.minutes} min" if row.minutes else "",
             f"{row.rating:.1f}" if row.rating else "",
+            _added(row.added_at),
+            "watched" if self._viewer and (row.tmdb_id, row.media) in self._viewer.watched else "",
             one_line(row.summary, _PLOT_MAX),
         ]
         return " | ".join(field.replace("|", "/") if i else field for i, field in enumerate(fields))
@@ -212,27 +298,39 @@ class Toolbox:
 
     def _search_library(self, arguments: dict) -> Answer:
         words = one_line(arguments.get("words"), 200)
-        genre = one_line(arguments.get("genre"), 40)
+        genres = _genre_list(arguments.get("genres"))
+        without = _genre_list(arguments.get("without_genres"))
         numbers = {k: v for k, v in arguments.items() if isinstance(v, int) and not isinstance(v, bool)}
+        rating = arguments.get("min_rating")
+        days = numbers.get("added_within_days")
+        since = None if days is None else int(datetime.now(UTC).timestamp()) - max(days, 0) * 86400
+        sort = one_line(arguments.get("sort"), 20)
         kind = self._kind(arguments)
         rows: list[TitleRow] = []
         for media in [kind] if kind else self.media:
             if media not in self.media:
                 continue
-            most = LINES_MAX if kind or len(self.media) == 1 else LINES_MAX // 2
-            found = self._table.search(
+            rows += self._table.search(
                 words,
                 media=media,
-                genres=[genre] if genre else (),
+                genres=genres,
+                without_genres=without,
                 year_from=numbers.get("year_from"),
                 year_to=numbers.get("year_to"),
                 max_minutes=numbers.get("max_minutes"),
-                limit=_UNFILTERED_MAX if self._limits.active or self._only is not None else most,
+                min_rating=rating if _number(rating) else None,
+                added_since=since,
+                sort=sort,
+                limit=LINES_MAX if kind or len(self.media) == 1 else LINES_MAX // 2,
                 section_keys=self._sections,
+                keep=self._allowed,
             )
-            rows += [row for row in found if self._allowed(row)][:most]
-        asked = ", ".join(str(v) for v in (words, genre, *numbers.values()) if v != "")
-        return Answer(self._rows(rows) or "Nothing in the library matches.", one_line(asked, _ASKED_MAX), len(rows))
+        asked = [words, *genres, *(f"no {g}" for g in without), *(str(v) for v in numbers.values()), sort]
+        return Answer(
+            self._rows(rows) or "Nothing in the library matches.",
+            one_line(", ".join(a for a in asked if a), _ASKED_MAX),
+            len(rows),
+        )
 
     def _trending(self, arguments: dict) -> Answer:
         kind = self._kind(arguments)
@@ -260,7 +358,7 @@ class Toolbox:
         asked = one_line(query, _ASKED_MAX)
         if not query:
             return Answer("Give a query.", is_error=True)
-        if self._searches >= SEARCHES_MAX:
+        if self._searches >= self._max_searches:
             return Answer("You have used all your web searches.", asked, is_error=True)
         self._searches += 1
         results = self._search.search(query, num_results=WEB_RESULTS)[:WEB_RESULTS]
@@ -276,13 +374,11 @@ class Toolbox:
         rows: list[TitleRow] = []
         absent: list[str] = []
         for name in names:
-            match = re.fullmatch(r"(.*?)\s*\((\d{4})\)", name)
-            title, year = (match[1], int(match[2])) if match else (name, None)
-            row = self._named(title, year)
+            row = self._named(*_named_year(name))
             if row is None:
                 absent.append(f"not in the library | {name}")
-            elif not self._allowed(row):
-                absent.append(f"outside this row's limits | {name}")
+            elif refusal := self._refusal(row):
+                absent.append(f"{refusal} | {name}")
             else:
                 rows.append(row)
         return Answer(self._rows(rows, absent), f"{len(names)} titles", len(rows))
@@ -303,7 +399,97 @@ class Toolbox:
         return found[0] if found else None
 
     def _person_taste(self, arguments: dict) -> Answer:
-        count = sum(1 for line in (self._taste or "").splitlines() if line.startswith("- "))
-        if not count:
+        if self._viewer is None or not self._viewer.count:
             logger.info("agent: person_taste had no watched titles to give")
-        return Answer(self._taste or "Nothing watched yet.", "", count)
+            return Answer(NOTHING_WATCHED)
+        return Answer(self._viewer.taste, "", self._viewer.count)
+
+    def _held(self, keys: Sequence[tuple[MediaType, int]]) -> list[TitleRow]:
+        """The row's libraries' copies of ``keys`` that may be offered, in the order given."""
+        found = {
+            (row.media, row.tmdb_id): row
+            for media in self.media
+            for row in self._table.by_tmdb(media, [i for kind, i in keys if kind is media], self._sections)
+        }
+        return [found[key] for key in keys if key in found and self._allowed(found[key])]
+
+    def _popular_here(self, arguments: dict) -> Answer:
+        rows = self._held([(p.media, p.tmdb_id) for p in self._popular or ()])[:LINES_MAX]
+        return Answer(self._rows(rows) or "Nothing popular here fits this row.", "", len(rows))
+
+    def _their_watchlist(self, arguments: dict) -> Answer:
+        rows = self._held(self._watchlist or ())[:LINES_MAX]
+        return Answer(self._rows(rows) or "Nothing on their Watchlist fits this row.", "", len(rows))
+
+    def _similar_titles(self, arguments: dict) -> Answer:
+        like = one_line(arguments.get("like"), 150)
+        anchor = self.handed.get(like) or self._named(*_named_year(like))
+        asked = one_line(like, _ASKED_MAX)
+        if anchor is None:
+            return Answer("The library doesn't have that title. Name one it holds.", asked, is_error=True)
+        suggested: list[TitleRow] = []
+        if self._tmdb is not None:
+            try:
+                found = self._tmdb.suggestions(anchor.tmdb_id, anchor.media)
+                suggested = self._held([(anchor.media, item["id"]) for item, _affinity in found])
+            except Exception as e:
+                logger.warning("agent: TMDB's similar titles could not be read ({})", type(e).__name__)
+        words = telling_words(anchor)
+        matched: list[TitleRow] = []
+        if words:
+            matched = self._table.search(words, limit=LINES_MAX, section_keys=self._sections, keep=self._allowed)
+        rows: dict[tuple[MediaType, int], TitleRow] = {}
+        for turn in zip_longest(suggested, matched):
+            for row in turn:
+                if row is not None and row.media in self.media:
+                    rows.setdefault((row.media, row.tmdb_id), row)
+        rows.pop((anchor.media, anchor.tmdb_id), None)
+        listed = list(rows.values())[:LINES_MAX]
+        return Answer(self._rows(listed) or "Nothing like it fits this row.", asked, len(listed))
+
+    def missing(self, listed: object) -> list[dict]:
+        """The titles in ``listed`` that are real, fit the row and are in no library, as TMDB names them.
+
+        Each has tmdb_id, media, title, year and the model's reason as given. Never raises.
+        """
+        found: dict[tuple[MediaType, int], dict] = {}
+        for entry in listed if isinstance(listed, list) else []:
+            if len(found) >= MISSING_MAX:
+                break
+            try:
+                title = self._wanted(entry)
+            except Exception as e:
+                logger.warning("agent: a title asked for could not be checked ({})", type(e).__name__)
+                continue
+            if title is None:
+                logger.info("agent: left out a title asked for: {}", one_line(entry, 80))
+                continue
+            found.setdefault((MediaType(title["media"]), title["tmdb_id"]), title)
+        return list(found.values())
+
+    def _wanted(self, entry: object) -> dict | None:
+        if not isinstance(entry, dict) or self._tmdb is None:
+            return None
+        name = one_line(entry.get("title"), 150)
+        media = _KINDS.get(str(entry.get("kind") or ""))
+        year = entry.get("year")
+        if not name or media is None or media not in self.media or not isinstance(year, int):
+            return None
+        hit = best_match(self._tmdb.search_all(name, media), name, year)
+        released = None if hit is None else release_year(hit)
+        if hit is None or released is None or abs(released - year) > 1 or outside_year(released, self._limits):
+            return None
+        tmdb_id = int(hit["id"])
+        if self._table.by_tmdb(media, [tmdb_id]):
+            return None
+        if (viewer := self._viewer) is not None and (
+            is_blocked(viewer.blocked, tmdb_id, media) or (tmdb_id, media) in viewer.hidden
+        ):
+            return None
+        return {
+            "tmdb_id": tmdb_id,
+            "media": media.value,
+            "title": one_line(hit.get("title") or hit.get("name"), 200),
+            "year": released,
+            "reason": entry.get("reason"),
+        }

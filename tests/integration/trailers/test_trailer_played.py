@@ -1,0 +1,279 @@
+"""A played trailer clip is taken back out of the player's watch history, against the fake server."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from shortlist.engine.models import MediaType
+from shortlist.engine.watching.history import ShareTokenWatchSource
+from shortlist.server.db.models import Event, Job, TrailerFile, User, WatchedTitle
+from shortlist.server.db.session import make_engine, run_migrations
+from shortlist.server.services import jobs
+from shortlist.server.services.trailers import files, played
+from shortlist.server.services.watching.stream import WatchStream, _Live
+from tests.db_helpers import disposing_engine
+from tests.fakes.fake_plex import FakeMovie
+from tests.integration.engine.engine_vs_fake_support import _fake_servers as _fake_servers
+from tests.integration.engine.engine_vs_fake_support import clients
+from tests.integration.engine.engine_vs_fake_support import fakes as fakes
+from tests.integration.trailers.prepare_support import FILM, FILMS, SHOW, TV, build_app
+
+REAL_FILM, REAL_SHOW = 700001, 700002
+ORDINARY = 700003
+
+
+@pytest.fixture
+def app(tmp_path, fakes):
+    state, pms_url, _ = fakes
+    run_migrations(tmp_path)
+    with disposing_engine(make_engine(tmp_path)) as engine:
+        built = build_app(tmp_path, engine, state, pms_url)
+        for root in (built.films, built.tv):
+            assert files.set_up(str(root)) == ""
+        built.prepare()
+        for tmdb_id, kind in ((FILM, "movie"), (SHOW, "show")):
+            state.item(_clip(built, tmdb_id).rating_key).guid = f"plex://{kind}/{tmdb_id}"
+        yield built
+
+
+def _clip(app, tmdb_id: int) -> TrailerFile:
+    with app.state.sessions() as session:
+        return session.query(TrailerFile).filter_by(tmdb_id=tmdb_id).one()
+
+
+def _people(app) -> list[tuple[int, int]]:
+    """(user id, plex account id) of everyone, in a stable order."""
+    with app.state.sessions() as session:
+        return [(u.id, u.plex_account_id) for u in session.query(User).order_by(User.id)]
+
+
+def _episode(app) -> int:
+    return app.server.episodes_of(_clip(app, SHOW).rating_key)[0].rating_key
+
+
+def _real_film(app) -> None:
+    app.server.add_item(
+        app.server.section_id,
+        FakeMovie(REAL_FILM, "Far Away", 2024, 1_800_000_000, FILM, 7.0, guid=f"plex://movie/{FILM}"),
+    )
+
+
+def _real_show(app) -> None:
+    show = FakeMovie(REAL_SHOW, "Long Gone", 2024, 1_800_000_000, SHOW, 7.0, media_type="show", leaf_count=8)
+    show.guid = f"plex://show/{SHOW}"
+    app.server.add_item(app.server.show_section_id, show)
+
+
+def _close(app, account_id: int, rating_key: int, show_rating_key: int | None = None) -> None:
+    """One 8 second playback, closed by the real listener."""
+    stream = WatchStream(app.state.sessions, app.context)
+    kind = "episode" if show_rating_key else "movie"
+    started = datetime.now(UTC)
+    live = _Live("1", account_id, rating_key, show_rating_key, kind, 8000, 8000, started)
+    live.last_seen_at = started + timedelta(seconds=8)
+    stream._close("1", live, "stopped")
+
+
+def _queued(app) -> list[dict]:
+    with app.state.sessions() as session:
+        return [job.payload for job in session.query(Job).filter(Job.kind == played.JOB_KIND)]
+
+
+def _run_jobs(app) -> None:
+    for payload in _queued(app):
+        jobs._HANDLERS[played.JOB_KIND](app.state, payload)
+
+
+def _audits(app) -> list[dict]:
+    with app.state.sessions() as session:
+        return [e.message for e in session.query(Event).filter(Event.scope == "trailers.unwatch")]
+
+
+def _watched_before(app, user_id: int, *, section_key: str, rating_key: int) -> None:
+    with app.state.sessions() as session:
+        session.add(
+            WatchedTitle(
+                user_id=user_id,
+                section_key=section_key,
+                rating_key=rating_key,
+                tmdb_id=FILM,
+                media_type=MediaType.MOVIE.value,
+                title="Far Away",
+            )
+        )
+        session.commit()
+
+
+def test_a_film_clip_played_through_the_listener_leaves_the_real_film_unwatched(app):
+    (_, account), (_, other), *_ = _people(app)
+    clip = _clip(app, FILM).rating_key
+    app.server.play(account, clip)
+    app.server.play(other, clip)
+
+    _close(app, account, clip)
+    _run_jobs(app)
+    _real_film(app)
+
+    assert app.server.leaf_view(account, REAL_FILM) == (0, 0)
+    assert app.server.leaf_view(other, REAL_FILM) == (1, 0), "another person's state is not ours to change"
+    [audit] = _audits(app)
+    assert (audit["account_id"], audit["tmdb_id"], audit["dry_run"]) == (account, FILM, False)
+
+
+def test_a_show_clip_is_reset_at_show_level(app):
+    (_, account), *_ = _people(app)
+    show = _clip(app, SHOW).rating_key
+    app.server.play(account, _episode(app))
+    assert app.server.leaf_view(account, show)[0] == 1
+
+    _close(app, account, _episode(app), show)
+    _run_jobs(app)
+    _real_show(app)
+
+    assert app.server.leaf_view(account, show) == (0, 0)
+    assert REAL_SHOW not in app.server.watched_now(account)
+
+
+def test_an_ordinary_title_queues_nothing_and_is_never_touched(app):
+    (_, account), *_ = _people(app)
+    held = FakeMovie(ORDINARY, "Held Film", 2020, 1_700_000_000, 4242, 7.0)
+    app.server.add_item(app.server.section_id, held)
+    app.server.play(account, ORDINARY)
+
+    _close(app, account, ORDINARY)
+    app.prepare()
+
+    assert _queued(app) == []
+    assert app.server.leaf_view(account, ORDINARY) == (1, 0)
+    assert _audits(app) == []
+
+
+def test_nothing_is_written_once_the_server_has_the_title(app):
+    (_, account), *_ = _people(app)
+    clip = _clip(app, FILM).rating_key
+    app.server.play(account, clip)
+    _close(app, account, clip)
+    _real_film(app)
+
+    _run_jobs(app)
+
+    assert app.server.leaf_view(account, clip) == (1, 0)
+    assert _audits(app) == []
+
+
+def test_a_person_who_had_watched_the_title_before_keeps_their_watch(app):
+    (user_id, account), (other_id, other), *_ = _people(app)
+    clip = _clip(app, FILM).rating_key
+    _watched_before(app, user_id, section_key=str(app.server.section_id), rating_key=REAL_FILM)
+    # A row read off the clip itself is not an earlier watch.
+    _watched_before(app, other_id, section_key=str(FILMS), rating_key=clip)
+    for who in (account, other):
+        app.server.play(who, clip)
+        _close(app, who, clip)
+
+    _run_jobs(app)
+
+    assert app.server.leaf_view(account, clip) == (1, 0)
+    assert app.server.leaf_view(other, clip) == (0, 0)
+
+
+def test_safe_mode_writes_nothing_and_records_what_it_would_do(app):
+    (_, account), *_ = _people(app)
+    clip = _clip(app, FILM).rating_key
+    app.server.play(account, clip)
+    _close(app, account, clip)
+    app.safe_mode = True
+
+    _run_jobs(app)
+
+    assert app.server.leaf_view(account, clip) == (1, 0)
+    assert [audit["dry_run"] for audit in _audits(app)] == [True]
+
+
+def test_the_daily_pass_resets_a_play_and_a_play_position_the_listener_missed(app):
+    (_, account), (_, other), *_ = _people(app)
+    clip, show = _clip(app, FILM).rating_key, _clip(app, SHOW).rating_key
+    app.server.set_progress(account, clip, 4000)
+    app.server.play(other, _episode(app))
+
+    app.prepare()
+
+    assert app.server.leaf_view(account, clip) == (0, 0)
+    assert app.server.leaf_view(other, show) == (0, 0)
+    assert sorted(audit["account_id"] for audit in _audits(app)) == sorted([account, other])
+
+
+def test_one_person_who_cannot_be_read_does_not_stop_the_others(app, monkeypatch):
+    (_, account), (_, other), *_ = _people(app)
+    clip = _clip(app, FILM).rating_key
+    app.server.play(account, clip)
+    app.server.play(other, clip)
+    real = ShareTokenWatchSource.server_token_for
+
+    def token_for(source, profile):
+        if profile.plex_account_id == account:
+            raise RuntimeError("plex.tv said no")
+        return real(source, profile)
+
+    monkeypatch.setattr(ShareTokenWatchSource, "server_token_for", token_for)
+
+    app.prepare()
+
+    assert app.server.leaf_view(account, clip) == (1, 0)
+    assert app.server.leaf_view(other, clip) == (0, 0)
+
+
+def test_the_owners_plays_count_too(app):
+    owner = app.server.owner_account_id
+    with app.state.sessions() as session:
+        session.add(User(plex_account_id=owner, username="boss", slug="boss", user_type="owner", enabled=True))
+        session.commit()
+    clip = _clip(app, FILM).rating_key
+    # A real PMS files the owner's watching under its own local id.
+    app.server.play(app.server.owner_pms_account_id, clip)
+
+    _close(app, owner, clip)
+    _run_jobs(app)
+
+    assert app.server.leaf_view(app.server.owner_pms_account_id, clip) == (0, 0)
+
+
+def test_a_play_that_cannot_be_looked_up_never_reaches_the_listener_as_an_error():
+    def broken():
+        raise RuntimeError("database is locked")
+
+    assert played.note_play(broken, account_id=1, rating_key=2, show_rating_key=None) is False
+
+
+def test_a_show_counts_as_played_by_its_own_row_after_its_episode_is_unscrobbled(app):
+    (_, account), *_ = _people(app)
+    plex, _ = clients(app.server, app.pms_url)
+    theirs = plex.as_account(f"server-{account}")
+    show = _clip(app, SHOW).rating_key
+    assert theirs.played_in(TV, MediaType.SHOW) == set()
+
+    app.server.play(account, _episode(app))
+    app.server.unscrobble(account, _episode(app))
+
+    assert theirs.played_in(TV, MediaType.SHOW) == {show}
+    theirs.close()
+    plex.close()
+
+
+@pytest.mark.parametrize(("plays", "reset"), [(1, True), (2, False)])
+def test_someone_switched_off_is_reset_only_when_the_clip_is_all_they_played(app, plays, reset):
+    """Shortlist keeps no history for them, so a second play may be of the real title."""
+    user_id, account = _people(app)[0]
+    with app.state.sessions() as session:
+        session.get(User, user_id).enabled = False
+        session.commit()
+    clip = _clip(app, FILM).rating_key
+    for _ in range(plays):
+        app.server.play(account, clip)
+    _close(app, account, clip)
+
+    _run_jobs(app)
+
+    assert len(_audits(app)) == int(reset)

@@ -835,6 +835,7 @@ class RunService:
         if refresh is not None:
             ctx.config.contents_only = True
             ctx.config.refresh_targets = refresh.targets
+            ctx.config.refresh_media = refresh.media
             ctx.just_watched = refresh.just_watched
         # Persist each user's results the moment they finish, so the run page fills in person by
         # person instead of staying empty until the whole run ends (the end-of-run persist below

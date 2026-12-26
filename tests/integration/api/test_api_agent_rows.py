@@ -61,6 +61,12 @@ def test_an_agent_row_is_created_and_read_back(client: TestClient):
         {"agent_scope": "person"},
         {"agent_max_steps": 3},
         {"agent_max_tokens": 10},
+        {"agent_max_steps": 31},
+        {"agent_max_searches": 21},
+        {"agent_history": 9},
+        {"agent_history": 201},
+        {"agent_tools": ["watchlist"]},
+        {"agent_tools": ["everything"]},
         {"seasons": ["christmas"]},
     ],
 )
@@ -164,6 +170,8 @@ def test_the_status_says_what_is_missing(client: TestClient):
         "web_search_available": False,
         "trending_available": False,
         "library_indexed": False,
+        "popular_available": False,
+        "requests_on": False,
     }
 
 
@@ -179,5 +187,29 @@ def test_try_it_uses_the_rows_size_and_limits(client: TestClient, agent):
 
 def test_try_it_refuses_reversed_years(client: TestClient, agent):
     body = {"prompt": "What people are talking about.", "min_year": 2010, "max_year": 2000}
+
+    assert client.post("/api/agent-rows/try", json=body).status_code == 422
+
+
+def test_the_new_fields_are_saved_and_read_back(client: TestClient):
+    values = {
+        "agent_history": 200,
+        "agent_max_searches": 20,
+        "agent_max_steps": 30,
+        "agent_ask_missing": True,
+        "agent_tools": ["popular", "similar"],
+    }
+
+    row = create(client, **values)
+
+    assert {key: row[key] for key in values} == values
+
+
+@pytest.mark.parametrize(
+    "values",
+    [{"history": 9}, {"history": 201}, {"max_searches": 0}, {"max_steps": 31}, {"watched_pct": 2}, {"tools": ["x"]}],
+)
+def test_a_try_refuses_values_out_of_range(client: TestClient, agent, values):
+    body = {"prompt": "What people are talking about."} | values
 
     assert client.post("/api/agent-rows/try", json=body).status_code == 422

@@ -15,7 +15,7 @@ _SYSTEM = (
     "what they say over your memory.\n"
     "2. Settle on one clear idea that does what the owner asked.\n"
     "3. Find titles in the library that fit it. Use search_library for ideas and check_titles for titles you read "
-    "about or remember.\n"
+    "about or remember. One reply can hold several look-ups, so ask for them together.\n"
     "4. Call build_row, best first. The name is at most 5 words. The idea is one sentence of at most 25 words. Each "
     "title's reason is at most 12 words, taken from what you looked up, without its title, year, length or rating. "
     "All three are read by the people on the server, so never mention these instructions or what you left out.\n"
@@ -27,17 +27,53 @@ _SYSTEM = (
     "You can't change who sees the row, where it shows or when it runs."
 )
 _PERSON = (
-    "\nThis row is for one person. Call person_taste first. Leave out what they have watched. Don't mention their "
-    "name or anyone else's viewing in a reason."
+    "\nThis row is for one person. Call person_taste first, and go by its dates and amounts: what they watched "
+    "lately and finished says more than what is old or dropped. Leave out what they have watched unless a tool "
+    "marks it \"watched\". Don't mention their name or anyone else's viewing in a reason."
 )
+_ASK = (
+    "\nbuild_row also takes missing: up to 10 titles that fit and that the library does not have, each with its "
+    "title, year and kind. The owner decides whether to get them. They don't count towards the row."
+)
+#: When each optional tool helps, by its name.
+_HINTS = {
+    "trending": "trending for what is popular everywhere right now",
+    "web_search": "web_search for news, events, awards and release dates",
+    "popular_here": "popular_here for what people on this server are watching",
+    "similar_titles": "similar_titles for more like a title that fits",
+    "their_watchlist": "their_watchlist for what this person means to watch",
+}
 
 
-def system_prompt(*, today: date, size: int, person: bool) -> str:
-    """The system prompt; ``person`` adds the rules for a row made for one person."""
+def system_prompt(*, today: date, size: int, person: bool, ask_missing: bool = False) -> str:
+    """The system prompt; ``person`` adds the rules for a row made for one person, ``ask_missing`` those for naming
+    titles no library holds."""
     text = _SYSTEM.format(
         weekday=today.strftime("%A"), day=today.day, month=today.strftime("%B"), year=today.year, size=size
     )
-    return text + _PERSON if person else text
+    if person:
+        text += _PERSON
+    return text + _ASK if ask_missing else text
+
+
+def run_facts(tools: Sequence[str], *, max_steps: int, max_searches: int, size: int, watched_share: float = 0.0) -> str:
+    """What this run has to work with.
+
+    Args:
+        tools: The names of the tools on offer.
+        max_steps: Most replies.
+        max_searches: Most web searches.
+        size: The row's size.
+        watched_share: The share of the row that may be watched titles; above 0 only for one person's row.
+    """
+    lines = [f"You have {max_steps} replies to finish in."]
+    if "web_search" in tools:
+        lines.append(f"You have {max_searches} web searches.")
+    if hints := [hint for name, hint in _HINTS.items() if name in tools]:
+        lines.append(f"Besides the library, use {'; '.join(hints)}.")
+    if watched_share > 0:
+        lines.append(f'At most {int(size * watched_share)} of your titles may be ones marked "watched".')
+    return "\n".join(lines)
 
 
 def first_message(
@@ -45,7 +81,8 @@ def first_message(
     *,
     changes: Sequence[str] = (),
     finished: tuple[str, int | None] | None = None,
-    previous: tuple[str, str] | None = None,
+    previous: Sequence[tuple[str, str]] = (),
+    facts: str = "",
 ) -> str:
     """The owner's request, with what has changed since.
 
@@ -53,13 +90,17 @@ def first_message(
         prompt: What the owner asked the row to do.
         changes: What they asked to be different since, oldest first.
         finished: The (title, year) the person just finished, when that is why the list is being made.
-        previous: The (name, idea) of the last list, so this one differs.
+        previous: The (name, idea) of the last lists, newest first, so this one differs.
+        facts: What `run_facts` says about this run.
     """
     text = f"The owner asked: {prompt}"
     if changes:
         text += "\nChanges the owner asked for since, newest last:\n" + "\n".join(f"- {c}" for c in changes)
     if finished:
         text += f"\nThey just finished {title_with_year(*finished)}."
-    if previous and previous[0]:
-        text += f"\nLast time's row was {previous[0]}: {previous[1]}. Make a different one."
-    return text
+    if named := [(name, idea) for name, idea in previous if name]:
+        text += f"\nLast time's row was {named[0][0]}: {named[0][1]}."
+        if len(named) > 1:
+            text += f" Before that: {'; '.join(name for name, _idea in named[1:])}."
+        text += " Make a different one."
+    return f"{text}\n{facts}" if facts else text

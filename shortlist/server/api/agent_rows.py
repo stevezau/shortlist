@@ -9,11 +9,12 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from shortlist.engine.agent.prompt import system_prompt
 from shortlist.engine.breaker import Breaker
 from shortlist.engine.curator import provider_configured
 from shortlist.engine.models import RowLimits
@@ -22,9 +23,10 @@ from shortlist.server.db.models import AgentRun, Collection, User
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.agents import lists, records
 from shortlist.server.services.audit import actor_of, add_audit
-from shortlist.server.services.rows.models import MAX_ROW_SIZE, MIN_ROW_SIZE
+from shortlist.server.services.rows.models import MAX_ROW_SIZE, MIN_ROW_SIZE, AgentTool
 from shortlist.server.services.runs.context_builder import make_search_client
 from shortlist.server.services.setup.plex_reachability import log_failure
+from shortlist.server.services.similar_titles import popular_recent
 from shortlist.server.services.themes.theme_rotation import call_once, rotating_users, target_lock
 from shortlist.server.services.themes.year_range import refuse_reversed_years
 from shortlist.server.settings_store import SettingsStore
@@ -40,9 +42,15 @@ STOPPED = "The list could not be made. Check the log, then try again."
 class AgentTryRequest(StrictRequestModel):
     prompt: str = Field(min_length=10, max_length=2000)
     scope: Literal["everyone", "person"] = "everyone"
-    tools: list[Literal["trending", "web"]] = Field(default_factory=list)
-    max_steps: int = Field(default=10, ge=4, le=20)
+    tools: list[AgentTool] = Field(default_factory=list)
+    max_steps: int = Field(default=10, ge=4, le=30)
     max_tokens: int = Field(default=150_000, ge=20_000, le=500_000)
+    max_searches: int = Field(default=6, ge=1, le=20)
+    history: int = Field(default=50, ge=10, le=200)
+    ask_missing: bool = False
+    watched_pct: float | None = Field(
+        default=None, ge=0, le=1, description="The row's share of watched titles; 0 leaves out what they have watched."
+    )
     media: Literal["movie", "show", "both"] = "both"
     library_keys: list[str] = Field(default_factory=list)
     user_id: int | None = Field(default=None, description="Who to try it on; needed when scope is person.")
@@ -87,6 +95,14 @@ class AgentPickOut(PassthroughModel):
     rating_key: int = Field(description="Its Plex key, for its poster.")
 
 
+class AgentMissingOut(PassthroughModel):
+    tmdb_id: int
+    media: Literal["movie", "show"]
+    title: str
+    year: int | None
+    reason: str
+
+
 class AgentRunOut(PassthroughModel):
     id: int
     collection_id: int | None = Field(description="Null for a try.")
@@ -97,6 +113,7 @@ class AgentRunOut(PassthroughModel):
     name: str
     idea: str
     picks: list[AgentPickOut]
+    missing: list[AgentMissingOut] = Field(description="Titles it named that your libraries don't have.")
     steps: list[AgentStepOut]
     tokens: int
     error: str | None
@@ -117,6 +134,12 @@ class AgentStatusOut(PassthroughModel):
     web_search_available: bool = Field(description="A web search provider is set up, so a row can search the web.")
     trending_available: bool = Field(description="A TMDB key is set, so a row can read the trending lists.")
     library_indexed: bool = Field(description="The libraries are indexed, so there is something to search.")
+    popular_available: bool = Field(description="Two or more people here watched the same title lately.")
+    requests_on: bool = Field(description="Find missing titles is on, so the AI can name titles to ask for.")
+
+
+class AgentInstructionsOut(PassthroughModel):
+    text: str = Field(description="What the AI is told before the request, word for word.")
 
 
 def _agent_row(session: Session, collection_id: int) -> Collection:
@@ -185,13 +208,27 @@ def agent_status(request: Request) -> dict:
         provider = str(store.get("curator.provider") or "").strip().lower()
         search = make_search_client(store.get) is not None
         tmdb = bool(store.get("tmdb.apikey"))
+        requests_on = bool(store.get("requests.enabled"))
     table = state.run_service.library_table
     return {
         "ai_ready": provider_configured(provider),
         "web_search_available": search,
         "trending_available": tmdb,
         "library_indexed": bool(table and table.section_keys()),
+        "popular_available": bool(popular_recent(state.sessions)),
+        "requests_on": requests_on,
     }
+
+
+@router.get("/agent-rows/instructions", response_model=AgentInstructionsOut)
+def agent_instructions(
+    scope: Literal["everyone", "person"] = "everyone",
+    size: Annotated[int, Query(ge=MIN_ROW_SIZE, le=MAX_ROW_SIZE)] = 15,
+    ask_missing: bool = False,
+) -> dict:
+    """What the AI is told before the request, so the owner can read the rules it works to."""
+    person = scope == "person"
+    return {"text": system_prompt(today=datetime.now().date(), size=size, person=person, ask_missing=ask_missing)}
 
 
 @router.post("/agent-rows/try", status_code=202, response_model=AgentStartedOut)
@@ -212,6 +249,10 @@ def try_agent_row(body: AgentTryRequest, request: Request, background: Backgroun
         tools=tuple(body.tools),
         max_steps=body.max_steps,
         max_tokens=body.max_tokens,
+        max_searches=body.max_searches,
+        history=body.history,
+        ask_missing=body.ask_missing,
+        watched_pct=body.watched_pct,
         media=body.media,
         library_keys=tuple(body.library_keys),
         size=size,

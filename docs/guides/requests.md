@@ -392,7 +392,12 @@ page in Plex shows its poster and plot, and its trailer if you have Plex Pass. A
 row when they add it to their Watchlist or block it, when it is sent, declined or excluded on the Requests
 page, when it arrives in your libraries, or 14 days after it was first offered. Shortlist then deletes clips
 nobody needs, and only clips it wrote. If you change a folder, keep the old one mounted until the next
-preparation has moved the trailers. Playing a clip doesn't count as watching the title.
+preparation has moved the trailers.
+
+Plex counts a clip played to the end as watching the real film or show. Shortlist marks it unwatched again for
+that person, usually within a minute, so the real title doesn't arrive already watched. It leaves the title
+alone if they had watched it before, or if your libraries already have it. While a row run is going, the reset
+waits for the run to end.
 
 Keep real films and shows out of the trailer libraries. If Shortlist finds one, it takes its clips out of that
 library, removes the row there, and treats it as an ordinary library.

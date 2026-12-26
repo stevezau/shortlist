@@ -32,7 +32,7 @@ from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.requests.pool import pool_of
 from shortlist.server.services.requests.title_state import owned_titles
-from shortlist.server.services.trailers import files
+from shortlist.server.services.trailers import files, played
 from shortlist.server.services.trailers import state as trailer_state
 from shortlist.server.services.trailers.check import Folders, Result, check_media, folders_of
 from shortlist.server.services.trailers.choose import choose
@@ -146,6 +146,8 @@ def run_prepare(state: State) -> dict:
     if owned is None:
         raise RuntimeError("The libraries could not be read, so no trailer was added or removed.")
 
+    # Before anything is removed: a clip that goes can no longer be reset, and its play stays on the title.
+    played.sweep(state, ctx, owned)
     leave_old_places(state, ctx, outcome)
     wanted = choose(state, ctx, results, owned, outcome)
     if ready:

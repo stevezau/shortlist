@@ -95,6 +95,9 @@ export function generatedRowInputDefaults(): CollectionInput {
   "agent_tools": [],
   "agent_max_steps": 10,
   "agent_max_tokens": 150000,
+  "agent_max_searches": 6,
+  "agent_history": 50,
+  "agent_ask_missing": false,
   "explore_brief": "",
   "theme_days": null,
   "refresh_share": null,
@@ -423,12 +426,18 @@ export const GENERATED_FINISHED_TEMPLATES: RowTemplate[] = [
         {
           "event": "finished_film",
           "genres": [],
-          "libraries": []
+          "genre_rule": "only",
+          "libraries": [],
+          "any_library": false,
+          "in_row": false
         },
         {
           "event": "finished_show",
           "genres": [],
-          "libraries": []
+          "genre_rule": "only",
+          "libraries": [],
+          "any_library": false,
+          "in_row": false
         }
       ],
       "trigger_gap_minutes": 10

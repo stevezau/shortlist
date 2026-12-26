@@ -157,9 +157,15 @@ export function WhyBreakdown({
     <ul className="space-y-0.5 border-l-2 border-muted pl-3 text-xs text-muted-foreground">
       {shown.map((w, i) => (
         <li key={`${w.user}-${w.row}-${i}`}>
-          <span className="font-medium text-foreground/80">
-            {nameOf(w.user)}
-          </span>{" in "}
+          {w.user ? (
+            <>
+              <span className="font-medium text-foreground/80">{nameOf(w.user)}</span>
+              {" in "}
+            </>
+          ) : (
+            // An AI agent row's one list for everyone asks for no one person.
+            "For everyone, in "
+          )}
           <span>{resolveRowName(w.row, { user: nameOf(w.user), topSeed: w.seed || undefined })}</span>
           {w.seed ? (
             <span>, because they watched {w.seed}</span>

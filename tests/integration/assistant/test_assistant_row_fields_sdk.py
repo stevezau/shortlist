@@ -115,9 +115,12 @@ ROW_CASES = {
         "theme_mode": "agent",
         "agent_prompt": "What people are talking about.",
         "agent_scope": "person",
-        "agent_tools": ["trending"],
+        "agent_tools": ["trending", "similar"],
         "agent_max_steps": 6,
         "agent_max_tokens": 50000,
+        "agent_max_searches": 9,
+        "agent_history": 100,
+        "agent_ask_missing": True,
     },
     # Activation is an isolated explicit branch, still unscheduled until separately requested.
     "activation": {"enabled": True, "audience_user_ids": [1], "schedule": "0 0 1 1 *"},

@@ -362,6 +362,66 @@
         "title": "AgentChangesOut",
         "type": "object"
       },
+      "AgentInstructionsOut": {
+        "additionalProperties": true,
+        "properties": {
+          "text": {
+            "description": "What the AI is told before the request, word for word.",
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "AgentInstructionsOut",
+        "type": "object"
+      },
+      "AgentMissingOut": {
+        "additionalProperties": true,
+        "properties": {
+          "media": {
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Media",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "title": "Tmdb Id",
+            "type": "integer"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "tmdb_id",
+          "media",
+          "title",
+          "year",
+          "reason"
+        ],
+        "title": "AgentMissingOut",
+        "type": "object"
+      },
       "AgentPickOut": {
         "additionalProperties": true,
         "properties": {
@@ -468,6 +528,14 @@
             "title": "Idea",
             "type": "string"
           },
+          "missing": {
+            "description": "Titles it named that your libraries don't have.",
+            "items": {
+              "$ref": "#/components/schemas/AgentMissingOut"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -538,6 +606,7 @@
           "name",
           "idea",
           "picks",
+          "missing",
           "steps",
           "tokens",
           "error",
@@ -628,6 +697,16 @@
             "title": "Library Indexed",
             "type": "boolean"
           },
+          "popular_available": {
+            "description": "Two or more people here watched the same title lately.",
+            "title": "Popular Available",
+            "type": "boolean"
+          },
+          "requests_on": {
+            "description": "Find missing titles is on, so the AI can name titles to ask for.",
+            "title": "Requests On",
+            "type": "boolean"
+          },
           "trending_available": {
             "description": "A TMDB key is set, so a row can read the trending lists.",
             "title": "Trending Available",
@@ -643,7 +722,9 @@
           "ai_ready",
           "web_search_available",
           "trending_available",
-          "library_indexed"
+          "library_indexed",
+          "popular_available",
+          "requests_on"
         ],
         "title": "AgentStatusOut",
         "type": "object"
@@ -677,6 +758,18 @@
       "AgentTryRequest": {
         "additionalProperties": false,
         "properties": {
+          "ask_missing": {
+            "default": false,
+            "title": "Ask Missing",
+            "type": "boolean"
+          },
+          "history": {
+            "default": 50,
+            "maximum": 200.0,
+            "minimum": 10.0,
+            "title": "History",
+            "type": "integer"
+          },
           "library_keys": {
             "items": {
               "type": "string"
@@ -697,9 +790,16 @@
             "description": "Longest title in minutes; null is no limit.",
             "title": "Max Runtime"
           },
+          "max_searches": {
+            "default": 6,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Max Searches",
+            "type": "integer"
+          },
           "max_steps": {
             "default": 10,
-            "maximum": 20.0,
+            "maximum": 30.0,
             "minimum": 4.0,
             "title": "Max Steps",
             "type": "integer"
@@ -778,7 +878,10 @@
             "items": {
               "enum": [
                 "trending",
-                "web"
+                "web",
+                "popular",
+                "similar",
+                "watchlist"
               ],
               "type": "string"
             },
@@ -796,6 +899,20 @@
             ],
             "description": "Who to try it on; needed when scope is person.",
             "title": "User Id"
+          },
+          "watched_pct": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The row's share of watched titles; 0 leaves out what they have watched.",
+            "title": "Watched Pct"
           }
         },
         "required": [
@@ -1753,10 +1870,32 @@
       "CollectionIn": {
         "additionalProperties": false,
         "properties": {
+          "agent_ask_missing": {
+            "default": false,
+            "description": "The AI may also name titles your libraries don't have. They wait on the Requests page and are never sent without you.",
+            "title": "Agent Ask Missing",
+            "type": "boolean"
+          },
+          "agent_history": {
+            "default": 50,
+            "description": "How many of a person's newest watched titles the AI reads, when the list is for each person.",
+            "maximum": 200.0,
+            "minimum": 10.0,
+            "title": "Agent History",
+            "type": "integer"
+          },
+          "agent_max_searches": {
+            "default": 6,
+            "description": "Most web searches for one list.",
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Agent Max Searches",
+            "type": "integer"
+          },
           "agent_max_steps": {
             "default": 10,
-            "description": "Most AI replies for one list.",
-            "maximum": 20.0,
+            "description": "Most AI replies for one list; one reply can look up several things.",
+            "maximum": 30.0,
             "minimum": 4.0,
             "title": "Agent Max Steps",
             "type": "integer"
@@ -1787,11 +1926,14 @@
             "type": "string"
           },
           "agent_tools": {
-            "description": "What an AI agent row may look at besides the library: trending lists and web search.",
+            "description": "What an AI agent row may look at besides the library: trending (TMDB charts), web (web search), popular (what several people here watched lately), similar (titles like one it names) and watchlist (that person's Plex Watchlist; only when the list is for each person).",
             "items": {
               "enum": [
                 "trending",
-                "web"
+                "web",
+                "popular",
+                "similar",
+                "watchlist"
               ],
               "type": "string"
             },
@@ -2716,6 +2858,11 @@
         "additionalProperties": true,
         "description": "A curated row definition.",
         "properties": {
+          "agent_ask_missing": {
+            "description": "The AI may also name titles your libraries don't have. They wait on the Requests page and are never sent without you.",
+            "title": "Agent Ask Missing",
+            "type": "boolean"
+          },
           "agent_changes": {
             "description": "What the owner asked an AI agent row to do differently since, oldest first.",
             "items": {
@@ -2724,8 +2871,18 @@
             "title": "Agent Changes",
             "type": "array"
           },
+          "agent_history": {
+            "description": "How many of a person's newest watched titles the AI reads, when the list is for each person.",
+            "title": "Agent History",
+            "type": "integer"
+          },
+          "agent_max_searches": {
+            "description": "Most web searches for one list.",
+            "title": "Agent Max Searches",
+            "type": "integer"
+          },
           "agent_max_steps": {
-            "description": "Most AI replies for one list.",
+            "description": "Most AI replies for one list; one reply can look up several things.",
             "title": "Agent Max Steps",
             "type": "integer"
           },
@@ -2749,11 +2906,14 @@
             "type": "string"
           },
           "agent_tools": {
-            "description": "What an AI agent row may look at besides the library: trending lists and web search.",
+            "description": "What an AI agent row may look at besides the library: trending (TMDB charts), web (web search), popular (what several people here watched lately), similar (titles like one it names) and watchlist (that person's Plex Watchlist; only when the list is for each person).",
             "items": {
               "enum": [
                 "trending",
-                "web"
+                "web",
+                "popular",
+                "similar",
+                "watchlist"
               ],
               "type": "string"
             },
@@ -3714,6 +3874,9 @@
           "agent_tools",
           "agent_max_steps",
           "agent_max_tokens",
+          "agent_max_searches",
+          "agent_history",
+          "agent_ask_missing",
           "agent_changes",
           "explore_brief",
           "theme_days",
@@ -9349,6 +9512,7 @@
             "enum": [
               "finished_film",
               "finished_episode",
+              "finished_season",
               "finished_show"
             ],
             "title": "Event",
@@ -9708,26 +9872,49 @@
         "additionalProperties": false,
         "description": "One kind of finished watch that refreshes a row early.",
         "properties": {
+          "any_library": {
+            "default": false,
+            "description": "Titles from every library count, whatever libraries says.",
+            "title": "Any Library",
+            "type": "boolean"
+          },
           "event": {
-            "description": "A film, any episode, or the last episode someone had left of a show.",
+            "description": "A film, any episode, or the last episode someone had left of a season or a show.",
             "enum": [
               "finished_film",
               "finished_episode",
+              "finished_season",
               "finished_show"
             ],
             "title": "Event",
             "type": "string"
           },
+          "genre_rule": {
+            "default": "only",
+            "description": "Only titles with one of genres, or every title except those.",
+            "enum": [
+              "only",
+              "except"
+            ],
+            "title": "Genre Rule",
+            "type": "string"
+          },
           "genres": {
-            "description": "Only titles with one of these genres; [] is any.",
+            "description": "Genres genre_rule applies to; [] is any genre.",
             "items": {
               "type": "string"
             },
             "title": "Genres",
             "type": "array"
           },
+          "in_row": {
+            "default": false,
+            "description": "Only when the title was in this row.",
+            "title": "In Row",
+            "type": "boolean"
+          },
           "libraries": {
-            "description": "Only titles from these library keys; [] is any library.",
+            "description": "Only titles from these library keys; [] is the libraries the row builds in.",
             "items": {
               "type": "string"
             },
@@ -9744,13 +9931,28 @@
       "RowTriggerOut": {
         "additionalProperties": true,
         "properties": {
+          "any_library": {
+            "default": false,
+            "title": "Any Library",
+            "type": "boolean"
+          },
           "event": {
             "enum": [
               "finished_film",
               "finished_episode",
+              "finished_season",
               "finished_show"
             ],
             "title": "Event",
+            "type": "string"
+          },
+          "genre_rule": {
+            "default": "only",
+            "enum": [
+              "only",
+              "except"
+            ],
+            "title": "Genre Rule",
             "type": "string"
           },
           "genres": {
@@ -9759,6 +9961,11 @@
             },
             "title": "Genres",
             "type": "array"
+          },
+          "in_row": {
+            "default": false,
+            "title": "In Row",
+            "type": "boolean"
           },
           "libraries": {
             "items": {
@@ -16080,6 +16287,76 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/agent-rows/instructions": {
+      "get": {
+        "description": "What the AI is told before the request, so the owner can read the rules it works to.",
+        "operationId": "agent_instructions_api_agent_rows_instructions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "default": "everyone",
+              "enum": [
+                "everyone",
+                "person"
+              ],
+              "title": "Scope",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 15,
+              "maximum": 40,
+              "minimum": 5,
+              "title": "Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ask_missing",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Ask Missing",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentInstructionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Agent Instructions",
+        "tags": [
+          "agent rows"
+        ]
+      }
+    },
     "/api/agent-rows/runs/{run_id}": {
       "get": {
         "description": "One run, to poll while its status is \"running\".",

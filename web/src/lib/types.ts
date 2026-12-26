@@ -169,6 +169,7 @@ export type RowEffectiveness = Schemas["RowEffectivenessOut"];
 export type AgentRun = Schemas["AgentRunOut"];
 export type AgentStep = Schemas["AgentStepOut"];
 export type AgentStatus = Schemas["AgentStatusOut"];
+export type AgentInstructions = Schemas["AgentInstructionsOut"];
 /** POST /api/movie-nights/preview: what a movie night would hold. */
 export type MovieNightPreview = Schemas["MovieNightPreviewOut"];
 export type MovieNightTitle = Schemas["MovieNightTitleOut"];

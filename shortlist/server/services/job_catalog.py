@@ -230,6 +230,19 @@ CATALOG: tuple[JobKind, ...] = (
         later_success_clears_failure=True,
     ),
     JobKind(
+        kind="trailers.unwatch",
+        label="Reset a played trailer",
+        description=(
+            "Plex counts someone who plays a trailer clip as having watched the film or show it stands in for. "
+            "This marks the clip unwatched for that person, so the real title does not arrive already watched. "
+            "It leaves the title alone once your libraries have it, or if they had watched it before."
+            "\n\nQueued when someone plays a trailer clip. There is nothing to schedule or run by hand."
+        ),
+        manual=False,
+        writes_plex=True,
+        trigger=("Runs when a trailer clip stops playing. Prepare trailers also resets any play this one missed."),
+    ),
+    JobKind(
         kind="rows.suggest",
         label="Suggest changes to rows",
         description=(

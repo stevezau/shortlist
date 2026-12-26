@@ -5,7 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 from shortlist.server.catalogs.models import Capability, RowTemplateDefinition
-from shortlist.server.services.rows.models import CollectionIn
+from shortlist.server.services.rows.models import CollectionIn, RowTriggerIn
 
 # The row fields a new assistant row takes, in the order the frontend and assistants list them. Browser-only
 # transient controls such as defer_rename are deliberately absent: template values must be round-trippable.
@@ -92,6 +92,9 @@ _ROW_FIELDS = (
     "agent_tools",
     "agent_max_steps",
     "agent_max_tokens",
+    "agent_max_searches",
+    "agent_history",
+    "agent_ask_missing",
     "explore_brief",
     "theme_days",
     "refresh_share",
@@ -100,6 +103,13 @@ _ROW_FIELDS = (
 )
 # The model requires a name, so it has no default there: a blank one stands for "not chosen yet".
 _MODEL_DEFAULTS = {"name": "", **CollectionIn.model_construct().model_dump()}
+
+
+def _refresh_on(event: str) -> dict:
+    """A trigger with every field at its default, as the editor holds it."""
+    return RowTriggerIn(event=event).model_dump()
+
+
 # Template values are deliberately partial; effective_values resolves them over this mapping for
 # assistant planning.
 ROW_INPUT_DEFAULTS: dict[str, object] = {key: _MODEL_DEFAULTS[key] for key in _ROW_FIELDS}
@@ -201,8 +211,8 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
             "watched_pct": 0.0,
             "size": 15,
             "triggers": [
-                {"event": "finished_film", "genres": [], "libraries": []},
-                {"event": "finished_show", "genres": [], "libraries": []},
+                _refresh_on("finished_film"),
+                _refresh_on("finished_show"),
             ],
             "trigger_gap_minutes": 10,
         },

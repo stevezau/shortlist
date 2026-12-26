@@ -238,7 +238,16 @@ def validate_just_finished(body: CollectionIn) -> None:
 
 
 AGENT_PROMPT_MIN = 10
-AGENT_COLUMNS = ("agent_prompt", "agent_scope", "agent_tools", "agent_max_steps", "agent_max_tokens")
+AGENT_COLUMNS = (
+    "agent_prompt",
+    "agent_scope",
+    "agent_tools",
+    "agent_max_steps",
+    "agent_max_tokens",
+    "agent_max_searches",
+    "agent_history",
+    "agent_ask_missing",
+)
 
 
 def _end_person_themes(session: Session, collection_id: int) -> None:
@@ -256,6 +265,8 @@ def validate_agent(body: CollectionIn) -> None:
         raise RuleError(f"Say what the row should do, in at least {AGENT_PROMPT_MIN} characters.", safe_to_show=True)
     if body.agent_scope == "everyone" and body.build != "shared":
         raise RuleError("An AI agent row for everyone is a shared row.", safe_to_show=True)
+    if body.agent_scope == "everyone" and "watchlist" in body.agent_tools:
+        raise RuleError("Only a list for each person can read a Watchlist.", safe_to_show=True)
     if body.agent_scope == "person" and body.build != "per_person":
         raise RuleError("An AI agent row for each person is one row per person.", safe_to_show=True)
     if body.seasons:

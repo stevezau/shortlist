@@ -268,13 +268,16 @@ These are set on a row, in its editor or through the [rows API](api.md).
 | ----- | ------- | ------------ |
 | `hide_watched` | `false` | **Hide titles each person has watched**. Only on a row Plex sorts that isn't a Watch it again row. See [Who sorts this row](../guides/rows/how-a-row-is-filled.md#who-sorts-this-row). |
 | `popular_days` | `null` (all time) | **Count what people watched in**, on a shared row: `30`, `90` or `null`. The Popular on this server template starts at `30`. |
-| `triggers` | `[]` (never) | Refresh the row soon after someone in its audience finishes something. A list of `{event, genres, libraries}`: `event` is `finished_film`, `finished_episode` or `finished_show`; an empty `genres` or `libraries` means any. |
+| `triggers` | `[]` (never) | Refresh the row soon after someone in its audience finishes something. A list of `{event, genres, genre_rule, libraries, any_library, in_row}`. `event` is `finished_film`, `finished_episode`, `finished_season` or `finished_show`. `genre_rule` is `only` or `except`; an empty `genres` means any. An empty `libraries` means the row's own; `any_library` counts every library. `in_row` counts only titles that were in the row. |
 | `trigger_gap_minutes` | `null` | Least time between those refreshes: `null` is 10 for a row per person, 60 for a shared row and 720 for an AI agent row. |
 | `theme_mode` | `"fixed"` | `"agent"` makes an [AI agent row](../guides/ai.md#ai-agent-rows), with the settings below. |
 | `agent_prompt` | `""` | **What should this row do?** 10 to 2000 characters. |
 | `agent_scope` | `"everyone"` | **Who it is for**: `everyone` or `person`. |
-| `agent_tools` | `[]` | **What the agent can look at**: `trending`, `web`. |
-| `agent_max_steps` | `10` | **Stop after** this many steps (4 to 20). |
+| `agent_tools` | `[]` | **What it can look at** besides your library: `trending`, `web`, `popular`, `similar`, `watchlist`. `watchlist` needs a list for each person. |
+| `agent_history` | `50` | How many of a person's newest watched titles it reads (10 to 200). |
+| `agent_ask_missing` | `false` | **Also ask for titles you don't have**. They wait on the Requests page. |
+| `agent_max_searches` | `6` | Most web searches for one list (1 to 20). |
+| `agent_max_steps` | `10` | **Stop after** this many replies from the AI (4 to 30). |
 | `agent_max_tokens` | `150000` | **Use at most** this many tokens for one list (20000 to 500000). |
 
 ## How settings take effect

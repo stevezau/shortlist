@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
-from collections.abc import Collection, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import closing, contextmanager
 from dataclasses import astuple, dataclass, fields
 from pathlib import Path
@@ -24,6 +24,13 @@ _BUSY_TIMEOUT_S = 30.0
 #: bm25 weights for the title, summary, genres and people columns.
 _WEIGHTS = "5.0, 1.0, 2.0, 2.0"
 _MAX_WORDS = 20
+#: What `search` can order by besides best match.
+SORTS = {
+    "newest added": "t.added_at DESC, t.title",
+    "newest release": "t.year DESC, t.rating DESC, t.title",
+    "highest rated": "t.rating DESC, t.title",
+    "shortest": "t.minutes IS NULL, t.minutes, t.title",
+}
 #: Words that say nothing about a title. Any word may match, so these would match nearly everything.
 _COMMON_WORDS = frozenset(
     [
@@ -214,6 +221,11 @@ class LibraryTable:
         max_minutes: int | None = None,
         limit: int = 20,
         section_keys: Collection[str] = (),
+        without_genres: Sequence[str] = (),
+        min_rating: float | None = None,
+        added_since: int | None = None,
+        sort: str = "",
+        keep: Callable[[TitleRow], bool] | None = None,
     ) -> list[TitleRow]:
         """Titles matching any of the words and every filter, one per TMDB title even when two libraries hold it.
 
@@ -227,9 +239,15 @@ class LibraryTable:
             max_minutes: Longest length. A title with no length is left out when given.
             limit: Most titles returned.
             section_keys: Only these libraries; empty is every library.
+            without_genres: Leave out titles carrying any of these.
+            min_rating: Lowest Plex rating. A title with no rating is left out when given.
+            added_since: Only titles added at or after this Unix time.
+            sort: A key of `SORTS`; anything else is best match.
+            keep: Titles it answers False for are passed over and do not count towards ``limit``.
 
         Returns:
-            Best match first. Empty when nothing matches or the table cannot be read; never raises.
+            Best match first, or in ``sort`` order. Empty when nothing matches or the table cannot be read; never
+            raises.
         """
         match = _match_expression(words)
         if match is None or limit <= 0:
@@ -253,7 +271,17 @@ class LibraryTable:
         if wanted := [_clean(genre).casefold() for genre in genres]:
             where.append("(" + " OR ".join(["instr(t.genre_keys, ?) > 0"] * len(wanted)) + ")")
             values += [f"\n{genre}\n" for genre in wanted]
-        for clause, bound in (("t.year >= ?", year_from), ("t.year <= ?", year_to), ("t.minutes <= ?", max_minutes)):
+        for genre in without_genres:
+            where.append("instr(t.genre_keys, ?) = 0")
+            values.append(f"\n{_clean(genre).casefold()}\n")
+        order = SORTS.get(sort, order)
+        for clause, bound in (
+            ("t.year >= ?", year_from),
+            ("t.year <= ?", year_to),
+            ("t.minutes <= ?", max_minutes),
+            ("t.rating >= ?", min_rating),
+            ("t.added_at >= ?", added_since),
+        ):
             if bound is not None:
                 where.append(clause)
                 values.append(bound)
@@ -265,6 +293,8 @@ class LibraryTable:
                     return []
                 for values_read in conn.execute(query, values):
                     row = _row(values_read)
+                    if keep is not None and not keep(row):
+                        continue
                     found.setdefault((row.media, row.tmdb_id), row)
                     if len(found) >= limit:
                         break

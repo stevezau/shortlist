@@ -1,16 +1,18 @@
-import { useId, type ReactNode } from "react";
+import { useId, useState } from "react";
 
 import { Segmented } from "@/components/fields/segmented";
 import { ErrorState } from "@/components/query-boundary";
+import { rowLibraries } from "@/components/rows/row-facts";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useLibraries } from "@/lib/queries";
+import { isFinishedRow } from "@/lib/rows/row-kinds";
 import {
   defaultGap,
+  eventsFor,
   gapOptions,
   refreshLine,
-  TRIGGER_EVENTS,
   TRIGGER_GENRES,
   useRowRefreshes,
 } from "@/lib/rows/triggers";
@@ -18,24 +20,27 @@ import { selectedClass, unselectedClass } from "@/lib/selected";
 import type { CollectionInput, RowTrigger } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-/** A wrapped set of on/off chips under one caption. */
+type Filters = Pick<RowTrigger, "genres" | "genre_rule" | "libraries" | "any_library" | "in_row">;
+type GenreMode = "any" | "only" | "except";
+type LibraryMode = "own" | "choose" | "any";
+
+const NO_FILTERS: Filters = { genres: [], genre_rule: "only", libraries: [], any_library: false, in_row: false };
+
+/** A wrapped set of on/off chips. The caption is read out; the control above already shows it. */
 function Chips({
   legend,
-  hint,
   options,
   picked,
   onToggle,
 }: {
   legend: string;
-  hint?: ReactNode;
   options: readonly { value: string; label: string }[];
   picked: readonly string[];
   onToggle: (value: string) => void;
 }) {
   return (
     <fieldset className="min-w-0 space-y-2">
-      <legend className="text-sm font-medium">{legend}</legend>
-      {hint && <p className="text-sm text-muted-foreground">{hint}</p>}
+      <legend className="sr-only">{legend}</legend>
       <div className="flex flex-wrap gap-2">
         {options.map((option) => (
           <Button
@@ -86,36 +91,69 @@ function LastRefreshes({ rowId }: { rowId: number }) {
 }
 
 /**
- * Refresh this row soon after someone in its audience finishes something. One set of genres and libraries
- * covers every event ticked.
+ * Refresh this row soon after someone in its audience finishes something. One set of filters covers every
+ * event ticked.
  */
 export function RowTriggersField({
   input,
   set,
   rowId,
+  seedNamed = false,
 }: {
   input: CollectionInput;
   set: (patch: Partial<CollectionInput>) => void;
   /** The saved row, whose past refreshes are listed; null for a row not saved yet. */
   rowId: number | null;
+  /** The row is named after a title they watched, so it follows one side at a time already. */
+  seedNamed?: boolean;
 }) {
   const id = useId();
   const libraries = useLibraries();
   const triggers = input.triggers ?? [];
   const on = triggers.length > 0;
-  const events = triggers.map((trigger) => trigger.event);
-  const genres = triggers[0]?.genres ?? [];
-  const libraryKeys = triggers[0]?.libraries ?? [];
+  const offered = eventsFor(input.media);
+  const events = triggers.map((trigger) => trigger.event as string);
+  const first = triggers[0];
+  const filters: Filters = first
+    ? {
+        genres: first.genres ?? [],
+        genre_rule: first.genre_rule,
+        libraries: first.libraries ?? [],
+        any_library: first.any_library,
+        in_row: first.in_row,
+      }
+    : NO_FILTERS;
+  const genres = filters.genres ?? [];
+  const libraryKeys = filters.libraries ?? [];
   const gap = input.trigger_gap_minutes ?? defaultGap(input);
+  // Held here because "Only these" and "Choose" with nothing picked are not saved: the server would read
+  // them as any genre and the row's own libraries, which is how the row reopens.
+  const [genreMode, setGenreMode] = useState<GenreMode>(() => (genres.length > 0 ? filters.genre_rule : "any"));
+  const [libraryMode, setLibraryMode] = useState<LibraryMode>(() =>
+    filters.any_library ? "any" : libraryKeys.length > 0 ? "choose" : "own",
+  );
+  // A picked library the row no longer builds in stays listed, so it can be unticked.
+  const choices = [
+    ...rowLibraries(input, libraries.data ?? []),
+    ...(libraries.data ?? []).filter(
+      (library) => libraryKeys.includes(library.key) && !rowLibraries(input, [library]).length,
+    ),
+  ];
+  const oneSideEach = input.media === "both" && input.theme_mode !== "agent" && !isFinishedRow(input) && !seedNamed;
 
-  const write = (nextEvents: readonly string[], nextGenres: string[], nextLibraries: string[]) =>
+  const write = (nextEvents: readonly string[], next: Partial<Filters> = {}) =>
     set({
-      triggers: TRIGGER_EVENTS.filter(({ event }) => nextEvents.includes(event)).map(({ event }) => ({
-        event: event as RowTrigger["event"],
-        genres: nextGenres,
-        libraries: nextLibraries,
-      })),
+      triggers: offered
+        .filter(({ event }) => nextEvents.includes(event))
+        .map(({ event }) => ({ ...filters, ...next, event })),
     });
+
+  const turn = (next: boolean) => {
+    setGenreMode("any");
+    setLibraryMode("own");
+    const usual = offered.map((one) => one.event).filter((event) => event === "finished_film" || event === "finished_show");
+    write(next ? usual : [], NO_FILTERS);
+  };
 
   return (
     <div className="space-y-4 border-t pt-4">
@@ -126,42 +164,93 @@ export function RowTriggersField({
             Changes this row soon after someone in its audience finishes something.
           </p>
         </div>
-        <Switch
-          id={`${id}-on`}
-          checked={on}
-          onCheckedChange={(next) => write(next ? ["finished_film", "finished_show"] : [], [], [])}
-        />
+        <Switch id={`${id}-on`} checked={on} onCheckedChange={turn} />
       </div>
       {on && (
         <>
-          <Chips
-            legend="Event"
-            options={TRIGGER_EVENTS.map(({ event, label }) => ({ value: event, label }))}
-            picked={events}
-            onToggle={(event) => write(toggled(events, event), genres, libraryKeys)}
-          />
-          <Chips
-            legend="Genres"
-            hint={genres.length === 0 ? "Any genre." : undefined}
-            options={TRIGGER_GENRES.map((genre) => ({ value: genre, label: genre }))}
-            picked={genres}
-            onToggle={(genre) => write(events, toggled(genres, genre), libraryKeys)}
-          />
-          {libraries.data && libraries.data.length > 0 && (
+          <fieldset className="min-w-0 space-y-2">
+            <legend className="text-sm font-medium">When they finish</legend>
             <Chips
-              legend="Libraries"
-              hint={libraryKeys.length === 0 ? "Any library." : undefined}
-              options={libraries.data.map((library) => ({ value: library.key, label: library.title }))}
-              picked={libraryKeys}
-              onToggle={(key) => write(events, genres, toggled(libraryKeys, key))}
+              legend="Events"
+              options={offered.map(({ event, label }) => ({ value: event, label }))}
+              picked={events}
+              onToggle={(event) => write(toggled(events, event))}
             />
-          )}
+          </fieldset>
+          <div className="space-y-2">
+            <Segmented<GenreMode>
+              legend="Genres"
+              value={genreMode}
+              onChange={(mode) => {
+                setGenreMode(mode);
+                const kept = mode === "any" ? [] : genres;
+                write(events, { genres: kept, genre_rule: mode === "any" || kept.length === 0 ? "only" : mode });
+              }}
+              options={[
+                { value: "any", label: "Any genre" },
+                { value: "only", label: "Only these" },
+                { value: "except", label: "All except these" },
+              ]}
+            />
+            {genreMode !== "any" && (
+              <>
+                <Chips
+                  legend="Which genres"
+                  options={TRIGGER_GENRES.map((genre) => ({ value: genre, label: genre }))}
+                  picked={genres}
+                  onToggle={(genre) => {
+                    const next = toggled(genres, genre);
+                    write(events, { genres: next, genre_rule: next.length === 0 ? "only" : genreMode });
+                  }}
+                />
+                {genres.length === 0 && <p className="text-sm text-warning">Pick at least one.</p>}
+              </>
+            )}
+          </div>
+          <div className="space-y-2">
+            <Segmented<LibraryMode>
+              legend="From"
+              value={libraryMode}
+              onChange={(mode) => {
+                setLibraryMode(mode);
+                write(events, { any_library: mode === "any", libraries: mode === "choose" ? libraryKeys : [] });
+              }}
+              options={[
+                { value: "own", label: "This row’s libraries" },
+                { value: "choose", label: "Choose" },
+                { value: "any", label: "Any library" },
+              ]}
+            />
+            {libraryMode === "choose" && (
+              <>
+                {libraries.isError && (
+                  <ErrorState compact error={libraries.error} onRetry={() => void libraries.refetch()} />
+                )}
+                <Chips
+                  legend="Which libraries"
+                  options={choices.map((library) => ({ value: library.key, label: library.title }))}
+                  picked={libraryKeys}
+                  onToggle={(key) => write(events, { libraries: toggled(libraryKeys, key) })}
+                />
+                {libraryKeys.length === 0 && <p className="text-sm text-warning">Pick at least one.</p>}
+              </>
+            )}
+          </div>
+          <div className="flex items-center justify-between gap-4">
+            <Label htmlFor={`${id}-in-row`}>Only if it was in this row</Label>
+            <Switch id={`${id}-in-row`} checked={filters.in_row} onCheckedChange={(in_row) => write(events, { in_row })} />
+          </div>
           <Segmented
             legend="At most once every"
             value={String(gap)}
             onChange={(minutes) => set({ trigger_gap_minutes: Number(minutes) })}
             options={gapOptions(gap, input.build === "shared").map((option) => ({ value: String(option.minutes), label: option.label }))}
           />
+          {oneSideEach && (
+            <p className="text-sm text-muted-foreground">
+              A film updates only the film side of this row, and a show only the show side.
+            </p>
+          )}
         </>
       )}
       {on && rowId !== null && <LastRefreshes rowId={rowId} />}

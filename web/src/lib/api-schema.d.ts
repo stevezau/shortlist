@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/agent-rows/instructions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agent Instructions
+         * @description What the AI is told before the request, so the owner can read the rules it works to.
+         */
+        get: operations["agent_instructions_api_agent_rows_instructions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/agent-rows/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -3935,6 +3955,34 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** AgentInstructionsOut */
+        AgentInstructionsOut: {
+            /**
+             * Text
+             * @description What the AI is told before the request, word for word.
+             */
+            text: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AgentMissingOut */
+        AgentMissingOut: {
+            /**
+             * Media
+             * @enum {string}
+             */
+            media: "movie" | "show";
+            /** Reason */
+            reason: string;
+            /** Title */
+            title: string;
+            /** Tmdb Id */
+            tmdb_id: number;
+            /** Year */
+            year: number | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** AgentPickOut */
         AgentPickOut: {
             /**
@@ -3978,6 +4026,11 @@ export interface components {
             id: number;
             /** Idea */
             idea: string;
+            /**
+             * Missing
+             * @description Titles it named that your libraries don't have.
+             */
+            missing: components["schemas"]["AgentMissingOut"][];
             /** Name */
             name: string;
             /** Person */
@@ -4048,6 +4101,16 @@ export interface components {
              */
             library_indexed: boolean;
             /**
+             * Popular Available
+             * @description Two or more people here watched the same title lately.
+             */
+            popular_available: boolean;
+            /**
+             * Requests On
+             * @description Find missing titles is on, so the AI can name titles to ask for.
+             */
+            requests_on: boolean;
+            /**
              * Trending Available
              * @description A TMDB key is set, so a row can read the trending lists.
              */
@@ -4079,6 +4142,16 @@ export interface components {
         };
         /** AgentTryRequest */
         AgentTryRequest: {
+            /**
+             * Ask Missing
+             * @default false
+             */
+            ask_missing: boolean;
+            /**
+             * History
+             * @default 50
+             */
+            history: number;
             /** Library Keys */
             library_keys?: string[];
             /**
@@ -4086,6 +4159,11 @@ export interface components {
              * @description Longest title in minutes; null is no limit.
              */
             max_runtime?: number | null;
+            /**
+             * Max Searches
+             * @default 6
+             */
+            max_searches: number;
             /**
              * Max Steps
              * @default 10
@@ -4126,12 +4204,17 @@ export interface components {
              */
             size?: number | null;
             /** Tools */
-            tools?: ("trending" | "web")[];
+            tools?: ("trending" | "web" | "popular" | "similar" | "watchlist")[];
             /**
              * User Id
              * @description Who to try it on; needed when scope is person.
              */
             user_id?: number | null;
+            /**
+             * Watched Pct
+             * @description The row's share of watched titles; 0 leaves out what they have watched.
+             */
+            watched_pct?: number | null;
         };
         /**
          * AiInstructionsIn
@@ -4561,8 +4644,26 @@ export interface components {
         /** CollectionIn */
         CollectionIn: {
             /**
+             * Agent Ask Missing
+             * @description The AI may also name titles your libraries don't have. They wait on the Requests page and are never sent without you.
+             * @default false
+             */
+            agent_ask_missing: boolean;
+            /**
+             * Agent History
+             * @description How many of a person's newest watched titles the AI reads, when the list is for each person.
+             * @default 50
+             */
+            agent_history: number;
+            /**
+             * Agent Max Searches
+             * @description Most web searches for one list.
+             * @default 6
+             */
+            agent_max_searches: number;
+            /**
              * Agent Max Steps
-             * @description Most AI replies for one list.
+             * @description Most AI replies for one list; one reply can look up several things.
              * @default 10
              */
             agent_max_steps: number;
@@ -4587,9 +4688,9 @@ export interface components {
             agent_scope: "everyone" | "person";
             /**
              * Agent Tools
-             * @description What an AI agent row may look at besides the library: trending lists and web search.
+             * @description What an AI agent row may look at besides the library: trending (TMDB charts), web (web search), popular (what several people here watched lately), similar (titles like one it names) and watchlist (that person's Plex Watchlist; only when the list is for each person).
              */
-            agent_tools?: ("trending" | "web")[];
+            agent_tools?: ("trending" | "web" | "popular" | "similar" | "watchlist")[];
             /** @description What AI web search should look for on this row. */
             ai_instructions?: components["schemas"]["AiInstructionsIn"];
             /**
@@ -5058,13 +5159,28 @@ export interface components {
          */
         CollectionOut: {
             /**
+             * Agent Ask Missing
+             * @description The AI may also name titles your libraries don't have. They wait on the Requests page and are never sent without you.
+             */
+            agent_ask_missing: boolean;
+            /**
              * Agent Changes
              * @description What the owner asked an AI agent row to do differently since, oldest first.
              */
             agent_changes: components["schemas"]["AgentChangeOut"][];
             /**
+             * Agent History
+             * @description How many of a person's newest watched titles the AI reads, when the list is for each person.
+             */
+            agent_history: number;
+            /**
+             * Agent Max Searches
+             * @description Most web searches for one list.
+             */
+            agent_max_searches: number;
+            /**
              * Agent Max Steps
-             * @description Most AI replies for one list.
+             * @description Most AI replies for one list; one reply can look up several things.
              */
             agent_max_steps: number;
             /**
@@ -5085,9 +5201,9 @@ export interface components {
             agent_scope: "everyone" | "person";
             /**
              * Agent Tools
-             * @description What an AI agent row may look at besides the library: trending lists and web search.
+             * @description What an AI agent row may look at besides the library: trending (TMDB charts), web (web search), popular (what several people here watched lately), similar (titles like one it names) and watchlist (that person's Plex Watchlist; only when the list is for each person).
              */
-            agent_tools: ("trending" | "web")[];
+            agent_tools: ("trending" | "web" | "popular" | "similar" | "watchlist")[];
             ai_instructions: components["schemas"]["AiInstructionsOut"];
             /**
              * Ai Paused
@@ -7778,7 +7894,7 @@ export interface components {
              * Event
              * @enum {string}
              */
-            event: "finished_film" | "finished_episode" | "finished_show";
+            event: "finished_film" | "finished_episode" | "finished_season" | "finished_show";
             /** Id */
             id: number;
             /** Person */
@@ -7942,31 +8058,66 @@ export interface components {
          */
         RowTriggerIn: {
             /**
+             * Any Library
+             * @description Titles from every library count, whatever libraries says.
+             * @default false
+             */
+            any_library: boolean;
+            /**
              * Event
-             * @description A film, any episode, or the last episode someone had left of a show.
+             * @description A film, any episode, or the last episode someone had left of a season or a show.
              * @enum {string}
              */
-            event: "finished_film" | "finished_episode" | "finished_show";
+            event: "finished_film" | "finished_episode" | "finished_season" | "finished_show";
+            /**
+             * Genre Rule
+             * @description Only titles with one of genres, or every title except those.
+             * @default only
+             * @enum {string}
+             */
+            genre_rule: "only" | "except";
             /**
              * Genres
-             * @description Only titles with one of these genres; [] is any.
+             * @description Genres genre_rule applies to; [] is any genre.
              */
             genres?: string[];
             /**
+             * In Row
+             * @description Only when the title was in this row.
+             * @default false
+             */
+            in_row: boolean;
+            /**
              * Libraries
-             * @description Only titles from these library keys; [] is any library.
+             * @description Only titles from these library keys; [] is the libraries the row builds in.
              */
             libraries?: string[];
         };
         /** RowTriggerOut */
         RowTriggerOut: {
             /**
+             * Any Library
+             * @default false
+             */
+            any_library: boolean;
+            /**
              * Event
              * @enum {string}
              */
-            event: "finished_film" | "finished_episode" | "finished_show";
+            event: "finished_film" | "finished_episode" | "finished_season" | "finished_show";
+            /**
+             * Genre Rule
+             * @default only
+             * @enum {string}
+             */
+            genre_rule: "only" | "except";
             /** Genres */
             genres: string[];
+            /**
+             * In Row
+             * @default false
+             */
+            in_row: boolean;
             /** Libraries */
             libraries: string[];
         } & {
@@ -10476,6 +10627,39 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    agent_instructions_api_agent_rows_instructions_get: {
+        parameters: {
+            query?: {
+                scope?: "everyone" | "person";
+                size?: number;
+                ask_missing?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentInstructionsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_agent_run_api_agent_rows_runs__run_id__get: {
         parameters: {
             query?: never;

@@ -1284,6 +1284,14 @@ def _prepare_trailers(state, payload: dict) -> dict:
     return run_prepare(state)
 
 
+@handler("trailers.unwatch")
+def _unwatch_trailer(state, payload: dict) -> dict:
+    """Mark a played trailer clip unwatched for the person who played it."""
+    from shortlist.server.services.trailers.played import run_unwatch
+
+    return run_unwatch(state, payload)
+
+
 @handler("email.send")
 def _send_email(state, payload: dict) -> dict:
     """Send the missing-picks email to whoever is due one. Writes nothing to Plex."""

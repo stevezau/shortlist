@@ -564,6 +564,12 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
       return { who: str(m.title), what: "Trailer", change: dry ? "Would be added" : "Added to the trailer library" };
     case "trailers.remove":
       return { who: str(m.title), what: "Trailer", change: dry ? "Would be removed" : "Removed from the trailer library" };
+    case "trailers.unwatch":
+      return {
+        who: str(m.username),
+        what: str(m.title),
+        change: dry ? "Trailer would be marked unwatched" : "Trailer marked unwatched",
+      };
     case "rows.visibility":
       return {
         who: nameList(strings(m.scheduled).map(rowName)),

@@ -20,6 +20,26 @@ function AgentPicks({ picks }: { picks: AgentRun["picks"] }) {
   );
 }
 
+/** Titles the AI named that no library holds. */
+function MissingTitles({ missing }: { missing: AgentRun["missing"] }) {
+  return (
+    <div className="space-y-1">
+      <h4 className="text-sm font-semibold">Titles to ask for</h4>
+      <ul aria-label="Titles to ask for" className="space-y-2 text-sm [overflow-wrap:anywhere]">
+        {missing.map((title) => (
+          <li key={`${title.media}/${title.tmdb_id}`}>
+            <span className="block">
+              {title.title}
+              {title.year ? ` (${title.year})` : ""}
+            </span>
+            <span className="block text-muted-foreground">{title.reason}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** What was looked up, in order. */
 export function AgentSteps({ steps }: { steps: AgentStep[] }) {
   return (
@@ -51,6 +71,7 @@ export function AgentList({ run }: { run: AgentRun }) {
         {run.idea && <p className="text-sm text-muted-foreground">{run.idea}</p>}
       </div>
       <AgentPicks picks={run.picks} />
+      {run.missing.length > 0 && <MissingTitles missing={run.missing} />}
       {run.steps.length > 0 && (
         <div className="space-y-1">
           <h4 className="text-sm font-semibold">What it looked up</h4>

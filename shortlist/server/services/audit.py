@@ -124,6 +124,8 @@ PLEX_WRITE_SCOPES: frozenset[str] = frozenset(
         # Trailer stand-ins: files written and deleted, and their items dated and labelled.
         "trailers.add",
         "trailers.remove",
+        # A played stand-in marked unwatched again for the person who played it.
+        "trailers.unwatch",
         # Shelf placement a job does outside a run (jobs.py, `_audit_hub_orderings`).
         "shelf.order",
         "shelf.unplaced",

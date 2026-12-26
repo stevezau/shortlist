@@ -19,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from shortlist.engine.breaker import Breaker
+from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.models import SHARED_SLUG_PREFIX, MediaType, RunReport, WatchedItem
 from shortlist.engine.timestamps import parse_iso_utc
 from shortlist.server.db.models import (
@@ -35,6 +36,7 @@ from shortlist.server.db.scopes import BUILT_FOR
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.rows.delivery_snapshots import current_snapshots
 from shortlist.server.services.themes.theme_rotation import (
     audience_users,
     call_once,
@@ -63,6 +65,8 @@ _BUSY_RETRY = timedelta(seconds=15)
 #: A refresh whose run never reported back is tried again once.
 _TRIES = 2
 _FINISHES_KEPT = 10
+#: Biggest first: what a refresh is recorded as when one finish was several of these.
+_EVENTS = ("finished_show", "finished_season", "finished_episode", "finished_film")
 
 _safe_mode_said = False
 _TICKS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
@@ -155,42 +159,77 @@ def _title_facts(state, rating_key: int) -> _Facts | None:
     )
 
 
-def _show_counts(state, user_id: int, episode_key: int, show_key: int) -> tuple[int, int]:
-    """(episodes of the show they have watched, counting this one; episodes held). (1, 0) when unreadable."""
+def _show_counts(state, user_id: int, episode_key: int, show_key: int, *, season: bool) -> tuple[int, int, bool]:
+    """(episodes of the show they have watched, counting this one; episodes held; whether this was the last one
+    they had left of its season). (1, 0, False) when unreadable; the season is read only when ``season``.
+    """
     try:
         ctx = state.run_service.build_context(dry_run=True, plex_only=True)
         with state.sessions() as session:
             profiles = state.run_service.enabled_profiles(session, [user_id])
         token = ctx.history_source.server_token_for(profiles[0]) if profiles else None
         if not token:
-            return 1, 0
+            return 1, 0, False
         theirs = ctx.plex.as_account(token)
         try:
             viewed_this = theirs.watch_counts(episode_key)[0]
             _, watched, held = theirs.watch_counts(show_key)
+            season_done = season and theirs.season_finished(show_key, episode_key)
         finally:
             theirs.close()
     except Exception as e:
         logger.warning("watch refresh: could not read how much of the show they have watched ({})", type(e).__name__)
-        return 1, 0
+        return 1, 0, False
     # Plex may not have counted the episode yet.
-    return max(watched + (0 if viewed_this else 1), 1), held
+    return max(watched + (0 if viewed_this else 1), 1), held, season_done
 
 
-def _matching_triggers(row: Collection, events: set[str], facts: _Facts) -> list[str]:
-    """The events of this row's triggers that this finish satisfies."""
+def _matching_triggers(row: Collection, events: set[str], facts: _Facts, *, in_row: bool) -> list[str]:
+    """The events of this row's triggers that this finish satisfies, biggest first.
+
+    A stored trigger may predate `genre_rule`, `any_library` and `in_row`.
+    """
     genres = {g.casefold() for g in facts.genres}
-    matched = []
+    matched = set()
     for trigger in row.triggers or []:
-        wanted = {str(g).casefold() for g in trigger.get("genres") or []}
-        libraries = {str(k) for k in trigger.get("libraries") or []}
+        listed = {str(g).casefold() for g in trigger.get("genres") or []}
+        libraries = set()
+        if not trigger.get("any_library"):
+            libraries = {str(k) for k in trigger.get("libraries") or row.library_keys or []}
         if (
             trigger.get("event") in events
-            and (not wanted or wanted & genres)
+            and (not listed or bool(listed & genres) != (trigger.get("genre_rule") == "except"))
             and (not libraries or facts.section_key in libraries)
+            and (in_row or not trigger.get("in_row"))
         ):
-            matched.append(trigger["event"])
-    return matched
+            matched.add(trigger["event"])
+    return sorted(matched, key=_EVENTS.index)
+
+
+def _was_in_row(session: Session, row: Collection, user_id: int, finish: dict) -> bool:
+    """Whether the finished title was in this row as last delivered to this person (or in the shared row)."""
+    shared = row.build == "shared"
+    return any(
+        (item.get("tmdb_id") == finish["tmdb_id"] and item.get("media_type") == finish["media"])
+        or item.get("rating_key") == finish["rating_key"]
+        for snapshot in current_snapshots(session, user_id=None if shared else user_id)
+        if snapshot.collection_slug == row.slug and snapshot.shared == shared
+        for item in snapshot.picks
+    )
+
+
+def _holds_kind(state, rows: list[Collection], media: MediaType, section_key: str) -> set[int]:
+    """The ids of the rows with a library of this kind to build in.
+
+    Plex is asked only for a row whose chosen libraries do not include the one just watched from.
+    """
+    unsure = [r for r in rows if r.library_keys and section_key not in {str(k) for k in r.library_keys}]
+    held = {r.id for r in rows} - {r.id for r in unsure}
+    if unsure:
+        plex = state.run_service.build_context(dry_run=True, plex_only=True).plex
+        of_kind = {str(s.key) for s in plex.sections() if section_kind(s) is media}
+        held |= {r.id for r in unsure if of_kind & {str(k) for k in r.library_keys}}
+    return held
 
 
 def _rows_for(session: Session, user: User, media: MediaType) -> list[Collection]:
@@ -238,7 +277,7 @@ def decide(state, payload: dict) -> str:
         rows = _rows_for(session, user, media)
         if not rows:
             return "No row refreshes on that"
-        wants_show = any(t.get("event") == "finished_show" for row in rows for t in row.triggers)
+        wanted = {t.get("event") for row in rows for t in row.triggers}
     title_key = payload["show_rating_key"] if episode else payload["rating_key"]
     facts = _title_facts(state, title_key)
     if facts is None:
@@ -246,9 +285,14 @@ def decide(state, payload: dict) -> str:
     events = {"finished_episode"} if episode else {"finished_film"}
     viewed, held = (None, None)
     if episode:
-        viewed, held = _show_counts(state, user_id, payload["rating_key"], title_key)
-        if wants_show and held and viewed >= held:
+        viewed, held, season_done = _show_counts(
+            state, user_id, payload["rating_key"], title_key, season="finished_season" in wanted
+        )
+        show_done = bool(held) and viewed >= held
+        if show_done:
             events.add("finished_show")
+        if show_done or season_done:
+            events.add("finished_season")
     finish = {
         "user_id": user_id,
         "tmdb_id": facts.tmdb_id,
@@ -261,11 +305,13 @@ def decide(state, payload: dict) -> str:
         "held": held,
         "at": payload["at"],
     }
+    holds = _holds_kind(state, rows, media, facts.section_key)
     owed = 0
     with state.sessions() as session:
         session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # a tick claims these same entries
-        for row in session.scalars(select(Collection).where(Collection.id.in_([r.id for r in rows]))):
-            matched = _matching_triggers(row, events, facts)
+        for row in session.scalars(select(Collection).where(Collection.id.in_(holds))):
+            in_row = any(t.get("in_row") for t in row.triggers) and _was_in_row(session, row, user_id, finish)
+            matched = _matching_triggers(row, events, facts, in_row=in_row)
             if not matched:
                 continue
             owed += 1
@@ -292,10 +338,12 @@ def _wait(session: Session, row: Collection, user_id: int | None, events: list[s
     finishes = [f for f in entry.cause.get("finishes", []) if (f["user_id"], f["rating_key"]) != same]
     entry.cause = {
         **entry.cause,
-        "event": "finished_show" if "finished_show" in events else events[0],
+        "event": events[0],
         "title": finish["title"],
         "year": finish["year"],
         "finishes": [*finishes, finish][-_FINISHES_KEPT:],
+        # Kept apart from the finishes, whose list is cut short: a later run of films must not drop the show.
+        "media": sorted({*entry.cause.get("media", []), finish["media"]}),
         # A newer finish wants its own list from an agent row.
         "listed": False,
     }
@@ -598,6 +646,8 @@ class Plan:
     targets: frozenset[tuple[str, str]]
     #: Person's slug -> what they just finished (`EngineContext.just_watched`).
     just_watched: dict[str, list[WatchedItem]]
+    #: Target -> the kinds of title finished (`EngineConfig.refresh_media`).
+    media: dict[tuple[str, str], frozenset[MediaType]]
 
 
 def _watched_item(finish: dict) -> WatchedItem:
@@ -621,11 +671,15 @@ def plan(session: Session, entry_ids: list[int]) -> Plan:
     entries = session.scalars(select(RowRefresh).where(RowRefresh.id.in_(entry_ids))).all()
     slugs = {i: slug for i, slug in session.execute(select(User.id, User.slug))}
     rows = {i: slug for i, slug in session.execute(select(Collection.id, Collection.slug))}
-    targets = frozenset(
-        ("" if e.user_id is None else slugs[e.user_id], rows[e.collection_id])
-        for e in entries
-        if e.collection_id in rows and (e.user_id is None or e.user_id in slugs)
-    )
+    media: dict[tuple[str, str], frozenset[MediaType]] = {}
+    targets = set()
+    for e in entries:
+        if e.collection_id not in rows or (e.user_id is not None and e.user_id not in slugs):
+            continue
+        target = ("" if e.user_id is None else slugs[e.user_id], rows[e.collection_id])
+        targets.add(target)
+        if kinds := {MediaType(kind) for kind in e.cause.get("media", [])}:
+            media[target] = media.get(target, frozenset()) | kinds
     watched: dict[str, dict[tuple, WatchedItem]] = {}
     recent = session.scalars(select(RowRefresh).where(RowRefresh.at > _now() - FINISH_KEPT).order_by(RowRefresh.id))
     for entry in {e.id: e for e in [*recent, *entries]}.values():
@@ -640,7 +694,7 @@ def plan(session: Session, entry_ids: list[int]) -> Plan:
                 item.watched_at,
             ):
                 watched[slug][key] = item
-    return Plan(targets, {slug: list(items.values()) for slug, items in watched.items()})
+    return Plan(frozenset(targets), {slug: list(items.values()) for slug, items in watched.items()}, media)
 
 
 def settle(sessions, run_id: int, report: RunReport | None, *, interrupted: bool = False) -> None:

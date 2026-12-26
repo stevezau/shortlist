@@ -53,6 +53,8 @@ class AgentResult:
     name: str = ""
     idea: str = ""
     picks: list[AgentPick] = field(default_factory=list)
+    #: Titles it asked the owner for, which no library holds.
+    missing: list[dict] = field(default_factory=list)
     steps: list[dict] = field(default_factory=list)
     tokens: int = 0
     error: str = ""
@@ -60,9 +62,10 @@ class AgentResult:
     provider_failed: bool = False
 
 
-def built_step(name: str, titles: list[dict]) -> dict:
+def built_step(name: str, titles: list[dict], missing: list[dict] | None = None) -> dict:
     """The step a finished list is kept as, and read back from."""
-    return {"tool": "build_row", "asked": name, "found": len(titles), "titles": titles}
+    step = {"tool": "build_row", "asked": name, "found": len(titles), "titles": titles}
+    return step | {"missing": missing} if missing else step
 
 
 def _plain(text: object, limit: int) -> str:
@@ -219,5 +222,8 @@ def _build(result: AgentResult, tools: Toolbox, arguments: dict) -> str | None:
         }
         for p in result.picks
     ]
-    result.steps.append(built_step(name, titles))
+    if tools.ask_missing:
+        wanted = tools.missing(arguments.get("missing"))
+        result.missing = [{**t, "reason": _plain(t["reason"], REASON_MAX)} for t in wanted]
+    result.steps.append(built_step(name, titles, result.missing))
     return None

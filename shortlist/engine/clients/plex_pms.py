@@ -749,6 +749,44 @@ class PlexClient:
             int(getattr(item, "leafCount", 0) or 0),
         )
 
+    def season_finished(self, show_rating_key: int, episode_rating_key: int) -> bool:
+        """Whether this client's account has watched every other episode of this one's season.
+
+        The episode itself counts whether Plex has marked it yet or not. Specials (season 0) are not a season.
+        False when the season cannot be read whole.
+        """
+        episodes: list[ET.Element] = []
+        url = self._server.url(f"/library/metadata/{show_rating_key}/allLeaves", includeToken=False)
+        if not self._page_through(url, self._token, None, episodes.extend):
+            return False
+        season = next((e.get("parentIndex") for e in episodes if e.get("ratingKey") == str(episode_rating_key)), None)
+        if season is None or season == "0":
+            return False
+        return all(
+            int(e.get("viewCount") or 0) > 0 or e.get("ratingKey") == str(episode_rating_key)
+            for e in episodes
+            if e.get("parentIndex") == season
+        )
+
+    def played_in(self, section_key: str | int, media_type: MediaType) -> set[int]:
+        """The films or shows of one library that this client's account has a play, or a play position, on.
+
+        A show counts when its own row says played or any of its episodes does: Plex keeps the show's `viewCount`
+        apart from the episode's.
+
+        Raises:
+            SectionNotShared: The account cannot open the library.
+        """
+        played, started = {"unwatched": 0}, {"viewOffset>": 0}
+        movie = media_type is MediaType.MOVIE
+        reads = [(1, played), (1, started)] if movie else [(2, played), (4, played), (4, started)]
+        found: set[int] = set()
+        for plex_type, params in reads:
+            rows, _complete = self._leaf_rows(section_key, plex_type, self._token, params)
+            owner = "grandparentRatingKey" if plex_type == 4 else "ratingKey"
+            found |= {int(key) for el in rows if (key := el.get(owner))}
+        return found
+
     def close(self) -> None:
         """Close the HTTP connections this client holds, for a client used once and dropped."""
         self._http.close()

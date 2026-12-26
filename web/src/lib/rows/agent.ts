@@ -4,29 +4,149 @@ import { api } from "@/lib/api";
 import { formatDuration, plural } from "@/lib/format";
 import { queryKeys } from "@/lib/queries";
 import type { KindChange } from "@/lib/rows/row-kinds";
-import type { AgentRun, AgentStep, AgentTryInput, Collection, CollectionInput } from "@/lib/types";
+import type { AgentRun, AgentStatus, AgentStep, AgentTryInput, Collection, CollectionInput } from "@/lib/types";
 
 /** The API's limits on what a row is asked to do and what one list may cost. */
 export const AGENT_PROMPT_MIN = 10;
 export const AGENT_PROMPT_MAX = 2000;
-export const AGENT_STEPS = { min: 4, max: 20 };
+export const AGENT_STEPS = { min: 4, max: 30 };
+export const AGENT_SEARCHES = { min: 1, max: 20 };
+/** How many of a person's newest watched titles the AI can be given. */
+export const AGENT_HISTORY = [20, 50, 100, 200];
 export const AGENT_TOKENS = { min: 20_000, max: 500_000 };
 export const AGENT_CHANGE_MAX = 300;
 
 /** How often a list being made is asked about. */
 const POLL_MS = 2000;
 
-export const AGENT_EXAMPLES = [
-  "Films and shows people are talking about right now that we already have.",
-  "Something light for a rainy Sunday, under two hours.",
-  "Pick one director or actor in the news and build a row around their work.",
+export type AgentTool = NonNullable<CollectionInput["agent_tools"]>[number];
+
+/** A ready request with the settings that suit it. */
+export interface AgentIdea {
+  title: string;
+  /** What it makes, in one line. */
+  line: string;
+  prompt: string;
+  scope: CollectionInput["agent_scope"];
+  tools: AgentTool[];
+  days: number;
+  history: number;
+  askMissing: boolean;
+}
+
+export const AGENT_IDEAS: readonly AgentIdea[] = [
+  {
+    title: "What everyone’s talking about",
+    line: "One list for everyone of what is popular right now, new every day.",
+    prompt: "Films and shows people are talking about right now that we already have.",
+    scope: "everyone",
+    tools: ["trending", "web"],
+    days: 1,
+    history: 50,
+    askMissing: false,
+  },
+  {
+    title: "A pick for tonight",
+    line: "A list for each person of things to watch this evening, new every day.",
+    prompt: "Pick films and shows this person would enjoy tonight, going by what they have watched lately.",
+    scope: "person",
+    tools: ["similar", "popular"],
+    days: 1,
+    history: 100,
+    askMissing: false,
+  },
+  {
+    title: "Hidden gems",
+    line: "A list for each person of titles they may have missed, new every week.",
+    prompt: "Find good titles here that this person has probably overlooked, not the famous ones.",
+    scope: "person",
+    tools: ["similar"],
+    days: 7,
+    history: 200,
+    askMissing: false,
+  },
+  {
+    title: "Someone in the news",
+    line: "One list for everyone around a director or actor, new every 3 days.",
+    prompt: "Pick one director or actor who is in the news right now and build the row around their work.",
+    scope: "everyone",
+    tools: ["web"],
+    days: 3,
+    history: 50,
+    askMissing: false,
+  },
+  {
+    title: "From their Watchlist",
+    line: "A list for each person that grows from what they saved, new every week.",
+    prompt: "Start from this person’s Watchlist and add titles like the ones on it.",
+    scope: "person",
+    tools: ["watchlist", "similar"],
+    days: 7,
+    history: 50,
+    askMissing: false,
+  },
+  {
+    title: "What we’re missing",
+    line: "One list for everyone, plus titles to ask for, new every week.",
+    prompt: "Films and shows people are talking about right now. Name the good ones we don’t have yet.",
+    scope: "everyone",
+    tools: ["trending", "web"],
+    days: 7,
+    history: 50,
+    askMissing: true,
+  },
 ];
+
+/** Whether this install has what a tool needs. */
+export function toolAvailable(tool: AgentTool, status: AgentStatus): boolean {
+  switch (tool) {
+    // Similar titles are TMDB's suggestions, so both need the key.
+    case "trending":
+    case "similar":
+      return status.trending_available;
+    case "web":
+      return status.web_search_available;
+    case "popular":
+      return status.popular_available;
+    case "watchlist":
+      return true;
+  }
+}
+
+/** Everything a starting idea fills in. */
+export function agentIdeaPatch(idea: AgentIdea, status: AgentStatus): Partial<CollectionInput> {
+  const tools = idea.tools.filter((tool) => toolAvailable(tool, status));
+  return {
+    agent_prompt: idea.prompt,
+    theme_days: idea.days,
+    agent_history: idea.history,
+    agent_ask_missing: idea.askMissing,
+    ...agentScopePatch(idea.scope, tools),
+  };
+}
+
+/** About what a month of lists costs, from the last one, to the nearest thousand tokens. */
+export function monthlyTokens(tokens: number, days: number, lists: number): number {
+  return Math.round((tokens * 30 * lists) / days / 1000) * 1000;
+}
 
 const agentKeys = {
   status: ["agent-rows", "status"] as const,
   run: (id: number) => ["agent-rows", "run", id] as const,
   runs: (collectionId: number) => ["agent-rows", "runs", collectionId] as const,
 };
+
+/** What the AI is told before the request, asked for once ``enabled``. */
+export function useAgentInstructions(
+  about: { scope: CollectionInput["agent_scope"]; size: number; askMissing: boolean },
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: queryKeys.agentInstructions(about.scope, about.size, about.askMissing),
+    queryFn: () => api.getAgentInstructions(about),
+    enabled,
+  });
+}
 
 /** What an agent row can use on this install. */
 export function useAgentStatus(enabled = true) {
@@ -93,6 +213,12 @@ export function stepWords(step: AgentStep): { title: string; detail: string } {
       return { title: `Web search: “${asked}”`, detail: plural(found, "result") };
     case "check_titles":
       return { title: `Checked ${asked}`.trim(), detail: `${found} on your server` };
+    case "popular_here":
+      return { title: "What people here watch", detail: plural(found, "title") };
+    case "similar_titles":
+      return { title: asked ? `Titles like “${asked}”` : "Similar titles", detail: `${found} on your server` };
+    case "their_watchlist":
+      return { title: "Their Watchlist", detail: plural(found, "title") };
     case "person_taste":
       return { title: "What they watched", detail: plural(found, "title") };
     case "build_row":
@@ -111,11 +237,18 @@ export function runCost(run: AgentRun): string {
 }
 
 /** The fields that change with who the list is for. */
-export function agentScopePatch(scope: CollectionInput["agent_scope"]): Partial<CollectionInput> {
+export function agentScopePatch(scope: CollectionInput["agent_scope"], tools: AgentTool[]): Partial<CollectionInput> {
   return scope === "person"
-    ? { agent_scope: scope, build: "per_person" }
-    : // The server refuses these three on a row for everyone.
-      { agent_scope: scope, build: "shared", refresh_share: null, repeat_cooldown_days: null, avoid_rows: null };
+    ? { agent_scope: scope, agent_tools: tools, build: "per_person" }
+    : // The server refuses these on a row for everyone: nobody's Watchlist, and no per-person controls.
+      {
+        agent_scope: scope,
+        agent_tools: tools.filter((tool) => tool !== "watchlist"),
+        build: "shared",
+        refresh_share: null,
+        repeat_cooldown_days: null,
+        avoid_rows: null,
+      };
 }
 
 /** The confirm shown before a saved row changes who its list is for. */

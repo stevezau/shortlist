@@ -5,7 +5,7 @@ A run that fails, is refused or hits a limit saves nothing, so the row keeps its
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -16,19 +16,22 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from shortlist.engine.agent.history import viewer_of
 from shortlist.engine.agent.loop import AgentResult, run_agent
-from shortlist.engine.agent.prompt import first_message, system_prompt
+from shortlist.engine.agent.prompt import first_message, run_facts, system_prompt
 from shortlist.engine.agent.tools import Toolbox
 from shortlist.engine.breaker import Breaker
-from shortlist.engine.curator.base import Curator, taste_summary
+from shortlist.engine.curator.base import Curator
 from shortlist.engine.library.table import LibraryTable
 from shortlist.engine.models import MediaType, RowLimits, UserProfile
-from shortlist.server.db.models import AgentRun, Collection, Theme
+from shortlist.server.db.models import AgentRun, Collection, Theme, WatchlistTitle
 from shortlist.server.services.agents import records
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.people.person_row_overrides import base_row_values
+from shortlist.server.services.requests.watchlists import file_waiting
 from shortlist.server.services.runs.context_builder import make_search_client, saved_curator
 from shortlist.server.services.setup.plex_reachability import log_failure
+from shortlist.server.services.similar_titles import popular_recent
 from shortlist.server.services.themes.theme_models import BRIEF_MAX, ThemeIn, ThemePickIO, ThemeSaveIn
 from shortlist.server.services.themes.theme_rotation import DEFAULT_THEME_DAYS, set_current
 from shortlist.server.services.themes.theme_store import (
@@ -57,6 +60,8 @@ class AgentTools:
     tmdb: object | None = None
     search: object | None = None
     unavailable: str = ""
+    #: Puts titles a saved list asked for on the Requests page (`file_waiting`).
+    file_missing: Callable[..., int] | None = None
 
 
 def agent_tools(state) -> AgentTools:
@@ -71,7 +76,8 @@ def agent_tools(state) -> AgentTools:
         except Exception as e:
             log_failure("agent row: could not set up the AI provider", e, "WARNING", with_message=False)
             return AgentTools(unavailable="The AI provider settings are invalid. Check them in Settings.")
-    return AgentTools(curator=curator, tmdb=state.run_service.build_tmdb_only(), search=search)
+    tmdb = state.run_service.build_tmdb_only()
+    return AgentTools(curator=curator, tmdb=tmdb, search=search, file_missing=partial(file_waiting, state))
 
 
 @dataclass(frozen=True)
@@ -109,6 +115,13 @@ class Brief:
     size: int
     changes: tuple[str, ...] = ()
     limits: RowLimits = field(default_factory=RowLimits)
+    max_searches: int = 6
+    #: How many of the person's newest watched titles the AI reads.
+    history: int = 50
+    ask_missing: bool = False
+    #: The row's share of watched titles; 0 leaves them out, None is the server's setting.
+    watched_pct: float | None = None
+    unstarted_only: bool = False
 
 
 def brief_of(session: Session, secrets, collection: Collection) -> Brief:
@@ -124,7 +137,22 @@ def brief_of(session: Session, secrets, collection: Collection) -> Brief:
         size=int(base_row_values(collection, store)["row_size"]),
         changes=tuple(str(c["text"]) for c in collection.agent_changes or []),
         limits=RowLimits(collection.max_runtime, collection.min_year, collection.max_year, collection.min_rating),
+        max_searches=collection.agent_max_searches,
+        history=collection.agent_history,
+        ask_missing=collection.agent_ask_missing,
+        watched_pct=collection.watched_pct,
+        unstarted_only=bool(collection.unstarted_only),
     )
+
+
+def _watchlist(session: Session, user_id: int) -> list[tuple[MediaType, int]]:
+    """Their Watchlist as last read, newest first. Never reads plex.tv."""
+    rows = session.execute(
+        select(WatchlistTitle.media, WatchlistTitle.tmdb_id)
+        .where(WatchlistTitle.user_id == user_id, WatchlistTitle.gone_at.is_(None))
+        .order_by(WatchlistTitle.first_seen_at.desc(), WatchlistTitle.id.desc())
+    )
+    return [(MediaType(media), tmdb_id) for media, tmdb_id in rows]
 
 
 def _kinds(media: str) -> tuple[MediaType, ...]:
@@ -135,7 +163,7 @@ def ask_agent(
     deps: AgentDeps,
     brief: Brief,
     user_id: int | None,
-    previous: records.LastList | None = None,
+    previous: Sequence[records.LastList] = (),
     finished: tuple[str, int | None] | None = None,
     on_step: Callable[[AgentResult], None] = lambda _result: None,
 ) -> AgentResult:
@@ -150,34 +178,63 @@ def ask_agent(
         if deps.library is None or not deps.library.section_keys():
             return AgentResult(error=NOT_INDEXED)
         person = brief.scope == "person"
-        taste = None
+        viewer = watchlist = None
+        share = 0.0
         if person:
             try:
                 with deps.sessions() as session:
+                    share = brief.watched_pct
+                    if share is None:
+                        share = float(SettingsStore(session, deps.secrets).get("recommendations.watched_pct") or 0.0)
+                    if "watchlist" in brief.tools:
+                        watchlist = _watchlist(session, user_id)
                     profile = deps.profile_for(session, user_id)
             except (LookupError, RuntimeError) as e:
                 log_failure("agent row: could not read watch history", e, "WARNING", with_message=False)
                 return AgentResult(error=NO_HISTORY)
-            # Titles and years only, as Explore sends them: no name goes to the provider.
-            taste = taste_summary(profile) if profile.history else "Nothing watched yet."
+            viewer = viewer_of(
+                profile,
+                deps.library,
+                share=share,
+                media=brief.media,
+                unstarted_only=brief.unstarted_only,
+                titles=brief.history,
+                today=datetime.now().date(),
+            )
         tools = Toolbox(
             deps.library,
             media=_kinds(brief.media),
             section_keys=brief.library_keys,
-            tmdb=built.tmdb if "trending" in brief.tools else None,
+            tmdb=built.tmdb,
+            trending="trending" in brief.tools,
             search=built.search if "web" in brief.tools else None,
-            taste=taste,
+            similar="similar" in brief.tools,
+            popular=popular_recent(deps.sessions) if "popular" in brief.tools else None,
+            watchlist=watchlist,
+            viewer=viewer,
             limits=brief.limits,
+            max_searches=brief.max_searches,
+            ask_missing=brief.ask_missing,
+        )
+        facts = run_facts(
+            [spec.name for spec in tools.specs()],
+            max_steps=brief.max_steps,
+            max_searches=brief.max_searches,
+            size=brief.size,
+            watched_share=share,
         )
         return run_agent(
             built.curator,
             tools,
-            system=system_prompt(today=datetime.now().date(), size=brief.size, person=person),
+            system=system_prompt(
+                today=datetime.now().date(), size=brief.size, person=person, ask_missing=tools.ask_missing
+            ),
             message=first_message(
                 brief.prompt,
                 changes=brief.changes,
                 finished=finished,
-                previous=None if previous is None else (previous.name, previous.idea),
+                previous=[(last.name, last.idea) for last in previous],
+                facts=facts,
             ),
             max_steps=brief.max_steps,
             max_tokens=brief.max_tokens,
@@ -214,16 +271,27 @@ def make_list(deps: AgentDeps, run_id: int, finished: tuple[str, int | None] | N
             collection_id, user_id = collection.id, run.user_id
             paused = bool(collection.ai_paused)
             brief = brief_of(session, deps.secrets, collection)
-            previous = records.last_list(session, collection_id, user_id)
+            previous = records.last_lists(session, collection_id, user_id)
         if paused:
             result = AgentResult(error=PAUSED)
         else:
             on_step = partial(records.progress, deps.sessions, run_id)
             result = ask_agent(deps, brief, user_id, previous, finished, on_step)
         _record(deps, run_id, collection_id, user_id, brief.scope, result)
+        if result.status == "ok" and result.missing:
+            _file_missing(deps, collection_id, user_id, result.missing)
         return result
     finally:
         records.release(run_id)
+
+
+def _file_missing(deps: AgentDeps, collection_id: int, user_id: int | None, titles: list[dict]) -> None:
+    """Ask the owner for what a saved list named. Never raises: the list is already saved."""
+    try:
+        if (file := deps.tools().file_missing) is not None:
+            file(collection_id=collection_id, user_id=user_id, titles=titles)
+    except Exception as e:
+        log_failure("agent row: could not add titles to Requests", e, "WARNING", with_message=False)
 
 
 def note_answer(breaker: Breaker, result: AgentResult) -> None:

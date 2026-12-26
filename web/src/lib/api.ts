@@ -6,6 +6,7 @@ import type {
   TrailerStatus,
   AcceptedSuggestion,
   RowRefresh,
+  AgentInstructions,
   AgentRun,
   MovieNight,
   MovieNightEndsInput,
@@ -859,6 +860,13 @@ export const api = {
     request(`/api/collections/${collectionId}/ai-pause`, { method: "POST", body: JSON.stringify({ paused }) }),
 
   getAgentStatus: (): Promise<AgentStatus> => request("/api/agent-rows/status"),
+
+  getAgentInstructions: (about: {
+    scope: Collection["agent_scope"];
+    size: number;
+    askMissing: boolean;
+  }): Promise<AgentInstructions> =>
+    request(`/api/agent-rows/instructions?scope=${about.scope}&size=${about.size}&ask_missing=${about.askMissing}`),
 
   previewMovieNight: (body: MovieNightPreviewInput): Promise<MovieNightPreview> =>
     request("/api/movie-nights/preview", { method: "POST", body: JSON.stringify(body) }),

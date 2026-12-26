@@ -42,9 +42,12 @@ const LABELS: Partial<Record<Key, string>> = {
   triggers: "Refresh when someone watches",
   trigger_gap_minutes: "At most once every",
   agent_scope: "Who it is for",
-  agent_tools: "What the agent can look at",
+  agent_tools: "What it can look at",
   agent_max_steps: "Stop after",
   agent_max_tokens: "Use at most",
+  agent_max_searches: "Search the web at most",
+  agent_history: "How much of their watching it reads",
+  agent_ask_missing: "Also ask for titles you don’t have",
 };
 
 const AI_INSTRUCTIONS_MODE: Record<CollectionInput["ai_instructions"]["mode"], string> = {

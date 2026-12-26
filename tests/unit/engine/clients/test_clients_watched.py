@@ -850,6 +850,28 @@ class TestWatchedWindowCoverage:
         assert len(episode_calls) == mock_plex._EPISODE_PAGE_LIMIT, "the safety stop did not bound the walk"
 
 
+class TestFinishingASeason:
+    """`season_finished`, on the episodes recorded in `pms_all_leaves.xml.txt`: 1 watched, 3 not, all season 1."""
+
+    _URL = "http://pms:32400/library/metadata/460767/allLeaves"
+
+    @pytest.mark.parametrize(
+        ("watched", "season", "finished"),
+        [((), "1", False), (("460771", "460772"), "1", True), (("460771", "460772"), "0", False)],
+        ids=["two-still-to-go", "this-one-not-counted-yet", "specials"],
+    )
+    @respx.mock
+    def test_it_is_the_last_episode_left(self, mock_plex, watched, season, finished):
+        mock_plex._server.url.return_value = self._URL
+        raw = (FIXTURES / "pms_all_leaves.xml.txt").read_text()
+        text = raw[raw.index("<MediaContainer") :].replace('parentIndex="1"', f'parentIndex="{season}"')
+        for key in watched:
+            text = text.replace(f'ratingKey="{key}"', f'ratingKey="{key}" viewCount="1"')
+        respx.get(self._URL).mock(return_value=httpx.Response(200, text=text))
+
+        assert mock_plex.season_finished(460767, 460770) is finished
+
+
 class TestDatingAShowFromItsEpisodes:
     """`newest_episode_dates` — the repair for a show Plex re-counted without re-dating (#108).
 

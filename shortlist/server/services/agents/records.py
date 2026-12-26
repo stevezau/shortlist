@@ -102,9 +102,9 @@ def _built(run: AgentRun) -> dict:
     return next((step for step in reversed(run.steps or []) if step.get("tool") == "build_row"), {})
 
 
-def last_list(session: Session, collection_id: int, user_id: int | None) -> LastList | None:
-    """The newest list made and saved for a row (and person), "Try it" aside."""
-    run = session.scalars(
+def last_lists(session: Session, collection_id: int, user_id: int | None, limit: int = 5) -> list[LastList]:
+    """The newest lists made and saved for a row (and person), newest first, "Try it" aside."""
+    runs = session.scalars(
         select(AgentRun)
         .where(
             AgentRun.collection_id == collection_id,
@@ -113,11 +113,16 @@ def last_list(session: Session, collection_id: int, user_id: int | None) -> Last
             AgentRun.cause != "try",
         )
         .order_by(AgentRun.id.desc())
-        .limit(1)
-    ).first()
-    if run is None:
-        return None
-    return LastList(str(_built(run).get("asked") or ""), run.idea or "", run.finished_at or run.started_at)
+        .limit(limit)
+    )
+    return [
+        LastList(str(_built(run).get("asked") or ""), run.idea or "", run.finished_at or run.started_at) for run in runs
+    ]
+
+
+def last_list(session: Session, collection_id: int, user_id: int | None) -> LastList | None:
+    """The newest of `last_lists`, or None."""
+    return next(iter(last_lists(session, collection_id, user_id, 1)), None)
 
 
 def save_film_list(session: Session, collection_id: int, name: str, picks: list[dict]) -> None:
@@ -175,6 +180,7 @@ def view(session: Session, run: AgentRun) -> dict:
         "name": str(built.get("asked") or ""),
         "idea": run.idea or "",
         "picks": list(built.get("titles") or []),
+        "missing": list(built.get("missing") or []),
         "steps": [{k: step.get(k) for k in ("tool", "asked", "found")} for step in run.steps or []],
         "tokens": run.tokens or 0,
         "error": error,

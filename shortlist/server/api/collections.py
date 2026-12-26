@@ -73,6 +73,7 @@ from shortlist.server.services.rows.models import (
     ORDERS,
     PLACEMENTS,
     POSTER_MODES,
+    AgentTool,
     CollectionIn,
     PosterIn,
     closed_set_out,
@@ -177,16 +178,19 @@ def _row_field_text(field: str) -> str:
 
 
 class RowTriggerOut(PassthroughModel):
-    event: Literal["finished_film", "finished_episode", "finished_show"]
+    event: Literal["finished_film", "finished_episode", "finished_season", "finished_show"]
     genres: list[str]
+    genre_rule: Literal["only", "except"] = "only"
     libraries: list[str]
+    any_library: bool = False
+    in_row: bool = False
 
 
 class RowRefreshOut(PassthroughModel):
     id: int
     user_id: int | None = Field(description="Null for a shared row.")
     person: str | None
-    event: Literal["finished_film", "finished_episode", "finished_show"]
+    event: Literal["finished_film", "finished_episode", "finished_season", "finished_show"]
     title: str = Field(description="What was finished. For the owner only: a shared row never says it.")
     year: int | None
     status: Literal["waiting", "running", "done", "unchanged", "skipped"]
@@ -329,9 +333,12 @@ class CollectionOut(PassthroughModel):
     ends_at: str | None = Field(description="When a movie night is removed; null on every other row.")
     agent_prompt: str = Field(description=_row_field_text("agent_prompt"))
     agent_scope: Literal["everyone", "person"] = Field(description=_row_field_text("agent_scope"))
-    agent_tools: list[Literal["trending", "web"]] = Field(description=_row_field_text("agent_tools"))
+    agent_tools: list[AgentTool] = Field(description=_row_field_text("agent_tools"))
     agent_max_steps: int = Field(description=_row_field_text("agent_max_steps"))
     agent_max_tokens: int = Field(description=_row_field_text("agent_max_tokens"))
+    agent_max_searches: int = Field(description=_row_field_text("agent_max_searches"))
+    agent_history: int = Field(description=_row_field_text("agent_history"))
+    agent_ask_missing: bool = Field(description=_row_field_text("agent_ask_missing"))
     agent_changes: list[AgentChangeOut] = Field(
         description="What the owner asked an AI agent row to do differently since, oldest first."
     )

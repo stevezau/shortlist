@@ -66,6 +66,8 @@ export const queryKeys = {
   emailPreview: (userId: number | null, count: number) => ["email", "preview", userId, count] as const,
   collections: ["collections"] as const,
   rowRefreshes: (id: number | null) => ["collections", id, "refreshes"] as const,
+  agentInstructions: (scope: string, size: number, askMissing: boolean) =>
+    ["agent-rows", "instructions", scope, size, askMissing] as const,
   requests: ["requests"] as const,
   // The `...All` keys are prefixes, for invalidating every entry of a group at once.
   arrOptionsAll: ["arr-options"] as const,

@@ -9,7 +9,18 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from shortlist.server.db.models import AgentRun, Collection, CollectionUserOverride, Job, RowRefresh, Run, User
+from shortlist.engine.models import MediaType
+from shortlist.server.db.models import (
+    AgentRun,
+    Collection,
+    CollectionUserOverride,
+    Delivery,
+    Job,
+    RowDeliverySnapshot,
+    RowRefresh,
+    Run,
+    User,
+)
 from shortlist.server.services.runs.pick_outcomes import session_finished
 from shortlist.server.services.watching import refresh
 
@@ -328,3 +339,159 @@ def test_a_refresh_a_restart_cut_short_is_kept(state, interrupted, status):
     refresh.settle(state.sessions, 7, report, interrupted=interrupted)
 
     assert entries(state)[0][2] == status
+
+
+@pytest.mark.parametrize(
+    ("trigger", "libraries", "owed"),
+    [
+        ({"genres": ["Crime"], "genre_rule": "except"}, [], 0),
+        ({"genres": ["Comedy"], "genre_rule": "except"}, [], 1),
+        ({"genres": [], "genre_rule": "except"}, [], 1),
+        ({}, ["1"], 1),
+        ({}, ["2"], 0),
+        ({"libraries": ["1"]}, ["2"], 1),
+        ({"any_library": True, "libraries": ["2"]}, ["2"], 1),
+        ({"in_row": True}, [], 0),
+    ],
+    ids=[
+        "except-a-genre-it-has",
+        "except-one-it-lacks",
+        "except-nothing",
+        "the-rows-own-library",
+        "not-the-rows-library",
+        "named-libraries-win",
+        "any-library",
+        "in-row-with-no-row",
+    ],
+)
+def test_the_newer_trigger_filters(state, trigger, libraries, owed):
+    sections = [SimpleNamespace(key=2, type="movie")]
+    state.run_service.build_context = lambda **_kwargs: SimpleNamespace(plex=SimpleNamespace(sections=lambda: sections))
+    add_row(state, "r", [{"event": "finished_film", **trigger}], library_keys=libraries)
+
+    finish(state)
+
+    assert len(entries(state)) == owed
+
+
+def test_a_row_with_no_library_of_that_kind_owes_nothing(state):
+    sections = [SimpleNamespace(key=2, type="show")]
+    state.run_service.build_context = lambda **_kwargs: SimpleNamespace(plex=SimpleNamespace(sections=lambda: sections))
+    add_row(state, "r", [{"event": "finished_film", "any_library": True}], library_keys=["2"])
+
+    finish(state)
+
+    assert entries(state) == []
+
+
+@pytest.mark.parametrize("build", ["per_person", "shared"])
+@pytest.mark.parametrize(
+    ("pick", "owed"),
+    [
+        ({"tmdb_id": 9001, "media_type": "movie", "rating_key": 7}, 1),
+        ({"tmdb_id": 9, "media_type": "movie", "rating_key": 101}, 1),
+        ({"tmdb_id": 9001, "media_type": "show", "rating_key": 7}, 0),
+    ],
+    ids=["by-tmdb-id", "by-rating-key", "same-number-other-kind"],
+)
+def test_in_row_asks_whether_the_title_was_delivered(state, build, pick, owed):
+    add_row(state, "r", [{"event": "finished_film", "in_row": True}], build=build)
+    shared = build == "shared"
+    owner = "shared_r" if shared else "sarah"
+    with state.sessions() as session:
+        sarah = session.query(User).filter_by(slug="sarah").one()
+        session.add(Delivery(collection_slug="r", user_slug=owner, library_key="1", rating_key=55))
+        session.add(
+            RowDeliverySnapshot(
+                source_key="one",
+                collection_slug="r",
+                user_slug=owner,
+                user_id=None if shared else sarah.id,
+                shared=shared,
+                library_key="1",
+                rating_key=55,
+                delivered_at=datetime.now(UTC),
+                picks=[pick],
+            )
+        )
+        session.commit()
+
+    finish(state)
+
+    assert len(entries(state)) == owed
+
+
+def watching(state, *, season_done: bool, watched: int = 3) -> list:
+    """Plex as sarah sees it, for an episode: ``watched`` of 10 episodes held, this one not counted yet."""
+    season_reads: list = []
+
+    def season_finished(show_key, episode_key):
+        season_reads.append(episode_key)
+        return season_done
+
+    theirs = SimpleNamespace(
+        watch_counts=lambda key: (0, watched, 10), season_finished=season_finished, close=lambda: None
+    )
+    state.run_service.enabled_profiles = lambda _session, _ids: ["sarah"]
+    state.run_service.build_context = lambda **_kwargs: SimpleNamespace(
+        history_source=SimpleNamespace(server_token_for=lambda _profile: "token"),
+        plex=SimpleNamespace(as_account=lambda _token: theirs),
+    )
+    return season_reads
+
+
+def finish_episode(state) -> None:
+    refresh.decide(
+        state,
+        {
+            "account_id": 201,
+            "rating_key": 102,
+            "show_rating_key": 101,
+            "media_type": "episode",
+            "at": datetime.now(UTC).isoformat(),
+        },
+    )
+
+
+def recorded(state) -> list[str]:
+    with state.sessions() as session:
+        return [e.cause["event"] for e in session.query(RowRefresh)]
+
+
+@pytest.mark.parametrize(
+    ("season_done", "watched", "events"),
+    [(True, 3, ["finished_season"]), (False, 3, []), (False, 9, ["finished_season"])],
+    ids=["season", "mid-season", "the-shows-last-episode"],
+)
+def test_a_season_trigger(state, season_done, watched, events):
+    watching(state, season_done=season_done, watched=watched)
+    add_row(state, "r", [{"event": "finished_season"}])
+
+    finish_episode(state)
+
+    assert recorded(state) == events
+
+
+def test_the_biggest_event_is_recorded_and_the_season_is_read_only_when_asked_for(state):
+    season_reads = watching(state, season_done=True, watched=9)
+    add_row(state, "r", [{"event": "finished_episode"}, {"event": "finished_show"}])
+
+    finish_episode(state)
+
+    assert (recorded(state), season_reads) == (["finished_show"], [])
+
+
+def test_the_plan_names_every_kind_finished_even_one_pushed_off_the_list(state):
+    watching(state, season_done=False)
+    add_row(state, "r", [{"event": "finished_episode"}, {"event": "finished_film"}])
+    finish_episode(state)
+    with state.sessions() as session:
+        entry = session.query(RowRefresh).one()
+        entry.cause = {**entry.cause, "finishes": []}
+        session.commit()
+    finish(state)
+
+    with state.sessions() as session:
+        plan = refresh.plan(session, [e.id for e in session.query(RowRefresh)])
+
+    assert plan.media == {("sarah", "r"): {MediaType.MOVIE, MediaType.SHOW}}

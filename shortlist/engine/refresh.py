@@ -19,6 +19,7 @@ from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.models import (
     SHARED_SLUG_PREFIX,
     MediaType,
+    RowSpec,
     RunReport,
     UserProfile,
     UserRunReport,
@@ -26,6 +27,8 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.rows import personal as rows
 from shortlist.engine.rows import shared as shared_rows
+from shortlist.engine.rows.placeholders import names_a_seed
+from shortlist.engine.rows.titles import resolve_row_template
 from shortlist.engine.run_inputs import (
     load_request_ledger,
     load_season_titles,
@@ -66,6 +69,20 @@ def with_finished(history: list[WatchedItem], finished: list[WatchedItem]) -> li
             )
         merged.append(item)
     return sorted(merged, key=lambda i: i.watched_at, reverse=True)
+
+
+def _narrowed(ctx: EngineContext, user: UserProfile | None, spec: RowSpec) -> RowSpec:
+    """``spec`` writing only the libraries of the kinds just finished, so a show never rebuilds the film half.
+
+    Both halves are rebuilt where one finish can change either: an agent row's one list, a row built from the
+    newest finish, and a row whose name or description names a watched title.
+    """
+    owner = "" if user is None else user.slug
+    kinds = ctx.config.refresh_media.get((owner, spec.slug))
+    template = spec.name_template if user is None else resolve_row_template(spec, user, ctx.config)
+    if not kinds or spec.agent is not None or spec.follows_finish or names_a_seed(template + spec.description):
+        return spec
+    return replace(spec, write_media=kinds)
 
 
 def _read_history(ctx: EngineContext, user: UserProfile) -> None:
@@ -130,7 +147,8 @@ def run(ctx: EngineContext, users: list[UserProfile], report: RunReport) -> RunR
             continue
         user_report = UserRunReport(username=user.username, slug=user.slug)
         began = time.monotonic()
-        ctx.config = replace(cfg, build_only=wanted)
+        rows_tonight = [_narrowed(ctx, user, spec) if spec.slug in wanted else spec for spec in cfg.rows]
+        ctx.config = replace(cfg, build_only=wanted, rows=rows_tonight)
         try:
             rows.run_user(ctx, user, seed_index, library_index, stored_labels, user_report)
         except Exception as e:
@@ -151,7 +169,7 @@ def run(ctx: EngineContext, users: list[UserProfile], report: RunReport) -> RunR
 
     for spec in cfg.shared_rows():
         if ("", spec.slug) in cfg.refresh_targets and not spec.dormant and not ctx.cancelled():
-            shared_rows.run_shared(ctx, spec, users, seed_index, stored_labels, report)
+            shared_rows.run_shared(ctx, _narrowed(ctx, None, spec), users, seed_index, stored_labels, report)
             logger.debug("refreshed shared row '{}' ({}_{})", spec.slug, SHARED_SLUG_PREFIX, spec.slug)
     timed("shared rows")
     logger.info("refresh after a watch finished in {:.2f}s", time.monotonic() - started)
