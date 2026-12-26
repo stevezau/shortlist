@@ -10,6 +10,7 @@ lets the later ones run, then fails the job so that it alone is retried.
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
@@ -133,6 +134,11 @@ class _ScheduleStep(_StrictModel):
     payload: _EmptyPayload
 
 
+class _CardTextStep(_StrictModel):
+    kind: Literal["requests.card_text"]
+    payload: _EmptyPayload
+
+
 class _LogStep(_StrictModel):
     kind: Literal["log.configure"]
     payload: _LogPayload
@@ -154,6 +160,7 @@ type ConvergenceStep = Annotated[
     | _ReconcileStep
     | _PosterStep
     | _ScheduleStep
+    | _CardTextStep
     | _LogStep
     | _CacheStep,
     Field(discriminator="kind"),
@@ -238,6 +245,10 @@ def poster_reset_step(slug: str, *, build: Literal["per_person", "shared"], scop
 
 def schedule_rebuild_step() -> dict:
     return _step("schedule.rebuild", {})
+
+
+def card_text_step() -> dict:
+    return _step("requests.card_text", {})
 
 
 def log_configure_step(level: str) -> dict:
@@ -360,6 +371,15 @@ async def _run_step(state, step: dict) -> dict:
             # No run puts Plex's own artwork back, so only a retry of this step can.
             raise _RetryLater(error)
         return {"reset": reset, "error": None}
+    if kind == "requests.card_text":
+        from shortlist.server.services.requests.card_text import rewrite_card_text
+
+        # It blocks on TMDB and the database.
+        rewritten, error = await asyncio.to_thread(rewrite_card_text, state)
+        if error:
+            # Nothing else rewrites a card already listed, so only a retry of this step can.
+            raise _RetryLater(error)
+        return {"rewritten": rewritten}
     if kind in LOCAL_STEP_KINDS:
         return apply_local_step(state, step)
     raise AssertionError(f"validated unsupported convergence step {kind!r}")
@@ -391,6 +411,7 @@ __all__ = [
     "CONVERGE_JOB",
     "ConvergenceStep",
     "cache_invalidate_step",
+    "card_text_step",
     "cleanup_step",
     "convergence_payload",
     "hide_step",

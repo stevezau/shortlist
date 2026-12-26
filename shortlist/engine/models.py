@@ -1173,6 +1173,10 @@ class HoldFilter:
         return bool(self.genres or self.tags)
 
 
+#: TMDB's own default: the English text every read without `language` returns.
+DEFAULT_DISPLAY_LANGUAGE = "en-US"
+
+
 @dataclass
 class RequestConfig:
     """Whether — and how conservatively — to ask Sonarr/Radarr for picks the library lacks.
@@ -1185,6 +1189,9 @@ class RequestConfig:
     """
 
     enabled: bool = False
+    # The language request cards (title, synopsis, poster) are shown in, as TMDB spells it ("de-DE").
+    # Display only: nothing is matched, gated or sent by it. Global, with no per-row override.
+    display_language: str = DEFAULT_DISPLAY_LANGUAGE
     # Which route the owner CHOSE, independent of whether its target resolved. Carried separately
     # because "no target" and "no target on the route you picked" need different explanations: with
     # only the targets to go on, a half-configured Overseerr was indistinguishable from an
@@ -1415,6 +1422,9 @@ class MissingTitle:
     excluded: bool = False
     # True when `detail` is a send that was attempted and failed (`RequestOutcome.send_failed`).
     send_failed: bool = False
+    # True when TMDB could not be asked for the owner's language this run, so the text is English and must
+    # not replace stored text.
+    text_unread: bool = False
 
     @property
     def key(self) -> TitleKey:

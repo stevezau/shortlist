@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   COMMON_LANGUAGES,
+  DISPLAY_LANGUAGES,
+  displayLanguageLabel,
   asLanguageMode,
   languageName,
   otherLanguageBar,
@@ -73,5 +75,23 @@ describe("COMMON_LANGUAGES", () => {
   it("has no duplicates and only lowercase two-letter codes", () => {
     expect(new Set(COMMON_LANGUAGES).size).toBe(COMMON_LANGUAGES.length);
     for (const code of COMMON_LANGUAGES) expect(code).toMatch(/^[a-z]{2}$/);
+  });
+});
+
+describe("displayLanguageLabel", () => {
+  it("names the region only where the list has several of a language", () => {
+    expect(displayLanguageLabel("de-DE")).toBe("German");
+    expect(displayLanguageLabel("fr-CA")).toBe("French (Canada)");
+    expect(displayLanguageLabel("fr-FR")).toBe("French (France)");
+  });
+
+  it("falls back to the code for one it cannot name", () => {
+    expect(displayLanguageLabel("qx-QX")).toBe("qx");
+  });
+
+  it("lists English first and the rest by label", () => {
+    expect(DISPLAY_LANGUAGES[0]).toBe("en-US");
+    const rest = DISPLAY_LANGUAGES.slice(1).map(displayLanguageLabel);
+    expect(rest).toEqual([...rest].sort((a, b) => a.localeCompare(b, "en")));
   });
 });

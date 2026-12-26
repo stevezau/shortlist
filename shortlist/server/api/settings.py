@@ -20,7 +20,7 @@ from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import actor_of, add_audit
-from shortlist.server.services.local_effects import apply_local_steps
+from shortlist.server.services.local_effects import apply_local_steps, without_local_steps
 from shortlist.server.services.settings.connection_checks import TESTABLE_SERVICES, probe_connection
 from shortlist.server.services.settings.connection_choices import (
     AppNotConfigured,
@@ -180,7 +180,11 @@ async def put_settings(
     needs_drain, steps, result = await asyncio.to_thread(save)
     apply_local_steps(state, steps)
     if needs_drain:
-        await jobs.drain_now(state, "settings changed")
+        if {step["kind"] for step in without_local_steps(list(steps))} == {"requests.card_text"}:
+            # One TMDB read per listed request: saving must not wait on it.
+            jobs.drain_in_background(state, "settings changed")
+        else:
+            await jobs.drain_now(state, "settings changed")
     return result
 
 

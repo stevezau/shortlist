@@ -13,7 +13,8 @@ from shortlist.engine.clients.arr import ArrError
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.engine.curator.base import CuratorError
 from shortlist.server.api.settings import _TESTED_SERVICE
-from shortlist.server.db.models import Setting, User
+from shortlist.server.db.models import Job, Setting, User
+from shortlist.server.services import jobs
 from shortlist.server.services.settings.connection_checks import TESTABLE_SERVICES
 from shortlist.server.settings_store import PRIVATE_KEYS, REDACTED_PLACEHOLDER, SECRET_KEYS, SettingsStore
 from tests.integration.api.api_plex_support import stand_in_plex_client
@@ -22,6 +23,38 @@ from tests.log_support import captured_messages
 
 def _web_search_fails(self, profile, seeds, k, **_kwargs):
     raise CuratorError("BadRequestError")
+
+
+class TestRequestCardLanguage:
+    def _queued(self, client: TestClient) -> int:
+        with client.app.state.sessions() as session:
+            return sum(
+                step["kind"] == "requests.card_text"
+                for job in session.query(Job).filter(Job.kind == "assistant.converge").all()
+                for step in job.payload["steps"]
+            )
+
+    def test_only_a_language_and_region_code_is_accepted(self, client: TestClient):
+        assert client.put("/api/settings", json={"values": {"requests.display_language": "de-DE"}}).status_code == 200
+        for refused in ("de", "german", "de-DE\n"):
+            resp = client.put("/api/settings", json={"values": {"requests.display_language": refused}})
+            assert resp.status_code == 422, f"{refused!r} was accepted"
+
+    def test_a_change_queues_the_rewrite_once_without_waiting_for_it(self, client: TestClient, monkeypatch):
+        drained: list[str] = []
+
+        async def awaited(state, reason):
+            drained.append("awaited")
+
+        monkeypatch.setattr(jobs, "drain_now", awaited)
+        monkeypatch.setattr(jobs, "drain_in_background", lambda state, reason: drained.append("background"))
+        change = {"values": {"requests.display_language": "de-DE"}}
+
+        assert client.put("/api/settings", json=change).status_code == 200
+        assert client.put("/api/settings", json=change).status_code == 200
+
+        assert self._queued(client) == 1
+        assert drained == ["background"]
 
 
 class TestSettingsValidation:

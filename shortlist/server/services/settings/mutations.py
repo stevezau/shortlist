@@ -67,6 +67,7 @@ def plan_settings_in_session(
     # These validators also serve the existing browser's connection/probe forms.
     from shortlist.server.services.convergence import (
         cache_invalidate_step,
+        card_text_step,
         log_configure_step,
         privacy_sync_step,
         row_rename_step,
@@ -149,6 +150,8 @@ def plan_settings_in_session(
         )
     if set(changed) & set(DEFAULT_CRONS):
         steps.append(schedule_rebuild_step())
+    if "requests.display_language" in changed:
+        steps.append(card_text_step())
     if "log.level" in changed:
         steps.append(log_configure_step(proposed("log.level")))
     if set(changed) & {"plex.url", "plex.token"}:
