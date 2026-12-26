@@ -161,6 +161,19 @@ describe("StepConnect", () => {
     });
   });
 
+  it("says a failed check in its own words and offers no Link", async () => {
+    getServers.mockResolvedValue([serverWith([{ uri: UNREACHABLE, local: true, relay: false, ok: true }])]);
+    setupProbe.mockResolvedValue({
+      ...RESULT,
+      checks: { ...RESULT.checks, libraries: { ok: false, message: "No movie/show libraries found" } },
+      libraries: [],
+    });
+    renderStep();
+
+    expect(await screen.findByText("No movie/show libraries found")).toHaveClass("text-destructive-text");
+    expect(screen.queryByRole("button", { name: /Link this server/i })).not.toBeInTheDocument();
+  });
+
   it("counts one library and one title in the singular", async () => {
     getServers.mockResolvedValue([serverWith([{ uri: UNREACHABLE, local: true, relay: false, ok: true }])]);
     setupProbe.mockResolvedValue({ ...RESULT, libraries: [{ key: 1, title: "Movies", type: "movie", count: 1 }] });

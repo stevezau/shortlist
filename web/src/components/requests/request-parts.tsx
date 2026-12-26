@@ -1,16 +1,11 @@
 import {
   ChevronRight,
-  Clapperboard,
   ExternalLink,
   Inbox,
-  Loader2,
   MoreHorizontal,
   RotateCcw,
   Search,
   Send,
-  Star,
-  TriangleAlert,
-  Users,
   X,
 } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
@@ -24,7 +19,6 @@ import {
 } from "@/components/brand-glyphs";
 import { TitlePoster } from "@/components/title-poster";
 import { Why } from "@/components/why";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -40,7 +34,7 @@ import { Link } from "react-router";
 
 import { Select } from "@/components/ui/select";
 import { clickedControl } from "@/lib/click-target";
-import { formatDate, people, plural } from "@/lib/format";
+import { capitalise, formatDate, joinList, people, plural } from "@/lib/format";
 import { type TitleLink, titleLinks } from "@/lib/title-links";
 import { languageName } from "@/lib/requests/request-language";
 import type { PersonOption } from "@/lib/requests/request-filters";
@@ -66,32 +60,27 @@ export function RequestsSkeleton() {
   );
 }
 
-function TypeBadge({
-  mediaType,
-}: {
-  mediaType: RequestCandidate["media_type"];
-}) {
-  return (
-    <Badge variant="outline" className="gap-1">
-      <Clapperboard className="h-3 w-3" aria-hidden="true" />
-      {mediaType === "movie" ? "Movie" : "Show"}
-    </Badge>
-  );
+function mediaWord(mediaType: RequestCandidate["media_type"]): string {
+  return mediaType === "movie" ? "Movie" : "Show";
 }
 
-/** "Wanted by …" — the actual names when a run recorded them, up to three then "+N more"; falls
- *  back to the bare count for rows queued before who-wanted-it was tracked. `wanters` holds bare
+/** "wanted by …": the names when a run recorded them, three at most, else the bare count. `wanters` holds bare
  *  Plex usernames, so every name goes through the lookup to read the same as it does on Users. */
-function wantedByLabel(
-  item: RequestCandidate,
-  nameOf: DisplayNameLookup,
-): string {
+function wantedByLabel(item: RequestCandidate, nameOf: DisplayNameLookup): string {
   const names = (item.wanters ?? []).map(nameOf);
-  if (names.length === 0) {
-    return `Wanted by ${people(item.demand)}`;
-  }
-  if (names.length <= 3) return `Wanted by ${names.join(", ")}`;
-  return `Wanted by ${names.slice(0, 3).join(", ")} +${names.length - 3} more`;
+  if (names.length === 0) return `wanted by ${people(item.demand)}`;
+  if (names.length <= 3) return `wanted by ${joinList(names)}`;
+  return `wanted by ${names[0]}, ${names[1]} and ${(names.length - 2).toLocaleString()} more`;
+}
+
+/** The title and its year, the first line of every list here. */
+function TitleLine({ item }: { item: RequestCandidate }) {
+  return (
+    <p className="break-words font-semibold leading-tight">
+      {item.title}
+      {item.year ? <span className="font-normal text-muted-foreground"> ({item.year})</span> : null}
+    </p>
+  );
 }
 
 const LINK_GLYPHS: Record<TitleLink["label"], ReactNode> = {
@@ -169,12 +158,12 @@ export function WhyBreakdown({
         <li key={`${w.user}-${w.row}-${i}`}>
           <span className="font-medium text-foreground/80">
             {nameOf(w.user)}
-          </span>{" "}
-          · <span>{resolveRowName(w.row, { user: nameOf(w.user), topSeed: w.seed || undefined })}</span>
+          </span>{" in "}
+          <span>{resolveRowName(w.row, { user: nameOf(w.user), topSeed: w.seed || undefined })}</span>
           {w.seed ? (
-            <span> · because they watched {w.seed}</span>
+            <span>, because they watched {w.seed}</span>
           ) : w.source ? (
-            <span> · via {sourceShortLabel(w.source)}</span>
+            <span>, via {sourceShortLabel(w.source)}</span>
           ) : null}
         </li>
       ))}
@@ -183,7 +172,7 @@ export function WhyBreakdown({
           <button
             type="button"
             onClick={() => setExpanded((value) => !value)}
-            className="text-primary underline-offset-4 hover:underline"
+            className="underline-offset-4 hover:text-foreground hover:underline"
           >
             {expanded
               ? "Show fewer"
@@ -192,77 +181,6 @@ export function WhyBreakdown({
         </li>
       )}
     </ul>
-  );
-}
-
-/** The facts that let the owner judge a title at a glance: type, rating, and who wanted it. The
- *  "wanted by …" list gets its own line — on a popular title it runs to three names plus "+18 more",
- *  and inline it pushed the rating and tags off the end of a scannable row. */
-function TitleMeta({
-  item,
-  globalTag,
-  nameOf,
-  preferredLanguages,
-  languageModeOn,
-}: {
-  item: RequestCandidate;
-  globalTag: string;
-  nameOf: DisplayNameLookup;
-  preferredLanguages: string[];
-  languageModeOn: boolean;
-}) {
-  // The global tag is applied at send time and never stored on the candidate, so add it here to
-  // show the full set of tags this title will actually get (deduped against the per-user/row tags).
-  const tags = [...new Set([...(globalTag ? [globalTag] : []), ...item.tags])];
-  return (
-    <div className="space-y-1 text-sm text-muted-foreground">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <TypeBadge mediaType={item.media_type} />
-        {item.year ? <span>{item.year}</span> : null}
-        {/* Only shown for a title that is NOT in a preferred language, and only when a language mode
-            is actually on: the chip's job is to explain why a title is being held back, and on the
-            default "any" server nothing is, so it would be pure noise on every foreign tile.
-            "" (unknown) draws nothing — see the `language` column note. */}
-        {languageModeOn &&
-        item.language &&
-        !preferredLanguages.includes(item.language) ? (
-          <Badge
-            variant="outline"
-            className="font-normal"
-            data-testid="language-chip"
-            title={`Original language: ${languageName(item.language)}`}
-          >
-            {languageName(item.language)}
-          </Badge>
-        ) : null}
-        <span className="inline-flex items-center gap-1">
-          <Star
-            className="h-3.5 w-3.5 fill-current text-primary"
-            aria-hidden="true"
-          />
-          <span className="font-medium text-foreground">
-            {item.rating.toFixed(1)}
-          </span>
-          {item.vote_count > 0 && (
-            <span className="text-xs">
-              ({item.vote_count.toLocaleString()} votes)
-            </span>
-          )}
-        </span>
-        {tags.map((tag) => (
-          <Badge key={tag} variant="secondary" className="font-normal">
-            {tag}
-          </Badge>
-        ))}
-      </div>
-      <p
-        className="flex items-start gap-1.5 text-xs"
-        title={(item.wanters ?? []).map(nameOf).join(", ") || undefined}
-      >
-        <Users className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-        {wantedByLabel(item, nameOf)}
-      </p>
-    </div>
   );
 }
 
@@ -296,83 +214,98 @@ export function RequestsOffBanner() {
   );
 }
 
-/** What Sonarr/Radarr has for a title right now, in one word. Absent when neither app tracks it —
- *  which for a waiting title is the normal case, so nothing is drawn rather than "not found". */
-const ARR_STATUS_LABELS: Record<
-  string,
-  {
-    label: string;
-    variant: "success" | "default" | "secondary" | "warning";
-    hint?: string;
-  }
-> = {
-  downloaded: { label: "Downloaded", variant: "success" },
-  downloading: { label: "Downloading", variant: "default" },
-  queued: { label: "Searching", variant: "secondary" },
-  // Overseerr-route only — no Arr ever reports it. Amber like `unmonitored` and for the same reason:
-  // nothing is coming until a person acts, and that person is the one reading this.
+/** What Sonarr/Radarr has for a title right now, in words. Absent when neither app tracks it, which for a
+ *  waiting title is the normal case, so nothing is drawn rather than "not found". `needsAction` marks the two
+ *  where nothing is coming until a person acts. */
+const ARR_STATUS_LABELS: Record<string, { label: string; needsAction?: boolean; hint?: string }> = {
+  downloaded: { label: "Downloaded" },
+  downloading: { label: "Downloading" },
+  queued: { label: "Searching" },
+  // Overseerr-route only: no Arr ever reports it.
   awaiting_approval: {
     label: "Waiting for approval",
-    variant: "warning",
+    needsAction: true,
     hint: "Overseerr is holding it for someone to approve. Approve it there and it goes to Radarr or Sonarr. To approve automatically, change the account requests go out as in Settings → Requests.",
   },
-  // Amber, because nothing is coming and only a person can change that. It has two causes —
-  // somebody unmonitored it by hand, or "How much of a show to grab" is set to None on purpose — so
-  // the badge has to say which it might be rather than leaving a warning colour to imply something went wrong.
+  // Somebody unmonitored it by hand, or "How much of a show to grab" is None on purpose, so the hint says which
+  // it might be.
   unmonitored: {
     label: "Not monitored",
-    variant: "warning",
+    needsAction: true,
     hint: "Sonarr or Radarr has this title but isn't looking for it, so nothing downloads until it's monitored there. If “How much of a show to grab” is set to None, in Settings → Requests or on the row, this is expected.",
   },
 };
 
-function ArrStatusBadge({ view }: { view: ArrView }) {
-  if (view.kind === "checking") {
-    return (
-      <Badge variant="secondary" className="gap-1.5 font-normal">
-        {/* `motion-reduce:animate-none` — a spinner is decoration, and the word carries the meaning
-            on its own for anyone who has asked for less movement. */}
-        <Loader2
-          aria-hidden="true"
-          className="h-3 w-3 animate-spin motion-reduce:animate-none"
-        />
-        Checking…
-      </Badge>
-    );
-  }
+/** Nothing while the answer is still coming: "checking" tells the owner nothing they can act on. */
+function ArrStatusWords({ view }: { view: ArrView }) {
   if (view.kind === "unreachable") {
-    // `max-w-full` + `min-w-0` + `flex-wrap` on the wrapper, because the disclosure's paragraph is
-    // a flex item here. MEASURED against the built stylesheet at 320/390/1024/1280: without them
-    // it is squeezed into a 111px column and stacks 312px tall at 320px; with them it takes the
-    // row's width and is 126px. Neither version scrolls the page sideways.
     return (
-      <span className="inline-flex min-w-0 max-w-full flex-wrap items-baseline">
-        <Badge variant="warning" className="gap-1.5">
-          <TriangleAlert aria-hidden="true" className="h-3 w-3" />
-          Can&rsquo;t reach {view.app}
-        </Badge>
+      <span className="min-w-0 text-[13px] text-warning">
+        Can&rsquo;t reach {view.app}
         <Why
           text={`Shortlist couldn't reach ${view.app}. Check it is running and that its URL and API key are right in Settings → Connections.`}
         />
       </span>
     );
   }
-  if (view.kind === "none") return null;
+  if (view.kind !== "status") return null;
   const shown = ARR_STATUS_LABELS[view.status];
   if (!shown) return null;
-  // Downloaded / Downloading / Searching say everything in their label, so they stay a bare badge
-  // and the layout around them is untouched.
-  if (!shown.hint) return <Badge variant={shown.variant}>{shown.label}</Badge>;
-  // The two that DON'T — "Waiting for approval" and "Not monitored", the two statuses an owner most
-  // needs explained — carried 246- and 244-character remedies in a `title` and nowhere else:
-  // hover-only on a desktop, unreachable on a phone. `Why` is the app's existing answer to a long
-  // explanation that must stay reachable without taking a line, and it is a real button, so touch
-  // and keyboard both work.
   return (
-    <span className="inline-flex min-w-0 max-w-full flex-wrap items-baseline">
-      <Badge variant={shown.variant}>{shown.label}</Badge>
-      <Why text={shown.hint} />
+    <span className={cn("min-w-0 text-[13px]", shown.needsAction ? "text-warning" : "text-muted-foreground")}>
+      <span>{shown.label}</span>
+      {shown.hint && <Why text={shown.hint} />}
     </span>
+  );
+}
+
+/** How every "why it was not sent automatically" note opens (`_split_eligible` in engine/requests/missing.py),
+ *  for the ones that need nothing from the owner: most of the queue carries one, or the row already says it.
+ *  Anything else is a finding (a send that failed, a show Sonarr cannot be asked for) and goes on the line. */
+const ROUTINE_REASONS = [
+  "auto-send is off",
+  "wanted by fewer than",
+  "rated below",
+  "rating below",
+  "over your per-run limit",
+  "this row's own limit",
+  "held by your request filter",
+  "on an Arr exclusion list",
+  "on the blocklist",
+];
+
+/** The note in today's words. Older versions stored two of them with a setting's name, and a title keeps its
+ *  note until a run looks at it again. */
+function plainReason(detail: string) {
+  return detail
+    .replace(/^demand below auto_min_demand \((.+)\)/, "wanted by fewer than $1 people, your minimum for automatic sending")
+    .replace(/^rating below auto_min_rating \((.+)\)/, "rated below $1, your minimum for automatic sending");
+}
+
+function DetailsToggle({
+  open,
+  onToggle,
+  title,
+  panelId,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  title: string;
+  panelId: string;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="ml-auto text-muted-foreground sm:ml-0"
+      aria-label={`Details for ${title}`}
+      aria-expanded={open}
+      aria-controls={open ? panelId : undefined}
+      onClick={onToggle}
+    >
+      <ChevronRight aria-hidden="true" className={cn("transition-transform motion-reduce:transition-none", open && "rotate-90")} />
+    </Button>
   );
 }
 
@@ -489,36 +422,29 @@ export function PendingRow({
    *  on the toolbar's, which may be scrolled off the top of a long queue. */
   sending: boolean;
 }) {
-  // Named from the ROUTE, not from the media type: the "already in {app}" line below is an
-  // explanation of a live status reading, and on the Overseerr route it was explaining a title's
-  // presence in an app nothing had asked.
-  const app = viaSeerr
-    ? "Overseerr"
-    : item.media_type === "movie"
-      ? "Radarr"
-      : "Sonarr";
+  // Named from the ROUTE, not from the media type: on the Overseerr route "Already in Radarr" would name an
+  // app nothing had asked.
+  const app = viaSeerr ? "Overseerr" : item.media_type === "movie" ? "Radarr" : "Sonarr";
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
+  // The global tag is applied at send time and never stored on the candidate, so add it here to show every tag
+  // this title will get.
+  const tags = [...new Set([...(globalTag ? [globalTag] : []), ...item.tags])];
+  const reason = plainReason(item.detail);
+  const finding = reason && !ROUTINE_REASONS.some((opening) => reason.startsWith(opening));
   return (
-    // A div, not a <label>: a <button> is a labelable element, so a label may not
-    // contain one — the row now has three.
-    //
-    // Re-creating click-anywhere-to-select by hand means re-creating the rule the label gave us for
-    // free: "the activation behavior of a label element for events targeted at interactive content
-    // descendants … must be to do nothing" (HTML spec). Without the guard below, opening TMDB to
-    // read up on an unfamiliar title silently ticks that row, and the next toolbar Reject takes a
-    // title nobody chose. Filter on the target, not per-child `stopPropagation` — every link, badge
-    // and expander added to this card later would each have to remember to opt out.
+    // A div, not a <label>: a label may not contain the row's buttons. So click-anywhere-to-select is by hand,
+    // and it must leave controls and the opened details alone: opening a title to read up on it must never
+    // tick it for the next bulk Reject.
     <div
       onClick={(e) => {
-        if (clickedControl(e)) return;
+        if (clickedControl(e) || (e.target as Element).closest("[data-details]")) return;
         if (!disabled) onToggle(item.id);
       }}
       className={cn(
-        "flex cursor-pointer items-start gap-3 px-4 py-4 transition-colors",
-        // Selection is what the whole toolbar acts on, so a picked card says so on the card itself —
-        // a 4px checkbox was the only difference between "will be sent" and "won't".
-        checked
-          ? "bg-raised/40"
-          : "hover:bg-muted/50",
+        "flex cursor-pointer items-start gap-3 px-4 py-3 transition-colors",
+        // Selection is what the whole toolbar acts on, so a picked line says so on the line itself.
+        checked ? "bg-raised/40" : "hover:bg-muted/50",
       )}
     >
       <input
@@ -529,85 +455,106 @@ export function PendingRow({
         onChange={() => onToggle(item.id)}
         className="mt-1.5 h-4 w-4 shrink-0 accent-primary disabled:cursor-not-allowed disabled:opacity-50"
       />
-      <TitlePoster posterPath={item.poster_path} className="sm:h-20 sm:w-[54px]" />
-      <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
-        <div className="min-w-0 space-y-2">
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <p className="text-base font-semibold leading-tight">{item.title}</p>
-          <ArrStatusBadge view={arrView} />
-        </div>
-        <TitleMeta
-          item={item}
-          globalTag={globalTag}
-          nameOf={nameOf}
-          preferredLanguages={preferredLanguages}
-          languageModeOn={languageModeOn}
-        />
-        </div>
-        <details className="group order-3 sm:col-span-2">
-          <summary className="flex w-fit cursor-pointer items-center gap-1.5 rounded-sm text-xs font-medium text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring list-none [&::-webkit-details-marker]:hidden"><ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none" />Details & title links</summary>
-          <div className="mt-3 grid gap-5 border-t pt-4 sm:grid-cols-[minmax(0,1fr)_15rem]">
-            <div className="space-y-3"><p className="text-sm font-semibold text-muted-foreground">The story</p><Synopsis text={item.overview} /><ExternalLinks item={item} /></div>
-            <div className="space-y-3 sm:border-l sm:pl-5"><p className="text-sm font-semibold text-muted-foreground">Why it’s here</p><WhyBreakdown why={item.why} nameOf={nameOf} />{item.detail && <p className="text-xs text-muted-foreground">Last recorded reason: {item.detail}</p>}</div>
+      <TitlePoster posterPath={item.poster_path} className="sm:h-[60px] sm:w-[40px]" />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 space-y-0.5">
+            <TitleLine item={item} />
+            <p className="text-[13px] text-muted-foreground" title={(item.wanters ?? []).map(nameOf).join(", ") || undefined}>
+              {mediaWord(item.media_type)}, {item.rating.toFixed(1)},{" "}
+              {/* Only when a language mode is on and this is not a preferred language: it explains a hold. */}
+              {languageModeOn && item.language && !preferredLanguages.includes(item.language) ? (
+                <>
+                  <span data-testid="language-chip">{languageName(item.language)}</span>,{" "}
+                </>
+              ) : null}
+              {wantedByLabel(item, nameOf)}
+            </p>
+            {arrView.kind === "unreachable" && (
+              <p>
+                <ArrStatusWords view={arrView} />
+              </p>
+            )}
+            {/* Deliberately does NOT promise the line goes next run: Sonarr v3 reports no TMDB id, so a show
+                sitting in Sonarr stays in this list. */}
+            {arrView.kind === "status" && (
+              <p className="flex flex-wrap items-baseline gap-x-2 text-[13px]">
+                <span>Already in {app}.</span>
+                <ArrStatusWords view={arrView} />
+              </p>
+            )}
+            {/* A weak claim, on purpose: nothing here proves the Arr refuses a hand-made add, only that an
+                excluded title is never auto-sent. */}
+            {item.excluded ? (
+              <p className="text-[13px] text-warning">
+                {app} was told never to fetch this again, usually by deleting it there ({app} calls it{" "}
+                {viaSeerr ? "a blocklist" : "an import exclusion"}). Shortlist never sends it for you; clear it in{" "}
+                {app} if you want it back.
+              </p>
+            ) : null}
+            {/* The owner's "don't request these automatically" picks held it; sending it from here is the way
+                through, so the note says so rather than reading like an error. */}
+            {item.held_by ? (
+              <p className="text-[13px] text-warning">
+                Held by your request filter ({item.held_by}), so it won&rsquo;t be sent automatically. Send it yourself
+                if you want it.
+              </p>
+            ) : null}
+            {finding ? <p className="text-[13px] text-warning">{capitalise(reason)}</p> : null}
           </div>
-        </details>
-        {/* Deliberately does NOT promise the row disappears next run: the tidy-up matches shows by
-            the TMDB id Sonarr v4 reports, and Sonarr v3 doesn't report one at all (`_apply_arr_state`,
-            `arr_present`), so on v3 a show sitting in Sonarr stays in this list. */}
-        {/* Only for a real status: "checking" and "couldn't reach it" are not evidence the title is
-            already there. */}
-        {arrView.kind === "status" ? (
-          <p className="order-4 text-xs text-muted-foreground sm:col-span-2">
-            Already in {app}.
-          </p>
-        ) : null}
-        {/* A weak claim, on purpose: nothing here proves the Arr refuses a hand-made
-            add, only that `request_missing` never auto-sends an excluded title. */}
-        {item.excluded ? (
-          <p className="order-4 text-xs text-warning sm:col-span-2">
-            {app} was told never to fetch this again, usually by deleting it there ({app} calls it {viaSeerr ? "a" : "an"}{" "}
-            {/* The CONCEPT is route-aware too, not just the app's name. Naming Overseerr and then
-                calling its blocklist an "import exclusion" sends the owner looking for a screen it
-                does not have — the same failure the app-name fix was made for, one word deeper. */}
-            {viaSeerr ? "blocklist" : "import exclusion"}). Shortlist never
-            sends it for you; clear it in {app} if you want it back.
-          </p>
-        ) : null}
-        {/* The owner's "don't request these automatically" picks held it (`request_holds`). Sending it from
-            here is the way through, so the note says so rather than reading like an error. */}
-        {item.held_by ? (
-          <p className="order-4 text-xs text-warning sm:col-span-2">
-            Held by your request filter ({item.held_by}), so it won&rsquo;t be sent automatically. Send it yourself if
-            you want it.
-          </p>
-        ) : null}
-        {/* Decide this title on its own. The toolbar above still handles batches — these exist for
-            the other way through the list, one unfamiliar title at a time, which is what the inbox
-            actually looks like on most nights. Same variants and the same dividing rule as the
-            toolbar, so Send-vs-the-destructive-pair reads identically in both places. */}
-        <div
-          role="group"
-          aria-label={`Actions for ${item.title}`}
-          className="order-2 flex flex-wrap items-center gap-2 self-center sm:col-start-2 sm:row-start-1 sm:justify-end"
-        >
-          {/* Outline, not filled: the page's one amber control is the bulk bar's Send. */}
-          <Button
-            size="sm"
-            variant="outline"
-            loading={sending}
-            disabled={disabled || busy}
-            onClick={() => onSend(item.id)}
-          >
-            {!sending && <Send aria-hidden="true" />}
-            Send to {app}
-          </Button>
-          <RowMoreMenu
-            title={item.title}
-            disabled={disabled || busy}
-            onReject={() => onReject(item.id)}
-            onDismiss={() => onDelete(item.id)}
-          />
+          {/* Decide this title on its own; the toolbar above handles batches. */}
+          <div role="group" aria-label={`Actions for ${item.title}`} className="flex shrink-0 items-center gap-2">
+            {/* Outline, not filled: the page's one amber control is the bulk bar's Send. */}
+            <Button
+              size="sm"
+              variant="outline"
+              loading={sending}
+              disabled={disabled || busy}
+              onClick={() => onSend(item.id)}
+              title={`Send to ${app}`}
+              aria-label={`Send to ${app}`}
+            >
+              {!sending && <Send aria-hidden="true" />}
+              Send
+            </Button>
+            <RowMoreMenu
+              title={item.title}
+              disabled={disabled || busy}
+              onReject={() => onReject(item.id)}
+              onDismiss={() => onDelete(item.id)}
+            />
+            <DetailsToggle open={open} onToggle={() => setOpen((was) => !was)} title={item.title} panelId={panelId} />
+          </div>
         </div>
+        {open && (
+          <div
+            id={panelId}
+            data-details
+            className="mt-3 grid cursor-auto gap-5 border-t pt-4 sm:grid-cols-[minmax(0,1fr)_15rem]"
+          >
+            <div className="space-y-3">
+              <p className="text-sm font-semibold text-muted-foreground">The story</p>
+              <Synopsis text={item.overview} />
+              <ExternalLinks item={item} />
+            </div>
+            <div className="space-y-3 sm:border-l sm:pl-5">
+              <p className="text-sm font-semibold text-muted-foreground">Why it’s here</p>
+              <WhyBreakdown why={item.why} nameOf={nameOf} />
+              <div className="space-y-1 text-[13px] text-muted-foreground">
+                {item.vote_count > 0 && (
+                  <p>
+                    Rated {item.rating.toFixed(1)} from {item.vote_count.toLocaleString()} votes
+                  </p>
+                )}
+                {tags.length > 0 && <p>Tags: {tags.join(", ")}</p>}
+                {(item.wanters ?? []).length > 3 && <p>Wanted by {joinList((item.wanters ?? []).map(nameOf))}</p>}
+              </div>
+              {reason && !finding && (
+                <p className="text-xs text-muted-foreground">Last recorded reason: {reason}</p>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -649,6 +596,8 @@ export function SentRow({
   nameOf: DisplayNameLookup;
 }) {
   const [confirmingAgain, setConfirmingAgain] = useState(false);
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
   const isMovie = item.media_type === "movie";
   // The badge and link are a record of where this title went, so they come from the send itself. A title
   // with no recorded send names no app: today's route may not be the one it took.
@@ -683,20 +632,29 @@ export function SentRow({
         ]
       : [];
   return (
-    <div className="flex items-start gap-3 rounded-lg border p-3">
-      <TitlePoster posterPath={item.poster_path} />
-      <div className="min-w-0 flex-1 space-y-1.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="font-medium">{item.title}</p>
-          {/* Wraps and shrinks, because the status badge beside these can open an explanation
-              underneath itself, and a non-wrapping row leaves it nowhere to go but a narrow
-              column (measured: 111px wide, 312px tall at 320px). */}
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <Badge variant="success" className="gap-1">
-              {sentTo && <sentTo.Glyph className="h-3.5 w-3.5 rounded-[2px]" />}
-              {sentTo ? `Sent to ${sentTo.name}` : "Sent"}
-            </Badge>
-            <ArrStatusBadge view={arrView} />
+    <div className="flex items-start gap-3 px-4 py-3">
+      <TitlePoster posterPath={item.poster_path} className="sm:h-[60px] sm:w-[40px]" />
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 space-y-0.5">
+            <TitleLine item={item} />
+            <p className="text-[13px] text-muted-foreground" title={(item.wanters ?? []).map(nameOf).join(", ") || undefined}>
+              {sentTo ? (
+                <>
+                  <span>Sent to {sentTo.name}</span>
+                  {item.updated_at ? ` on ${formatDate(item.updated_at)}` : ""}
+                </>
+              ) : (
+                <span>{item.updated_at ? `Sent ${formatDate(item.updated_at)}` : "Sent"}</span>
+              )}
+              , {mediaWord(item.media_type).toLowerCase()},{" "}
+              {wantedByLabel(item, nameOf)}
+            </p>
+            <p>
+              <ArrStatusWords view={arrView} />
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
             <Button
               variant="ghost"
               size="sm"
@@ -716,19 +674,16 @@ export function SentRow({
               <X aria-hidden="true" />
               Clear
             </Button>
+            <DetailsToggle open={open} onToggle={() => setOpen((was) => !was)} title={item.title} panelId={panelId} />
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <TypeBadge mediaType={item.media_type} />
-          {item.year ? <span>{item.year}</span> : null}
-          {item.updated_at ? (
-            <span>Sent {formatDate(item.updated_at)}</span>
-          ) : null}
-          {item.detail ? <span>· {item.detail}</span> : null}
-        </div>
-        <WhyBreakdown why={item.why} nameOf={nameOf} />
-        {/* The "Open in Sonarr/Radarr" link now sits with the TMDB/IMDb/Trakt look-ups, not up top. */}
-        <ExternalLinks item={item} lead={lead} />
+        {open && (
+          <div id={panelId} className="mt-3 space-y-3 border-t pt-4">
+            {item.detail ? <p className="text-[13px] text-muted-foreground">{capitalise(item.detail)}</p> : null}
+            <WhyBreakdown why={item.why} nameOf={nameOf} />
+            <ExternalLinks item={item} lead={lead} />
+          </div>
+        )}
       </div>
       <Dialog open={confirmingAgain} onOpenChange={setConfirmingAgain}>
         <DialogContent>
@@ -773,25 +728,17 @@ export function RejectedRow({
   nameOf: DisplayNameLookup;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-dashed px-3 py-2 text-sm">
-      <div className="min-w-0">
-        <span className="font-medium">{item.title}</span>{" "}
-        <span className="text-muted-foreground">
-          {item.year ? `· ${item.year} ` : ""}· {wantedByLabel(item, nameOf)}
-        </span>
+    <div className="flex items-center justify-between gap-3 px-4 py-3">
+      <div className="min-w-0 space-y-0.5">
+        <TitleLine item={item} />
+        <p className="text-[13px] text-muted-foreground">
+          {mediaWord(item.media_type)}, {wantedByLabel(item, nameOf)}
+        </p>
       </div>
-      <div className="flex shrink-0 items-center gap-2">
-        <Badge variant="secondary">rejected</Badge>
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={disabled}
-          onClick={() => onAllowAgain(item.id)}
-        >
-          <RotateCcw aria-hidden="true" />
-          Allow again
-        </Button>
-      </div>
+      <Button variant="ghost" size="sm" className="shrink-0" disabled={disabled} onClick={() => onAllowAgain(item.id)}>
+        <RotateCcw aria-hidden="true" />
+        Allow again
+      </Button>
     </div>
   );
 }

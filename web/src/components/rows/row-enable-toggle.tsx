@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
+import { ReadableRowName } from "@/components/rows/readable-row-name";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,38 +13,36 @@ import {
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { toInput } from "@/lib/rows/collections";
-import { useSaveCollection } from "@/lib/queries";
+import { useLibraries, useSaveCollection } from "@/lib/queries";
 import type { Collection } from "@/lib/types";
 
-/** What "on" means on Plex today. A row that is on but between seasons, or not on today's days, is
- *  on and still absent from Plex — "showing on Plex" would be the wrong answer to "where is it?". */
-function onPlexLabel(collection: Collection): string {
-  if (!collection.enabled) return "Off";
+/** Why a row that is on is still absent from Plex; null when there is nothing to explain. */
+function absentLabel(collection: Collection): string | null {
+  if (!collection.enabled) return null;
   if ((collection.seasons ?? []).length > 0 && collection.season_status && !collection.season_status.showing) {
     return "On, between seasons";
   }
   if ((collection.show_days ?? []).length > 0 && !collection.shown_today) return "On, hidden today";
-  return "On, showing on Plex";
+  return null;
 }
 
 /**
  * A row's on/off switch, with the confirmation turning it off deserves.
  *
- * Shared by the Rows card and the row editor. Removing and deleting stay fenced off at the bottom of
+ * Shared by the Rows list and the row editor. Removing and deleting stay fenced off at the bottom of
  * the editor, because those reach into other people's Plex and Cancel does not undo them; this is
  * neither, so it belongs with Run now.
  */
 export function RowEnableToggle({
   collection,
-  showLabel,
+  showState = false,
   disabled = false,
   onSaving,
   onSaved,
 }: {
   collection: Collection;
-  /** A word beside the switch ("short": On/Off, for the Rows card), or what that means on Plex today
-   *  ("long", for the editor's Live on Plex strip). Omitted, the switch stands alone. */
-  showLabel?: "short" | "long";
+  /** Say beside the switch that it is saving, or why a row that is on isn't on Plex today. */
+  showState?: boolean;
   /** Holds the switch and its Try again, e.g. while a form holding the row saves it. */
   disabled?: boolean;
   /** Called with true when a change starts saving and false once it's done, either way. */
@@ -52,6 +51,7 @@ export function RowEnableToggle({
   onSaved?: (enabled: boolean) => void;
 }) {
   const save = useSaveCollection();
+  const libraries = useLibraries();
   const [confirmDisable, setConfirmDisable] = useState(false);
   // The save answers only once Plex has been updated, so show what was asked for until it does.
   const enabled = save.isPending && save.variables ? save.variables.body.enabled : collection.enabled;
@@ -68,6 +68,8 @@ export function RowEnableToggle({
     );
   };
 
+  const state = !showState ? null : save.isPending ? "Saving…" : absentLabel(collection);
+
   return (
     <>
       <span className="flex items-center gap-2">
@@ -79,18 +81,14 @@ export function RowEnableToggle({
           }
           aria-label={`Enable ${collection.name}`}
         />
-        {showLabel && (
-          <span className="text-sm text-muted-foreground">
-            {showLabel === "short" ? (enabled ? "On" : "Off") : save.isPending ? "Saving…" : onPlexLabel(collection)}
-          </span>
-        )}
+        {state && <span className="text-sm text-muted-foreground">{state}</span>}
       </span>
 
       {/* The Switch mirrors the SAVED row, so a rejected save just snaps it back — and silently
           reverting is exactly what a click that never landed looks like. */}
       {save.isError && (
         <MutationAlert
-          className="w-full"
+          className="order-last w-full"
           error={save.error}
           lead={
             collection.enabled
@@ -112,7 +110,11 @@ export function RowEnableToggle({
       <Dialog open={confirmDisable} onOpenChange={setConfirmDisable}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Turn off &ldquo;{collection.name}&rdquo;?</DialogTitle>
+            <DialogTitle>
+              Turn off &ldquo;
+              <ReadableRowName row={collection} libraries={libraries.data} className="" />
+              &rdquo;?
+            </DialogTitle>
             <DialogDescription>
               Switching it off removes the row from Plex now, for everyone who
               has it. Settings are kept and the titles stay in your library.

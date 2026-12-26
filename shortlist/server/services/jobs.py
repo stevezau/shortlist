@@ -45,6 +45,7 @@ from shortlist.server.services.audit import add_audit, audit_restored_restrictio
 from shortlist.server.services.setup.plex_reachability import log_failure
 from shortlist.server.services.task_drain import finish_tasks
 from shortlist.server.settings_store import DetachedSettings, SettingsStore
+from shortlist.server.text import count_of, join_names
 
 if TYPE_CHECKING:
     from shortlist.engine.models import UserProfile
@@ -970,9 +971,9 @@ def _sync_check(state, payload: dict) -> dict:
     detail = f"Checked every row; corrected {len(report.converged)}"
     if removed:
         detail += (
-            f"; removed {len(removed)} orphaned collection(s)"
+            f"; removed {count_of(len(removed), 'orphaned collection')}"
             if confirmed and not dry_run
-            else f"; {len(removed)} orphaned collection(s) to remove"
+            else f"; {count_of(len(removed), 'orphaned collection')} to remove"
         )
     detail += _shelf_detail(report, dry_run)
     return {"fixed": report.converged, "orphans": removed, "detail": detail}
@@ -1087,17 +1088,17 @@ def _privacy_sync(state, payload: dict) -> dict:
     if reason:
         detail += f" after {reason}"
     if swept:
-        detail += f"; swept {swept} unhidable row(s)"
+        detail += f"; swept {count_of(swept, 'unhidable row')}"
     # Not rows: collections a run that was stopped left behind while freeing a row's name. The `run.sweep` event
     # is the audit (rule 10); this line is the Jobs page's answer to what the pass did.
     if helpers_removed:
-        detail += f"; removed {helpers_removed} leftover name-freeing helper collection(s)"
+        detail += f"; removed {count_of(helpers_removed, 'leftover name-freeing helper collection')}"
     # `privacy.sync` persists no run, so `report.left_alone_failures` has nowhere else to surface —
     # and this handler is the one the "leave their sharing alone" PATCH fires. Without this the toast
     # says the filters were merged while that account kept every exclude we promised to remove.
     if report.left_alone_failures:
         failed = len(report.left_alone_failures)
-        detail += f"; could NOT clear Shortlist's exclusions from {failed} left-alone account(s)"
+        detail += f"; could NOT clear Shortlist's exclusions from {count_of(failed, 'left-alone account')}"
     # Said on the Jobs page too: this job persists no run, and it is often the pass that repairs a #116
     # filter first (flipping who-sees-what queues it).
     if report.restrictions_restored:
@@ -1112,7 +1113,7 @@ def _privacy_sync(state, payload: dict) -> dict:
     # (`_audit_hub_orderings`, rule 10).
     detail += _shelf_detail(report, dry_run)
     if report.converged:
-        detail += f"; took {len(report.converged)} row(s) off Home that nothing should have promoted"
+        detail += f"; took {count_of(len(report.converged), 'row')} off Home that nothing should have promoted"
     if report.filters_not_enforced or report.unhideable_rows:
         exposed = {**report.filters_not_enforced, **report.unhideable_rows}
         seeing = sorted(f["username"] for f in exposed.values())
@@ -1194,7 +1195,7 @@ async def _sync_users(state, payload: dict) -> dict:
         return {"skipped": True, "detail": f"Skipped. {e}"}
     return {
         **result,
-        "detail": f"Synced {result['total']} account(s): {result['added']} new, {result['updated']} updated",
+        "detail": f"Synced {count_of(result['total'], 'account')}: {result['added']} new, {result['updated']} updated",
     }
 
 
@@ -1341,13 +1342,13 @@ def _themes_detail(counts: dict[str, int], topped_up: int, *, dry_run: bool) -> 
     written = counts.get("authored_current", 0) + counts.get("authored_next", 0)
     unchanged = counts.get("kept", 0) + counts.get("skipped_paused", 0)
     parts = [
-        f"{number} {what}"
-        for number, what in (
-            (counts.get("failed", 0), "theme(s) could not be written (Activity has the reasons)"),
-            (written, "theme(s) written"),
-            (counts.get("promoted", 0), "moved on to their next theme"),
-            (unchanged, "left unchanged (Activity has the reasons)"),
-            (topped_up, "theme(s) topped up"),
+        f"{count_of(number, noun) if noun else number} {what}"
+        for number, noun, what in (
+            (counts.get("failed", 0), "theme", "could not be written (Activity has the reasons)"),
+            (written, "theme", "written"),
+            (counts.get("promoted", 0), "", "moved on to their next theme"),
+            (unchanged, "", "left unchanged (Activity has the reasons)"),
+            (topped_up, "theme", "topped up"),
         )
         if number
     ]
@@ -1399,13 +1400,22 @@ def _maintenance_prune(state, payload: dict) -> dict:
         "jobs": finished_jobs,
         "posters": posters,
         "assistant": assistant,
-        "detail": (
-            f"Pruned {runs} run(s), {events} audit event(s), {cached} expired cache row(s), "
-            f"{themes} old AI theme(s), "
-            f"{finished_jobs} finished job(s), {posters} unused cached poster(s) and "
-            f"{sum(assistant.values())} assistant row(s)"
+        "detail": _prune_detail(
+            (runs, "run"),
+            (events, "change log entry", "change log entries"),
+            (cached, "expired saved lookup"),
+            (themes, "old AI theme"),
+            (finished_jobs, "finished job"),
+            (posters, "unused poster"),
+            (sum(assistant.values()), "assistant record"),
         ),
     }
+
+
+def _prune_detail(*cleared: tuple) -> str:
+    """The Jobs page's line for a clear-out. Each entry is ``(number, noun[, plural])``; zeros go unsaid."""
+    parts = [count_of(*entry) for entry in cleared if entry[0]]
+    return f"Cleared out {join_names(parts)}" if parts else "Nothing to clear out"
 
 
 def prune_jobs(session: Session, retention_months: int) -> int:
@@ -1475,7 +1485,7 @@ def _user_cleanup(state, payload: dict) -> dict:
     return {
         "removed": removed,
         "dry_run": dry_run,
-        "detail": f"{'Would remove' if dry_run else 'Removed'} {len(removed)} row(s) for {slug}",
+        "detail": f"{'Would remove' if dry_run else 'Removed'} {count_of(len(removed), 'row')} for {slug}",
     }
 
 
@@ -1514,7 +1524,7 @@ def _user_hide(state, payload: dict) -> dict:
                 if ctx.plex.demote_all(collection):
                     hidden.append(collection.title)
     verb = "Would hide" if dry_run else "Hid"
-    return {"hidden": hidden, "dry_run": dry_run, "detail": f"{verb} {len(hidden)} row(s) for {slug}"}
+    return {"hidden": hidden, "dry_run": dry_run, "detail": f"{verb} {count_of(len(hidden), 'row')} for {slug}"}
 
 
 def _promotion_of(state, slug: str) -> tuple[UserProfile, dict, dict] | None:
@@ -1642,7 +1652,7 @@ def _user_restore(state, payload: dict) -> dict:
     return {
         "restored": sorted(restored),
         "dry_run": dry_run,
-        "detail": f"{verb} {len(restored)} row(s) back for {slug}",
+        "detail": f"{verb} {count_of(len(restored), 'row')} back for {slug}",
     }
 
 
@@ -1679,7 +1689,7 @@ def _run_promote(state, payload: dict) -> dict:
         if failed:
             raise RuntimeError(f"could not show the rows of {', '.join(failed)}")
     verb = "Would show" if dry_run else "Showed"
-    return {"restored": sorted(restored), "dry_run": dry_run, "detail": f"{verb} {len(restored)} row(s)"}
+    return {"restored": sorted(restored), "dry_run": dry_run, "detail": f"{verb} {count_of(len(restored), 'row')}"}
 
 
 #: Removals asked for outright, whatever the row says by the time the job runs.
@@ -1809,7 +1819,7 @@ def _row_reconcile(state, payload: dict) -> dict:
     return {
         "removed": removed,
         "dry_run": dry_run,
-        "detail": f"{verb} {len(removed)} collection(s) for row {slug}",
+        "detail": f"{verb} {count_of(len(removed), 'collection')} for row {slug}",
     }
 
 
@@ -1893,7 +1903,7 @@ def _watching_account_transfer(state, payload: dict, job_id: int | None = None) 
         # Raised only now, so the audit row and the copied play events are kept. The retry plans from a
         # fresh read of both accounts and writes only what is still missing.
         raise PlexStoppedAnswering(
-            f"Plex did not answer for {report.unanswered:,} change(s). What was written stays, and the rest is "
+            f"Plex did not answer for {count_of(report.unanswered, 'change')}. What was written stays, and the rest is "
             "tried again. If it keeps failing, run the copy again once Plex is back."
         )
 
@@ -1906,8 +1916,8 @@ def _transfer_detail(report, dry_run: bool) -> str:
     if dry_run:
         removed = report.unmarks + report.offsets_cleared
         removing = f", removing {removed}" if removed else ""
-        return f"Would copy {report.marks} title(s) onto that account{removing} (preview)"
-    detail = f"Copied {report.applied:,} of {report.planned:,} change(s) onto that account."
+        return f"Would copy {count_of(report.marks, 'title')} onto that account{removing} (preview)"
+    detail = f"Copied {report.applied:,} of {count_of(report.planned, 'change')} onto that account."
     for number, what in (
         (report.failed, "failed"),
         (report.unreachable, "skipped: libraries it can't see"),
@@ -1971,7 +1981,7 @@ def _watching_account_undo(state, payload: dict, job_id: int | None = None) -> d
         session.commit()
         out = report.as_dict()
 
-    out["detail"] = f"{'Would restore' if dry_run else 'Restored'} {report.planned} change(s) on that account"
+    out["detail"] = f"{'Would restore' if dry_run else 'Restored'} {count_of(report.planned, 'change')} on that account"
     if report.errors:
         out["detail"] = report.errors[0]
     return out
@@ -2075,7 +2085,7 @@ def _rows_visibility(state, payload: dict) -> dict:
         return {
             "changed": [],
             "dry_run": requested,
-            "detail": f"{len(scheduled)} row(s) are waiting for today's schedule. Everything is paused.",
+            "detail": f"Today's schedule is waiting for {count_of(len(scheduled), 'row')}. Everything is paused.",
         }
 
     # A pass the row editor queued for ONE row applies that row only. Saving one row's seasons must not
@@ -2107,7 +2117,11 @@ def _rows_visibility(state, payload: dict) -> dict:
             dry_run=True,
         )
         logger.info("[dry-run] rows.visibility: would converge {}", ", ".join(changed))
-        return {"changed": changed, "dry_run": True, "detail": f"Would update {len(changed)} row(s) for today"}
+        return {
+            "changed": changed,
+            "dry_run": True,
+            "detail": f"Would update {count_of(len(changed), 'row')} for today",
+        }
 
     # Rule 1's ordering, in straight-line code — see the docstring. Rows shown at midnight sit in their
     # library's default slot until the run places them, which is a position, never a visibility.

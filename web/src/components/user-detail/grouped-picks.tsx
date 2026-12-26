@@ -7,7 +7,7 @@ import type { Pick } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /**
- * A person's picks as one wrapping poster grid in rank order, the reason for each under its own
+ * A person's picks as one poster grid in rank order, the reason for each under its own
  * poster. Grouping by reason was tried: with a distinct seed per pick, every group held one or two
  * posters and the tab read as a tall sparse run log. Ranks stay on the poster corner.
  *
@@ -22,11 +22,13 @@ export function GroupedPicks({ picks, collapseAfter }: { picks: Pick[]; collapse
 
   return (
     <div>
-      <ul className="flex flex-wrap gap-4">
+      <ul className="grid grid-cols-3 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] sm:gap-4">
         {shown.map((pick) => {
           const { reason, provenance } = pickExplanation(pick);
+          // Where it came from stands in only when there is no reason; both are in the tooltip.
+          const why = reason || provenance;
           return (
-            <li key={pick.rank} className="w-[104px] shrink-0 sm:w-[120px]">
+            <li key={pick.rank} className="min-w-0">
               <div className="relative">
                 <TitlePoster ratingKey={pick.rating_key} className="h-auto w-full aspect-[2/3] sm:h-auto sm:w-full" />
                 <span className="absolute left-1 top-1 rounded bg-background/80 px-1.5 text-xs font-medium tabular-nums text-muted-foreground">
@@ -36,17 +38,14 @@ export function GroupedPicks({ picks, collapseAfter }: { picks: Pick[]; collapse
               <div className="mt-1.5 truncate text-sm font-medium" title={pick.title}>
                 {pick.title}
               </div>
-              {reason && (
-                <div className="line-clamp-2 text-xs text-muted-foreground" title={reason}>
-                  {reason}
+              {why && (
+                <div
+                  className="line-clamp-2 text-xs text-muted-foreground"
+                  title={[reason, provenance].filter(Boolean).join(", ")}
+                >
+                  {why}
                 </div>
               )}
-              <div
-                className="line-clamp-2 min-h-8 text-xs text-muted-foreground"
-                title={provenance || undefined}
-              >
-                {provenance}
-              </div>
             </li>
           );
         })}

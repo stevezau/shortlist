@@ -1,78 +1,82 @@
 import { Link } from "react-router";
 
 import { QueryBoundary, EmptyState } from "@/components/query-boundary";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatDate, runStatusVariant, formatDuration, plural } from "@/lib/format";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { plural } from "@/lib/format";
 import { useUserRuns, useUserRunsSummary } from "@/lib/queries";
 import type { UserRunSummary } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { dayTime } from "@/lib/when";
 
 /** How this person fared in a run, in their words — not the run's.
  *
  *  A run is server-wide: its status says whether the RUN succeeded, which tells you nothing about
  *  whether this person got a row. `skipped` with a reason is a normal, healthy outcome. */
 const OUTCOME: Record<string, string> = {
-  ok: "built",
-  cold_start: "cold start",
-  skipped: "skipped",
-  error: "failed",
-  pending: "pending",
+  ok: "Built",
+  cold_start: "Little history",
+  skipped: "Skipped",
+  error: "Failed",
+  pending: "Pending",
 };
+
+/** Rows built in a run, counting a row in two libraries twice, as Plex holds them. */
+function rowsBuilt(run: UserRunSummary): number {
+  return new Set(run.picks.map((pick) => `${pick.collection_slug}|${pick.section_key}`)).size;
+}
+
+const NUMBER = "tabular-nums max-sm:text-xs max-sm:text-muted-foreground sm:text-right";
 
 function RunLine({ run, userSlug }: { run: UserRunSummary; userSlug: string }) {
   const added = run.diff.added?.length ?? 0;
   const removed = run.diff.removed?.length ?? 0;
-  const outcome = OUTCOME[run.status] ?? run.status;
-  // The column defaults to 0 for a run that never timed this person.
-  const took = run.duration_ms ? formatDuration(run.duration_ms) : null;
+  const rows = rowsBuilt(run);
+  const fine = run.status === "ok" && !run.error;
+  const when = run.finished_at ?? run.started_at;
 
   return (
-    <li className="rounded-md border p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Link
-            // Deep-link to this person's panel, not the top of a run with forty others in it.
-            to={`/runs/${run.run_id}?user=${encodeURIComponent(userSlug)}`}
-            className="font-medium hover:text-primary hover:underline"
-          >
-            Run #{run.run_id}
-          </Link>
-          <Badge variant={runStatusVariant(run.status)}>{outcome}</Badge>
-          {run.dry_run && (
-            <Badge
-              variant="outline"
-              title="Dry run: nothing was written to Plex."
-            >
-              Dry run
-            </Badge>
-          )}
-        </div>
-        <span className="text-xs text-muted-foreground">
-          {run.finished_at
-            ? formatDate(run.finished_at)
-            : formatDate(run.started_at)}
-          {took && ` · ${took}`}
-        </span>
-      </div>
-      {run.error ? (
-        <div className="mt-1 space-y-1">
-          <p className="text-xs text-muted-foreground">
-            Couldn&rsquo;t build this person&rsquo;s row. Include this error
-            when reporting it:
-          </p>
-          <p className="font-mono text-xs text-destructive-text">{run.error}</p>
-        </div>
-      ) : run.reason ? (
-        // Not a failure. Either the run deliberately left this person out, or it delivered them
-        // and said why nothing was re-picked — `reason` covers both since the engine started
-        // explaining a carried-forward night.
-        <p className="mt-1 text-xs text-muted-foreground">{run.reason}</p>
-      ) : (
-        <p className="mt-1 text-xs text-muted-foreground">
-          +{added} new · −{removed} removed · {plural(run.picks.length, "pick")}
-        </p>
-      )}
-    </li>
+    <TableRow className="relative flex flex-wrap items-baseline gap-x-2 px-4 py-3 sm:table-row sm:p-0 [&>td]:p-0 sm:[&>td]:px-4 sm:[&>td]:py-2.5">
+      <TableCell className="max-sm:basis-full">
+        {/* Stretched over the line: the whole run opens at this person. */}
+        <Link
+          to={`/runs/${run.run_id}?user=${encodeURIComponent(userSlug)}`}
+          className="font-medium after:absolute after:inset-0 hover:underline"
+          aria-label={`Run #${run.run_id}, ${when ? dayTime(when) : "not finished"}`}
+        >
+          {when ? dayTime(when) : `Run #${run.run_id}`}
+        </Link>
+      </TableCell>
+      <TableCell className="min-w-0 text-xs text-muted-foreground max-sm:basis-full max-sm:empty:hidden">
+        {!fine && (
+          <span className={cn("font-medium", run.status === "error" ? "text-destructive-text" : "text-foreground")}>
+            {OUTCOME[run.status] ?? run.status}
+          </span>
+        )}
+        {run.dry_run && <span className={cn("relative z-10", !fine && "ml-2")} title="Dry run: nothing was written to Plex.">Dry run</span>}
+        {run.error ? (
+          // Above the stretched link, so the error can be selected and copied.
+          <div className="relative z-10 w-fit">
+            <p>Couldn&rsquo;t build this person&rsquo;s row. Include this error when reporting it:</p>
+            <p className="break-all font-mono text-destructive-text">{run.error}</p>
+          </div>
+        ) : (
+          run.reason && <p>{run.reason}</p>
+        )}
+      </TableCell>
+      <TableCell className={NUMBER}>
+        {rows.toLocaleString()}
+        <span className="sm:hidden"> {rows === 1 ? "row" : "rows"},</span>
+      </TableCell>
+      <TableCell className={NUMBER}>
+        {added.toLocaleString()}
+        <span className="sm:hidden"> added,</span>
+      </TableCell>
+      <TableCell className={NUMBER}>
+        {removed.toLocaleString()}
+        <span className="sm:hidden"> removed</span>
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -109,23 +113,30 @@ export function RecentRuns({
     >
       {(runs) => (
         <div className="space-y-3">
-          <ul className="space-y-2">
-            {runs.map((run) => (
-              <RunLine key={run.run_id} run={run} userSlug={userSlug} />
-            ))}
-          </ul>
-          {others > 0 && (
-            <p className="text-xs text-muted-foreground">
-              {plural(others, "other run")} didn&rsquo;t
-              include this person.{" "}
-              <Link
-                to="/runs"
-                className="underline underline-offset-2 hover:text-foreground"
-              >
-                See all runs
-              </Link>
-            </p>
-          )}
+          <div className="overflow-hidden rounded-xl border bg-card">
+            <Table>
+              <TableHeader className="hidden sm:table-header-group">
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="px-4">When</TableHead>
+                  <TableHead className="px-4">Result</TableHead>
+                  <TableHead className="px-4 text-right">Rows</TableHead>
+                  <TableHead className="px-4 text-right">Added</TableHead>
+                  <TableHead className="px-4 text-right">Removed</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody className="block divide-y sm:table-row-group">
+                {runs.map((run) => (
+                  <RunLine key={run.run_id} run={run} userSlug={userSlug} />
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+            <p>{others > 0 && <>{plural(others, "other run")} didn&rsquo;t include this person.</>}</p>
+            <Link to="/runs" className="hover:text-foreground hover:underline">
+              All runs
+            </Link>
+          </div>
         </div>
       )}
     </QueryBoundary>

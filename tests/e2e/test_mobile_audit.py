@@ -54,7 +54,7 @@ ROUTES: list[tuple[str, str, str, str]] = [
     ("privacy", "privacy", "/privacy", "Privacy"),
     ("user detail", "users/:id", "/users/{user}", "Because you watched|sarah"),
     ("watching account", "watching-account", "/watching-account", "You see everyone"),
-    ("runs", "runs", "/runs", "succeeded|ok"),
+    ("runs", "runs", "/runs", "People"),
     ("run detail", "runs/:id", "/runs/{run}", "ROWS BUILT|DURATION|Run #"),
     ("trace", "runs/:id/trace/:userId", "/runs/{run}/trace/{user}", "Run #"),
     # The seeded server has no shared row, so this is the page's "not in this run" state; the trace
@@ -205,7 +205,7 @@ def test_the_mobile_drawer_opens_and_covers_the_nav(browser: Browser, app: Short
 #: (label, route, the control that opens it, text proving it opened). Dialogs are the blind spot a
 #: route sweep cannot reach: they mount over the page, size themselves independently of it, and a
 #: footer of buttons is exactly the shape that runs off a narrow screen. `{row}` is the first row's
-#: id: a row's three dialogs open from its editor (Live on Plex and the Danger zone), not the list.
+#: id: a row's three dialogs open from its editor (the title actions and the Danger zone), not the list.
 DIALOGS: list[tuple[str, str, str | re.Pattern[str], str]] = [
     ("rename a row", "/rows/{row}", "Rename on Plex…", "Rename|name"),
     ("delete a row", "/rows/{row}", re.compile(r"^Delete "), "Delete|permanently|for good"),

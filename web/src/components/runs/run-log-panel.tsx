@@ -52,7 +52,7 @@ function LogLine({ entry, name }: { entry: RunLogEntry; name: string }) {
         )}
       >
         {label}
-        {detail ? ` · ${detail}` : ""}
+        {detail ? `, ${detail}` : ""}
         {entry.reason ? `: ${entry.reason}` : ""}
       </span>
     </div>

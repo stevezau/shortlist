@@ -1,8 +1,8 @@
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useEffect } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
-import { type Modified, ModifiedCountContext, useReportModifiedCount } from "@/components/settings/modified-marks";
-import { ModifiedBadge, ModifiedDefault } from "@/components/settings/modified";
+import type { Modified } from "@/components/settings/modified-marks";
+import { ModifiedDefault } from "@/components/settings/modified";
 import {
   isSettingsTab,
   resolveSettingsAnchor,
@@ -124,14 +124,7 @@ export function SectionsWithJumps({
   const fromHash = hash.slice(1);
   // The section being read, even when the address still names a previously clicked anchor.
   const active = useScrollSpy(ids, settingsReadingLine, ids.includes(fromHash) ? fromHash : ids[0]);
-  const [modifiedCounts, setModifiedCounts] = useState<Record<string, number>>({});
-  const reportModified = useCallback(
-    (id: string, count: number) => setModifiedCounts((current) => (current[id] === count ? current : { ...current, [id]: count })),
-    [],
-  );
-
   return (
-    <ModifiedCountContext.Provider value={reportModified}>
       <div className="md:grid md:grid-cols-[11rem_minmax(0,1fr)] md:gap-8">
         <div className="sticky top-14 z-10 -mx-4 mb-6 border-b bg-background px-4 py-2 md:top-6 md:mx-0 md:mb-0 md:self-start md:border-0 md:bg-transparent md:p-0">
           <label className="flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm md:hidden">
@@ -153,19 +146,17 @@ export function SectionsWithJumps({
           <nav aria-label={label} className="hidden md:flex md:flex-col md:gap-1.5">
             {sections.map((section) => {
               const current = active === section.id;
-              const modified = modifiedCounts[section.id] ?? 0;
               return (
                 <Link
                   key={section.id}
                   to={{ pathname: `/settings/${tab}`, search, hash: `#${section.id}` }}
                   aria-current={current ? "true" : undefined}
                   className={cn(
-                    "flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "rounded-md border px-2.5 py-1.5 text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     current ? cn(selectedClass, "font-medium shadow-selected-y") : cn(unselectedClass, "border-transparent bg-transparent"),
                   )}
                 >
                   {section.label}
-                  {modified > 0 && <span className="shrink-0 text-xs font-normal text-muted-foreground">{modified} modified</span>}
                 </Link>
               );
             })}
@@ -173,7 +164,6 @@ export function SectionsWithJumps({
         </div>
         <div className="min-w-0 space-y-10">{children}</div>
       </div>
-    </ModifiedCountContext.Provider>
   );
 }
 
@@ -182,28 +172,20 @@ export function SettingsSection({
   id,
   title,
   description,
-  modifiedCount = 0,
   children,
   className,
 }: {
   id: string;
   title: ReactNode;
   description?: ReactNode;
-  /** How many of this section's settings differ from their defaults; said beside the heading and in the
-   *  tab's jump list. */
-  modifiedCount?: number;
   children: ReactNode;
   className?: string;
 }) {
-  useReportModifiedCount(id, modifiedCount);
   return (
     <section id={id} aria-labelledby={`${id}-title`} className={cn("scroll-mt-32 space-y-3 md:scroll-mt-8", className)}>
       <div className="space-y-1">
         <h2 id={`${id}-title`} className="text-lg font-semibold tracking-tight">
           {title}
-          {modifiedCount > 0 && (
-            <span className="ml-2 text-sm font-normal text-muted-foreground">· {modifiedCount} modified</span>
-          )}
         </h2>
         {description && <p className="max-w-prose text-sm text-muted-foreground">{description}</p>}
       </div>
@@ -232,7 +214,7 @@ export function SettingRow({
   /** Further lines under the description: an effect, a link, an inline fix. */
   children?: ReactNode;
   id?: string;
-  /** Set when the value differs from its default: marks it and offers the way back. */
+  /** Set when the value differs from its default: offers the way back. */
   modified?: Modified;
 }) {
   return (
@@ -241,7 +223,6 @@ export function SettingRow({
         <div className="min-w-0 space-y-1">
           <p className="text-sm font-medium">
             {title}
-            <ModifiedBadge modified={modified} />
           </p>
           {description && <p className="max-w-prose text-sm text-muted-foreground">{description}</p>}
           <ModifiedDefault modified={modified} name={typeof title === "string" ? title : "this setting"} />
@@ -263,7 +244,7 @@ export function SettingBlock({
 }: {
   title: ReactNode;
   htmlFor?: string;
-  /** Set when the value differs from its default: marks it and offers the way back. */
+  /** Set when the value differs from its default: offers the way back. */
   modified?: Modified;
   description?: ReactNode;
   children: ReactNode;
@@ -274,12 +255,10 @@ export function SettingBlock({
         {htmlFor ? (
           <label htmlFor={htmlFor} className="block text-sm font-medium">
             {title}
-            <ModifiedBadge modified={modified} />
           </label>
         ) : (
           <p className="text-sm font-medium">
             {title}
-            <ModifiedBadge modified={modified} />
           </p>
         )}
         {description && <p className="max-w-prose text-sm text-muted-foreground">{description}</p>}

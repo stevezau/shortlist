@@ -26,6 +26,7 @@ import type { Collection, CollectionInput } from "@/lib/types";
 import { dialogLines, renderRowEditor } from "@/test/support/render-row-editor";
 import { BYW_NAME, CTX, FIXTURES, named, row } from "@/test/support/row-kind-fixtures";
 import { BUILTINS, CATALOGUE, THANKSGIVING, THANKSGIVING_US, preview } from "@/test/support/season-fixtures";
+import { saveRow } from "@/test/support/save-row";
 
 // Mutable so a test can serve the owner's own seasons beside the built-ins.
 const catalogueData = vi.hoisted(() => ({
@@ -107,7 +108,13 @@ function holdNextSave() {
 const renderedSettings = () =>
   [...document.querySelectorAll("[data-setting]")].map((el) => el.getAttribute("data-setting")).sort();
 
-const save = () => userEvent.click(screen.getByRole("button", { name: /Save changes|Add row/ }));
+/** Whether `save` had to type into the description to bring the save bar up. */
+let nudged = false;
+
+const save = async () => {
+  nudged = !screen.queryByRole("button", { name: /Save changes|Add row/ });
+  await saveRow();
+};
 
 const kindRadio = (name: string) =>
   within(screen.getByRole("radiogroup", { name: "What kind of row is this?" })).getByRole("radio", {
@@ -140,7 +147,9 @@ async function switchTo(kind: string) {
 const savedBody = async () => {
   await save();
   await waitFor(() => expect(updateCollection).toHaveBeenCalledTimes(1));
-  return updateCollection.mock.calls[0]?.[1] as CollectionInput;
+  const body = updateCollection.mock.calls[0]?.[1] as CollectionInput;
+  // Taken back out, so the rest of the body compares with the row exactly as loaded.
+  return nudged ? { ...body, description: body.description.slice(0, -1) } : body;
 };
 
 beforeEach(() => {
@@ -382,11 +391,9 @@ describe("opening a row never changes it", () => {
     if (collection.seasons.length > 0) await screen.findAllByRole("checkbox");
 
     expect(screen.queryByText(/unsaved changes/i)).toBeNull();
-    await save();
+    const body = await savedBody();
 
-    await waitFor(() => expect(updateCollection).toHaveBeenCalledTimes(1));
-    const [id, body] = updateCollection.mock.calls[0] ?? [];
-    expect(id).toBe(collection.id);
+    expect(updateCollection.mock.calls[0]?.[0]).toBe(collection.id);
     expect(body).toEqual(asSaved(collection));
   });
 });
@@ -531,9 +538,7 @@ describe("the confirm dialog on a saved row", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(kindRadio("Picked for You")).toBeChecked();
     expect(screen.queryByText(/unsaved changes/i)).toBeNull();
-    await save();
-    await waitFor(() => expect(updateCollection).toHaveBeenCalled());
-    expect(updateCollection.mock.calls[0]?.[1]).toEqual(toInput(collection));
+    expect(await savedBody()).toEqual(toInput(collection));
   });
 
   it("applies exactly applyRowKind once confirmed", async () => {
@@ -705,10 +710,7 @@ describe("Because you watched: Based on", () => {
     renderEditor(collection);
     screen.getByLabelText("How many watches to blend").focus();
     await userEvent.tab();
-    await save();
-
-    await waitFor(() => expect(updateCollection).toHaveBeenCalled());
-    expect(updateCollection.mock.calls[0]?.[1]).toEqual(toInput(collection));
+    expect(await savedBody()).toEqual(toInput(collection));
   });
 
   it("won't blend a row whose name doesn't follow a watch, which would make it Picked for You", () => {
@@ -1211,7 +1213,7 @@ describe("Picked for You's watch count with a global of 1 or 2", () => {
     expect(await screen.findByText("3 watches")).toBeInTheDocument();
     const toggle = screen.getByRole("button", { name: overrideName(/recent watches to match/) });
     expect(toggle).toBeEnabled();
-    expect(toggle).toHaveTextContent("Override");
+    expect(toggle).toHaveTextContent("Change");
   });
 });
 
@@ -1385,7 +1387,7 @@ describe("the on/off switch at the top", () => {
     await waitFor(() => expect(updateCollection).toHaveBeenCalledTimes(1));
     expect((updateCollection.mock.calls[0]?.[1] as CollectionInput).enabled).toBe(false);
 
-    await waitFor(() => expect(screen.getByText(/^Off\. The row is removed from Plex/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/^Off, not on Plex\./)).toBeInTheDocument());
     expect(screen.queryByText(/unsaved changes/i)).toBeNull();
     await userEvent.click(kindRadio("Watch it again"));
     expect(within(await screen.findByRole("dialog")).getByText(OFF_NOTE)).toBeInTheDocument();
@@ -1401,7 +1403,7 @@ describe("the on/off switch at the top", () => {
     await userEvent.click(await screen.findByRole("switch", { name: /Enable Hidden Gems/ }));
     await waitFor(() => expect(updateCollection).toHaveBeenCalledTimes(1));
 
-    await waitFor(() => expect(screen.queryByText(/^Off\. The row is removed from Plex/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/^Off, not on Plex\./)).toBeNull());
     expect(screen.queryByText(/unsaved changes/i)).toBeNull();
     await userEvent.click(kindRadio("Watch it again"));
     expect(within(await screen.findByRole("dialog")).queryByText(OFF_NOTE)).toBeNull();
@@ -1489,6 +1491,7 @@ describe("the on/off switch and page Save never overlap", () => {
     renderEditor(row());
     expect(screen.getByRole("button", { name: "Rename on Plex…" })).toBeEnabled();
 
+    await userEvent.type(screen.getByLabelText("Description"), "x");
     const release = holdNextSave();
     await userEvent.click(await screen.findByRole("switch", { name: /Enable Hidden Gems/ }));
     await userEvent.click(await screen.findByRole("button", { name: "Turn it off" }));
@@ -1570,6 +1573,7 @@ describe("the on/off switch's Try again", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Turn it off" }));
     const alert = (await screen.findByText(/This row is still on/)).closest("[role=alert]") as HTMLElement;
     const retry = within(alert).getByRole("button", { name: "Try again" });
+    await userEvent.type(screen.getByLabelText("Description"), "x");
     await waitFor(() => expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled());
 
     const release = holdNextSave();

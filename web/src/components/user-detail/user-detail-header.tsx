@@ -47,7 +47,7 @@ export function UserDetailHeader({ user }: { user: User }) {
     <div className="space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex w-full min-w-0 items-start gap-3 lg:w-auto lg:flex-1">
-          <UserAvatar name={name} size="lg" />
+          <UserAvatar userId={user.id} name={name} size="lg" />
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="min-w-0 break-words text-2xl font-semibold tracking-tight">

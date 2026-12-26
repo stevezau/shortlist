@@ -78,7 +78,8 @@ describe("SingleSignOnCard", () => {
     connectSso.mockResolvedValue({ url: "https://auth.example.com/authorize?x=1" });
     renderCard();
 
-    await userEvent.type(await screen.findByLabelText("Button name"), "authentik");
+    await userEvent.click(await screen.findByRole("button", { name: "Set up" }));
+    await userEvent.type(field("Button name"), "authentik");
     await userEvent.type(field("Provider address"), SAVED.issuer);
     await userEvent.type(field("Client ID"), "shortlist");
     await userEvent.type(field("Client secret"), "s3cret");
@@ -91,6 +92,13 @@ describe("SingleSignOnCard", () => {
       client_id: "shortlist",
       client_secret: "s3cret",
     });
+  });
+
+  it("stays closed until Set up is pressed when nothing is configured", async () => {
+    renderCard();
+
+    expect(await screen.findByRole("button", { name: "Set up" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Provider address")).not.toBeInTheDocument();
   });
 
   it("leaves the secret box empty when one is stored, and sends it blank to keep it", async () => {
@@ -154,7 +162,8 @@ describe("SingleSignOnCard", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     renderCard();
 
-    expect(await screen.findByLabelText("Callback address")).toHaveValue(CALLBACK);
+    await user.click(await screen.findByRole("button", { name: "Set up" }));
+    expect(field("Callback address")).toHaveValue(CALLBACK);
     expect(field("Callback address")).toHaveAttribute("readonly");
     await user.click(screen.getByRole("button", { name: "Copy" }));
 

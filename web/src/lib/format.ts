@@ -132,7 +132,7 @@ const RUN_STATUS_LABELS: Record<string, string> = {
   finished: "OK",
   error: "Failed",
   failed: "Failed",
-  cold_start: "Cold start",
+  cold_start: "Little history",
   skipped: "Skipped",
   pending: "Pending",
   running: "Running",
@@ -153,7 +153,7 @@ const TRIGGER_LABELS: Record<string, string> = {
   request_landed: "A request landed",
 };
 
-/** A run/user status as a person reads it — never the raw enum ("cold_start" → "Cold start"). */
+/** A run/user status as a person reads it — never the raw enum ("cold_start" → "Little history"). */
 export function runStatusLabel(status: string): string {
   return RUN_STATUS_LABELS[status] ?? status.replace(/_/g, " ");
 }
@@ -193,9 +193,9 @@ export function settingBool(
   return typeof value === "boolean" ? value : fallback;
 }
 
-/** "1 request", "3 requests": a count with its noun, for nouns that pluralise with an s. */
+/** "1 request", "1,204 requests": a count with its noun, for nouns that pluralise with an s. */
 export function plural(count: number, noun: string, irregularPlural = `${noun}s`): string {
-  return `${count} ${count === 1 ? noun : irregularPlural}`;
+  return `${count.toLocaleString()} ${count === 1 ? noun : irregularPlural}`;
 }
 
 /** "1 person", "3 people". */
@@ -268,7 +268,7 @@ export function sampleLibraryName(media: string): string {
  * the sha would be noise. A source checkout has no provenance either way and shows its version.
  */
 export function buildLabel(info?: BuildInfo | null): string {
-  return ["Shortlist", ...buildParts(info)].join(" · ");
+  return ["Shortlist", ...buildParts(info)].join(" ");
 }
 
 type BuildInfo = { current_version?: string; git_branch?: string; git_sha?: string };

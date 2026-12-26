@@ -116,9 +116,8 @@ export function ShowSeasonsControl({
         </label>
       </div>
 
-      <p className="text-sm text-muted-foreground">
-        {sonarrMonitorHint(mode, count)}
-      </p>
+      {/* With Every season ticked, the tick is the whole answer. */}
+      {!every && <p className="text-sm text-muted-foreground">{sonarrMonitorHint(mode, count)}</p>}
 
       {notSendable && (
         <p role="alert" className="text-sm text-destructive-text">
@@ -132,9 +131,7 @@ export function ShowSeasonsControl({
           Later seasons follow Overseerr’s “Monitor New Seasons” option.
         </p>
       ) : (
-        <p className="text-sm text-muted-foreground">
-          Later seasons are picked up only with Every season.
-        </p>
+        !every && <p className="text-sm text-muted-foreground">Later seasons are picked up only with Every season.</p>
       )}
     </div>
   );

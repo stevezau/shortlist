@@ -113,12 +113,13 @@ it("says why someone new got no row instead of counting picks", () => {
 it("claims live rows only when the recorded result contains delivered or retained titles", () => {
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "cold_start", picks: [{ id: 1 }], diff: { added: ["A film"] } }] };
   mount(42);
-  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Your rows are on Plex", stepLabel: "Step 7 of 7 · Done", badge: { text: "OK", variant: "success" } }));
+  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Your rows are on Plex", stepLabel: "Step 7 of 7", badge: { text: "OK", variant: "success" } }));
 });
 
 it("says who will get a row before the run, with no invented time estimate", () => {
   mount();
   expect(screen.getByText("1 person gets a row")).toBeInTheDocument();
+  expect(screen.getByText("Show names").closest("details")).not.toHaveAttribute("open");
   expect(screen.getByText("Sam")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Build my rows" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: /Skip for now/ })).toBeInTheDocument();
@@ -154,7 +155,7 @@ it("warns on the badge and in the callout when Plex is not applying the hide rul
   state.run = { ...OK_RUN, privacy: { can_see_others: [], unreadable_filters: [], filters_not_enforced: ["sam"] } };
   mount(42);
   expect(screen.getByTestId("first-run-privacy")).toHaveTextContent("Plex isn’t applying the share filter on Sam");
-  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ badge: { text: "OK · 1 warning", variant: "warning" } }));
+  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ badge: { text: "OK, 1 warning", variant: "warning" } }));
 });
 
 it("names an account whose hide rules could not be saved or checked", () => {
@@ -163,7 +164,7 @@ it("names an account whose hide rules could not be saved or checked", () => {
   const note = screen.getByTestId("first-run-privacy");
   expect(note).toHaveTextContent("Couldn’t save share filters for Sam");
   expect(note).toHaveTextContent("Couldn’t check what pat can see");
-  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ badge: { text: "OK · 2 warnings", variant: "warning" } }));
+  expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ badge: { text: "OK, 2 warnings", variant: "warning" } }));
 });
 
 it("names the run's own people by display name when the users list could not be read", () => {

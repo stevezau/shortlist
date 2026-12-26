@@ -119,6 +119,7 @@ UNMODELLED_ROUTES = {
     "pick_poster": "an image",
     "get_poster_image": "an image",
     "preview_poster": "an image",
+    "user_avatar": "an image",
     "logs_download": "a file download",
     "report_zip": "a file download",
     "callback": "a redirect",

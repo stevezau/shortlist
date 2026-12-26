@@ -12,7 +12,12 @@ from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, SECRET_KEYS
 REFERENCE = Path(__file__).resolve().parents[4] / "docs" / "reference"
 
 # State Shortlist keeps about itself (wizard progress, dismissed alerts). No owner sets these.
-INTERNAL_SETTINGS = {"notifications.dismissed", "setup.completed", "setup.state", "setup.step"}
+INTERNAL_SETTINGS = {
+    "notifications.dismissed",
+    "setup.completed",
+    "setup.state",
+    "setup.step",
+}
 
 
 def _unnamed(names, text: str) -> list[str]:

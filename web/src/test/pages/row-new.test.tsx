@@ -126,6 +126,16 @@ describe("RowNewPage", () => {
     expect(preview.getByText("mike's picks")).toBeInTheDocument();
   });
 
+  it("lists a name that is the same for everyone once per library, not once per person", async () => {
+    renderPage();
+    const field = await screen.findByRole("textbox", { name: "Row name" });
+    await userEvent.clear(field);
+    await userEvent.type(field, "{{library_name} Picks");
+    const preview = within(screen.getByText("What each person sees").closest("div")!);
+    expect(preview.getAllByText("Movies Picks")).toHaveLength(1);
+    expect(preview.queryByText("sarah")).toBeNull();
+  });
+
   it("fills the library into a shared row's name instead of showing the token", async () => {
     const user = userEvent.setup();
     renderPage("/rows/new?template=popular-here");
@@ -180,7 +190,7 @@ describe("RowNewPage", () => {
 
     const who = within(await screen.findByRole("group", { name: "Who gets this row" }));
     expect(who.getByRole("button", { name: "Everyone" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText(/Everyone enabled \(1 of 2\)\./)).toBeInTheDocument();
+    expect(screen.getByText(/^Everyone \(1 person\)\./)).toBeInTheDocument();
     await userEvent.click(who.getByRole("button", { name: "Choose people" }));
     expect(screen.getByRole("button", { name: "Pick at least one person" })).toHaveAttribute("aria-expanded", "true");
   });

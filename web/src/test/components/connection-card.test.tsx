@@ -155,7 +155,7 @@ describe("ConnectionCard", () => {
     );
 
     expect(screen.queryByText("Needs paid Trakt VIP")).toBeNull();
-    expect(screen.getByText("Optional")).toBeInTheDocument();
+    expect(screen.getByText("Not set up")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Set up" }));
     expect(screen.getByText("Needs paid Trakt VIP")).toBeInTheDocument();
     // ...and it is a separate element from the description, not one run-on string.
@@ -164,7 +164,7 @@ describe("ConnectionCard", () => {
     ).not.toHaveTextContent("Needs paid Trakt VIP");
   });
 
-  it("marks a connection Shortlist cannot run without as not set up, never Optional", async () => {
+  it("warns about a connection Shortlist cannot run without", async () => {
     render(
       <QueryClientProvider client={testClient()}>
         <ConnectionCard
@@ -180,9 +180,7 @@ describe("ConnectionCard", () => {
       </QueryClientProvider>,
     );
 
-    // Its group says Shortlist can't build rows without it; the pill says it isn't set up yet.
-    expect(screen.getByText("Not set up")).toBeInTheDocument();
-    expect(screen.queryByText("Optional")).not.toBeInTheDocument();
+    expect(screen.getByText("Not set up")).toHaveClass("text-warning");
   });
 
   it("re-tests a REPLACED key, not just a first-time one", async () => {
@@ -662,5 +660,40 @@ describe("ConnectionCard — a saved AI key and the server address", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /^Save$/i }));
     expect(putSettings.mock.calls[0]?.[0]).not.toHaveProperty(["curator.api_key"]);
+  });
+});
+
+describe("ConnectionCard status", () => {
+  const fields: ConnectionField[] = [{ key: "tmdb.apikey", label: "API key", kind: "password" }];
+  const card = () =>
+    render(
+      <QueryClientProvider client={testClient()}>
+        <ConnectionCard
+          service="tmdb"
+          title="TMDB"
+          purpose="The catalogue Shortlist looks titles up in."
+          glyph={<span>logo</span>}
+          settings={{ "tmdb.apikey": "•••••" }}
+          summary=""
+          isSetUp
+          fields={fields}
+        />
+      </QueryClientProvider>,
+    );
+
+  it("says a failed check, and why, on a service with no line of its own", async () => {
+    testConnection.mockResolvedValueOnce({ ok: false, message: "TMDB rejected the key" });
+    card();
+    expect(await screen.findByText("Connection failed")).toBeInTheDocument();
+    expect(screen.getByText("TMDB rejected the key")).toBeInTheDocument();
+    expect(screen.queryByText("The catalogue Shortlist looks titles up in.")).not.toBeInTheDocument();
+  });
+
+  it("says a pressed test once, in the server's words", async () => {
+    testConnection.mockResolvedValue({ ok: true, message: "TMDB key works" });
+    card();
+    await userEvent.click(await screen.findByRole("button", { name: /^Test$/ }));
+    expect(await screen.findByText("TMDB key works")).toBeInTheDocument();
+    expect(screen.queryByText("Connected")).not.toBeInTheDocument();
   });
 });

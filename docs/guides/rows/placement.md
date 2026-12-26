@@ -36,7 +36,7 @@ friend still gets their row on their own Home.
 **Row editor → Placement → Show this row → Only on these days** limits a row to the days you tick. On other
 days it is hidden but keeps its titles. Two rows can take turns: one on Mon/Wed/Fri and one on the rest.
 
-The Rows page marks such a row **Showing today** or **Hidden today**. A row can also be missing because it is
+The Rows page marks such a row **Hidden today** on the days it is off. A row can also be missing because it is
 switched off, the person is paused, or they have too little watch history and **Fallback for new people** is
 **No row**.
 

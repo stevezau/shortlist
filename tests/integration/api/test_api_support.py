@@ -1903,7 +1903,7 @@ class TestSharingCountsLabelsNotClauses:
         body = client.get("/api/support/sharing").json()
 
         assert body["missing_excludes_for"] == []
-        assert "5 of 5 accounts hide every row that is not theirs." in body["text"]
+        assert "5 of 5 accounts hide every other person's row." in body["text"]
         # No per-account detail when there is nothing to say about any of them.
         assert len(body["text"].splitlines()) < 12, body["text"]
 
@@ -2020,7 +2020,7 @@ class TestSharingCountsLabelsNotClauses:
         sarah = next(a for a in body["accounts"] if a["user"] == "sarah")
         assert "shortlist_ghost" not in sarah["should_hide"]
         assert sarah["missing"] == []
-        assert "1 of 1 accounts hide every row that is not theirs." in body["text"]
+        assert "1 of 1 accounts hide every other person's row." in body["text"]
 
     def test_a_plex_read_that_failed_is_not_reported_as_a_healthy_server(self, client, monkeypatch):
         """The fail-safe half: with no list of rows, every account trivially hides all zero of them.
@@ -2038,7 +2038,7 @@ class TestSharingCountsLabelsNotClauses:
 
         assert body["rows_error"]
         assert "COULD NOT READ THE ROWS ON PLEX" in body["text"]
-        assert "hide every row that is not theirs" not in body["text"]
+        assert "hide every other person's row" not in body["text"]
 
     def test_rows_that_lost_their_labels_are_not_reported_as_nothing_to_hide(self, client, monkeypatch):
         """The state issue #76's reporter was actually in, and the most reassuring possible lie.

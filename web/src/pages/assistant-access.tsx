@@ -58,22 +58,23 @@ function GrantRow({ grant, issuing, onCredential, onEdit, onRevoke, onRemove }: 
 }) {
   const revoked = Boolean(grant.revoked_at);
   const expired = isExpiredGrant(grant);
-  const status = revoked ? "Disconnected" : expired ? "Expired" : "Active";
+  // A working connection says nothing.
+  const status = revoked ? "Disconnected" : expired ? "Expired" : null;
   const access = grant.access_role === "view" ? "View only"
     : grant.full_management ? "Manage Shortlist" : "Manage Shortlist, limited to what the app asked for";
-  return <article className="rounded-lg border bg-card px-4 py-4 sm:px-5">
+  return <article className="px-4 py-4 sm:px-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="font-semibold">{grant.name}</h2>
-          <Badge variant={revoked || expired ? "secondary" : "success"}>{status}</Badge>
+          {status && <Badge variant="secondary">{status}</Badge>}
         </div>
         <p className="text-sm text-muted-foreground">
           {access}.{" "}
           {grant.last_used_at ? `Used ${timeAgo(grant.last_used_at)}.` : "Never used."}{" "}
           {grant.expires_at ? `Expires ${formatDate(grant.expires_at)}.` : "Never expires."}
+          {grant.local_credential_count > 0 && <> <span>{plural(grant.local_credential_count, "local credential")}</span>.</>}
         </p>
-        <p className="text-xs text-muted-foreground">{plural(grant.local_credential_count, "local credential")}</p>
       </div>
       {revoked ? <Button variant="ghost" size="sm" className="text-destructive-text" onClick={() => onRemove(grant)}><XCircle aria-hidden="true" /> Remove</Button> : <div className="flex flex-wrap gap-2">
         {!expired && <Button variant="outline" size="sm" loading={issuing} onClick={() => onCredential(grant)}><KeyRound aria-hidden="true" /> New local credential</Button>}
@@ -226,8 +227,8 @@ export function AssistantAccessPage() {
       <AssistantPermissionFields role={role} setRole={setRole} />
       {create.isError && <MutationAlert error={create.error} fallback="Couldn’t create this connection. Try again." />}
       <div className="flex flex-wrap justify-end gap-2 border-t pt-4"><Button type="button" variant="outline" onClick={() => setCreating(false)}>Cancel</Button><Button type="submit" loading={create.isPending} disabled={!name.trim()}><ShieldCheck aria-hidden="true" /> Connect</Button></div>
-    </form> : grants.isPending ? <Skeleton className="h-64" /> : grants.isError ? <ErrorState error={grants.error} onRetry={() => void grants.refetch()} /> : grants.data.length === 0 ? <EmptyState icon={Link2} title="No assistant connections" hint="Connect an assistant, then issue a local credential or approve its sign-in." action={<Button onClick={beginCreate}><Plus aria-hidden="true" /> New connection</Button>} /> : <div className="space-y-3">
-      {grants.data.map((grant) => editing?.id === grant.id ? <form key={grant.id} onSubmit={submitEdit} className="space-y-5 rounded-lg border bg-card px-4 py-5 sm:px-5">
+    </form> : grants.isPending ? <Skeleton className="h-64" /> : grants.isError ? <ErrorState error={grants.error} onRetry={() => void grants.refetch()} /> : grants.data.length === 0 ? <EmptyState icon={Link2} title="No assistant connections" hint="Connect an assistant, then issue a local credential or approve its sign-in." action={<Button variant="outline" onClick={beginCreate}><Plus aria-hidden="true" /> New connection</Button>} /> : <div className="divide-y rounded-xl border bg-card">
+      {grants.data.map((grant) => editing?.id === grant.id ? <form key={grant.id} onSubmit={submitEdit} className="space-y-5 px-4 py-5 sm:px-5">
         <div className="space-y-1"><h2 className="font-semibold">Change access for {grant.name}</h2><p className="text-sm text-muted-foreground">Saving grants the selected level's current permissions, even if this connection has limited client access. Expiry stays as it is. OAuth clients must reconnect to request newly available permissions.</p></div>
         <AssistantPermissionFields role={role} setRole={setRole} />
         {update.isError && (update.error instanceof ApiError && update.error.status === 409 ? <div role="alert" className="space-y-2 text-sm text-destructive-text"><p>This connection changed elsewhere. Reload it before continuing.</p><Button type="button" variant="outline" onClick={() => { setEditing(null); void grants.refetch(); }}>Reload connection</Button></div> : <MutationAlert error={update.error} fallback="Couldn’t update this connection. Try again." />)}

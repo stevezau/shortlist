@@ -3,7 +3,6 @@ import { type ReactNode, useId, useState } from "react";
 import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError } from "@/lib/api";
@@ -38,8 +37,8 @@ export function UserSeerrAccount({ user }: { user: User }) {
   const [saved, setSaved] = useState(false);
   // The heading lives here, not on the page, so a server with no Overseerr shows no empty section.
   const frame = (body: ReactNode) => (
-    <section aria-labelledby={headingId} className="space-y-3">
-      <h2 id={headingId} className="text-lg font-semibold">Overseerr account</h2>
+    <section aria-labelledby={headingId} className="space-y-3 px-4 py-4 sm:px-6">
+      <h2 id={headingId} className="font-semibold">Overseerr account</h2>
       {body}
     </section>
   );
@@ -53,15 +52,11 @@ export function UserSeerrAccount({ user }: { user: User }) {
       return null;
     }
     return frame(
-      <Card className="shadow-none">
-        <CardContent className="space-y-2 p-4">
-          <MutationAlert
-            error={options.error}
-            fallback="Couldn’t read the Overseerr accounts."
-            onRetry={() => void options.refetch()}
-          />
-        </CardContent>
-      </Card>,
+      <MutationAlert
+        error={options.error}
+        fallback="Couldn’t read the Overseerr accounts."
+        onRetry={() => void options.refetch()}
+      />,
     );
   }
 
@@ -109,8 +104,7 @@ export function UserSeerrAccount({ user }: { user: User }) {
   const quiet = chosenId === 0 && automatic !== undefined && !handedTo && !changing;
 
   return frame(
-    <Card className="shadow-none">
-      <CardContent className="space-y-2 break-words p-4">
+    <div className="space-y-2 break-words">
         {quiet ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <p className="text-sm">Linked automatically as {automatic.name}</p>
@@ -174,7 +168,6 @@ export function UserSeerrAccount({ user }: { user: User }) {
             onRetry={() => save(patchUser.variables?.patch.seerr_user_id ?? chosenId)}
           />
         )}
-      </CardContent>
-    </Card>,
+    </div>,
   );
 }

@@ -72,14 +72,6 @@ export function watchedPctDescription(pct: number): string {
   return `Up to ${pct}% of the row may be things they’ve finished; the rest stays fresh. Shows they’ve only started still count as fresh here.`;
 }
 
-/** Terse label for a row card's "this row overrides the watched cap" badge (fraction → percent). */
-export function watchedBadgeLabel(pct: number): string {
-  const whole = Math.round(pct * 100);
-  if (whole <= 0) return "Watched: all fresh";
-  if (whole >= 100) return "Watched: no filter";
-  return `Watched: ≤${whole}%`;
-}
-
 /**
  * The REFRESH CADENCE, in days — how often a row re-picks its titles, not a nightly shuffle. 0 =
  * never refresh once built (frozen/pinned), 1 = every night, N = every N days. On a refresh the
@@ -117,13 +109,6 @@ export function refreshDaysDescription(days: number): string {
   if (days === 1)
     return "Titles refresh every night: the strongest two-thirds stay and the rest are swapped for new picks. Most variety, most writes to Plex.";
   return `Titles refresh every ${days} days: keeps the strongest two-thirds and swaps the rest for new picks. On other nights the row stays as it is.`;
-}
-
-/** Terse label for a row card's "this row overrides the cadence" badge. */
-export function refreshDaysBadgeLabel(days: number): string {
-  if (days <= 0) return "Titles refresh: never";
-  if (days === 1) return "Titles refresh: nightly";
-  return `Titles refresh: every ${days} days`;
 }
 
 /**
@@ -233,12 +218,3 @@ export function recencyDescription(pct: number, currentYear: number): string {
   return `A ${halfYear} title ranks about half as strongly as one from this year. Older titles still appear if they match better.`;
 }
 
-/** Terse label for a row card's "this row overrides the release-date weight" badge. */
-export function recencyBadgeLabel(pct: number): string {
-  const whole = Math.round(pct * 100);
-  if (whole <= -100) return "Recent: strongly older";
-  if (whole < 0) return `Recent: older ${-whole}%`;
-  if (whole === 0) return "Recent: any era";
-  if (whole >= 100) return "Recent: strongly new";
-  return `Recent: ${whole}%`;
-}

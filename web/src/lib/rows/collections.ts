@@ -1,19 +1,10 @@
-import { plural } from "@/lib/format";
-import {
-  refreshDaysBadgeLabel,
-  recencyBadgeLabel,
-  watchedBadgeLabel,
-} from "@/lib/constants";
 import { THEME, THEME_EMOJI } from "@/lib/placeholders";
-import { hasLibrary, placementLabel } from "@/lib/rows/placement";
-import { PICK_ORDER_LABELS, SORTED_BY_LABELS, visibleSettings } from "@/lib/rows/row-kinds";
+import { hasLibrary } from "@/lib/rows/placement";
 import {
   GENERATED_OVER_TIME_DEFAULTS,
   generatedRowInputDefaults,
 } from "@/lib/rows/row-templates.generated";
-import { withoutWebSearchWhenSeasonal } from "@/lib/seasons/seasonal-sources";
-import { showDaysSummary } from "@/lib/rows/show-days";
-import { SOURCES, sourceBlockedReason, sourceShortLabel, effectiveSources } from "@/lib/rows/sources";
+import { SOURCES, sourceBlockedReason, sourceShortLabel } from "@/lib/rows/sources";
 import type {
   Collection,
   CollectionInput,
@@ -198,6 +189,9 @@ export function themedName(
     .trim();
 }
 
+/** What an audience with nobody in it reads as. */
+export const NOBODY = "No one yet";
+
 /** One-line "who sees this row" summary for a row card. */
 export function audienceSummary(collection: Collection, users: User[]): string {
   if (collection.audience === "everyone") return "Everyone";
@@ -207,223 +201,47 @@ export function audienceSummary(collection: Collection, users: User[]): string {
       return user && (personName(user));
     })
     .filter(Boolean);
-  if (names.length === 0) return "No one yet";
+  if (names.length === 0) return NOBODY;
   return names.length <= 2
     ? names.join(" & ")
     : `${names.slice(0, 2).join(", ")} +${names.length - 2}`;
 }
 
 /**
- * The ways this row departs from the global defaults, in plain English.
+ * What stops this row working or showing, in words, for the Rows list. Everything else a row sets
+ * for itself is on the row's own page.
  *
- * Every one of these is editable per row, but a row card that only showed "everyone · 15 titles"
- * made the overrides invisible — an owner couldn't tell a Trakt-only, cinephile-toned row from a
- * stock one without opening the editor. It covers how a row is filled, filtered, ordered, placed and
- * requested for. It leaves out what the row IS (name, size, audience, kind, schedule), so an empty array
- * does not mean every field is at its default.
- *
- * `libraries` is null while the library list is still loading or unavailable: a raw section key is
- * not a name an owner recognises, so the libraries part is withheld rather than guessed at.
+ * `libraries` and `settings` are null/undefined until they load; nothing is claimed about either on a guess.
  */
-export function rowOverrides(
+export function rowProblems(
   collection: Collection,
   libraries: PlexLibrary[] | null,
   settings?: Settings,
 ): string[] {
   const parts: string[] = [];
 
-  if (collection.candidate_sources.length > 0) {
-    if (!settings) {
-      // Settings not known yet — list every chosen source without judging what can run.
-      parts.push(
-        `Sources: ${collection.candidate_sources.map(sourceShortLabel).join(", ")}`,
-      );
-    } else {
-      // Capability-aware: a source whose global dependency (key/curator) isn't met can't run, so it's
-      // badged "Needs setup" rather than advertised as active — the card never claims a dead source.
-      const runnable: string[] = [];
-      const blocked: string[] = [];
-      for (const id of collection.candidate_sources) {
-        const source = SOURCES.find((s) => s.id === id);
-        const isBlocked = source
-          ? sourceBlockedReason(source, settings) !== null
-          : false;
-        (isBlocked ? blocked : runnable).push(sourceShortLabel(id));
-      }
-      if (runnable.length > 0) parts.push(`Sources: ${runnable.join(", ")}`);
-      if (blocked.length > 0) parts.push(`Needs setup: ${blocked.join(", ")}`);
-    }
+  if (settings) {
+    // A source whose global key or AI provider isn't set up can't run.
+    const blocked = collection.candidate_sources.filter((id) => {
+      const source = SOURCES.find((s) => s.id === id);
+      return source ? sourceBlockedReason(source, settings) !== null : false;
+    });
+    if (blocked.length > 0) parts.push(`Needs setup: ${blocked.map(sourceShortLabel).join(", ")}`);
   }
 
-  if (collection.library_keys.length > 0 && libraries !== null) {
-    const titles = collection.library_keys.map(
-      (key) => libraries.find((l) => l.key === key)?.title ?? `Library ${key}`,
-    );
-    parts.push(`Libraries: ${titles.join(", ")}`);
+  if (libraries !== null && collection.library_keys.some((key) => !libraries.some((l) => l.key === key))) {
+    parts.push("A library it uses is gone from Plex");
   }
 
-  // Badged BEFORE the watched cap, and instead of it: on a rewatch row the cap is plumbing (it only
-  // stops the pool dropping finished titles), so "Watched: no filter" describes the mechanism while
-  // this badge describes the row. Showing both would read as two competing settings.
-  //
-  // Worded as the row editor's own switch is ("Make this a 'watch it again' row"). "Rewatches
-  // first" was our internal name for the ordering rule and meant nothing on a card.
-  if (collection.rewatch) {
-    parts.push("“Watch it again” row");
-  } else if (
-    // null inherits the global recommendations.watched_pct, so there's nothing to badge. Unlike the
-    // prompt, this override IS honoured on the default row, so it isn't gated on the slug.
-    collection.watched_pct !== null &&
-    collection.watched_pct !== undefined
-  ) {
-    parts.push(watchedBadgeLabel(collection.watched_pct));
-  }
-
-  if (collection.unstarted_only) {
-    parts.push("Never started only");
-  }
-
-  // null inherits the global cadence, so only badge a per-row override.
-  if (
-    collection.refresh_days !== null &&
-    collection.refresh_days !== undefined
-  ) {
-    parts.push(refreshDaysBadgeLabel(collection.refresh_days));
-  }
-
-  // null inherits the global release-date weight, so only badge a per-row override.
-  if (collection.recency !== null && collection.recency !== undefined) {
-    parts.push(recencyBadgeLabel(collection.recency));
-  }
-
-  // These two badges are the same unit — a number of watches — for two different scopes. Labelled
-  // "Recent watches: 3" and "Built from 1 watch" they would be two counts neither saying what
-  // counted them, on the same card, so each is named for the scope each governs instead, so the
-  // pair reads as one setting and the slice of it that it is (`candidates.py` searches
-  // `seeds[:recent_count]`). null inherits the global on both, so only an override is badged.
-  if (collection.max_seeds !== null && collection.max_seeds !== undefined) {
-    parts.push(
-      `All sources: ${plural(collection.max_seeds, "watch", "watches")}`,
-    );
-  }
-
-  if (
-    collection.recent_count !== null &&
-    collection.recent_count !== undefined
-  ) {
-    parts.push(
-      `AI web search: ${plural(collection.recent_count, "watch", "watches")}`,
-    );
-  }
-
-  if (
-    (collection.favourite_count ?? null) !== null ||
-    (collection.older_count ?? null) !== null
-  ) {
-    parts.push(
-      `History mix: ${collection.favourite_count ?? 0} favourites, ${collection.older_count ?? 0} older`,
-    );
-  }
-
-  // The instructions only reach AI web search, so a row that doesn't use it has nothing to badge.
-  // Before settings load the global set is unknown, so a row with no sources of its own keeps the badge.
-  // An AI row is filled from its theme (`rows.settings.effective_row_sources`), so it never searches the web.
-  const isAiRow = collection.theme_id != null;
-  const usesAiWebSearch =
-    !isAiRow &&
-    (collection.candidate_sources.length > 0 || settings
-      ? withoutWebSearchWhenSeasonal(
-          effectiveSources(collection.candidate_sources, settings),
-          collection.seasons ?? [],
-        ).includes("llm_web")
-      : true);
-  if (usesAiWebSearch && collection.ai_instructions?.mode === "add") {
-    parts.push("AI instructions: adds to the default");
-  }
-  if (usesAiWebSearch && collection.ai_instructions?.mode === "own") {
-    parts.push("AI instructions: own");
-  }
-  // On an AI row the same field holds the guidance "Write the list" is given, so it is badged as that.
-  if (isAiRow && collection.ai_instructions?.mode === "add") {
-    parts.push("AI prompt: adds to the default");
-  }
-  if (isAiRow && collection.ai_instructions?.mode === "own") {
-    parts.push("AI prompt: own");
-  }
-  if (isAiRow && collection.ai_paused) {
+  if (collection.theme_id != null && collection.ai_paused) {
     parts.push("AI paused");
   }
 
-  // null = no limit, so only a limit that is set gets a badge.
-  if (collection.max_runtime != null) parts.push(`Max length ${collection.max_runtime} min`);
-  const { min_year: fromYear, max_year: toYear } = collection;
-  if (fromYear != null && toYear != null) parts.push(`Released ${fromYear}-${toYear}`);
-  else if (fromYear != null) parts.push(`From ${fromYear}`);
-  else if (toYear != null) parts.push(`Up to ${toYear}`);
-  if (collection.min_rating != null) parts.push(`Rating ${collection.min_rating}+`);
-
-  // null inherits the global cold-start behaviour, so only badge a row that overrides it — and only
-  // "skip" is worth a badge: it is the one that makes a row silently absent for someone.
-  if (collection.cold_start === "skip") {
-    parts.push("Skipped without watch history");
+  if (collection.placement_friends === "off") {
+    parts.push(
+      collection.placement === "off" ? "Not on any Home screen or shelf" : "Not shown on other people’s screens",
+    );
   }
-
-  // 1 = always their most recent watch (the default), so only badge a row that actually cycles —
-  // otherwise the setting is invisible on the rows page and nobody discovers they turned it on.
-  if ((collection.seed_window ?? 1) > 1) {
-    parts.push(`Cycles ${collection.seed_window} recent watches`);
-  }
-
-  // Only a row that actually NARROWS its days is worth a badge. The API collapses all seven to [],
-  // so a non-empty list always means a real restriction.
-  const days = collection.show_days ?? [];
-  if (days.length > 0) {
-    parts.push(showDaysSummary(days));
-  }
-
-  // Only badge when placement differs from the "both" default.
-  if (
-    collection.placement !== "both" ||
-    collection.placement_friends !== "both"
-  ) {
-    const owner = placementLabel(collection.placement);
-    const friends = placementLabel(collection.placement_friends);
-    if (collection.placement === collection.placement_friends) {
-      if (collection.placement !== "both") parts.push(`Shows on: ${owner}`);
-    } else {
-      parts.push(`Owner: ${owner} · Everyone else: ${friends}`);
-    }
-  }
-  // A setting the editor hides on this row does nothing there, so it is not badged either.
-  const input = toInput(collection);
-  // None of these context values decides whether the settings below show.
-  const shown = visibleSettings(input, { isDefault: false, globalMaxSeeds: 0, defaultRowName: "", globalSources: [] });
-  if (shown.has("idle_hold_days") && input.idle_hold_days !== null) {
-    const held = plural(input.idle_hold_days, "day");
-    parts.push(`Hold for inactive people: ${input.idle_hold_days <= 0 ? "off" : held}`);
-  }
-  if (shown.has("pick_order") && input.pick_order !== "best") {
-    parts.push(`Order: ${PICK_ORDER_LABELS[input.pick_order]}`);
-  }
-  if (shown.has("sorted_by") && input.sorted_by !== "shortlist") {
-    parts.push(`Sorted by ${SORTED_BY_LABELS[input.sorted_by]}`);
-  }
-  const requestKeys = (Object.keys(input) as (keyof CollectionInput)[]).filter((key) => key.startsWith("req_"));
-  if (shown.has("requests") && requestKeys.some((key) => input[key] !== null)) {
-    parts.push("Own request settings");
-  }
-  // One badge for the three over-time settings, which only a row with a theme (an AI row) has.
-  const ownRefresh = input.refresh_share !== null || input.repeat_cooldown_days !== null || Boolean(input.avoid_rows?.length);
-  if (input.theme_id !== null && ownRefresh) {
-    parts.push("Own refresh rules");
-  }
-
-  // A per-library "Top" set via the Position control.
-  const anchors = Object.values(collection.hub_anchor ?? {});
-  if (anchors.some((a) => a.top))
-    parts.push("Pinned to top");
-  else if (anchors.some((a) => a.anchor || a.row))
-    parts.push("Custom shelf position");
 
   return parts;
 }

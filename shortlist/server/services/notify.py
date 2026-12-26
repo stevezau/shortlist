@@ -359,7 +359,7 @@ def enqueue_job_event(sessions, job_id: int, event: str) -> int | None:
             if not _wanted(session, event):
                 return None
             entry = job_catalog.BY_KIND.get(job.kind)
-            item = notifications.job_alert(event, job.id, entry.label if entry else job.kind)
+            item = notifications.job_alert(event, job.id, entry.label if entry else "a background job")
         return _queue(sessions, event, item)
     except Exception as e:
         _could_not_queue(f"job {job_id} {event}", e)

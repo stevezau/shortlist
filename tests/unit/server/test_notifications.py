@@ -387,7 +387,7 @@ class TestFailedJobs:
 
         assert result["id"] == f"failed-jobs-{job.id}"
         assert result["severity"] == "error"
-        assert "user.cleanup" in result["body"]
+        assert "Remove a disabled person's rows" in result["body"]
 
     def test_does_not_fire_when_no_job_has_failed(self, seeded_session):
         seeded_session.add(Job(kind="user.cleanup", status="done"))
@@ -1654,3 +1654,14 @@ class TestEveryNotificationIsRenderable:
             # Retired pages, which only the web app's redirects still serve.
             assert not alert["action_url"].startswith(("/jobs", "/logs", "/sharing")), alert["id"]
         assert [alert["id"] for alert in alerts if alert.get("call_to_action")] == ["star-on-github"]
+
+
+def test_the_failed_jobs_alert_names_jobs_as_the_jobs_page_does(seeded_session):
+    seeded_session.add(Job(kind="sync.users", status="failed"))
+    seeded_session.add(Job(kind="retired.kind", status="failed"))
+    seeded_session.commit()
+
+    body = notif._failed_jobs(seeded_session)["body"]
+
+    assert "gave up on Sync people from Plex and a background job after retrying." in body
+    assert "sync.users" not in body and "retired.kind" not in body

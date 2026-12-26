@@ -80,7 +80,7 @@ export function RunPhaseTimeline({ entries }: { entries: RunLogEntry[] }) {
                 {formatDuration(total)}
               </span>
             )}
-            {total !== null && " after the last person finished · "}
+            {total !== null && " after the last person finished, "}
             {open ? "hide" : "show"}
           </span>
         </button>

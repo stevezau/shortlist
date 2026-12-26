@@ -1,5 +1,4 @@
-import { Plus, Rows3, X } from "lucide-react";
-import { useState } from "react";
+import { Plus, Rows3 } from "lucide-react";
 import { useNavigate } from "react-router";
 
 import { PageHeader } from "@/components/page-header";
@@ -7,9 +6,7 @@ import { QueryBoundary, EmptyState } from "@/components/query-boundary";
 import { RowCard } from "@/components/rows/row-card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { hasRowNameToken } from "@/lib/placeholders";
 import { useCollections, useUsers } from "@/lib/queries";
-import type { Collection } from "@/lib/types";
 
 function RowsSkeleton() {
   return (
@@ -17,63 +14,6 @@ function RowsSkeleton() {
       {Array.from({ length: 3 }, (_, i) => (
         <Skeleton key={i} className="h-20 w-full" />
       ))}
-    </div>
-  );
-}
-
-const CHIP_LEGEND_KEY = "shortlist.rows.chip-legend-dismissed";
-
-function chipLegendDismissed(): boolean {
-  try {
-    return localStorage.getItem(CHIP_LEGEND_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-/**
- * What the little grey chip inside a row's name is.
- *
- * A row name is a template, and the card marks each `{placeholder}` as a chip rather than printing
- * the braces — but nothing said what a chip WAS, so "✨ [library name] Picked for You" read as a
- * stray tag someone had attached to the row. The row editor answers this with a worked example
- * ("ON PLEX IT READS ✨ Movies Picked for You — Example only…"); this is that example, once, as a
- * note under the page header, and only when a row on screen actually has a chip in it.
- */
-function RowNameChipLegend({ rows }: { rows: Collection[] }) {
-  // Shown until it is dismissed once: a permanent card above the list explained the same thing on
-  // every visit. Storage can be blocked, in which case it simply shows each time.
-  const [dismissed, setDismissed] = useState(chipLegendDismissed);
-  if (dismissed || !rows.some((row) => hasRowNameToken(row.name))) return null;
-  const dismiss = () => {
-    setDismissed(true);
-    try {
-      localStorage.setItem(CHIP_LEGEND_KEY, "1");
-    } catch {
-      // Nothing to remember it in; it stays dismissed for this visit.
-    }
-  };
-  // Hedged, because this renders for ANY of the three tokens but can only show one example: a row
-  // named "🎯 Because you watched {top_seed}" on a library called "4K Films" would otherwise be
-  // told it reads "✨ Movies Picked for You", which is true of neither half.
-  return (
-    <div className="flex items-start gap-3 rounded-md border bg-elevated px-3 py-2">
-      <p className="min-w-0 flex-1 text-sm text-muted-foreground">
-        Grey chips like{" "}
-        <span className="rounded bg-muted px-1 py-0.5 font-normal">
-          library name
-        </span>{" "}
-        are filled in when the row is built. For example, ✨{" "}
-        <span className="rounded bg-muted px-1 py-0.5 font-normal">
-          library name
-        </span>{" "}
-        Picked for You becomes{" "}
-        <span className="text-foreground">✨ Movies Picked for You</span>.
-      </p>
-      <Button type="button" variant="ghost" size="sm" onClick={dismiss} aria-label="Dismiss this note">
-        <X aria-hidden="true" />
-        Got it
-      </Button>
     </div>
   );
 }
@@ -128,8 +68,7 @@ export function RowsPage() {
               }
             >
               {(rows) => (
-                <div className="space-y-3">
-                  <RowNameChipLegend rows={rows} />
+                <ul aria-label="Rows" className="divide-y rounded-xl border bg-card shadow-elevated">
                   {rows.map((collection) => (
                     <RowCard
                       key={collection.id}
@@ -138,7 +77,7 @@ export function RowsPage() {
                       onEdit={() => navigate(`/rows/${collection.id}`)}
                     />
                   ))}
-                </div>
+                </ul>
               )}
             </QueryBoundary>
           </>

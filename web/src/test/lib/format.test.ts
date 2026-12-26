@@ -14,8 +14,7 @@ import {
   weekStarting,
   runStatusLabel,
   joinList,
-  people,
-} from "@/lib/format";
+  people, plural } from "@/lib/format";
 
 describe("timeAgo", () => {
   afterEach(() => vi.useRealTimers());
@@ -208,7 +207,7 @@ describe("buildLabel", () => {
         git_branch: "dev",
         git_sha: "2ee14f8c43954588eb720d4b0d1fab4fa50f7013",
       }),
-    ).toBe("Shortlist · dev · 2ee14f8");
+    ).toBe("Shortlist dev 2ee14f8");
   });
 
   it("shows the version alone on a release build", () => {
@@ -220,7 +219,7 @@ describe("buildLabel", () => {
         git_branch: "v1.4.1",
         git_sha: "abcdef1234567890",
       }),
-    ).toBe("Shortlist · 1.4.1");
+    ).toBe("Shortlist 1.4.1");
   });
 
   it("falls back cleanly on a source checkout", () => {
@@ -228,7 +227,7 @@ describe("buildLabel", () => {
     // as trailing separators against nothing.
     expect(
       buildLabel({ current_version: "1.4.0", git_branch: "", git_sha: "" }),
-    ).toBe("Shortlist · 1.4.0");
+    ).toBe("Shortlist 1.4.0");
     expect(buildLabel(undefined)).toBe("Shortlist");
   });
 });
@@ -307,5 +306,12 @@ describe("triggerLabel", () => {
 describe("runStatusLabel", () => {
   it("reads a queued run as a person would, never as the raw value", () => {
     expect(runStatusLabel("queued")).toBe("Queued");
+  });
+});
+
+describe("plural", () => {
+  it("separates thousands, as every count in a sentence does", () => {
+    expect(plural(1204, "title")).toBe(`${(1204).toLocaleString()} titles`);
+    expect(plural(1, "person", "people")).toBe("1 person");
   });
 });

@@ -1,4 +1,4 @@
-import { Check, CircleAlert, Loader2 } from "lucide-react";
+import { CircleAlert, Loader2 } from "lucide-react";
 import { useState } from "react";
 
 import { HeaderPopover } from "./header-popover";
@@ -45,7 +45,8 @@ function JobLine({
             aria-hidden
           />
         ) : (
-          <Check className="h-3 w-3 shrink-0 text-success" aria-hidden />
+          // Finished well: no mark, only the space that keeps the names aligned.
+          <span className="h-3 w-3 shrink-0" aria-hidden />
         )}
         <span className="truncate">{label}</span>
       </span>
@@ -100,7 +101,7 @@ export function ActivityIndicator({
   }
 
   return (
-    <HeaderPopover open={open} onOpenChange={setOpen} align={align} label="Background work" className="p-3" trigger={
+    <HeaderPopover open={open} onOpenChange={setOpen} align={align} label="Background work" trigger={
       <Button
         variant="ghost"
         size="icon"
@@ -117,7 +118,8 @@ export function ActivityIndicator({
         </span>
       </Button>
       }>
-          <div className="space-y-3">
+          <p className="border-b px-3 py-2 text-sm font-medium">Background work</p>
+          <div className="space-y-3 px-3 py-2">
             {running.length > 0 && (
               <div>
                 <p className="text-sm font-medium text-muted-foreground">
@@ -174,9 +176,9 @@ export function ActivityIndicator({
           <Link
             to="/activity?tab=jobs"
             onClick={() => setOpen(false)}
-            className="mt-3 block text-xs text-primary underline-offset-4 hover:underline"
+            className="block border-t px-3 py-2 text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
           >
-            Open Jobs →
+            Open Jobs
           </Link>
     </HeaderPopover>
   );

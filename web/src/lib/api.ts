@@ -7,6 +7,8 @@ import type {
   BulkEnabledResult,
   ClearedDeletedRows,
   CuratorModels,
+  ClearedErrors,
+  ClearedErrorsStatus,
   Dismissed,
   LibraryCollection,
   PatchedUser,
@@ -689,16 +691,24 @@ export const api = {
   /** The audit trail, newest first. `plexWrites` keeps only the scopes that record a write to Plex or
    *  plex.tv; `beforeId` pages backwards — the id of the oldest event you already have. */
   getEventLog: (
-    params: { plexWrites?: boolean; errors?: boolean; beforeId?: number; limit?: number } = {},
+    params: { plexWrites?: boolean; errors?: boolean; includeCleared?: boolean; beforeId?: number; limit?: number } = {},
   ): Promise<AuditEvent[]> => {
     const query = new URLSearchParams();
     if (params.plexWrites) query.set("plex_writes", "true");
     if (params.errors) query.set("errors", "true");
+    if (params.includeCleared) query.set("include_cleared", "true");
     if (params.beforeId !== undefined) query.set("before_id", String(params.beforeId));
     if (params.limit !== undefined) query.set("limit", String(params.limit));
     const qs = query.toString();
     return request(qs ? `/api/events/log?${qs}` : "/api/events/log");
   },
+
+  /** Whether clearing is hiding any error from the Errors tab. */
+  getClearedErrors: (): Promise<ClearedErrorsStatus> => request("/api/events/errors/cleared"),
+
+  /** Hide the errors up to `throughId` from the Errors tab and the bell. Nothing is deleted. */
+  clearErrors: (throughId: number): Promise<ClearedErrors> =>
+    request("/api/events/errors/clear", { method: "POST", body: JSON.stringify({ through_id: throughId }) }),
 
   startRun: (body: RunRequest = {}): Promise<RunCreated> =>
     request("/api/runs", { method: "POST", body: JSON.stringify(body) }),

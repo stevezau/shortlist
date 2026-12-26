@@ -1,8 +1,8 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { SaveBar, SaveBarProvider } from "@/components/settings/save-bar";
+import { SaveBar, SaveBarProvider, SAVED_SHOWN_MS } from "@/components/settings/save-bar";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import type { AutosavedSettings } from "@/lib/autosave";
 
@@ -31,9 +31,25 @@ describe("the Settings save bar", () => {
     expect(screen.getByText("alone shows its own status")).toBeInTheDocument();
   });
 
-  it("says nothing is pending until something changes", () => {
+  it("shows nothing until something changes", () => {
     renderBar(idle, idle);
-    expect(screen.getByText("Every change here saves on its own.")).toBeVisible();
+    expect(screen.queryByText("Saving…")).not.toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("drops Saved after a few seconds, but never a failure", () => {
+    vi.useFakeTimers();
+    try {
+      renderBar({ ...idle, saved: true }, idle);
+      expect(screen.getByText("Saved")).toBeVisible();
+      act(() => void vi.advanceTimersByTime(SAVED_SHOWN_MS));
+      expect(screen.queryByText("Saved")).not.toBeInTheDocument();
+      renderBar({ ...idle, isError: true, error: new Error("nope") }, idle);
+      act(() => void vi.advanceTimersByTime(SAVED_SHOWN_MS * 10));
+      expect(screen.getByRole("button", { name: /try again/i })).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("says Saving… while any section is saving, then Saved", () => {

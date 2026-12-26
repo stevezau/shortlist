@@ -5,7 +5,6 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { MutationAlert } from "@/components/mutation-alert";
 import { TransferSteps } from "@/pages/watching-account";
 import { EmptyState, QueryBoundary } from "@/components/query-boundary";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
@@ -236,7 +235,6 @@ export function StepUsers({ data, update }: StepProps) {
               <TableHeader>
                 <TableRow>
                   <TableHead>User</TableHead>
-                  <TableHead>Type</TableHead>
                   <TableHead className="text-right">Gets a row</TableHead>
                 </TableRow>
               </TableHeader>
@@ -244,30 +242,26 @@ export function StepUsers({ data, update }: StepProps) {
                 {users.map((user) => (
                   <TableRow key={user.id}>
                     <TableCell>
-                      <p className="font-medium">{personName(user)}</p>
-                      {!user.enabled && (
-                        <p className="mt-0.5 text-sm font-normal text-muted-foreground">{offReason(user)}</p>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex flex-wrap gap-1">
+                      <p className="flex flex-wrap items-baseline gap-x-2 font-medium">
+                        {personName(user)}
                         {user.user_type === "managed" && (
-                          <Badge variant="secondary">managed</Badge>
+                          <span className="text-sm font-normal text-muted-foreground">Managed account</span>
                         )}
                         {user.user_type === "owner" && (
-                          <Badge variant="outline">
-                            owner
-                          </Badge>
+                          <span className="text-sm font-normal text-muted-foreground">You</span>
                         )}
                         {user.cold_start && (
-                          <Badge
-                            variant="warning"
+                          <span
+                            className="text-sm font-normal text-warning"
                             title="Not enough watch history yet. Starting from popular titles."
                           >
                             Little history
-                          </Badge>
+                          </span>
                         )}
-                      </div>
+                      </p>
+                      {!user.enabled && (
+                        <p className="mt-0.5 text-sm font-normal text-muted-foreground">{offReason(user)}</p>
+                      )}
                     </TableCell>
                     <TableCell className="text-right">
                       <Switch

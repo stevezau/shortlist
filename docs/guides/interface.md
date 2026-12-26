@@ -33,7 +33,7 @@ Create, edit, reorder, run and switch your rows on or off. See [Rows and templat
 The [row editor](rows.md#editing-a-row):
 
 <div class="preview-gallery">
-  <figure><a href="{{ '/images/preview-row-editor.webp' | relative_url }}"><img src="{{ '/images/preview-row-editor.webp' | relative_url }}" alt="The row editor with a jump list, the Live on Plex strip and the save bar" loading="lazy"></a></figure>
+  <figure><a href="{{ '/images/preview-row-editor.webp' | relative_url }}"><img src="{{ '/images/preview-row-editor.webp' | relative_url }}" alt="The row editor with its section menu across the top and the on/off switch, Rename on Plex and Run now beside the row's name" loading="lazy"></a></figure>
 </div>
 
 ## Users
@@ -42,18 +42,18 @@ Turn people on, off or paused, set per-person overrides, and see who Plex restri
 [People and sharing](people-and-sharing.md).
 
 <div class="preview-gallery">
-  <figure><a href="{{ '/images/preview-users.webp' | relative_url }}"><img src="{{ '/images/preview-users.webp' | relative_url }}" alt="Users roster with On, Paused and Off states, Restricted pills and a Privacy column" loading="lazy"></a></figure>
+  <figure><a href="{{ '/images/preview-users.webp' | relative_url }}"><img src="{{ '/images/preview-users.webp' | relative_url }}" alt="Users roster with each person's titles watched, rows, picks watched, last run and on/off switch" loading="lazy"></a></figure>
 </div>
 
 ## Privacy
 
 The panel at the top says whether **Plex was applying the share filters when last checked**, **Plex is
 ignoring the share filter**, or it was **Not checked recently**. **Verify now** runs every row, then checks
-the Home screen as one shared and one managed account. It can't check the Collections tab or Related
-shelves.
+the Home screen as one shared and one managed account, but not the Collections tab or Related shelves.
 
-**Who sees what** lists each Plex account, problems first, read live from plex.tv (**Read again** re-reads
-it). Each line sums the account up, for example "Hides all 5 other rows". Open an account to see each row:
+**Who sees what** is read live from plex.tv (**Read again** re-reads it). Accounts with anything to report
+are listed, problems first. Accounts that hide every other person's row are counted on one line; press
+**Show them** to see their names. Open an account to see each row:
 "Own", "Hidden", "Sees it", "Rule stored, not applied", "Rule refused by Plex", "Left alone" or "Not
 checked".
 
@@ -73,7 +73,7 @@ it, or a shared row to see its titles. **People** shows one person at a time: th
 
 In the summary strip:
 
-- **Result** says **OK**, **Failed**, or **OK · N warnings** when the run finished but left an account able
+- **Result** says **OK**, **Failed**, or **OK, N warnings** when the run finished but left an account able
   to see other people's rows.
 - **Privacy** counts the accounts the run could confirm hid every row that wasn't theirs. Accounts it
   couldn't check, couldn't save, or that you left alone aren't counted, and are named underneath. **Not
@@ -89,11 +89,13 @@ errors appear there when the run finishes or you reload. Errors have copy-for-Gi
 
 ### How we picked
 
-Open a person and click **How we picked** to see, per library, the watches Shortlist started from, what
-each source returned and why each title made it or fell out, how the list was ordered, and what was
-delivered. The AI web search card shows the searches and the prompt.
+Open a person and click **How we picked**. Each library leads with what was delivered and why. The steps
+behind it are folded, with what each found in its heading: the watches Shortlist started from, what each
+source returned and why each title made it or fell out, and how the list was ordered. The AI web search
+shows the searches and the prompt.
 
-To stop one of those watches shaping their picks, select **Edit titles**, then **Block title**.
+To stop one of those watches shaping their picks, open the watched step, select **Edit titles**, then
+**Block title**.
 
 ## Requests
 
@@ -110,9 +112,12 @@ Five tabs: **Jobs**, **Job history**, **Log**, **Changes on Plex** and **Errors*
 
 ### Jobs
 
-Every background job, with how the last run went and when the next one is due. Open a job for its
-frequency and previous runs, and for backups and restore. [Schedules](schedules.md) says what the timed
+Every background job, with when it last ran and when the next one is due. Open a job for what it changes,
+its frequency and previous runs, and for backups and restore. [Schedules](schedules.md) says what the timed
 jobs do.
+
+If jobs have failed and not succeeded since, a line at the top says how many. **See what failed** lists them
+and **Dismiss** clears the line and the bell's alert.
 
 **Upkeep** holds the jobs you can start yourself:
 
@@ -127,9 +132,8 @@ jobs do.
 | **Pick new row themes**          | Give AI rows set to Explore their next theme    |
 | **Show and hide rows for today** | Apply each row's day schedule and seasons       |
 
-A tag on the line warns what a job does: **Can delete** (it may remove rows from Plex), **Changes Plex**,
-or **Deletes data** (Shortlist's own old records). **Automatic** lists jobs Shortlist queues itself, such as
-removing a disabled person's rows.
+**Other background work** holds the jobs Shortlist queues itself, such as removing a disabled person's
+rows.
 
 ### Job history
 
@@ -144,16 +148,18 @@ The log file always records full detail, whatever level you set in Settings → 
 
 ### Changes on Plex
 
-Every write Shortlist made to your server, newest first, marked Real or Dry run.
+Every write Shortlist made to your server, newest first, with dry runs marked. Select a line to see the
+recorded change.
 
 <div class="preview-gallery">
-  <figure><a href="{{ '/images/preview-activity.webp' | relative_url }}"><img src="{{ '/images/preview-activity.webp' | relative_url }}" alt="The Activity page on its Changes on Plex tab, listing each write to Plex with a Real or Dry run mode" loading="lazy"></a></figure>
+  <figure><a href="{{ '/images/preview-activity.webp' | relative_url }}"><img src="{{ '/images/preview-activity.webp' | relative_url }}" alt="The Activity page on its Changes on Plex tab, listing each write to Plex" loading="lazy"></a></figure>
 </div>
 
 ### Errors
 
 Errors from outside a run, such as a failed backup restore or people sync. A run's own errors are on the
-Runs page.
+Runs page. **Clear errors** hides every error up to the newest one listed, here and in
+the notification bell. Nothing is deleted. **Show cleared errors** brings back the ones you cleared.
 
 ### How long history is kept
 
@@ -210,6 +216,5 @@ dashboard can't show that a row caused a watch.
 the totals. To drop a throwaway test row's picks, expand it and choose **Delete their history**. That
 removes them from every total and can't be undone.
 
-**Worth a look** lists people who got picks and watched none, rows that delivered 20 or more picks with
-none watched, and requested titles nobody has watched. **Watches per week** always shows the last 16 weeks;
-a past week's finished part can grow when someone finishes a series.
+**Watches per week** always shows the last 16 weeks; a past week's finished part can grow when someone
+finishes a series.

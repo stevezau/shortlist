@@ -172,7 +172,7 @@ function verdictSharing(data: CheckData): Verdict | null {
   return {
     bad: false,
     text: leftAlone.length
-      ? `Every account Shortlist manages hides the rows that aren't theirs. Set to be left alone: ${leftAlone.join(", ")}. The text below says what that means for them.`
+      ? `Every account Shortlist manages hides every other person's row. Set to be left alone: ${leftAlone.join(", ")}. The text below says what that means for them.`
       : "Every row is hidden from everyone it does not belong to.",
   };
 }

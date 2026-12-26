@@ -92,7 +92,7 @@ def open_row_requests(page: Page) -> None:
     expect(page.get_by_role("heading", name="Rows", exact=True)).to_be_visible(timeout=LOAD)
     page.get_by_role("button", name=re.compile(r"^More actions for ")).first.click()
     page.get_by_role("menuitem", name="Edit", exact=True).click()
-    expect(page.get_by_role("heading", name="✨ library name Picked for You", exact=True)).to_be_visible(timeout=LOAD)
+    expect(page.get_by_role("heading", level=1, name=re.compile(r"✨ .+ Picked for You$"))).to_be_visible(timeout=LOAD)
     expect(page.locator("section#requests")).to_be_visible()
 
 

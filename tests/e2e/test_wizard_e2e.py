@@ -65,10 +65,9 @@ def _connect_plex(page: Page, pms_url: str) -> None:
 
     # The capability checklist is the whole point of this step — assert every line, and that
     # the libraries the fake PMS actually reports come back through the real probe endpoint.
-    expect(page.get_by_text("Plex version:")).to_be_visible(timeout=LOAD)
-    expect(page.get_by_text("Plex Media Server 1.43.3.10793 supports private rows")).to_be_visible()
+    expect(page.get_by_text("Plex Media Server 1.43.3.10793 supports private rows")).to_be_visible(timeout=LOAD)
     expect(page.get_by_text("Plex Pass active")).to_be_visible()
-    expect(page.get_by_text("2 libraries found")).to_be_visible()
+    expect(page.get_by_text("2 libraries:")).to_be_visible()
     expect(page.get_by_text("Movies (30 movies)")).to_be_visible()
     expect(page.get_by_text("TV Shows (30 shows)")).to_be_visible()
 
@@ -104,7 +103,7 @@ def _choose_no_curator(page: Page) -> None:
     expect(none_card).to_contain_text("Free. Ranks by how often")
     none_card.click()
     expect(none_card).to_have_attribute("aria-pressed", "true")
-    expect(page.get_by_text("Built-in picker ready. No AI provider needed.")).to_be_visible(timeout=LOAD)
+    expect(page.get_by_role("button", name="Next")).to_be_enabled(timeout=LOAD)
 
 
 #: The people step 4 is checked for: three of the accounts plex.tv shares the server with, plus the
@@ -124,7 +123,7 @@ def _pick_users(page: Page, *usernames: str) -> None:
     expect(page.get_by_text(re.compile("hide rows from the server owner.*Collections"))).to_be_visible()
 
     for username in WIZARD_USERS:
-        expect(page.get_by_role("cell", name=username, exact=True)).to_be_visible(timeout=LOAD)
+        expect(page.get_by_role("cell", name=re.compile(rf"^{username}\b"))).to_be_visible(timeout=LOAD)
 
     # First sync pre-selects everyone (so the default click-through builds rows), so wait for that
     # to land, then turn OFF anyone this test doesn't want enabled.
@@ -198,7 +197,7 @@ def test_full_wizard_builds_real_rows(fresh_page: Page, fresh_app: ShortlistApp,
 
     expect(page.get_by_text("Your rows are on Plex")).to_be_visible(timeout=SLOW)
     # kid's parental profile makes Plex refuse its share filter, so the finished run says so here.
-    expect(page.get_by_text("OK · 1 warning", exact=True)).to_be_visible()
+    expect(page.get_by_text("OK, 1 warning", exact=True)).to_be_visible()
     expect(page.get_by_test_id("first-run-privacy")).to_contain_text("kid can see everyone else\u2019s rows.")
 
     # Everyone's result stays visible. Jess has watched nothing, so this row has no name for them: the page

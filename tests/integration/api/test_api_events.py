@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from fastapi.testclient import TestClient
 
+from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.services.audit import PLEX_WRITE_SCOPES, add_audit
+from shortlist.server.settings_store import SettingsStore
 
 
 def _seed(client: TestClient, *scopes: str) -> None:
@@ -49,7 +51,7 @@ class TestAuditLogShape:
         fields = schema["components"]["schemas"]["EventOut"]["properties"]
         assert set(fields) == {"id", "ts", "level", "scope", "message"}
         params = {p["name"] for p in op["parameters"]}
-        assert params == {"scope", "scope_prefix", "plex_writes", "errors", "limit", "before_id"}
+        assert params == {"scope", "scope_prefix", "plex_writes", "errors", "include_cleared", "limit", "before_id"}
 
 
 class TestErrors:
@@ -68,6 +70,105 @@ class TestErrors:
             session.commit()
 
         assert _scopes(client, errors=True) == ["backup.restore_failed", "theme.rotate", "user.departed.refused"]
+
+
+def _errors(client: TestClient, count: int) -> list[int]:
+    """`count` service errors, returning their ids oldest first."""
+    with client.app.state.sessions() as session:
+        events = [add_audit(session, "requests.failed", "error") for _ in range(count)]
+        session.commit()
+        return [event.id for event in events]
+
+
+def _listed(client: TestClient) -> list[int]:
+    return [entry["id"] for entry in client.get("/api/events/log", params={"errors": True}).json()]
+
+
+def _clear(client: TestClient, through_id: int):
+    return client.post("/api/events/errors/clear", json={"through_id": through_id})
+
+
+def _bell_error_titles(client: TestClient) -> list[str]:
+    items = client.get("/api/notifications").json()["notifications"]
+    return [n["title"] for n in items if n["id"].startswith("recent-errors-")]
+
+
+class TestClearErrors:
+    def test_clearing_hides_what_was_on_screen_and_deletes_nothing(self, client: TestClient):
+        ids = _errors(client, 2)
+
+        resp = _clear(client, ids[-1])
+
+        assert resp.json() == {"cleared_through_id": ids[-1]}
+        assert _listed(client) == []
+        assert _bell_error_titles(client) == []
+        assert [e["id"] for e in client.get("/api/events/log").json()] == ids[::-1]
+
+    def test_an_error_newer_than_the_screen_survives_in_the_list_and_the_bell(self, client: TestClient):
+        seen, unseen = _errors(client, 2)
+
+        _clear(client, seen)
+
+        assert _listed(client) == [unseen]
+        assert _bell_error_titles(client) == ["1 error in the last day"]
+
+    def test_the_mark_never_moves_down(self, client: TestClient):
+        ids = _errors(client, 2)
+        _clear(client, ids[-1])
+
+        assert _clear(client, ids[0]).json() == {"cleared_through_id": ids[-1]}
+        assert _listed(client) == []
+
+    def test_an_id_past_the_newest_event_cannot_hide_a_later_error(self, client: TestClient):
+        _errors(client, 1)
+        _clear(client, 10**9)
+
+        (later,) = _errors(client, 1)
+
+        assert _listed(client) == [later]
+
+    def test_it_needs_the_owner_and_the_csrf_header(self, client: TestClient):
+        (error,) = _errors(client, 1)
+        del client.headers[CSRF_HEADER]
+        assert _clear(client, error).status_code == 403
+
+        client.headers[CSRF_HEADER] = "1"
+        client.cookies.clear()
+        assert _clear(client, error).status_code == 401
+        client.cookies.set(SESSION_COOKIE, session_serializer(client.app.state.session_secret).dumps({"account_id": 1}))
+        assert _clear(client, error).status_code == 403
+        with client.app.state.sessions() as session:
+            assert SettingsStore(session).get("errors.cleared_through_id") == 0
+
+
+class TestShowClearedErrors:
+    def test_cleared_errors_can_be_listed_again_and_the_bell_still_ignores_them(self, client: TestClient):
+        ids = _errors(client, 2)
+        assert client.get("/api/events/errors/cleared").json() == {"cleared_through_id": 0, "hidden": False}
+
+        _clear(client, ids[-1])
+
+        assert client.get("/api/events/errors/cleared").json() == {"cleared_through_id": ids[-1], "hidden": True}
+        listed = client.get("/api/events/log", params={"errors": True, "include_cleared": True}).json()
+        assert [e["id"] for e in listed] == ids[::-1]
+        assert _listed(client) == []
+        assert _bell_error_titles(client) == []
+
+    def test_a_mark_with_no_error_left_under_it_hides_nothing(self, client: TestClient):
+        _clear(client, 10**9)
+        with client.app.state.sessions() as session:
+            SettingsStore(session).set("errors.cleared_through_id", 10**6)
+            session.commit()
+
+        assert client.get("/api/events/errors/cleared").json()["hidden"] is False
+
+    def test_the_settings_api_cannot_move_the_mark(self, client: TestClient):
+        ids = _errors(client, 1)
+
+        client.put("/api/settings", json={"values": {"errors.cleared_through_id": ids[-1]}})
+
+        assert _listed(client) == ids
+        assert "errors.cleared_through_id" not in client.get("/api/settings").json()
 
 
 class TestScopePrefix:

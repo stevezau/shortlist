@@ -324,6 +324,7 @@ CATALOG: tuple[JobKind, ...] = (
             "row between seasons is hidden the same way, and its next season is built fresh the night "
             "before it opens. Everybody's share filters are updated before anything is shown. If that "
             "fails, nothing appears."
+            "\n\nIt also deletes a Shortlist row that no share filter can hide."
         ),
         manual=True,
         supports_dry_run=True,

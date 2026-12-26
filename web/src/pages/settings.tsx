@@ -22,8 +22,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useSettings } from "@/lib/queries";
 import type { Settings } from "@/lib/types";
 
-/** Defaults: what every new row starts from. Each section still saves itself as before; the bar at
- *  the foot reports all of them at once. */
+/** Defaults: what every new row starts from. Each section saves itself; one readout reports all of them. */
 function DefaultsTab({ settings }: { settings: Settings }) {
   return (
     <SaveBarProvider>
@@ -38,7 +37,7 @@ function DefaultsTab({ settings }: { settings: Settings }) {
 }
 
 /** System: how Shortlist runs, single sign-on, the API token, and the danger zone. Only the first saves itself, so
- *  the save bar stays with it: the cards below have their own buttons. */
+ *  the save readout stays with it: the sections below have their own buttons. */
 function SystemTab({ settings }: { settings: Settings }) {
   return (
     <div className="space-y-10">
@@ -71,7 +70,6 @@ export function SettingsPage() {
     <div>
       <PageHeader
         title="Settings"
-        subtitle="Connections, row defaults and system options."
         actions={<>
           <Button asChild variant="outline"><Link to="/assistant-access"><Bot aria-hidden="true" /> AI assistants</Link></Button>
           <SettingsSearch />

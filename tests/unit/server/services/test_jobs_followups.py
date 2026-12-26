@@ -293,8 +293,7 @@ class TestOutcomesTheJobsPageShows:
         detail = jobs._themes_detail({"failed": 2, "authored_current": 1, "promoted": 3}, 0, dry_run=False)
 
         assert detail == (
-            "2 theme(s) could not be written (Activity has the reasons), 1 theme(s) written, "
-            "3 moved on to their next theme"
+            "2 themes could not be written (Activity has the reasons), 1 theme written, 3 moved on to their next theme"
         )
 
     def test_a_history_copy_reports_what_was_written_not_what_was_planned(self):
@@ -303,15 +302,25 @@ class TestOutcomesTheJobsPageShows:
         detail = jobs._transfer_detail(report, dry_run=False)
 
         assert detail == (
-            "Copied 1,100 of 1,200 change(s) onto that account. 12 failed. 88 skipped: libraries it can't see."
+            "Copied 1,100 of 1,200 changes onto that account. 12 failed. 88 skipped: libraries it can't see."
         )
 
     def test_a_history_copy_preview_reports_the_plan(self):
         report = TransferReport(planned=5, marks=4, unmarks=1)
 
         assert jobs._transfer_detail(report, dry_run=True) == (
-            "Would copy 4 title(s) onto that account, removing 1 (preview)"
+            "Would copy 4 titles onto that account, removing 1 (preview)"
         )
+
+
+class TestAClearOutsSentence:
+    def test_only_what_was_cleared_is_named(self):
+        detail = jobs._prune_detail((4, "run"), (0, "finished job"), (1, "change log entry", "change log entries"))
+
+        assert detail == "Cleared out 4 runs and 1 change log entry"
+
+    def test_nothing_cleared_says_so(self):
+        assert jobs._prune_detail((0, "run"), (0, "finished job")) == "Nothing to clear out"
 
 
 class TestFinishedJobsAgeOut:

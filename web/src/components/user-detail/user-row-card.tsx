@@ -8,9 +8,8 @@ import { QueryBoundary, EmptyState } from "@/components/query-boundary";
 import { RecentCountField } from "@/components/fields/recent-count-field";
 import { RowSizeField } from "@/components/fields/row-size-field";
 import { SaveStatus } from "@/components/save-status";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { GroupedPicks } from "@/components/user-detail/grouped-picks";
@@ -22,17 +21,20 @@ import { resolveRowName } from "@/lib/runs/run-rows";
 import { queryKeys, useSetUserRowOverride, useSettings, useUserRows } from "@/lib/queries";
 import type { RowOverridePatch, User, UserRow } from "@/lib/types";
 import { personName } from "@/lib/people/user-names";
+import { plural } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { userState } from "@/lib/people/user-state";
 
-/** The title an owner reads for one of a person's rows: this library and this person's lead seed
+/** The library, only where the row's name doesn't already say it. */
+function libraryNote(row: UserRow): string {
+  return row.library && !row.name.includes(LIBRARY_NAME) ? row.library : "";
+}
+
+/** The title an owner reads for one of a person's rows, as Plex has it: this library and this person's lead seed
  *  where they exist, plain words where the row has built nothing yet. */
 function personRowName(row: UserRow, person: string): string {
-  const template =
-    row.library && !row.name.includes(LIBRARY_NAME)
-      ? `${row.name} · ${row.library}`
-      : row.name;
   const topSeed = row.picks.find((pick) => pick.seed_title)?.seed_title ?? undefined;
-  return resolveRowName(template, { library: row.library || undefined, topSeed, user: person });
+  return resolveRowName(row.name, { library: row.library || undefined, topSeed, user: person });
 }
 
 /** Unsaved edits to one person's override. A missing key is a field the owner has not touched. */
@@ -144,44 +146,35 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
   const mixInUse = mixCounts.favourites > 0 || mixCounts.older > 0;
 
   return (
-    <Card className={muted ? "opacity-60" : ""}>
-      <CardContent className="space-y-4 pt-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              {/* This card is one library's copy of the row, so `{library_name}` has exactly one
-                  value here — and a name that carries it already says which library, so the
-                  suffix stays only for a name that does not. */}
-              <span className="font-medium">{personRowName(row, name)}</span>
-              {row.is_default && <Badge variant="outline">default</Badge>}
-              {muted && <Badge variant="secondary">muted</Badge>}
-            </div>
-            {/* The configured size is a CEILING, and printing it bare put "15 titles" directly
-                above a list offering "Show all 10 (+5)" — one number apparently disagreeing with
-                itself. Say which is which: what they actually got, out of what the row allows.
+    <li className="space-y-4 px-4 py-4 sm:px-6">
+      <div className={cn("flex items-start justify-between gap-3", muted && "opacity-60")}>
+        <div className="min-w-0">
+          <p className="break-words font-medium">
+            {personRowName(row, name)}
+            {libraryNote(row) && <span className="ml-2 font-normal text-muted-foreground">{libraryNote(row)}</span>}
+          </p>
+          {/* The configured size is a CEILING: a short row says what it got out of what it allows.
 
-                `picks.length <= configuredSize` is the load-bearing half. `picks` came from the
-                LAST RUN and `configuredSize` is the setting as it stands now, so lowering the size
-                from 15 to 5 refetches this card immediately and would otherwise read "15 of 5
-                titles" until the next run rebuilt the row. The ceiling alone is honest there. */}
-            <p className="text-sm text-muted-foreground">
-              {!muted &&
-              row.picks.length > 0 &&
-              row.picks.length <= configuredSize
-                ? `${row.picks.length} of ${configuredSize} titles`
-                : `up to ${configuredSize} titles`}{" "}
-              · {row.media === "both" ? "movies & shows" : `${row.media}s`}
-            </p>
-          </div>
-          <label className="flex items-center gap-2 text-sm text-muted-foreground">
-            {muted ? "Off for them" : "On"}
-            <Switch
-              checked={!muted}
-              onCheckedChange={(on) => setMuted(!on)}
-              aria-label={`Show ${row.name} for this person`}
-            />
-          </label>
+              `picks.length <= configuredSize` is the load-bearing half. `picks` came from the LAST RUN
+              and `configuredSize` is the setting as it stands now, so lowering the size refetches this
+              row immediately and would otherwise read "15 of 5 titles" until the next run. */}
+          <p className="text-sm text-muted-foreground tabular-nums">
+            {!muted && row.picks.length > 0 && row.picks.length <= configuredSize
+              ? row.picks.length === configuredSize
+                ? plural(configuredSize, "title")
+                : `${row.picks.length} of ${configuredSize} titles`
+              : `up to ${configuredSize} titles`}
+          </p>
         </div>
+        <label className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
+          {muted && "Off for them"}
+          <Switch
+            checked={!muted}
+            onCheckedChange={(on) => setMuted(!on)}
+            aria-label={`Show ${personRowName(row, name)} for this person`}
+          />
+        </label>
+      </div>
 
         {/* Always visible — never inside the collapsed drawer. A rejected mute is a privacy fact
             about what this person can still see, so it can't be hidden behind a disclosure. */}
@@ -226,7 +219,7 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
           </div>
         )}
 
-        <div className="border-t pt-3">
+        <div>
           {/* The save state lives OUTSIDE the drawer: an auto-save can land (or fail) after the
               drawer is collapsed, and a failure hidden behind a disclosure isn't a failure shown. */}
           <div className="flex flex-wrap items-center gap-3">
@@ -318,8 +311,7 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
             </div>
           )}
         </div>
-      </CardContent>
-    </Card>
+    </li>
   );
 }
 
@@ -333,15 +325,17 @@ function OffRowsList({ rows, name }: { rows: UserRow[]; name: string }) {
     <Card>
       <ul className="divide-y">
         {rows.map((row) => (
-          <li key={`${row.collection_id}-${row.section_key}`} className="space-y-3 px-6 py-4">
+          <li key={`${row.collection_id}-${row.section_key}`} className="space-y-3 px-4 py-4 sm:px-6">
             <div className="flex items-center justify-between gap-4 opacity-60">
-              <div>
-                <div className="font-medium text-muted-foreground">{personRowName(row, name)}</div>
-                <div className="text-sm text-faint-foreground">
-                  {row.media === "both" ? "movies & shows" : `${row.media}s`}
-                </div>
-              </div>
-              <Switch checked={false} disabled aria-label={`${row.name} does not apply while ${name} is off`} />
+              <p className="min-w-0 break-words font-medium text-muted-foreground">
+                {personRowName(row, name)}
+                {libraryNote(row) && <span className="ml-2 font-normal">{libraryNote(row)}</span>}
+              </p>
+              <Switch
+                checked={false}
+                disabled
+                aria-label={`${personRowName(row, name)} does not apply while ${name} is off`}
+              />
             </div>
             {row.picks.length > 0 && <GroupedPicks picks={row.picks} collapseAfter={10} />}
           </li>
@@ -377,11 +371,13 @@ export function UserRowsSection({ user }: { user: User }) {
         off ? (
           <OffRowsList rows={rows} name={name} />
         ) : (
-          <div className="space-y-3">
-            {rows.map((row) => (
-              <UserRowCard key={`${row.collection_id}-${row.section_key}`} user={user} name={name} row={row} />
-            ))}
-          </div>
+          <Card>
+            <ul className="divide-y">
+              {rows.map((row) => (
+                <UserRowCard key={`${row.collection_id}-${row.section_key}`} user={user} name={name} row={row} />
+              ))}
+            </ul>
+          </Card>
         )
       }
     </QueryBoundary>

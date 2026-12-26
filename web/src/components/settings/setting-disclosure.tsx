@@ -16,7 +16,10 @@ export function SettingDisclosure({ title, value, description, children, default
   const [open, setOpen] = useState(defaultOpen);
   useEffect(() => {
     const target = hash ? document.getElementById(hash.slice(1)) : null;
-    if (target && ref.current?.contains(target)) setOpen(true);
+    if (!target || !ref.current?.contains(target)) return;
+    // On the element too: the page scrolls to the target straight after this, before React re-renders.
+    ref.current.open = true;
+    setOpen(true);
   }, [hash, key]);
 
   return (

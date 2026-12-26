@@ -276,24 +276,24 @@ The Rows list, each row with a poster collage, an on/off switch, Run now and an 
 
 The [row editor](https://shortlistapp.dev/guides/rows/#editing-a-row):
 
-The row editor with a jump list, the Live on Plex strip and the save bar (https://shortlistapp.dev/images/preview-row-editor.webp)
+The row editor with its section menu across the top and the on/off switch, Rename on Plex and Run now beside the row's name (https://shortlistapp.dev/images/preview-row-editor.webp)
 
 ## Users
 
 Turn people on, off or paused, set per-person overrides, and see who Plex restricts. See
 [People and sharing](https://shortlistapp.dev/guides/people-and-sharing/).
 
-Users roster with On, Paused and Off states, Restricted pills and a Privacy column (https://shortlistapp.dev/images/preview-users.webp)
+Users roster with each person's titles watched, rows, picks watched, last run and on/off switch (https://shortlistapp.dev/images/preview-users.webp)
 
 ## Privacy
 
 The panel at the top says whether **Plex was applying the share filters when last checked**, **Plex is
 ignoring the share filter**, or it was **Not checked recently**. **Verify now** runs every row, then checks
-the Home screen as one shared and one managed account. It can't check the Collections tab or Related
-shelves.
+the Home screen as one shared and one managed account, but not the Collections tab or Related shelves.
 
-**Who sees what** lists each Plex account, problems first, read live from plex.tv (**Read again** re-reads
-it). Each line sums the account up, for example "Hides all 5 other rows". Open an account to see each row:
+**Who sees what** is read live from plex.tv (**Read again** re-reads it). Accounts with anything to report
+are listed, problems first. Accounts that hide every other person's row are counted on one line; press
+**Show them** to see their names. Open an account to see each row:
 "Own", "Hidden", "Sees it", "Rule stored, not applied", "Rule refused by Plex", "Left alone" or "Not
 checked".
 
@@ -311,7 +311,7 @@ it, or a shared row to see its titles. **People** shows one person at a time: th
 
 In the summary strip:
 
-- **Result** says **OK**, **Failed**, or **OK · N warnings** when the run finished but left an account able
+- **Result** says **OK**, **Failed**, or **OK, N warnings** when the run finished but left an account able
   to see other people's rows.
 - **Privacy** counts the accounts the run could confirm hid every row that wasn't theirs. Accounts it
   couldn't check, couldn't save, or that you left alone aren't counted, and are named underneath. **Not
@@ -325,11 +325,13 @@ errors appear there when the run finishes or you reload. Errors have copy-for-Gi
 
 ### How we picked
 
-Open a person and click **How we picked** to see, per library, the watches Shortlist started from, what
-each source returned and why each title made it or fell out, how the list was ordered, and what was
-delivered. The AI web search card shows the searches and the prompt.
+Open a person and click **How we picked**. Each library leads with what was delivered and why. The steps
+behind it are folded, with what each found in its heading: the watches Shortlist started from, what each
+source returned and why each title made it or fell out, and how the list was ordered. The AI web search
+shows the searches and the prompt.
 
-To stop one of those watches shaping their picks, select **Edit titles**, then **Block title**.
+To stop one of those watches shaping their picks, open the watched step, select **Edit titles**, then
+**Block title**.
 
 ## Requests
 
@@ -344,9 +346,12 @@ Five tabs: **Jobs**, **Job history**, **Log**, **Changes on Plex** and **Errors*
 
 ### Jobs
 
-Every background job, with how the last run went and when the next one is due. Open a job for its
-frequency and previous runs, and for backups and restore. [Schedules](https://shortlistapp.dev/guides/schedules/) says what the timed
+Every background job, with when it last ran and when the next one is due. Open a job for what it changes,
+its frequency and previous runs, and for backups and restore. [Schedules](https://shortlistapp.dev/guides/schedules/) says what the timed
 jobs do.
+
+If jobs have failed and not succeeded since, a line at the top says how many. **See what failed** lists them
+and **Dismiss** clears the line and the bell's alert.
 
 **Upkeep** holds the jobs you can start yourself:
 
@@ -361,9 +366,8 @@ jobs do.
 | **Pick new row themes**          | Give AI rows set to Explore their next theme    |
 | **Show and hide rows for today** | Apply each row's day schedule and seasons       |
 
-A tag on the line warns what a job does: **Can delete** (it may remove rows from Plex), **Changes Plex**,
-or **Deletes data** (Shortlist's own old records). **Automatic** lists jobs Shortlist queues itself, such as
-removing a disabled person's rows.
+**Other background work** holds the jobs Shortlist queues itself, such as removing a disabled person's
+rows.
 
 ### Job history
 
@@ -378,14 +382,16 @@ The log file always records full detail, whatever level you set in Settings → 
 
 ### Changes on Plex
 
-Every write Shortlist made to your server, newest first, marked Real or Dry run.
+Every write Shortlist made to your server, newest first, with dry runs marked. Select a line to see the
+recorded change.
 
-The Activity page on its Changes on Plex tab, listing each write to Plex with a Real or Dry run mode (https://shortlistapp.dev/images/preview-activity.webp)
+The Activity page on its Changes on Plex tab, listing each write to Plex (https://shortlistapp.dev/images/preview-activity.webp)
 
 ### Errors
 
 Errors from outside a run, such as a failed backup restore or people sync. A run's own errors are on the
-Runs page.
+Runs page. **Clear errors** hides every error up to the newest one listed, here and in
+the notification bell. Nothing is deleted. **Show cleared errors** brings back the ones you cleared.
 
 ### How long history is kept
 
@@ -440,9 +446,8 @@ dashboard can't show that a row caused a watch.
 the totals. To drop a throwaway test row's picks, expand it and choose **Delete their history**. That
 removes them from every total and can't be undone.
 
-**Worth a look** lists people who got picks and watched none, rows that delivered 20 or more picks with
-none watched, and requested titles nobody has watched. **Watches per week** always shows the last 16 weeks;
-a past week's finished part can grow when someone finishes a series.
+**Watches per week** always shows the last 16 weeks; a past week's finished part can grow when someone
+finishes a series.
 
 ---
 
@@ -454,11 +459,13 @@ The Users page in Shortlist, turning people on, off and paused, per-person setti
 A person's page in Shortlist: sarah, with tabs for Rows, Runs, Settings and Watched, and her Picked for You row listing the reason for each pick
 Open a person on the Users page for their history, their picks and their settings.
 
-Everyone the server is shared with, plus you (marked **Owner**).
+Everyone the server is shared with, plus you (marked **Owner**). Anyone with their own Plex profile picture
+shows it beside their name; the others show their initials.
 
-Filter the list to **All**, **Needs attention**, **On**, **Paused** or **Off**. **Privacy** says whether an
-account is hiding every row or has a problem. A **Not linked** badge means Shortlist hasn't matched the
-person to an Overseerr account. Click it to choose one.
+Filter the list to **All**, **Needs attention**, **On**, **Paused** or **Off**. Privacy
+problems are written under a person's name, such as a missing share filter or "Not checked". If plex.tv or
+your rows couldn't be read, a line above the list says so. **No Overseerr account linked** means Shortlist hasn't matched the
+person to one. Click it to choose.
 
 Open a person for **Rows**, **Runs**, **Settings** and **Watched**.
 
@@ -601,9 +608,9 @@ with 20 titles watched by at least three people.
 
 ## Editing a row
 
-Jump between sections with the list at the side. The **Live on Plex** strip at the top (on/off switch,
-**Rename on Plex**, **Run now**) applies straight away. Everything else is a draft until you press **Save
-changes**. Removing or deleting a row is in **Danger zone**.
+Jump between sections with the list at the side. The on/off switch, **Rename on Plex** and **Run now**
+beside the row's name apply straight away. Everything else is a draft until you press **Save changes**,
+which appears once you change something. Removing or deleting a row is in **Danger zone**.
 
 **Rated by** saves immediately and affects every row and Requests.
 
@@ -1021,7 +1028,7 @@ friend still gets their row on their own Home.
 **Row editor → Placement → Show this row → Only on these days** limits a row to the days you tick. On other
 days it is hidden but keeps its titles. Two rows can take turns: one on Mon/Wed/Fri and one on the rest.
 
-The Rows page marks such a row **Showing today** or **Hidden today**. A row can also be missing because it is
+The Rows page marks such a row **Hidden today** on the days it is off. A row can also be missing because it is
 switched off, the person is paused, or they have too little watch history and **Fallback for new people** is
 **No row**.
 
@@ -1178,7 +1185,7 @@ Open a row (Rows → Edit) to override:
 | **History for AI web search**                        | Which favourites and older watches it adds (only on rows using it)                        |
 | **Request tag (optional)**                           | The Radarr or Sonarr tag on titles requested for this row's audience                      |
 
-A setting marked **server default** (for sources, **Use global default**) follows Settings. The default
+A setting with a **Change** button (for sources, **Use global default**) follows Settings. The default
 Picked for You row takes its name and size from **Settings → Defaults → Row defaults**.
 
 For one person on one row, open **Users → a person** and use **Customize for this person**: row size, and on
@@ -1583,9 +1590,9 @@ It works whether or not Shortlist sends its own requests.
 ### The Requests inbox
 
 The **Requests** tab (in the sidebar) is your approval queue. Each run adds the wanted titles it didn't
-send itself. A card shows **why it's here**: one line per person and row that wanted it, such as
-"Sarah · Comedy Classics · because they watched Fawlty Towers". **Details & title links** adds the
-synopsis and links to TMDB, IMDb and Trakt.
+send itself. The arrow beside a title opens its details: the synopsis, votes, tags, links to TMDB, IMDb and
+Trakt, and why it's here, one line per person and row that wanted it, such as "Sarah in Comedy Classics,
+because they watched Fawlty Towers".
 
 The **Waiting**, **Sent** and **Rejected** tabs can be searched by title or person, filtered and sorted.
 **Clear all** (Sent) and **Allow all again** (Rejected) act on every title the filters match, on every
@@ -1695,8 +1702,8 @@ to follow minimum rating**. Plenty of anime is rated above 8.5 on TMDB, so to ma
 
 Everything above is the server-wide default. Any per-person row can override most of it under
 **Requests** in the row editor, for example a kids row that saves to its own folder, stays English-only
-and asks for one title a night. A setting marked **server default** follows Settings → Requests. Press
-**Override** to set the row's own value, and **Reset** to follow the server again.
+and asks for one title a night. A setting with a **Change** button follows Settings → Requests. Press
+**Change** to set the row's own value, and **Use default** to follow the server again.
 
 Settings the row can't use are hidden. With requests off, the section only links to Settings.
 
@@ -1761,8 +1768,8 @@ An Overseerr account is linked automatically when it signed in with the person's
 Otherwise, open the person's page, go to **Settings** and pick their account under **Overseerr account**
 (click **Change** if the list is hidden). You need this for a local Overseerr account, a managed profile
 (which can't sign in to Overseerr), or when you request as one account and watch on another. Overseerr
-has to be reachable when you choose. The **Users** page has a **Requests** column showing **Linked** or
-**Not linked** (click it to choose).
+has to be reachable when you choose. The **Users** page says **No Overseerr account linked** (**No local
+Overseerr account linked** for a managed profile) under a person who has none. Click it to choose.
 
 An account belongs to one person, unless that person has left the server. Shortlist never guesses from a
 name or email, because a wrong guess would put one person's requests in another's private row. If you
@@ -1921,7 +1928,7 @@ The run page says why. The two common causes:
 
 Work down this list:
 
-1. Check they aren't badged **Sharing untouched** in Users. That means Shortlist leaves their Plex
+1. Check Users doesn't say **Sharing untouched** under their name. That means Shortlist leaves their Plex
    account alone and hides nothing from them. Turn **Manage their Plex sharing settings** back on.
 2. Press **Run now**. Every run re-merges each account's share filter. A filter may hold group exclusions
    instead of one per person, which is normal (see
@@ -1938,7 +1945,7 @@ where they should be.
 
 ### A row is missing and you didn't switch it off
 
-A row set to **Only on these days** is hidden on the other days, and shows a **Hidden today** badge on
+A row set to **Only on these days** is hidden on the other days, and says **Hidden today** on
 the Rows page. See [Show a row only on some days](https://shortlistapp.dev/guides/rows/placement/#show-a-row-only-on-some-days).
 
 A new row is also skipped for a person while another of their rows still has its name in that library.
@@ -2509,8 +2516,9 @@ Shortlist refuses ones signed with the client secret. The provider address is th
 
 ## Connect your account
 
-1. In **Settings → System → Single sign-on**, fill in the provider address, client ID and client secret. The button
-   name is optional: "Authentik" gives you **Sign in with Authentik**, and blank gives you **Sign in with SSO**.
+1. In **Settings → System → Single sign-on**, select **Set up** and fill in the provider address, client ID and
+   client secret. The button name is optional: "Authentik" gives you **Sign in with Authentik**, and blank gives you
+   **Sign in with SSO**.
 2. Select **Save and connect my account**, and sign in at your provider as yourself.
 3. You come back to the same page, which now says who you are connected as.
 
@@ -3193,6 +3201,7 @@ The `/api/auth/sso` routes are [single sign-on](https://shortlistapp.dev/guides/
 
 ```
 GET    /api/users
+GET    /api/users/{id}/avatar
 PATCH  /api/users/{id} {enabled?, manage_sharing?, nickname?, request_tag?, requested_by_tag?, seerr_user_id?, prefs?}
 DELETE /api/users/{id}
 POST   /api/users/sync
@@ -3204,6 +3213,7 @@ POST   /api/users/set-enabled {enabled}
 - `nickname` (string, max 255) is what Shortlist calls this person, `{user}` in a row name included. `""` goes back to
   their Tautulli or Plex name. A name that would give two people the same row title is refused.
 - A `prefs` key sent as `null` clears that preference. Omitted keys keep their stored value.
+- `GET /api/users/{id}/avatar` answers 200 with this person's Plex profile picture (WebP, at most 96x96), or 204 with no body when they have none of their own, are unknown or were removed.
 - `DELETE` only works for someone plex.tv no longer lists (409 for anyone still on the share). It drops their picks and run history and hides them from the list. Their user record and saved share-filter snapshot stay, for uninstall.
 - `PATCH` with `enabled: true` returns 409 for someone who has left the server or been removed. Switching them off still works.
 - `sync` pulls shared and Home users from plex.tv, plus the server owner, whom that list never returns. It answers `{added, updated, total, queued}`, 502 with the reason when the read fails, and 409 when Plex is not connected.
@@ -3484,7 +3494,7 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
   - `kind` narrows to one job type.
   - `status` narrows to `queued`, `running`, `done` or `failed`. Anything else is refused with 422.
   - `exclude_routine=true` drops the high-volume automatic kinds unless they failed.
-- `GET /api/system/jobs/catalog` -> `[{kind, label, description, manual, trigger, scheduled, next_run, last, total, queued, running, failed}]`. Every job Shortlist can run, with its schedule, tallies and most recent run. `user.hide`, `user.restore` and `row.reconcile` run inside `assistant.converge` and are listed only while the history still holds jobs of them.
+- `GET /api/system/jobs/catalog` -> `[{kind, label, description, manual, trigger, scheduled, next_run, last, total, queued, running, failed, failed_alert_id}]`. Every job Shortlist can run, with its schedule, tallies and most recent run. `failed` counts the failures no later success has made good; `failed_alert_id` is the id of the bell's one alert for them, null when this kind has none. `user.hide`, `user.restore` and `row.reconcile` run inside `assistant.converge` and are listed only while the history still holds jobs of them.
 - `GET /api/schedule` -> `{jobs[{kind, label, setting, cron, using_default, default_cron, optional, writes_plex, next_run}], rows[{cron, rows[], next_run}]}`. Everything on a timer, with rows grouped by shared cron. `cron` is the effective one with defaults resolved. `default_cron` is the built-in it falls back to when nothing is stored, and `using_default` says whether it is running on that. Read-only: edit crons through `PUT /api/settings` and `PATCH /api/collections`.
 
 `POST /api/system/jobs {kind, payload?, background?}` returns the job after an inline drain, or as soon as it is queued when `background` is set.
@@ -3604,7 +3614,9 @@ The list returns only claims with status `outcome_unknown`. Release accepts `out
 ## Events and notifications
 
 - `GET /api/events` is an SSE stream.
-- `GET /api/events/log?scope=&scope_prefix=&plex_writes=&errors=&limit=&before_id=` (`limit` 1-1000, default 200) -> `[{id, ts, level, scope, message}]`, the audit feed. `before_id` is a cursor, since events are appended while you read. `scope_prefix` matches scopes that start with it (case-insensitive on SQLite). `plex_writes=true` keeps only the scopes that record a write to Plex or plex.tv, dry-run previews included (they carry `message.dry_run: true`). `errors=true` keeps only the errors recorded outside a run that no other alert covers, which is what the bell's error alert counts. Filters combine.
+- `GET /api/events/log?scope=&scope_prefix=&plex_writes=&errors=&include_cleared=&limit=&before_id=` (`limit` 1-1000, default 200) -> `[{id, ts, level, scope, message}]`, the audit feed. `before_id` is a cursor, since events are appended while you read. `scope_prefix` matches scopes that start with it (case-insensitive on SQLite). `plex_writes=true` keeps only the scopes that record a write to Plex or plex.tv, dry-run previews included (they carry `message.dry_run: true`). `errors=true` keeps only the errors recorded outside a run that no other alert covers, which is what the bell's error alert counts, leaving out any you have cleared unless `include_cleared=true`. Filters combine.
+- `POST /api/events/errors/clear {through_id}` -> `{cleared_through_id}` hides the errors up to that event id from `errors=true` and the bell. Send the newest id you have seen. Nothing is deleted, and the mark only moves up.
+- `GET /api/events/errors/cleared` -> `{cleared_through_id, hidden}`: `hidden` is true while clearing is leaving any error out of the list.
 - `GET /api/notifications` -> `{items[]}`. `POST /api/notifications/dismiss {id}` dismisses one alert.
 - `GET /api/notifications/whats-new` -> `{version, releases[{version, url, published_at, notes}]}`: the release notes the owner has not read since upgrading, newest first, taken from the GitHub releases. Empty on a fresh install, on a downgrade, and once closed. `POST /api/notifications/whats-new/seen {version}` records the newest release the dialog showed and never moves backwards. A version newer than the running build is refused (422).
 
@@ -4357,7 +4369,7 @@ half-empty. Everything else their restrictions hide stays hidden.
 
 ## Do I get a row myself?
 
-Yes. Plex's user list never includes the server owner, so Shortlist adds you separately, badged
+Yes. Plex's user list never includes the server owner, so Shortlist adds you separately, marked
 `owner`. Switch yourself on and you get a row built from your own history.
 
 ## What can the server owner see?

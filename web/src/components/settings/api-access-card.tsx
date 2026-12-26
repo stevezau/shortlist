@@ -10,7 +10,7 @@ import { useRef, useState } from "react";
 import { MutationAlert } from "@/components/mutation-alert";
 import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { SettingsPanel } from "@/components/settings/section-layout";
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiUrl } from "@/lib/api";
@@ -90,8 +90,8 @@ export function ApiAccessCard() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <Card>
-        <CardContent className="space-y-4 pt-6">
+      <SettingsPanel>
+        <div className="space-y-4 px-4 py-4 sm:px-5">
           <p className="text-sm text-muted-foreground">
             Generate a personal token to call Shortlist’s API from a script.
             <br />
@@ -190,8 +190,8 @@ export function ApiAccessCard() {
               />
             </div>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </SettingsPanel>
     </section>
   );
 }

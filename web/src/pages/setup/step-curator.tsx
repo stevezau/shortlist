@@ -296,7 +296,8 @@ export function StepCurator({ data, update }: StepProps) {
         </Card>
       )}
 
-      {saveAndTest.isSuccess && <TestResult result={saveAndTest.data} />}
+      {/* "None" has nothing to test: its card already says what it does. */}
+      {saveAndTest.isSuccess && saveAndTest.variables.id !== "none" && <TestResult result={saveAndTest.data} />}
       {saveAndTest.isError && (
         <TestResult
           error={saveAndTest.error}

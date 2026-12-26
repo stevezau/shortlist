@@ -88,7 +88,7 @@ export function RequestHoldsField({
         panel waits in your Requests inbox instead of being sent. You can still send it from there.
       </p>
       {/* Side by side only where each panel still fits its tag rows two across; stacked below that. */}
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid gap-y-6 xl:grid-cols-2 xl:gap-x-8">
         <HoldPanel media="movie" draft={movies} ratingLabel={ratingLabel} onChange={onMovies} />
         <HoldPanel media="show" draft={shows} ratingLabel={ratingLabel} onChange={onShows} />
       </div>
@@ -123,7 +123,9 @@ function HoldPanel({
   return (
     // A fieldset of its own, so each panel is a named group: both offer Documentary, Comedy and
     // "stand-up comedy", and a screen reader must hear which one a button belongs to.
-    <fieldset className="min-w-0 space-y-5 rounded-lg border bg-card p-4">
+    <fieldset
+      className={cn("min-w-0 space-y-5", media === "show" && "border-t pt-5 xl:border-l xl:border-t-0 xl:pl-8 xl:pt-0")}
+    >
       <legend className="sr-only">{panel.title}</legend>
       <h3 aria-hidden="true" className="font-medium">
         {panel.title}

@@ -2,8 +2,8 @@ import { ChevronRight } from "lucide-react";
 import { useId } from "react";
 
 import { RowSizeField } from "@/components/fields/row-size-field";
-import { countModified, useModifiedMarks } from "@/components/settings/modified-marks";
-import { ModifiedBadge, ModifiedDefault } from "@/components/settings/modified";
+import { useModifiedMarks } from "@/components/settings/modified-marks";
+import { ModifiedDefault } from "@/components/settings/modified";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import { SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,13 @@ import { renderRowName, settingNumber, settingString } from "@/lib/format";
 import { unselectedClass } from "@/lib/selected";
 import type { Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
+
+/** The name variables offered as chips, in the words `RowName` uses for them. */
+const INSERTABLE = [
+  { token: "library_name", words: "library name" },
+  { token: "user", words: "user" },
+  { token: "top_seed", words: "latest watch" },
+];
 
 /** The default row name template and row size applied to the "Picked for You" row. */
 export function DefaultsSection({ settings }: { settings: Settings }) {
@@ -42,7 +49,6 @@ export function DefaultsSection({ settings }: { settings: Settings }) {
   return (
     <SettingsSection
       id="row-defaults"
-      modifiedCount={countModified([mName, mSize])}
       title="Row defaults"
       description="The name and size of the Picked for You row. A new name is applied on Plex for everyone straight away."
     >
@@ -50,7 +56,6 @@ export function DefaultsSection({ settings }: { settings: Settings }) {
         <div className="space-y-3 px-4 py-4 sm:px-5">
           <Label htmlFor={rowNameId}>
             Row name template
-            <ModifiedBadge modified={mName} />
           </Label>
           <ModifiedDefault modified={mName} name="Row name template" />
           <Input
@@ -61,21 +66,21 @@ export function DefaultsSection({ settings }: { settings: Settings }) {
           />
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" role="group" aria-label="Insert a name variable">
             <span className="mr-1">Insert</span>
-            {["library_name", "user", "top_seed"].map((token) => (
+            {INSERTABLE.map(({ token, words }) => (
               <button
                 key={token}
                 type="button"
-                aria-label={`Insert ${token.replaceAll("_", " ")}`}
+                aria-label={`Insert ${words}`}
                 onClick={() => setRowNameTpl(`${rowNameTpl}${rowNameTpl.endsWith(" ") ? "" : " "}{${token}}`)}
                 className={cn("rounded-full border px-2.5 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", unselectedClass)}
               >
-                + {token.replaceAll("_", " ")}
+                + {words}
               </button>
             ))}
           </div>
           <details className="group text-xs text-muted-foreground">
             <summary className="flex w-fit cursor-pointer items-center gap-1.5 text-accent-foreground underline-offset-2 hover:underline list-none [&::-webkit-details-marker]:hidden"><ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none" />How name variables work</summary>
-            <p className="max-w-prose pt-2 leading-relaxed">{"{library_name}"} becomes Movies or TV Shows, {"{user}"} the person’s name and {"{top_seed}"} a title they recently watched.</p>
+            <p className="max-w-prose pt-2 leading-relaxed">{"{library_name}"} becomes Movies or TV Shows, {"{user}"} the person’s name and {"{top_seed}"} their latest watch.</p>
           </details>
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-md border bg-elevated px-3 py-2.5">
             <span className="text-xs text-muted-foreground">On Plex this looks like</span>

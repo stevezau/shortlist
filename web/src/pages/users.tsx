@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Eye, Info, Search, ShieldCheck, UserPlus } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowUpDown, Eye, Info, Search, ShieldCheck, UserPlus } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { toast } from "sonner";
@@ -12,13 +12,13 @@ import { PageHeader } from "@/components/page-header";
 import { QueryBoundary, EmptyState } from "@/components/query-boundary";
 import { Segmented } from "@/components/fields/segmented";
 import { UserAvatar } from "@/components/user-avatar";
+import { NOBODY_CHECKED, seesRows, storedNotApplied } from "@/lib/privacy/privacy-words";
 import {
   ColdStartBadge,
   DepartedBadge,
   SharingUntouchedBadge,
 } from "@/components/user-badges";
 import { Select } from "@/components/ui/select";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -43,8 +43,8 @@ import { SYNC_QUEUED_REASON } from "@/lib/people/user-sync";
 import { api, apiErrorMessage } from "@/lib/api";
 import { noRequestSource } from "@/lib/rows/row-kinds";
 import { exposureSentence, nobodyChecked, rowsNotHidden } from "@/lib/privacy/privacy-attention";
-import { accountHasProblem, accountSummary } from "@/lib/privacy/privacy-grid";
-import { PRIVACY_STATES } from "@/lib/privacy/privacy-states";
+import { accountHasProblem, accountSummary, hidesEveryRow, KNOWN_SUMMARIES } from "@/lib/privacy/privacy-grid";
+import { knownState, PRIVACY_STATES } from "@/lib/privacy/privacy-states";
 import { profileName, restrictedTitle, USER_TYPE_LABEL } from "@/lib/people/user-profile";
 import { profileBlocksRows, userState, type UserState } from "@/lib/people/user-state";
 import type { AccountPrivacy, Collection, PrivacyStatus, RowSources, User } from "@/lib/types";
@@ -99,153 +99,165 @@ function matchesStatus(user: User, filter: StatusFilter, privacy: PrivacyQuery):
   return userState(user) === filter;
 }
 
-const STATE_LABEL: Record<UserState, string> = { on: "On", paused: "Paused", off: "Off" };
-
-function stateTitle(user: User, state: UserState): string {
-  if (user.departed) return "Plex no longer lists this account, so Shortlist switched them off and removed their rows.";
-  if (profileBlocksRows(user)) {
-    return restrictedTitle(user);
-  }
-  if (state === "paused") return "Their rows are off Home and Recommended and stop updating until you resume them.";
-  if (state === "off") return "Shortlist builds no new rows for them.";
-  return "Their rows run on each row's schedule.";
-}
-
-/** Paused and Off say something the row's switch can't; On is exactly what the switch already shows. */
-function StatePill({ user }: { user: User }) {
-  const state = userState(user);
-  if (state === "on") return null;
-  const variant = state === "paused" ? "warning" : "outline";
+/** Paused is the one state the switch can't show. */
+function StateNote({ user }: { user: User }) {
+  if (userState(user) !== "paused") return null;
   return (
-    <Badge
-      variant={variant}
+    <span
       data-testid="user-state"
-      title={stateTitle(user, state)}
-      className={state === "off" ? "text-muted-foreground" : undefined}
+      className="text-warning"
+      title="Their rows are off Home and Recommended and stop updating until you resume them."
     >
-      {STATE_LABEL[state]}
-    </Badge>
+      Paused
+    </span>
   );
 }
 
 /** Plex's own parental-control profile: a fact about the account, not a fault, so it is never red. */
-function RestrictedPill({ user }: { user: User }) {
+function RestrictedNote({ user }: { user: User }) {
   if (!user.restriction_profile) return null;
+  const blocks = profileBlocksRows(user);
   return (
-    <Badge
-      variant="outline"
-      data-testid="restricted-pill"
-      // Never broken over two lines at 390px: the name row wraps the pill as one unit instead.
-      className="whitespace-nowrap font-medium text-muted-foreground"
-      title={profileBlocksRows(user) ? restrictedTitle(user) : undefined}
-    >
-      Restricted · <span>{profileName(user)}</span>
-    </Badge>
+    <span data-testid="restricted-pill" title={blocks ? restrictedTitle(user) : undefined}>
+      {blocks ? `No row: ${profileName(user)} restriction profile` : `${profileName(user)} restriction profile`}
+    </span>
   );
 }
 
-/** Rows on the server this person can see that are not theirs; 0 until the live reading is in. */
-function exposedRows(user: User, privacy: PrivacyQuery): number {
-  const account = accountOf(user, privacy);
-  return account && privacy.data ? rowsNotHidden(account, privacy.data) : 0;
-}
-
-/** Excludes plex.tv stores that a run saw Plex not applying, for an account that would read as hiding. */
-function unappliedRules(user: User, privacy: PrivacyQuery): number {
-  const account = accountOf(user, privacy);
-  if (account?.state !== "hiding" || !privacy.data) return 0;
-  return accountSummary(account, privacy.data).stored_not_applied;
-}
-
-function PrivacyCell({ user, privacy }: { user: User; privacy: PrivacyQuery }) {
-  const account = accountOf(user, privacy);
-  // The same figure, in the same words, as the Dashboard's Privacy cell and the Privacy page's
-  // "Hides X of Y rows" (`rowsNotHidden`) — never the run's per-library collection count. The cell
-  // is tinted by the row (see `exposedRows`) and leads to the remedy: a profiled account's own page
-  // says how to clear the profile; anything else is the Privacy page's to explain.
-  const exposed = exposedRows(user, privacy);
-  const unapplied = unappliedRules(user, privacy);
-  const name = personName(user);
-  const exposure =
-    exposed > 0 && account && privacy.data ? (
-      <p className="mt-0.5" title={exposureSentence(name, account, privacy.data)}>
-        <span className="font-medium">
-          {nobodyChecked(account, privacy.data) ? "Nobody could check" : `Sees ${plural(exposed, "row")} not theirs`}
-        </span>
-        {" · "}
-        <Link
-          to={account.state === "refused_by_plex" ? `/users/${user.id}` : "/privacy"}
-          aria-label={`${exposureSentence(name, account, privacy.data)}, how to fix it`}
-          className="whitespace-nowrap underline underline-offset-2"
-        >
-          {account.state === "refused_by_plex" ? "How to fix in Plex →" : "See Privacy →"}
-        </Link>
-      </p>
-    ) : null;
-
-  if (privacy.isPending) return <Skeleton className="h-5 w-32" />;
-  const failure = privacy.isError
-    ? apiErrorMessage(privacy.error, "Couldn’t read plex.tv.")
-    : (privacy.data?.error ?? null);
-  let state: ReactNode;
-  if (failure && !account) {
-    state = (
-      <span className="text-muted-foreground" title={failure}>
-        Couldn’t read
-      </span>
-    );
-  } else if (!account) {
-    state = (
-      <span className="text-muted-foreground" title="plex.tv doesn't list a share for this account.">
-        —
-      </span>
-    );
-  } else {
-    const words =
-      unapplied > 0
-        ? { label: `${plural(unapplied, "rule")} stored, not applied`, dot: "bg-warning" }
-        : PRIVACY_STATES[account.state];
-    state = (
-      <span className="inline-flex items-center gap-2">
-        <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${words.dot}`} />
-        {words.label}
-      </span>
-    );
+/** The words for an account that is not `hidesEveryRow`. Every branch says something. */
+function privacyWords(account: AccountPrivacy, status: PrivacyStatus): string {
+  const counts = accountSummary(account, status);
+  if (account.state === "owner") return PRIVACY_STATES.owner.label;
+  if (account.state === "hiding") {
+    if (counts.stored_not_applied > 0) return storedNotApplied(counts.stored_not_applied);
+    if (counts.unknown > 0) return `${plural(counts.unknown, "row")} not checked`;
+    return PRIVACY_STATES.unknown.label;
   }
+  return PRIVACY_STATES[knownState(account.state)].label;
+}
+
+/**
+ * One person's privacy, in a warning sentence, unless their account is `hidesEveryRow`. A reading that
+ * is loading or failed is said once above the list, so nothing is repeated here then.
+ */
+function PrivacyNote({ user, privacy }: { user: User; privacy: PrivacyQuery }) {
+  const data = privacy.data;
+  if (!data || data.error || data.rows_error) {
+    // The last run is the only evidence left. Its count is of collections, one per library, so none is given.
+    return user.unhidden_rows > 0 ? (
+      <span className="text-warning">The last run found they could see other people’s rows</span>
+    ) : null;
+  }
+  const account = accountOf(user, privacy);
+  if (!account) {
+    // A departed person has no share left to read, and "Left the server" already says why.
+    return user.departed ? null : <span className="text-warning">No share on plex.tv, so privacy isn’t checked</span>;
+  }
+  if (hidesEveryRow(account, data)) return null;
+  // "Sharing untouched" already says it.
+  if (account.state === "left_alone" && !user.manage_sharing) return null;
+
+  const exposed = rowsNotHidden(account, data);
+  const refused = account.state === "refused_by_plex";
+  const name = personName(user);
+  const sentence = exposed > 0 ? exposureSentence(name, account, data) : "";
+  const sees = nobodyChecked(account, data) ? NOBODY_CHECKED : `${seesRows(exposed)} not theirs`;
   return (
-    <div>
-      {state}
-      {exposure}
-      {unapplied > 0 && (
-        <p className="mt-0.5">
-          <Link
-            to="/privacy"
-            aria-label={`${name}: rules stored, not applied. See Privacy`}
-            className="whitespace-nowrap underline underline-offset-2"
-          >
-            See Privacy →
-          </Link>
+    <span className="text-warning">
+      {refused && exposed > 0 ? null : <>{privacyWords(account, data)}, </>}
+      {exposed > 0 && <span title={sentence}>{sees}, </span>}
+      <Link
+        to={refused && exposed > 0 ? `/users/${user.id}` : "/privacy"}
+        aria-label={sentence ? `${sentence}, how to fix it` : `${name}: ${privacyWords(account, data)}. See Privacy`}
+        className="whitespace-nowrap underline underline-offset-2"
+      >
+        {refused && exposed > 0 ? "How to fix in Plex" : "See Privacy"}
+      </Link>
+    </span>
+  );
+}
+
+/** One line above the list for anything that leaves privacy, or a column, unknown. */
+function ReadNotes({
+  privacy,
+  collections,
+  requestSources,
+}: {
+  privacy: PrivacyQuery & { refetch: () => unknown };
+  collections: CollectionsQuery;
+  requestSources: SourcesQuery;
+}) {
+  const data = privacy.data;
+  const unsynced = data?.accounts.filter((a) => a.user_id === null && a.state !== "owner").length ?? 0;
+  const failure = privacy.isError ? apiErrorMessage(privacy.error, "") : (data?.error ?? "");
+  let words: string | null = null;
+  if (!data && privacy.isPending) words = null; // `LoadingNote` says it, without moving the list
+  else if (!data) words = `Couldn’t read plex.tv, so this list can’t say who can see whose row. ${failure}`;
+  else if (data.error) words = `Couldn’t read plex.tv, so this list can’t say who can see whose row. ${data.error}`;
+  else if (data.rows_error)
+    words = `Couldn’t read your rows from Plex, so privacy can’t be checked. ${data.rows_error}`;
+  else if (privacy.isError)
+    words = `Couldn’t read plex.tv again, so the privacy notes are from an earlier reading. ${failure}`;
+  else if (!KNOWN_SUMMARIES.includes(data.summary)) words = "Unrecognised privacy status, so check the Privacy page.";
+
+  const failed = privacy.isError || Boolean(data?.error || data?.rows_error);
+  const sources = requestSources.data;
+  let requests: string | null = null;
+  if (requestSources.isPending) requests = null;
+  else if (requestSources.isError || !sources) requests = `${unreadableSources(sources)}.`;
+  else if (sources.overseerr === "unreachable")
+    requests = "Couldn’t read Overseerr, so who is linked to it isn’t known. Check it in Settings → Connections.";
+
+  return (
+    <div className="space-y-1 text-sm text-muted-foreground empty:hidden">
+      {words && (
+        <p role="status" className="text-warning">
+          {words.trim()}{" "}
+          {failed && (
+            <button type="button" className="underline underline-offset-2" onClick={() => void privacy.refetch()}>
+              Try again
+            </button>
+          )}
         </p>
       )}
+      {unsynced > 0 && (
+        <p className="text-warning">
+          {plural(unsynced, "Plex account isn’t", "Plex accounts aren’t")} synced yet, so {unsynced === 1 ? "its" : "their"}{" "}
+          privacy isn’t known. Press Add people, or check <Link to="/privacy" className="underline">Privacy</Link>.
+        </p>
+      )}
+      {collections.isError && <p className="text-warning">Couldn’t load your rows, so the Rows column is empty. Reload the page.</p>}
+      {requests && <p className="text-warning">{requests}</p>}
     </div>
   );
 }
 
+/** The reads still in flight, on one line. Positioned in the gap above the toolbar, so the list does not
+ *  move when it goes. */
+function LoadingNote({ privacy, sources }: { privacy: boolean; sources: boolean }) {
+  if (!privacy && !sources) return null;
+  const what = [privacy && "who can see whose row", sources && "request sources"].filter(Boolean).join(" and ");
+  return (
+    <p role="status" className="absolute inset-x-0 -top-5 truncate text-xs leading-4 text-muted-foreground">
+      Checking {what}…
+    </p>
+  );
+}
+
 type CollectionsQuery = { data?: Collection[]; isPending: boolean; isError: boolean };
+type SourcesQuery = { data?: RowSources; isPending: boolean; isError: boolean };
 
 /** How many switched-on rows have this person in their audience; a dash when they are Off or the rows didn't load. */
 function RowsCell({ user, collections }: { user: User; collections: CollectionsQuery }) {
-  if (collections.isPending) return <Skeleton className="h-5 w-6" />;
-  if (collections.isError || !collections.data) {
+  if (collections.isPending) return <Skeleton className="inline-block h-4 w-6" />;
+  const off = userState(user) === "off";
+  if (collections.isError || !collections.data || off) {
     return (
-      <span data-testid="user-rows" title="Couldn’t load the rows">
-        —
-      </span>
-    );
-  }
-  if (userState(user) === "off") {
-    return (
-      <span data-testid="user-rows" title="Off: no new rows are built for them">
+      <span
+        data-testid="user-rows"
+        className="max-lg:hidden"
+        title={off ? "Off: no new rows are built for them" : "Couldn’t load the rows"}
+      >
         —
       </span>
     );
@@ -254,27 +266,34 @@ function RowsCell({ user, collections }: { user: User; collections: CollectionsQ
     (row) => row.enabled && (row.audience === "everyone" || row.audience_user_ids.includes(user.id)),
   ).length;
   return (
-    <span data-testid="user-rows" className="tabular-nums">
-      {count}
-    </span>
+    <>
+      <span data-testid="user-rows">{count.toLocaleString()}</span>
+      <span className="lg:hidden"> {count === 1 ? "row" : "rows"},</span>
+    </>
   );
 }
 
 function PicksCell({ user }: { user: User }) {
   if (user.picks_watched_30d === null) {
-    return <span title="Hasn’t had a pick yet">—</span>;
+    return (
+      <span title="Hasn’t had a pick yet" className="max-lg:hidden">
+        —
+      </span>
+    );
   }
   return (
-    <span
-      className="tabular-nums"
-      title={
-        user.last_pick_watched_at
-          ? `Last watched a pick ${timeAgo(user.last_pick_watched_at)}`
-          : "Hasn’t watched a pick yet"
-      }
-    >
-      {user.picks_watched_30d}
-    </span>
+    <>
+      <span
+        title={
+          user.last_pick_watched_at
+            ? `Last watched a pick ${timeAgo(user.last_pick_watched_at)}`
+            : "Hasn’t watched a pick yet"
+        }
+      >
+        {user.picks_watched_30d.toLocaleString()}
+      </span>
+      <span className="lg:hidden"> {user.picks_watched_30d === 1 ? "pick" : "picks"} watched,</span>
+    </>
   );
 }
 
@@ -283,101 +302,41 @@ function builtAt(iso: string | null): string {
   return iso ? dayTime(iso) : "Never";
 }
 
-/** A data cell's own label on a phone, where the person is a card and there are no column headers. */
-function CellLabel({ children }: { children: ReactNode }) {
-  return (
-    <span className="mb-0.5 block text-xs font-semibold uppercase tracking-wide text-faint-foreground lg:hidden">
-      {children}
-    </span>
-  );
-}
-
-/** Request context for one person: whether a Your requests row can find anything of theirs.
- *
- *  Reads the ONE row-sources query the page makes (`useRequestRowSources("")` costs up to a few
- *  dozen HTTP calls to Overseerr and the Arrs, so it is never made per row). A dash carries its
- *  reason in `title`: the dashes — can't read the sources, Overseerr not connected — would otherwise
- *  be indistinguishable from each other and from "no requests". With no source connected at all it
- *  says nothing: the page says that once, above the list. */
-function RequestsCell({
-  user,
-  sources,
-}: {
-  user: User;
-  sources: { data?: RowSources; isPending: boolean; isError: boolean };
-}) {
-  if (sources.isPending) {
-    return <Skeleton data-testid="requests-loading" className="h-5 w-24" />;
-  }
-  const tag = user.requested_by_tag ? (
-    <Badge variant="outline" className="max-w-full break-all">Tag: {user.requested_by_tag}</Badge>
-  ) : null;
-  const cell = (badge: ReactNode, note: string | null) => (
-    <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 gap-y-1">
-      <span className="sr-only">Request status: </span>
-      <span className="inline-flex max-w-full flex-wrap items-center gap-1.5">
-        {badge}
-        {tag}
-      </span>
-      {note && <span className="text-xs text-muted-foreground">{note}</span>}
-    </span>
-  );
-  const dash = (reason: string) =>
-    cell(
-      <span title={reason} aria-label={reason}>
-        <span className="hidden xl:inline">—</span><span className="xl:hidden">{reason}</span>
-      </span>,
-      null,
-    );
+/** Request context for one person, from the ONE row-sources query the page makes
+ *  (`useRequestRowSources("")` costs up to a few dozen HTTP calls, so never per row). Loading and
+ *  failed reads are said once above the list; a linked account says nothing. */
+function RequestNotes({ user, sources }: { user: User; sources: SourcesQuery }) {
   const data = sources.data;
-  if (sources.isError || !data) return dash(unreadableSources(data));
-  if (noRequestSource(data)) return null;
-  // The endpoint never fails: a configured-but-down Overseerr answers 200 with nobody linked, which
-  // would read as every shared person lacking an account and every managed one unable to get one.
-  if (data.overseerr === "unreachable") return dash("Couldn’t read Overseerr");
-
+  if (data && noRequestSource(data)) return null;
+  const tag = user.requested_by_tag ? <span className="break-all">Tag: {user.requested_by_tag}</span> : null;
+  if (!data || sources.isError) return tag;
+  // The endpoint never fails: a configured-but-down Overseerr answers 200 with nobody linked.
+  if (data.overseerr === "unreachable") return tag;
   const person = data.people.find((p) => p.user_id === user.id);
   const ready = person?.ready ?? 0;
-  const readyNote = ready > 0 ? `${ready} ready` : null;
-  // Without Overseerr only the tag applies — "hasn't signed in" would blame them for an account
-  // that can't exist — but tag-credited titles still count as ready.
-  if (data.overseerr === "off") {
-    return tag || readyNote ? cell(null, readyNote) : null;
-  }
-  if (person?.linked) {
-    return cell(
-      <Badge
-        variant="success"
-        title={
-          user.seerr_user_id
-            ? "Requests linked to the Overseerr account you chose by hand"
-            : "Requests linked to their Overseerr account"
-        }
-      >
-        Linked
-      </Badge>,
-      readyNote,
-    );
-  }
-  return cell(
-    <Link
-      to={`/users/${user.id}?tab=settings`}
-      className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <Badge variant="secondary">Not linked</Badge>
-    </Link>,
-    [
-      user.user_type === "managed"
-        ? "Choose their local Overseerr account"
-        : "Choose their Overseerr account",
-      readyNote,
-    ]
-      .filter(Boolean)
-      .join(" · "),
+  const to = `/users/${user.id}?tab=settings`;
+  return (
+    <>
+      {tag}
+      {data.overseerr !== "off" && !person?.linked && (
+        <Link to={to} className="underline underline-offset-2 hover:text-foreground">
+          {user.user_type === "managed" ? "No local Overseerr account linked" : "No Overseerr account linked"}
+        </Link>
+      )}
+      {ready > 0 && (
+        <Link
+          to={`/users/${user.id}`}
+          className="underline underline-offset-2 hover:text-foreground"
+          title="Titles they asked for that are now on Plex"
+        >
+          {plural(ready, "requested title")} ready
+        </Link>
+      )}
+    </>
   );
 }
 
-/** Why a person's request status is blank after a failed read. A failed REFETCH still has the last answer,
+/** Why the request sources are unknown after a failed read. A failed REFETCH still has the last answer,
  *  which says which sources are configured — so an install with only Radarr/Sonarr is not told that
  *  an Overseerr it never connected is down. With no answer at all, nothing can be blamed by name. */
 function unreadableSources(data: RowSources | undefined): string {
@@ -449,7 +408,7 @@ function BulkBar({
   );
 }
 
-/** One person: a table row on a wide screen, a card on a phone. */
+/** One person: a table row on a wide screen; on a phone, name and switch with one short line under it. */
 function PersonRow({
   user,
   selecting,
@@ -471,20 +430,22 @@ function PersonRow({
   onRemove: () => void;
   collections: CollectionsQuery;
   privacy: PrivacyQuery;
-  requestSources: { data?: RowSources; isPending: boolean; isError: boolean };
+  requestSources: SourcesQuery;
 }) {
   const blocked = profileBlocksRows(user);
+  const name = personName(user);
+  const metric = "max-lg:order-3 max-lg:!pr-1 max-lg:text-xs max-lg:text-muted-foreground lg:text-right tabular-nums";
   return (
     <TableRow
-      className={`grid grid-cols-2 gap-x-4 gap-y-3 px-4 py-4 lg:table-row lg:p-0 [&>td]:p-0 lg:[&>td]:px-3 lg:[&>td]:py-3 ${selecting && selected ? "bg-raised" : ""}`}
+      className={`flex flex-wrap items-center px-4 py-3 lg:table-row lg:p-0 [&>td]:p-0 lg:[&>td]:px-3 lg:[&>td]:py-2.5 ${selecting && selected ? "bg-raised" : ""}`}
     >
-      <TableCell className="col-span-2 min-w-0 lg:col-span-1 lg:w-[30%] lg:pl-4">
-        <div className="flex items-start gap-3">
+      <TableCell className="min-w-0 flex-1 max-lg:order-1 lg:pl-4">
+        <div className="flex items-center gap-3">
           {selecting && (
-            <label className={`mt-1.5 flex shrink-0 cursor-pointer ${coarseHitArea}`}>
+            <label className={`flex shrink-0 cursor-pointer ${coarseHitArea}`}>
               <input
                 type="checkbox"
-                aria-label={`Select ${personName(user)}`}
+                aria-label={`Select ${name}`}
                 checked={selected}
                 disabled={selectionDisabled}
                 onChange={onSelect}
@@ -492,67 +453,51 @@ function PersonRow({
               />
             </label>
           )}
-          <UserAvatar name={personName(user)} size="sm" />
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <UserAvatar userId={user.id} name={name} size="sm" />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-baseline gap-x-2">
               <Link
                 to={`/users/${user.id}`}
-                className="min-w-0 break-words font-semibold hover:text-primary hover:underline"
+                className="min-w-0 break-words font-semibold hover:underline"
                 title={`Plex username: ${user.username}`}
               >
-                {personName(user)}
+                {name}
               </Link>
-              <RestrictedPill user={user} />
-            </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-              <span>{USER_TYPE_LABEL[user.user_type] ?? user.user_type}</span>
-              {user.display_name && user.display_name !== user.username && (
-                <span className="break-all" title="Plex username">
+              {name !== user.username && (
+                <span className="break-all text-xs text-muted-foreground" title="Plex username">
                   {user.username}
                 </span>
               )}
-              <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="whitespace-nowrap tabular-nums">{plural(user.history_depth, "title")} watched</span>
-                <ColdStartBadge user={user} />
-              </span>
             </div>
-            {(!user.manage_sharing || user.departed) && (
-              <div className="flex flex-wrap gap-1.5">
-                <SharingUntouchedBadge user={user} />
-                <DepartedBadge user={user} />
-              </div>
-            )}
-            <div className="text-xs text-muted-foreground">
-              <RequestsCell user={user} sources={requestSources} />
+            <div className="flex flex-wrap gap-x-3 text-xs text-muted-foreground empty:hidden">
+              {user.user_type !== "shared" && <span>{USER_TYPE_LABEL[user.user_type] ?? user.user_type}</span>}
+              <StateNote user={user} />
+              <RestrictedNote user={user} />
+              <DepartedBadge user={user} />
+              <ColdStartBadge user={user} />
+              <SharingUntouchedBadge user={user} />
+              <PrivacyNote user={user} privacy={privacy} />
+              <RequestNotes user={user} sources={requestSources} />
             </div>
           </div>
         </div>
       </TableCell>
-      <TableCell className="col-span-2 empty:hidden lg:col-span-1 lg:empty:table-cell">
-        <StatePill user={user} />
+      <TableCell className="text-sm tabular-nums max-lg:hidden lg:text-right">
+        {user.history_depth.toLocaleString()}
       </TableCell>
-      <TableCell className="text-sm lg:text-right">
-        <CellLabel>Rows</CellLabel>
+      <TableCell className={`text-sm max-lg:!pl-10 ${metric}`}>
         <RowsCell user={user} collections={collections} />
       </TableCell>
-      <TableCell className="text-sm lg:pr-6 lg:text-right">
-        <CellLabel>Picks watched (30 days)</CellLabel>
+      <TableCell className={`text-sm ${metric}`}>
         <PicksCell user={user} />
       </TableCell>
       <TableCell
-        className={`text-sm ${exposedRows(user, privacy) + unappliedRules(user, privacy) > 0 ? "bg-warning/10 text-warning lg:px-3" : ""} lg:min-w-44`}
-      >
-        <CellLabel>Privacy</CellLabel>
-        <PrivacyCell user={user} privacy={privacy} />
-      </TableCell>
-      <TableCell
-        className="whitespace-nowrap text-sm"
+        className="whitespace-nowrap text-sm max-lg:order-3 max-lg:text-xs max-lg:text-muted-foreground"
         title={user.last_run_at ? formatDate(user.last_run_at) : undefined}
       >
-        <CellLabel>Last run</CellLabel>
         {builtAt(user.last_run_at)}
       </TableCell>
-      <TableCell className="col-span-2 flex items-center justify-end gap-2 whitespace-nowrap lg:table-cell lg:pr-4 lg:text-right">
+      <TableCell className="flex items-center justify-end gap-2 whitespace-nowrap max-lg:order-2 lg:table-cell lg:pr-4 lg:text-right">
         <GatedSwitch
           checked={user.enabled && !blocked}
           reason={
@@ -564,7 +509,7 @@ function PersonRow({
               : undefined
           }
           onCheckedChange={onToggle}
-          aria-label={`Shortlist row for ${personName(user)}`}
+          aria-label={`Shortlist row for ${name}`}
         />
         {/* Only for someone Plex no longer lists. On an active account this would read as "delete this
             user" — dropping their history while the nightly run carries on rebuilding their row. */}
@@ -574,6 +519,8 @@ function PersonRow({
           </Button>
         )}
       </TableCell>
+      {/* Breaks the phone line between the switch and the figures. */}
+      <td aria-hidden="true" className="!p-0 max-lg:order-2 max-lg:basis-full lg:hidden" />
     </TableRow>
   );
 }
@@ -784,11 +731,11 @@ export function UsersPage() {
               align="right"
               label="All user actions"
               width={192}
-              className="grid gap-2 p-2"
+              className="grid p-1"
               trigger={<Button variant="outline">All users…</Button>}
             >
-              <Button variant="outline" onClick={() => confirmSetAll(true)}>Enable all</Button>
-              <Button variant="outline" onClick={() => confirmSetAll(false)}>Disable all</Button>
+              <Button variant="ghost" className="justify-start" onClick={() => confirmSetAll(true)}>Enable all</Button>
+              <Button variant="ghost" className="justify-start" onClick={() => confirmSetAll(false)}>Disable all</Button>
             </HeaderPopover>
             <Button
               onClick={() => sync.mutate()}
@@ -947,55 +894,60 @@ export function UsersPage() {
         {(list) => (
           <div className="space-y-4">
             {hasOwner && <OwnerNote />}
+            <ReadNotes privacy={privacy} collections={collections} requestSources={requestSources} />
             {/* Once for the page: per person it was the same dash forty times over. */}
             {requestSources.data && !requestSources.isError && noRequestSource(requestSources.data) && (
               <p className="flex items-start gap-2 text-sm text-muted-foreground">
                 <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
                 <span>
                   No request source is connected, so nobody&rsquo;s missing picks can be requested.{" "}
-                  <Link to="/settings/connections" className="text-accent-foreground underline underline-offset-4">
+                  <Link to="/settings/connections" className="underline underline-offset-4 hover:text-foreground">
                     Set one up in Connections
                   </Link>
                 </span>
               </p>
             )}
-            <div role="group" aria-label="Filter and sort users" className="flex flex-wrap items-center gap-3">
-            <div className="relative w-full sm:w-60" role="search" aria-label="Find a user">
-              <Search aria-hidden="true" className="absolute left-3 top-2.5 size-4 text-faint-foreground" />
-              <Input type="search" aria-label="Search users" placeholder="Find a person…" value={search} onChange={(event) => setSearch(event.target.value)} className="pl-9" />
-            </div>
-            <Segmented<StatusFilter>
-              joined
-              ariaLabel="Show"
-              value={status}
-              onChange={setStatus}
-              options={STATUS_FILTERS.map(({ value, label }) => ({
-                value,
-                label: (
-                  <>
-                    {label}
-                    <span className="ml-1.5 tabular-nums opacity-70">{users.filter((user) => matchesStatus(user, value, privacy)).length}</span>
-                  </>
-                ),
-              }))}
-            />
-              <label className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
-                Sort by
+            <div className="relative flex flex-wrap items-center gap-x-3 gap-y-2">
+            <LoadingNote privacy={privacy.isPending} sources={requestSources.isPending} />
+            <div role="group" aria-label="Filter and sort users" className="flex min-w-0 max-w-full flex-wrap items-center gap-3">
+              <div className="relative w-full sm:w-52" role="search" aria-label="Find a user">
+                <Search aria-hidden="true" className="absolute left-3 top-2.5 size-4 text-faint-foreground" />
+                <Input type="search" aria-label="Search users" placeholder="Find a person…" value={search} onChange={(event) => setSearch(event.target.value)} className="pl-9" />
+              </div>
+              <Segmented<StatusFilter>
+                joined
+                ariaLabel="Show"
+                value={status}
+                onChange={setStatus}
+                options={STATUS_FILTERS.map(({ value, label }) => ({
+                  value,
+                  label: (
+                    <>
+                      {label}
+                      <span className="ml-1.5 tabular-nums opacity-70">{users.filter((user) => matchesStatus(user, value, privacy)).length}</span>
+                    </>
+                  ),
+                }))}
+              />
+              <div className="relative">
+                <ArrowUpDown aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <Select
                   aria-label="Sort users"
                   value={sort}
                   onChange={(event) => setSort(event.target.value)}
-                  className="w-auto px-2 text-foreground"
+                  className="w-auto pl-8 pr-2"
                 >
                   <option value="name">Name A-Z</option>
                   <option value="history">Most watch history</option>
                   <option value="last-run">Last run</option>
                 </Select>
-              </label>
+              </div>
             </div>
-            <div role="group" aria-label="User list controls" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 text-xs text-muted-foreground">
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                {selecting ? (
+            <div role="group" aria-label="User list controls" className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground">
+              <p role="status" className={visibleUsers.length === list.length ? "sr-only" : undefined}>
+                Showing {visibleUsers.length} of {people(list.length)}
+              </p>
+              {selecting ? (
                   <>
                     <Button size="sm" variant="outline" disabled={batchBusy} onClick={stopSelecting}>Done selecting</Button>
                     <label className={`flex cursor-pointer items-center gap-2 text-foreground ${coarseHitArea}`}>
@@ -1019,28 +971,25 @@ export function UsersPage() {
                 ) : (
                   <Button size="sm" variant="outline" onClick={() => setSelecting(true)} title="Pick people to pause or resume together">Select people</Button>
                 )}
-                <p role="status">Showing {visibleUsers.length} of {people(list.length)}</p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {/* Beside the people it is about, not in a Settings section: "is everyone's row actually
-                    hidden from everyone else" is a question the owner asks while looking at this list. */}
+              {/* Beside the people it is about, not in a Settings section: "is everyone's row actually
+                  hidden from everyone else" is a question the owner asks while looking at this list. */}
+              <Button size="sm" variant="ghost" asChild>
+                <Link to="/privacy">
+                  <ShieldCheck aria-hidden="true" />
+                  Privacy
+                </Link>
+              </Button>
+              {/* Always here, not only on the owner note: that note is dismissible, and dismissing "you see
+                  everyone's rows" must not hide the only way back to this tool. */}
+              {hasOwner && (
                 <Button size="sm" variant="ghost" asChild>
-                  <Link to="/privacy">
-                    <ShieldCheck aria-hidden="true" />
-                    Privacy
+                  <Link to="/watching-account?setup=1">
+                    <Eye aria-hidden="true" />
+                    Watching account
                   </Link>
                 </Button>
-                {/* Always here, not only on the owner note: that note is dismissible, and dismissing "you see
-                    everyone's rows" must not hide the only way back to this tool. */}
-                {hasOwner && (
-                  <Button size="sm" variant="ghost" asChild>
-                    <Link to="/watching-account?setup=1">
-                      <Eye aria-hidden="true" />
-                      Watching account
-                    </Link>
-                  </Button>
-                )}
-              </div>
+              )}
+            </div>
             </div>
             {selecting && selectedUsers.length > 0 && (
               <BulkBar
@@ -1059,20 +1008,19 @@ export function UsersPage() {
                   <TableHeader className="hidden lg:table-header-group">
                     <TableRow className="hover:bg-transparent">
                       <TableHead className="pl-4">Person</TableHead>
-                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Titles watched</TableHead>
                       <TableHead className="text-right">Rows</TableHead>
-                      <TableHead className="text-right lg:pr-6">
+                      <TableHead className="text-right">
                         Picks watched
                         <span className="block text-xs font-normal text-faint-foreground">30 days</span>
                       </TableHead>
-                      <TableHead>Privacy</TableHead>
                       <TableHead>Last run</TableHead>
                       <TableHead className="pr-4 text-right">
                         <span className="sr-only">Shortlist row on or off</span>
                       </TableHead>
                     </TableRow>
                   </TableHeader>
-                  <TableBody className="grid lg:table-row-group">
+                  <TableBody className="block divide-y lg:table-row-group">
                     {visibleUsers.map((user) => (
                       <PersonRow
                         key={user.id}

@@ -10,7 +10,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
 import { isInFlight } from "@/lib/jobs/job-activity";
-import { jobStatusTone } from "@/lib/jobs/job-status";
 import { queryKeys } from "@/lib/queries";
 import type { Job, JobCatalogEntry } from "@/lib/types";
 
@@ -47,12 +46,8 @@ function RepeatGroup({ jobs, label, first }: { jobs: Job[]; label: string; first
           aria-hidden="true"
           className={`size-4 shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`}
         />
-        <span className="min-w-0 flex-1 font-medium sm:w-36 sm:flex-none lg:w-48">{label}</span>
-        <span className="shrink-0 rounded-full bg-muted px-2 text-xs tabular-nums text-muted-foreground">
-          &times;{jobs.length}
-        </span>
-        <span className={`order-1 w-full pl-7 sm:order-none sm:w-auto sm:pl-0 ${jobStatusTone("done")}`}>
-          All done
+        <span className="min-w-0 flex-1 font-medium">
+          {label} <span className="font-normal tabular-nums text-muted-foreground">{jobs.length} runs</span>
         </span>
         <span className="ml-auto shrink-0 whitespace-nowrap text-muted-foreground">
           {newest?.created_at ? `latest ${timeAgo(newest.created_at)}` : "—"}
@@ -112,9 +107,7 @@ export function ActivityFeed({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
-          Background jobs, newest first. Failed jobs retry automatically.
-        </p>
+        <p className="text-sm text-muted-foreground">Failed jobs retry automatically.</p>
         <Segmented<Filter>
           ariaLabel="Filter activity"
           value={filter}
@@ -152,7 +145,7 @@ export function ActivityFeed({
           }
           return (
             <>
-              <div className="overflow-hidden rounded-md border">
+              <div className="overflow-hidden rounded-xl border bg-card">
                 {groupRepeats(rows).map((group, index) => {
                   const lead = group[0] as Job;
                   const label = labels[lead.kind] ?? lead.kind;

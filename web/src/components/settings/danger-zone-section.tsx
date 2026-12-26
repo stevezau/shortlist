@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { SettingsPanel } from "@/components/settings/section-layout";
 
 /** The full uninstall: the one irreversible control in Settings, linking to its own page (with a
  *  live log). Pause all users is reversible, so it sits under System → Run speed. */
@@ -11,8 +11,8 @@ export function DangerZoneSection() {
       <h2 id="danger-heading" className="text-lg font-semibold tracking-tight text-destructive-text">
         Danger zone
       </h2>
-      <Card className="border-destructive/40">
-        <CardContent className="pt-6">
+      <SettingsPanel className="border-destructive/40">
+        <div className="px-4 py-4 sm:px-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="font-medium">Full uninstall</p>
@@ -28,8 +28,8 @@ export function DangerZoneSection() {
               <Link to="/settings/uninstall">Uninstall Shortlist…</Link>
             </Button>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </SettingsPanel>
     </section>
   );
 }

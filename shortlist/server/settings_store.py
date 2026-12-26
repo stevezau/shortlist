@@ -126,6 +126,8 @@ DEFAULTS: dict[str, Any] = {
     # Notification ids the owner dismissed. Each id encodes its state (run id / version), so the same
     # alert stays hidden but a new failure or a newer release surfaces again. Capped to the newest 100.
     "notifications.dismissed": [],
+    # The newest error the owner cleared from Activity, Errors (services/audit.py). 0 = nothing cleared.
+    "errors.cleared_through_id": 0,
     # Send the bell's alerts to a webhook as well. Opt-in, off by default: an unasked-for outbound
     # POST from a self-hosted tool is not a default anyone should inherit. The address itself is a
     # SECRET_KEY below: it is a bearer token in a URL.
@@ -353,6 +355,9 @@ PRIVATE_KEYS = {
     # Which release notes the owner has closed (`whats_new.py`). Only the dialog's own endpoint moves
     # it, and only forwards: a generic write could mark a release read before anyone saw it.
     "app.release_notes_seen",
+    # The newest error cleared from the Errors tab. Only its own endpoint moves it, and only up: a generic
+    # write could hide errors nobody has seen.
+    "errors.cleared_through_id",
     # What the webhook sender remembers so it does not repeat itself (services/notify.py). A generic
     # write could re-arm or silence an alert, so nothing but the sender moves them.
     "notify.webhook.privacy_sent_at",

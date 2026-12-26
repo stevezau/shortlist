@@ -61,7 +61,7 @@ function NotificationRow({
                 href={item.action_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-xs text-primary underline-offset-4 hover:underline"
+                className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
               >
                 {item.action_label}
               </a>
@@ -69,7 +69,7 @@ function NotificationRow({
               <Link
                 to={item.action_url}
                 onClick={onNavigate}
-                className="text-xs text-primary underline-offset-4 hover:underline"
+                className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
               >
                 {item.action_label}
               </Link>
@@ -147,11 +147,11 @@ export function NotificationBell({
               up." — the most reassuring sentence in the app, shown at the exact moment nothing is
               known. This is the bell that reports privacy problems, so silence has to mean silence. */}
           {notifications.isPending ? (
-            <p className="px-3 py-8 text-center text-sm text-muted-foreground">
+            <p className="px-3 py-3 text-sm text-muted-foreground">
               Checking&hellip;
             </p>
           ) : notifications.isError ? (
-            <div className="space-y-2 px-3 py-6 text-center">
+            <div className="space-y-2 px-3 py-3">
               <p className="text-sm text-destructive-text">
                 Couldn&rsquo;t load notifications.
               </p>
@@ -164,7 +164,7 @@ export function NotificationBell({
               </Button>
             </div>
           ) : count === 0 ? (
-            <p className="px-3 py-8 text-center text-sm text-muted-foreground">
+            <p className="px-3 py-3 text-sm text-muted-foreground">
               No notifications.
             </p>
           ) : (

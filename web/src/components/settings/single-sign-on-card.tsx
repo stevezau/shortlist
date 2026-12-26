@@ -4,9 +4,9 @@ import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { MutationAlert } from "@/components/mutation-alert";
 import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SettingsPanel } from "@/components/settings/section-layout";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDisconnectSso, useSaveAndConnectSso, useSession, useSsoSettings } from "@/lib/queries";
 import { DOCS_SINGLE_SIGN_ON_URL } from "@/lib/support";
@@ -138,14 +138,19 @@ export function SingleSignOnCard() {
   const settings = useSsoSettings();
   const session = useSession();
   const outcome = useConnectOutcome();
+  // Closed until asked for when nothing is set up: most owners never use single sign-on.
+  const [opened, setOpened] = useState(false);
+  const data = settings.data;
+  const closed =
+    !opened && data !== undefined && !data.issuer && !data.client_id && !data.has_secret && data.connected_as === null;
 
   return (
     <section id="single-sign-on" aria-labelledby="single-sign-on-heading" className="scroll-mt-32 space-y-3 md:scroll-mt-8">
       <h2 id="single-sign-on-heading" className="text-lg font-semibold tracking-tight">
         Single sign-on
       </h2>
-      <Card>
-        <CardContent className="space-y-4 pt-6">
+      <SettingsPanel>
+        <div className="space-y-4 px-4 py-4 sm:px-5">
           <p className="text-sm text-muted-foreground">
             Sign in with Authentik, Authelia or any other OpenID Connect (OIDC) provider.{" "}
             <a
@@ -167,7 +172,11 @@ export function SingleSignOnCard() {
               Couldn&apos;t connect your account. Check the details and try again.
             </p>
           )}
-          {settings.data && !session.isPending ? (
+          {closed ? (
+            <Button variant="outline" size="sm" onClick={() => setOpened(true)}>
+              Set up
+            </Button>
+          ) : settings.data && !session.isPending ? (
             <SsoForm settings={settings.data} readOnly={session.data?.via === "oidc"} />
           ) : settings.isError ? (
             <div className="space-y-2">
@@ -179,8 +188,8 @@ export function SingleSignOnCard() {
           ) : (
             <Skeleton className="h-64 w-full" />
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </SettingsPanel>
     </section>
   );
 }

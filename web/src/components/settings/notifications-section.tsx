@@ -1,9 +1,6 @@
-import { ArrowUp } from "lucide-react";
-
 import { SaveStatus } from "@/components/save-status";
 import { Switch } from "@/components/ui/switch";
 import { EVENT_GROUPS, type WebhookAlerts } from "@/components/settings/webhook-alerts";
-import { plural } from "@/lib/format";
 
 /** The alerts switch, for the Webhook card's header: the switch sits with the webhook it sends to. */
 export function WebhookAlertsSwitch({ alerts }: { alerts: WebhookAlerts }) {
@@ -22,29 +19,12 @@ export function WebhookAlertsSwitch({ alerts }: { alerts: WebhookAlerts }) {
 
 /** The events to send, and the readout under the Webhook card's switch. */
 export function NotificationsSection({ alerts }: { alerts: WebhookAlerts }) {
-  const { save, enabled, events, toggleEvent, hasAddress, retry } = alerts;
+  const { save, enabled, events, toggleEvent, retry } = alerts;
 
   return (
     <div className="space-y-4 px-4 py-4 sm:pl-16 sm:pr-5">
-      {/* The save readout shares the status line: on a line of its own its idle (empty, fixed-height)
-          slot left a blank band in the middle of the block. A failure wraps onto its own line. */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 [&>[role=alert]]:basis-full">
-        <p className="text-sm text-muted-foreground">{hasAddress ? `${plural(events.length, "event")} selected · webhook configured` : "Webhook address missing"}</p>
-        {(save.isPending || save.isError || save.isSuccess) && (
-          <SaveStatus fallback="Couldn’t save that. Try again." isPending={save.isPending} isError={save.isError} error={save.error} saved={save.isSuccess} onRetry={retry} />
-        )}
-      </div>
-
-      {!hasAddress && (
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-sm">
-          <a
-            href="#connection-notify"
-            className="inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            Set up the webhook above
-            <ArrowUp className="h-3.5 w-3.5" aria-hidden="true" />
-          </a>
-        </p>
+      {(save.isPending || save.isError || save.isSuccess) && (
+        <SaveStatus fallback="Couldn’t save that. Try again." isPending={save.isPending} isError={save.isError} error={save.error} saved={save.isSuccess} onRetry={retry} />
       )}
 
       {enabled ? (

@@ -23,11 +23,11 @@ describe("RowSchedules before it has a list", () => {
   it("has the same heading while loading and after a failure", async () => {
     vi.mocked(api.getSchedule).mockReturnValueOnce(new Promise(() => {}));
     renderSchedules();
-    expect(screen.getByText(/built on their own schedule/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Rows" })).toBeInTheDocument();
 
     vi.mocked(api.getSchedule).mockRejectedValueOnce(new Error("down"));
     renderSchedules();
     await screen.findByRole("alert");
-    expect(screen.getAllByText(/built on their own schedule/)).toHaveLength(2);
+    expect(screen.getAllByRole("heading", { name: "Rows" })).toHaveLength(2);
   });
 });

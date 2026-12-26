@@ -20,8 +20,8 @@ describe("RowName", () => {
 
   it("reads a placeholder as italic words in a view that lists a row once for everyone", () => {
     const { container } = render(<RowName name="Because you watched {top_seed}" plain />);
-    expect(container).toHaveTextContent("Because you watched each person’s top title");
-    expect(screen.getByText("each person’s top title").tagName).toBe("EM");
+    expect(container).toHaveTextContent("Because you watched each person’s latest watch");
+    expect(screen.getByText("each person’s latest watch").tagName).toBe("EM");
     expect(screen.queryByText("latest watch")).toBeNull();
   });
 });

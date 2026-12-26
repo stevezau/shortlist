@@ -212,7 +212,7 @@ class TestTransfer:
             r = client.post("/api/watching-account/transfer", json={"to_user_id": target_id})
 
         assert r.status_code == 502
-        assert r.json()["detail"].startswith("Plex did not answer for 2 change(s).")
+        assert r.json()["detail"].startswith("Plex did not answer for 2 changes.")
         with client.app.state.sessions() as session:
             assert session.query(Job).filter(Job.kind == "watching_account.transfer").one().status == "queued"
             event = session.query(Event).filter(Event.scope == "watching_account.transfer").one()

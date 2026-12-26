@@ -1376,3 +1376,16 @@ describe("IssuePage — failures are announced", () => {
     expect(screen.queryByText(/select the text/i)).toBeNull();
   });
 });
+
+describe("IssuePage — a list that could not be read", () => {
+  it("says so, offers a retry, and still takes a typed name", async () => {
+    supportSuggestions.mockRejectedValue(new Error("network"));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: /one person's recommendations look wrong/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t list names and titles.");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(/plex username/i), "robin_test");
+    expect(screen.getByRole("button", { name: /^check$/i })).toBeEnabled();
+  });
+});

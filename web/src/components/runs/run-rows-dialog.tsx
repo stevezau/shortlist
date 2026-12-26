@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { QueryBoundary } from "@/components/query-boundary";
-import { Badge } from "@/components/ui/badge";
+import { ReadableRowName } from "@/components/rows/readable-row-name";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -14,7 +14,8 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { plural } from "@/lib/format";
-import { useCollections } from "@/lib/queries";
+import { useCollections, useLibraries } from "@/lib/queries";
+import { readableRowName } from "@/components/rows/row-name-parts";
 
 /**
  * "Run selected rows" — since rows carry their own schedules, a manual run can target specific rows
@@ -30,6 +31,7 @@ export function RunRowsDialog({
 }) {
   const [open, setOpen] = useState(false);
   const collections = useCollections();
+  const libraries = useLibraries();
   const rows = (collections.data ?? []).filter((row) => row.enabled);
   // What the owner has UNticked, so every row starts selected even when the list arrives after the
   // dialog opened, and a background refetch can't wipe a choice.
@@ -88,20 +90,18 @@ export function RunRowsDialog({
                 {rows.map((row) => (
                   <label
                     key={row.id}
-                    className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-accent"
+                    className="flex cursor-pointer items-center justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-raised"
                   >
-                    <span className="flex min-w-0 items-center gap-2 text-sm">
-                      <span className="truncate">{row.name}</span>
-                      <Badge
-                        variant={row.build === "shared" ? "warning" : "secondary"}
-                      >
-                        {row.build === "shared" ? "Shared" : "Per person"}
-                      </Badge>
+                    <span className="min-w-0 break-words text-sm">
+                      <ReadableRowName row={row} libraries={libraries.data ?? []} />
+                      {row.build === "shared" && (
+                        <span className="block text-[13px] text-muted-foreground">One row for everyone</span>
+                      )}
                     </span>
                     <Switch
                       checked={!unticked.has(row.id)}
                       onCheckedChange={(on) => toggle(row.id, on)}
-                      aria-label={`Include ${row.name}`}
+                      aria-label={`Include ${readableRowName(row, libraries.data ?? [])}`}
                     />
                   </label>
                 ))}

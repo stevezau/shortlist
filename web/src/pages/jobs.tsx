@@ -1,22 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  CalendarClock,
-  ChevronRight,
-  Cog,
-  Database,
-  Eraser,
-  Lock,
-  RefreshCw,
-  ShieldCheck,
-  Sparkles,
-  Users as UsersIcon,
-  type LucideIcon,
-} from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { type ComponentProps, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { CronPicker } from "@/components/fields/cron-picker";
 import { ActivityFeed } from "@/components/jobs/activity-feed";
+import { FailedJobsAlert } from "@/components/jobs/failed-jobs-alert";
 import { BackupPanel } from "@/components/jobs/backup-panel";
 import {
   BackupLive,
@@ -34,7 +23,6 @@ import { NightlyRunCard } from "@/components/jobs/nightly-run-card";
 import { RowSchedules } from "@/components/jobs/row-schedules";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
-import { plural } from "@/lib/format";
 import { driftFindings } from "@/lib/jobs/job-drift";
 import { queuedReason, useRunActive, useWritesPlex } from "@/lib/jobs/job-activity";
 import {
@@ -64,49 +52,6 @@ const PENDING_LABELS: Record<string, string> = {
   "rows.visibility": "Show and hide rows for today",
 };
 
-/**
- * What each job you can press CHANGES, on the line rather than a paragraph deep.
- *
- * The Upkeep list mixes jobs with wildly different consequences: some only read or touch Shortlist's
- * own database, and others can delete a collection off your Plex server for good. They all
- * looked identical until you expanded them. A job with no tag here changes nothing outside
- * Shortlist's own records — which is a claim each of those three descriptions makes too.
- */
-const EFFECT_TAGS: Record<
-  string,
-  { text: string; title: string; note?: string }
-> = {
-  "sync.users": {
-    text: "Changes Plex",
-    title:
-      "Adds and removes people, and takes the rows of anyone who has lost access off your Plex server.",
-  },
-  "sync.check": {
-    text: "Can delete",
-    title:
-      "Writes corrections to Plex. Fix can delete a row for good.",
-    // The reassurance was in the `title` above and nowhere else, so the only visible thing on the
-    // row was a red "Can delete" — hover-only on a desktop, unreachable on a phone, next to a
-    // button people then did not dare press. The scary half must never outlive the calming half.
-    note: "Nothing is deleted until you read the preview and press Fix.",
-  },
-  // Plain text, not a warning: it only ever removes Shortlist's own old records, never anything on Plex.
-  "maintenance.prune": {
-    text: "Deletes data",
-    title: "Removes run history and change-log entries older than the retention limits in Settings.",
-  },
-  "privacy.sync": {
-    text: "Can delete",
-    title:
-      "Hides more rows in every account's share filter, and deletes a Shortlist row that no filter can hide. It never makes a row visible.",
-  },
-  "rows.visibility": {
-    text: "Can delete",
-    title:
-      "Updates share filters, then shows or hides rows on the Plex shelves to match today. Deletes a Shortlist row that no filter can hide.",
-  },
-};
-
 function pendingEntry(kind: string): JobCatalogEntry {
   return {
     kind,
@@ -123,43 +68,8 @@ function pendingEntry(kind: string): JobCatalogEntry {
     queued: 0,
     running: 0,
     failed: 0,
+    failed_alert_id: null,
   };
-}
-
-const ICONS: Record<string, LucideIcon> = {
-  "sync.users": UsersIcon,
-  "sync.history": RefreshCw,
-  "sync.check": ShieldCheck,
-  "privacy.sync": Lock,
-  "backup.take": Database,
-  "maintenance.prune": Eraser,
-  "themes.rotate": Sparkles,
-  "rows.visibility": CalendarClock,
-};
-
-function GroupHeading({
-  title,
-  hint,
-  note,
-}: {
-  title: string;
-  hint?: string;
-  /** A second line, for something too important to be a trailing aside on the heading. */
-  note?: string;
-}) {
-  return (
-    <div className="space-y-1 px-1">
-      <div className="flex flex-wrap items-baseline gap-x-2">
-        <h2 className="text-sm font-semibold text-foreground">
-          {title}
-        </h2>
-        {hint && (
-          <span className="text-sm text-muted-foreground">{hint}</span>
-        )}
-      </div>
-      {note && <p className="text-sm text-muted-foreground">{note}</p>}
-    </div>
-  );
 }
 
 // --- panels: settings and reference, revealed when a row is expanded -----------------------------
@@ -307,7 +217,7 @@ function useJobCatalog() {
  *
  * It was the "Activity" half of a "Jobs | Activity" switch inside the Jobs tab — a second row of tabs
  * under the page's own. Its own tab answers the same question ("what has my server been doing?") with
- * one level of navigation, and the Jobs tab's "N failed" badge still lands here filtered to failures
+ * one level of navigation, and the Jobs tab's "See what failed" lands here filtered to failures
  * (`?tab=history&filter=failed`).
  */
 export function JobHistoryPanel() {
@@ -322,6 +232,7 @@ export function JobHistoryPanel() {
           onRetry={() => catalog.refetch()}
         />
       )}
+      <FailedJobsAlert catalog={catalog.data ?? []} />
       <ActivityFeed
         catalog={catalog.data ?? []}
         initialFilter={searchParams.get("filter") === "failed" ? "failed" : "all"}
@@ -332,7 +243,7 @@ export function JobHistoryPanel() {
 
 /**
  * The Jobs tab of the Activity page (it was the Jobs page until the two merged): every piece of
- * background maintenance Shortlist does, as a compact list — name, health, next run, and the button.
+ * background maintenance Shortlist does, as a compact list: name, last run, next run, and the button.
  * A job is a LINE, and its description, settings and history open on demand.
  *
  * The previous design gave each job a full card with its paragraph and its controls permanently on
@@ -475,41 +386,18 @@ export function JobsPanel() {
     ? entries.filter((e) => e.manual)
     : Object.keys(PENDING_LABELS).map(pendingEntry);
   // Automatic jobs are queued by the mutation that knows their target (disabling someone, renaming
-  // a row). No button may start them — but a cleanup that ran out of retries must still be visible.
+  // a row), so no button may start them.
   const automatic = entries.filter((e) => !e.manual);
-  // Split by whether the job has ever HAPPENED. On a fresh install none of them has, so this
-  // section was nine rows of internal machinery ("Credit a finished playback", "Undo a watch-history
-  // copy") each stamped "never run" — the job registry rendered as a to-do list the owner cannot
-  // act on, and "never run" fifteen times down one page. The ones that have run, or are running,
-  // are the ones worth a row; the rest go behind a disclosure so they are still findable when
-  // something does go wrong with one.
-  const hasHappened = (entry: JobCatalogEntry) =>
-    entry.last !== null || entry.running + entry.queued + entry.failed > 0;
-  const automaticSeen = automatic.filter(hasHappened);
-  const automaticIdle = automatic.filter((entry) => !hasHappened(entry));
-  const totals = entries.reduce(
-    (acc, e) => ({
-      running: acc.running + e.running,
-      queued: acc.queued + e.queued,
-      failed: acc.failed + e.failed,
-    }),
-    { running: 0, queued: 0, failed: 0 },
-  );
-  const active = totals.running + totals.queued;
-  // "2 running · 1 queued" rather than "3 in flight": queued and running are different situations —
-  // one is working, the other is waiting on the writer lock or a busy queue — and lumping them hides
-  // which. Clicking goes to the Job history tab, where you can see WHICH jobs they are.
-  const activeLabel = [
-    totals.running > 0 ? `${totals.running} running` : null,
-    totals.queued > 0 ? `${totals.queued} queued` : null,
-  ]
+  const running = entries.reduce((sum, e) => sum + e.running, 0);
+  const queued = entries.reduce((sum, e) => sum + e.queued, 0);
+  const activeLabel = [running > 0 ? `${running} running` : null, queued > 0 ? `${queued} queued` : null]
     .filter(Boolean)
-    .join(" · ");
+    .join(", ");
 
   // The same "why is this queued" explanation the activity popover gives, on the row's status
-  // chip — the maintainer looks at both, and "Queued" alone explains nothing.
+  // — the maintainer looks at both, and "Queued" alone explains nothing.
   const writesPlexFor = useWritesPlex();
-  const runActive = useRunActive(totals.queued > 0);
+  const runActive = useRunActive(queued > 0);
   const queuedTitleFor = (kind: string): string | undefined =>
     entryFor(kind).queued > 0
       ? queuedReason(writesPlexFor(kind), runActive).title
@@ -528,43 +416,17 @@ export function JobsPanel() {
       />
       <NightlyRunCard />
 
-      {/* Health at a glance, and only when there is something to say — a permanent "0 failed"
-          teaches you to stop reading it. */}
-      <div className="flex flex-wrap items-center justify-end gap-2 empty:hidden">
-          {active > 0 && (
-            <button
-              type="button"
-              onClick={() => showHistory()}
-              className="inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              title="See which jobs are running"
-            >
-              <span className="size-1.5 animate-pulse rounded-full bg-primary" />
-              {activeLabel}
-            </button>
-          )}
-          {/* A BUTTON, like its "N running" sibling above. It was a bare span: the badge that
-              reports the healthy state was clickable and the one reporting the problem was a dead
-              end. Worse, nothing else on this tab pointed at the failures either — a job's status
-              chip shows only its LAST attempt, so eight failed `privacy.sync` runs sat behind a
-              green tick and the badge was the sole evidence they existed. */}
-          {totals.failed > 0 && (
-            <button
-              type="button"
-              onClick={() => showHistory("failed")}
-              className="inline-flex items-center gap-1.5 rounded-full bg-destructive/10 px-2.5 py-1 text-xs font-medium text-destructive-text hover:bg-destructive/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              title="See what failed, and why"
-            >
-              {/* The counts are every failure the history still holds, not a recent window: on a
-                  server whose last failure was weeks ago a bare "12 failed" read as an emergency. */}
-              {totals.failed} failed in job history
-            </button>
-          )}
-          {active === 0 && totals.failed === 0 && entries.length > 0 && (
-            <span className="text-xs text-muted-foreground">
-              All jobs healthy
-            </span>
-          )}
-        </div>
+      <FailedJobsAlert catalog={entries} onSee={() => showHistory("failed")} />
+      {activeLabel && (
+        <button
+          type="button"
+          onClick={() => showHistory()}
+          className="rounded text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          title="See which jobs are running"
+        >
+          {activeLabel}
+        </button>
+      )}
 
       {catalog.isError && (
         <MutationAlert
@@ -579,22 +441,13 @@ export function JobsPanel() {
       ) : (
         <div className="space-y-5">
           <section className="space-y-2">
-            {/* The page subtitle already says "each on its own timer", and the tag note is a
-                legend for something that appears three rows down — three explainers stacked
-                between the page title and the first job. One is enough here; the tags carry
-                their own meaning (a job with no tag changes nothing on Plex). */}
-            <GroupHeading
-              title="Upkeep"
-              hint="each on its own timer. Open one to change when it runs."
-            />
-            <div className="overflow-hidden rounded-md border">
-              {upkeep.map((entry, index) => {
+            <h2 className="px-1 text-sm font-semibold">Upkeep</h2>
+            <div className="divide-y overflow-hidden rounded-xl border bg-card">
+              {upkeep.map((entry) => {
                 const row: RowProps = {
                   entry,
-                  first: index === 0,
+                  unknown: !catalog.data,
                   queuedTitle: queuedTitleFor(entry.kind),
-                  tag: EFFECT_TAGS[entry.kind],
-                  icon: ICONS[entry.kind] ?? Cog,
                   panel: <SchedulePanel entry={entry} />,
                 };
                 switch (entry.kind) {
@@ -718,55 +571,20 @@ export function JobsPanel() {
           <RowSchedules />
 
           {automatic.length > 0 && (
-            <section className="space-y-2">
-              <GroupHeading
-                title="Automatic"
-                hint="queued for you when something changes"
-                note={
-                  automaticSeen.length === 0
-                    ? "None have run yet."
-                    : undefined
-                }
-              />
-              {automaticSeen.length > 0 && (
-                <div className="overflow-hidden rounded-md border">
-                  {automaticSeen.map((entry, index) => (
-                    <JobRow
-                      key={entry.kind}
-                      first={index === 0}
-                      entry={entry}
-                      queuedTitle={queuedTitleFor(entry.kind)}
-                      icon={Cog}
-                    />
-                  ))}
-                </div>
-              )}
-              {/* Behind a disclosure, not deleted: when one of these DOES misbehave, its
-                  description and history are the only explanation of what it was for. Shut by
-                  default because a list of jobs that have never happened is not news. */}
-              {automaticIdle.length > 0 && (
-                <details className="group rounded-md border">
-                  <summary className="flex cursor-pointer list-none items-center gap-1.5 px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
-                    <ChevronRight
-                      className="size-3.5 shrink-0 transition-transform group-open:rotate-90"
-                      aria-hidden="true"
-                    />
-                    {plural(automaticIdle.length, "job that hasn’t needed to run", "jobs that haven’t needed to run")}
-                  </summary>
-                  <div className="border-t">
-                    {automaticIdle.map((entry, index) => (
-                      <JobRow
-                        key={entry.kind}
-                        first={index === 0}
-                        entry={entry}
-                        queuedTitle={queuedTitleFor(entry.kind)}
-                        icon={Cog}
-                      />
-                    ))}
-                  </div>
-                </details>
-              )}
-            </section>
+            <details className="group overflow-hidden rounded-xl border bg-card">
+              <summary className="flex cursor-pointer list-none items-center gap-2.5 px-3 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+                <ChevronRight
+                  className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
+                  aria-hidden="true"
+                />
+                Other background work
+              </summary>
+              <div className="divide-y border-t">
+                {automatic.map((entry) => (
+                  <JobRow key={entry.kind} entry={entry} queuedTitle={queuedTitleFor(entry.kind)} />
+                ))}
+              </div>
+            </details>
           )}
         </div>
       )}

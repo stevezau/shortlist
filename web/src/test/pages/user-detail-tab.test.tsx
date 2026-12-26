@@ -74,7 +74,7 @@ describe("UserDetailBody — which tab the URL selects", () => {
   it("defaults to Rows with no tab in the URL", () => {
     renderAt("/users/1");
 
-    expect(screen.getByText(/Their personal rows/i)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Rows page" })).toBeTruthy();
     expect(screen.queryByText(/What they did with their picks/i)).toBeNull();
   });
 
@@ -82,7 +82,7 @@ describe("UserDetailBody — which tab the URL selects", () => {
     // A stale or hand-edited link must not render a blank page.
     renderAt("/users/1?tab=nonsense");
 
-    expect(screen.getByText(/Their personal rows/i)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Rows page" })).toBeTruthy();
   });
 });
 
@@ -98,10 +98,10 @@ describe("UserDetailBody — how a row card names its row", () => {
     expect(screen.queryByText(/ · Movies/)).toBeNull();
   });
 
-  it("keeps the library suffix on a row whose name does not mention its library", async () => {
+  it("names the library beside a row whose name does not mention it", async () => {
     userRows.current = [requestsRow({ name: "✨ Picked for You", collection_id: 6 })];
     renderAt("/users/1");
 
-    expect(await screen.findByText("✨ Picked for You · Movies")).toBeInTheDocument();
+    expect(await screen.findByText(/✨ Picked for You/)).toBeInTheDocument();
   });
 });

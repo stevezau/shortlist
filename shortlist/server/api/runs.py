@@ -500,7 +500,7 @@ def get_run_user_trace(run_id: int, user_id: int, request: Request) -> dict:
         picks = session.query(PickRow).filter_by(run_id=run_id, user_id=run_user.user_id).order_by(PickRow.rank).all()
         # A dry run's picks ride on the stored trace; they are not part of the trace.
         trace = {key: value for key, value in (run_user.trace or {}).items() if key != "picks"}
-        breakdown = _with_provenance(run_user.breakdown or [], picks)
+        breakdown = _in_rank_order(_with_provenance(run_user.breakdown or [], picks))
         return {
             "username": run_user.user.username,
             "display_name": run_user.user.display_name,
@@ -521,6 +521,15 @@ def get_run_user_trace(run_id: int, user_id: int, request: Request) -> dict:
         }
 
 
+def _in_rank_order(breakdown: list[dict]) -> list[dict]:
+    """The trace lists picks by rank. The stored blob holds them in the order written to Plex, which a row's
+    pick order (shuffle, rotate, newest) rearranges."""
+    return [
+        {**entry, "picks": sorted(entry.get("picks") or [], key=lambda pick: pick.get("rank") or 0)}
+        for entry in breakdown
+    ]
+
+
 @router.get("/{run_id}/rows/{collection_slug}/trace", response_model=RunUserTraceOut)
 def get_run_shared_row_trace(run_id: int, collection_slug: str, request: Request) -> dict:
     """The full pipeline trace for one shared row in one run.
@@ -535,7 +544,7 @@ def get_run_shared_row_trace(run_id: int, collection_slug: str, request: Request
         if row is None:
             raise HTTPException(status_code=404, detail="no such shared row in this run")
         trace = row.trace or {}
-        breakdown = row.breakdown or []
+        breakdown = _in_rank_order(row.breakdown or [])
         title = row.row_title or row.collection_slug
         return {
             "username": title,

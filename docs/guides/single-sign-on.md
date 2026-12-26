@@ -78,8 +78,9 @@ Shortlist refuses ones signed with the client secret. The provider address is th
 
 ## Connect your account
 
-1. In **Settings → System → Single sign-on**, fill in the provider address, client ID and client secret. The button
-   name is optional: "Authentik" gives you **Sign in with Authentik**, and blank gives you **Sign in with SSO**.
+1. In **Settings → System → Single sign-on**, select **Set up** and fill in the provider address, client ID and
+   client secret. The button name is optional: "Authentik" gives you **Sign in with Authentik**, and blank gives you
+   **Sign in with SSO**.
 2. Select **Save and connect my account**, and sign in at your provider as yourself.
 3. You come back to the same page, which now says who you are connected as.
 

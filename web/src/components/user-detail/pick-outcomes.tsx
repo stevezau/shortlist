@@ -1,6 +1,5 @@
 import { Why } from "@/components/why";
 import { QueryBoundary, EmptyState } from "@/components/query-boundary";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { timeAgo } from "@/lib/format";
 import { useUserOutcomes } from "@/lib/queries";
@@ -26,55 +25,58 @@ const WHY = {
     "Still playing, stopped too recently to tell, or a series (one episode says nothing about a whole show).",
 } as const;
 
-const LABEL: Record<string, { text: string; className: string; why?: string }> =
+const LABEL: Record<string, { text: string; className: string; why?: keyof typeof WHY }> =
   {
     finished: { text: "Finished", className: "text-success" },
     dropped: {
       text: "Gave up part-way",
       className: "text-destructive-text",
-      why: WHY.gaveUp,
+      why: "gaveUp",
     },
     bounced: {
       text: "Barely started",
       className: "text-destructive-text",
-      why: WHY.gaveUp,
+      why: "gaveUp",
     },
     watching: {
       text: "Still watching",
       className: "text-muted-foreground",
-      why: WHY.watching,
+      why: "watching",
     },
   };
 
 function Line({ pick }: { pick: UserPickOutcome }) {
   const label = LABEL[pick.outcome] ?? LABEL.watching;
   return (
-    <li className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
-      <span className="min-w-0 flex-1 truncate text-foreground">
+    <li className="flex flex-wrap items-baseline gap-x-3 py-2 text-sm sm:flex-nowrap">
+      <span className="min-w-0 truncate text-foreground max-sm:basis-full sm:flex-1" title={pick.title}>
         {pick.title}
       </span>
-      <span className={cn("font-medium tabular-nums", label?.className)}>
+      <span className="truncate text-xs text-muted-foreground sm:w-48">{pick.row}</span>
+      <span className="text-xs text-muted-foreground sm:w-16 sm:text-right">
+        {pick.watched_at && timeAgo(pick.watched_at)}
+      </span>
+      <span className={cn("text-xs font-medium tabular-nums sm:w-44 sm:text-right", label?.className)}>
         {label?.text}
         {/* The percentage only where it adds something. On a finished title it is noise, and it is
             always null for a series — an episode's progress is not the show's. */}
         {pick.outcome !== "finished" && pick.percent !== null && (
-          <span className="font-normal text-muted-foreground">
-            {" "}
-            · {pick.percent}%
-          </span>
+          <span className="font-normal text-muted-foreground"> at {pick.percent}%</span>
         )}
       </span>
-      {label?.why && <Why text={label.why} />}
-      <Badge variant="secondary" className="font-normal">
-        {pick.row}
-      </Badge>
-      {pick.watched_at && (
-        <span className="text-muted-foreground">
-          · {timeAgo(pick.watched_at)}
-        </span>
-      )}
     </li>
   );
+}
+
+/** What the outcomes on screen mean, once for the list. */
+function meanings(picks: UserPickOutcome[]): string {
+  const shown = new Set(picks.map((p) => (LABEL[p.outcome] ?? LABEL.watching)?.why));
+  return [
+    shown.has("gaveUp") ? `Gave up or barely started: ${WHY.gaveUp}` : "",
+    shown.has("watching") ? `Still watching: ${WHY.watching}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 export function PickOutcomes({ userId }: { userId: number }) {
@@ -102,28 +104,20 @@ export function PickOutcomes({ userId }: { userId: number }) {
         ).length;
         return (
           <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              <span className="font-medium text-foreground tabular-nums">
-                {picks.length}
-              </span>{" "}
-              {picks.length === 1 ? "pick" : "picks"} played ·{" "}
-              <span className="font-medium text-success tabular-nums">
-                {finished}
-              </span>{" "}
-              finished
+            <div className="text-sm text-muted-foreground">
+              <span className="font-medium text-foreground tabular-nums">{picks.length}</span>{" "}
+              {picks.length === 1 ? "pick" : "picks"} played,{" "}
+              <span className="font-medium text-success tabular-nums">{finished}</span> finished
               {/* Only when there is one — a line that says "0 gave up" every day teaches you to stop
                   reading the number on the day it is not zero. */}
               {partial > 0 && (
                 <>
-                  {" · "}
-                  <span className="font-medium text-destructive-text tabular-nums">
-                    {partial}
-                  </span>{" "}
-                  not finished
+                  , <span className="font-medium text-destructive-text tabular-nums">{partial}</span> not finished
                 </>
               )}
-            </p>
-            <ul className="space-y-1.5">
+              {meanings(picks) && <Why text={meanings(picks)} />}
+            </div>
+            <ul className="divide-y">
               {picks.map((pick) => (
                 <Line key={`${pick.tmdb_id}-${pick.media_type}`} pick={pick} />
               ))}

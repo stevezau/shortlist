@@ -26,10 +26,13 @@ export function RowRunAction({
   collection,
   variant = "ghost",
   size = "sm",
+  compact = false,
 }: {
   collection: Collection;
   variant?: "ghost" | "outline";
   size?: "sm" | "default";
+  /** Icon only on a phone, where the Rows list keeps it on the name's line. */
+  compact?: boolean;
 }) {
   const navigate = useNavigate();
   const startRun = useStartRun();
@@ -61,14 +64,14 @@ export function RowRunAction({
               letter is not enough to tell a Plex write apart from a link to a list, especially when
               the misclick that costs something is the shorter word. Matches the Jobs page's "Run now"
               group and the Runs page's "Run all rows now". */}
-          Run now
+          <span className={compact ? "max-sm:sr-only" : undefined}>Run now</span>
         </Button>
       </DisabledReason>
       {/* `w-full` so it takes its own line: both callers lay their controls out with `flex-wrap`,
           and an alert sharing a line with the buttons squeezes them off the row on a phone. */}
       {startRun.isError && (
         <MutationAlert
-          className="w-full"
+          className="order-last w-full"
           error={startRun.error}
           fallback="Couldn’t start a run for this row. Check the server log and try again."
         />

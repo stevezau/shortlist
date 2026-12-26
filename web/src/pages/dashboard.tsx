@@ -58,7 +58,6 @@ export function DashboardPage() {
       <PageHeader
         className="mb-0"
         title="Dashboard"
-        subtitle="Latest run, row privacy, and picks watched."
         actions={
           // The first-run panel carries these itself; one filled-amber button per screen.
           // A failed report does not stop a run being started.

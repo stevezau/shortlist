@@ -63,6 +63,12 @@ describe("ShowSeasonsControl", () => {
     ).toBeInTheDocument();
   });
 
+  it("adds no sentence under a ticked Every season", () => {
+    renderControl("all", 1, "arr");
+    expect(screen.queryByText("All seasons.")).toBeNull();
+    expect(screen.queryByText(/picked up only with Every season/)).toBeNull();
+  });
+
   it("reports the picked start with the count kept", async () => {
     const onChange = renderControl("firstSeason", 3);
     await userEvent.click(screen.getByRole("button", { name: "Last seasons" }));

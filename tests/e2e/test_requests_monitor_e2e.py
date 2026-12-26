@@ -85,7 +85,7 @@ def test_a_row_can_take_less_of_a_show_than_the_global(page: Page, app: Shortlis
     _connect_sonarr(app)
     open_row_requests(page)
 
-    override = page.get_by_role("button", name="Override How much of a show this row grabs", exact=True)
+    override = page.get_by_role("button", name="Change How much of a show this row grabs", exact=True)
     expect(override).to_be_visible(timeout=LOAD)
     # While inheriting, the row names the global in the control's own words rather than a value it lacks.
     expect(page.get_by_text(re.compile("Every season"))).to_be_visible()
@@ -112,7 +112,7 @@ def test_a_row_can_take_only_the_pilot_on_the_sonarr_route(page: Page, app: Shor
     _connect_sonarr(app)
     open_row_requests(page)
 
-    page.get_by_role("button", name="Override How much of a show this row grabs", exact=True).click(timeout=LOAD)
+    page.get_by_role("button", name="Change How much of a show this row grabs", exact=True).click(timeout=LOAD)
     page.get_by_role("button", name="Pilot episode", exact=True).click()
 
     page.get_by_role("button", name="Save changes").click()
@@ -132,8 +132,8 @@ def test_clearing_the_row_override_puts_it_back_on_the_global(page: Page, app: S
 
     open_row_requests(page)
 
-    expect(page.get_by_role("button", name="Override How much of a show this row grabs", exact=True)).to_have_count(0)
-    page.get_by_role("button", name="Reset How much of a show this row grabs", exact=True).click(timeout=LOAD)
+    expect(page.get_by_role("button", name="Change How much of a show this row grabs", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Use default for How much of a show this row grabs", exact=True).click(timeout=LOAD)
 
     page.get_by_role("button", name="Save changes").click()
     app.wait_for_row_field("picked", "req_sonarr_monitor", None)

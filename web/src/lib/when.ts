@@ -27,6 +27,11 @@ export function dayTime(iso: string, now: Date = new Date()): string {
   return parts ? `${parts.day} ${parts.time}` : "—";
 }
 
+/** A day or `dayTime` read mid-sentence: "today 02:30". Only the words lose their capital; a date keeps its own. */
+export function midSentence(text: string): string {
+  return text.replace(/^(Today|Yesterday|Tomorrow)\b/, (word) => word.toLowerCase());
+}
+
 /** "02:30": a time beside its date, or on a day already named. */
 export function timeOfDay(iso: string): string {
   return new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });

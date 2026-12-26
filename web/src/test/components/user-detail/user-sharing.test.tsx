@@ -39,6 +39,20 @@ describe("UserSharing", () => {
     expect(await screen.findByText(/^saved$/i)).toBeInTheDocument();
   });
 
+  it("says it is saving until the server answers", async () => {
+    let answer = (_: User) => {};
+    patchUser.mockImplementation(() => new Promise<User>((resolve) => (answer = resolve)));
+    renderCard(user());
+
+    await userEvent.click(screen.getByRole("switch"));
+
+    expect(await screen.findByText("Saving…")).toBeVisible();
+    expect(screen.getByRole("switch")).toBeDisabled();
+    answer(user({ manage_sharing: false }));
+    expect(await screen.findByText(/^saved$/i)).toBeVisible();
+    expect(screen.queryByText("Saving…")).toBeNull();
+  });
+
   it("says why a change was refused, and keeps showing what is saved", async () => {
     patchUser.mockRejectedValue(new ApiError(502, "Plex did not answer."));
     renderCard(user());

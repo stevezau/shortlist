@@ -67,7 +67,7 @@ export function FirstRunPanel({
           <span className="flex -space-x-1.5" aria-hidden="true">
             {/* Keyed by id: two people can share a display name. */}
             {people.slice(0, FACES).map((person) => (
-              <UserAvatar key={person.id} name={personName(person)} size="sm" className="ring-2 ring-card" />
+              <UserAvatar key={person.id} userId={person.id} name={personName(person)} size="sm" className="ring-2 ring-card" />
             ))}
           </span>
           <span className="min-w-0 [overflow-wrap:anywhere]">{nameList(names, FACES)}</span>

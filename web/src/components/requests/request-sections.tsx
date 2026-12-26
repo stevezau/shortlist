@@ -56,7 +56,7 @@ export function SendingSummary() {
   const settings = useSettings().data;
   if (!settings) return null;
   return (
-    <p className="mb-5 rounded-lg border bg-card px-4 py-2.5 text-[13px] text-muted-foreground">
+    <p className="mb-5 text-[13px] text-muted-foreground">
       {settingBool(settings, "requests.enabled")
         ? `Sends to ${requestReadiness(settings).target === "overseerr" ? "Overseerr" : "Radarr (movies) and Sonarr (shows)"}. Auto-send is ${settingBool(settings, "requests.auto_send") ? "on" : "off, so you approve each one"}.`
         : "Sending is disabled."}{" "}
@@ -81,13 +81,13 @@ export function AcquisitionClaims() {
   // A failed read is shown: this is the only screen for these sends, and they stay blocked until reviewed.
   if (claimsQuery.isError && !claimsQuery.data)
     return (
-      <div className="mx-auto mb-5 max-w-6xl">
+      <div className="mb-5">
         <ErrorState error={claimsQuery.error} onRetry={() => void claimsQuery.refetch()} />
       </div>
     );
   if (!claimsQuery.data || claimsQuery.data.items.length === 0) return null;
   return (
-    <section className="mx-auto mb-5 max-w-6xl rounded-lg border border-warning/50 bg-warning/5 px-4 py-4 sm:px-5" aria-labelledby="acquisition-recovery-title">
+    <section className="mb-5 rounded-lg border border-warning/50 bg-warning/5 px-4 py-4 sm:px-5" aria-labelledby="acquisition-recovery-title">
       <h2 id="acquisition-recovery-title" className="font-semibold">Sends we couldn&rsquo;t confirm</h2>
       <p className="mt-1 text-sm text-muted-foreground">Check whether each title arrived in Radarr, Sonarr or Overseerr, and allow a retry only if it didn&rsquo;t.</p>
       <div className="mt-3 divide-y rounded-md border bg-card">
@@ -355,7 +355,7 @@ export function WaitingSection({
             type="button"
             onClick={selectAllMatching}
             disabled={selectingAll}
-            className="text-primary underline-offset-4 hover:underline focus-visible:underline disabled:opacity-50"
+            className="underline underline-offset-4 hover:text-foreground disabled:opacity-50"
           >
             {`Select all ${total.toLocaleString()} waiting titles`}
           </button>
@@ -525,7 +525,7 @@ export function SentSection({
         <MutationAlert error={again.error} fallback={ACTION_FAILED} />
       )}
       {items.length > 0 ? (
-        <div className="space-y-2">
+        <div className="divide-y divide-border rounded-xl border bg-card shadow-elevated">
           {items.map((item) => (
             <SentRow
               key={item.id}
@@ -604,7 +604,7 @@ export function RejectedSection({
         <MutationAlert error={restore.error} fallback={ACTION_FAILED} />
       )}
       {items.length > 0 ? (
-        <div className="space-y-2">
+        <div className="divide-y divide-border rounded-xl border bg-card shadow-elevated">
           {items.map((item) => (
             <RejectedRow
               key={item.id}

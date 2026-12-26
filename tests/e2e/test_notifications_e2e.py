@@ -157,7 +157,7 @@ def test_the_webhook_is_set_up_and_removed_from_its_connection_card(page: Page, 
     card.get_by_label("Header name").fill("X-Api-Key")
     card.get_by_label("Header value").fill("k3y-value")
     card.get_by_role("button", name="Save", exact=True).click()
-    expect(card.get_by_text("Address and auth header saved").filter(visible=True)).to_be_visible()
+    expect(card.get_by_role("button", name="Edit")).to_be_visible()
     # Saving sends nothing yet: the card says so, and the switch it names is on the same card.
     expect(card.get_by_text("Not sending yet. Turn on Send alerts.")).to_be_visible()
     expect(card.get_by_role("switch", name="Send alerts to a webhook")).to_be_visible()

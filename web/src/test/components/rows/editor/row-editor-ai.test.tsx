@@ -9,6 +9,7 @@ import type { Collection, User } from "@/lib/types";
 import { renderRowEditor } from "@/test/support/render-row-editor";
 import { BUILTINS } from "@/test/support/season-fixtures";
 import { fullCollection } from "@/test/support/collection-builders";
+import { saveRow } from "@/test/support/save-row";
 
 const api = vi.hoisted(() => ({
   createCollection: vi.fn(),
@@ -249,9 +250,9 @@ describe("a saved AI row", () => {
     await userEvent.type(await screen.findByLabelText("Adjust the list"), "less gore");
     await userEvent.click(screen.getByRole("button", { name: "Adjust the list" }));
     await userEvent.click(await screen.findByRole("button", { name: "Use the new list" }));
-    expect(await screen.findByText(/1 unsaved change/)).toBeInTheDocument();
+    expect(await screen.findByText(/1 unsaved change/, { selector: "b" })).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await saveRow();
 
     await waitFor(() => expect(api.updateCollection).toHaveBeenCalled());
     expect(api.updateTheme).toHaveBeenCalledWith(
@@ -266,7 +267,7 @@ describe("a saved AI row", () => {
     renderEditor({ collection: aiRow() });
     await screen.findByRole("region", { name: /the list/i });
 
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await saveRow();
 
     await waitFor(() => expect(api.updateCollection).toHaveBeenCalled());
     expect(api.updateTheme).not.toHaveBeenCalled();
@@ -279,7 +280,7 @@ describe("a saved AI row", () => {
     await userEvent.type(await screen.findByLabelText("What should this row be?"), " again");
     await userEvent.click(screen.getByRole("button", { name: "Rewrite the list" }));
     await screen.findByText("Not saved yet");
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await saveRow();
     expect(await screen.findByText("Add at least one tag, genre or title.")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Discard" }));
@@ -312,7 +313,7 @@ describe("tokens spent on a list that was discarded", () => {
     await userEvent.type(screen.getByLabelText("What should this row be?"), " two");
     await userEvent.click(screen.getByRole("button", { name: "Rewrite the list" }));
     await screen.findByText("Not saved yet");
-    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await saveRow();
 
     await waitFor(() => expect(api.updateTheme).toHaveBeenCalled());
     expect(api.updateTheme).toHaveBeenCalledWith(5, expect.objectContaining({ tokens: 150 }));

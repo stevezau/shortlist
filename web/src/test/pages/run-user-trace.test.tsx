@@ -98,6 +98,14 @@ function okTrace(
   };
 }
 
+/** Steps start closed, and role queries skip what is folded away. */
+function openSteps() {
+  for (const heading of screen.getAllByRole("heading", { level: 2 })) {
+    const toggle = within(heading).queryByRole("button");
+    if (toggle?.getAttribute("aria-expanded") === "false") fireEvent.click(toggle);
+  }
+}
+
 describe("TraceView", () => {
   it.each([
     [["picked-for-you"], 1],
@@ -521,7 +529,7 @@ describe("TraceView", () => {
     // The hallucination (no TMDB match) is struck through — the class sits on the badge wrapper.
     const hallucinated = within(searched)
       .getByText("Made Up")
-      .closest("div") as HTMLElement;
+      .closest("span") as HTMLElement;
     expect(hallucinated.className).toContain("line-through");
   });
 
@@ -803,7 +811,7 @@ describe("TraceView · what Plex ratings did", () => {
     expect(
       screen.getByText(/Dropped, among the watches shown here/),
     ).toBeTruthy();
-    expect(screen.getByText(/The Room \(2003\) · 1★/)).toBeTruthy();
+    expect(screen.getByText("The Room (2003)").closest("li")).toHaveTextContent("1★");
   });
 
   it("says one blocked title isn't used, in the singular", () => {
@@ -1248,7 +1256,6 @@ describe("TraceView for a shared row", () => {
     expect(
       screen.getByRole("heading", { name: /How Shortlist picked for 👥 Popular on Home Server/ }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/what the server watched through to what went in the row/i)).toBeInTheDocument();
     expect(screen.queryByText(/what they watched through/i)).not.toBeInTheDocument();
   });
 
@@ -1371,6 +1378,7 @@ describe("TraceView — a Your requests row", () => {
 
   it("keeps each date on one line, so a narrow screen scrolls the table instead of stacking a date", () => {
     render(<TraceView data={requestsTrace()} />);
+    openSteps();
     // The title is also in the delivered list below, so start from the table's cell.
     const cells = within(
       screen.getByRole("cell", { name: "Toy Story 2" }).closest("tr")!,
@@ -1381,6 +1389,7 @@ describe("TraceView — a Your requests row", () => {
 
   it("lists every request with where it was found and what became of it", () => {
     render(<TraceView data={requestsTrace()} />);
+    openSteps();
     const step = screen
       .getByText("What they asked for")
       .closest("section") as HTMLElement;
@@ -1402,6 +1411,7 @@ describe("TraceView — a Your requests row", () => {
   it("shows the TMDB id for a request nothing could name", () => {
     const overseerrOnly = requestsTrace().trace!.selection![0]!.requests![0]!;
     render(<TraceView data={requestsTrace({ candidates: 1, requests: [{ ...overseerrOnly, title: "" }] })} />);
+    openSteps();
     expect(screen.getByRole("cell", { name: "TMDB id 863" })).toBeInTheDocument();
   });
 
@@ -1460,6 +1470,7 @@ describe("Trace seed action feedback", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><TraceView data={okTrace()} userId={7} /></QueryClientProvider>);
     expect(screen.queryByRole("button", { name: "Block title" })).not.toBeInTheDocument();
+    openSteps();
     await userEvent.click(screen.getByRole("button", { name: "Edit titles" }));
     await userEvent.click(screen.getByRole("button", { name: "Block title" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t block this title");
@@ -1479,7 +1490,7 @@ describe("Trace step navigation", () => {
     let searchedTop = 900;
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       const picker = this.tagName === "LABEL" && this.querySelector('[aria-label="Trace step"]');
-      const top = picker ? 64 : this.id === "Movies-searched" ? searchedTop : this.id === "Movies-watched" ? -200 : 2000;
+      const top = picker ? 64 : this.id === "Movies-searched" ? searchedTop : this.id === "Movies-watched" ? -200 : this.id === "Movies-delivered" ? -900 : 2000;
       const height = picker ? pickerHeight : 500;
       return { top, bottom: top + height, left: 0, right: 358, width: 358, height, x: 0, y: top, toJSON() {} };
     });
@@ -1767,6 +1778,7 @@ describe("TraceView — a watchlist row", () => {
 
   it("lists each saved title and what became of it, and narrates no search or ranking", () => {
     render(<TraceView data={watchlistOnly()} />);
+    openSteps();
 
     expect(screen.getByText("What was on their watchlist")).toBeInTheDocument();
     expect(screen.getByText("2 saved titles looked at")).toBeInTheDocument();
@@ -1928,5 +1940,48 @@ describe("TraceView — the library tabs", () => {
 
     const panel = screen.getByRole("tabpanel", { name: /4K Movies/ });
     expect(screen.getByRole("tab", { name: /4K Movies/ })).toHaveAttribute("aria-controls", panel.id);
+  });
+});
+
+describe("TraceView — the answer first, the steps folded", () => {
+  const manyPicks = () => {
+    const data = okTrace();
+    const entry = data.breakdown![0]!;
+    const pick = entry.picks[0]!;
+    entry.picks = Array.from({ length: 12 }, (_, i) => ({ ...pick, rank: i + 1, tmdb_id: 9000 + i, title: `Pick ${i + 1}` }));
+    return data;
+  };
+  const heading = (name: RegExp) => screen.getByRole("heading", { name });
+
+  it("leads with what went in the row, and leaves every other step closed", async () => {
+    render(<TraceView data={okTrace()} />);
+    const headings = screen.getAllByRole("heading", { level: 2 });
+    expect(headings[0]).toHaveTextContent(/^What went in /);
+    expect(within(headings[0]!).queryByRole("button")).toBeNull();
+    const toggle = within(heading(/Where Shortlist searched/)).getByRole("button");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)).toBeVisible();
+  });
+
+  it("says a source failed in the closed heading, so folding never hides it", () => {
+    const data = okTrace();
+    const source = data.trace.gathers![0]!.sources![0]!;
+    source.status = "failed";
+    source.detail = "timed out";
+    render(<TraceView data={data} />);
+    const toggle = within(heading(/Where Shortlist searched/)).getByRole("button");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveTextContent("1 source failed");
+  });
+
+  it("shows ten of a long list until asked for all of it", async () => {
+    render(<TraceView data={manyPicks()} />);
+    const answer = within(heading(/^What went in /).closest("section") as HTMLElement);
+    expect(answer.getByText("Pick 10")).toBeInTheDocument();
+    expect(answer.queryByText("Pick 11")).toBeNull();
+    await userEvent.click(answer.getByRole("button", { name: "Show all 12" }));
+    expect(answer.getByText("Pick 12")).toBeInTheDocument();
   });
 });

@@ -1,4 +1,4 @@
-import { ChevronRight, Clock, ListChecks, Play, Trash2, X } from "lucide-react";
+import { ChevronRight, Play, Trash2, X } from "lucide-react";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router";
@@ -6,11 +6,9 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { MutationAlert } from "@/components/mutation-alert";
 import { OverflowMenu } from "@/components/rows/overflow-menu";
 import { PageHeader } from "@/components/page-header";
-import { RowName } from "@/components/rows/row-name";
-import { StatusCell, StatusRow, StatusStrip } from "@/components/status-strip";
+import { ReadableRowName } from "@/components/rows/readable-row-name";
 import { RunRowsDialog } from "@/components/runs/run-rows-dialog";
 import { QueryBoundary, EmptyState } from "@/components/query-boundary";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -30,25 +28,27 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { clickedControl } from "@/lib/click-target";
-import { formatDate, formatDuration, runElapsedMs, runStatusVariant, sharedRows, timeAgo, timeUntil, triggerLabel } from "@/lib/format";
+import { formatDate, formatDuration, plural, runElapsedMs, sharedRows, timeAgo, triggerLabel } from "@/lib/format";
 import {
   RUNS_PAGE,
   queryKeys,
   useCancelRun,
   useClearRuns,
   useCollections,
+  useLibraries,
   useRunsPaged,
   useRunsSummary,
   useSchedule,
   useStartRun,
 } from "@/lib/queries";
-import { latestFinishedRun, nextRowRun } from "@/lib/dashboard-status";
+import { nextRowRun } from "@/lib/dashboard-status";
 import { privacyWarnings } from "@/lib/runs/run-privacy";
-import { historyHint, runHealth } from "@/lib/runs/run-status";
+import { runHealth } from "@/lib/runs/run-status";
 import { isStopping } from "@/lib/runs/run-stopping";
 import { useSSE } from "@/lib/sse";
-import { dayTime } from "@/lib/when";
-import type { Run, RunsSummary } from "@/lib/types";
+import { dayAndTime, midSentence } from "@/lib/when";
+import type { Run } from "@/lib/types";
+import { cn } from "@/lib/utils";
 import { useLiveClock } from "@/lib/hooks/use-live-clock";
 
 function RunsSkeleton() {
@@ -126,15 +126,81 @@ export function RunDuration({ run }: { run: Run }) {
   );
 }
 
+/** What the run came to, in words, only when it was not a plain success. */
+function RunResult({ run }: { run: Run }) {
+  const health = runHealth(run);
+  const word =
+    health.tone === "warn" ? (
+      <span className="text-warning">{plural(health.warnings, "warning")}</span>
+    ) : run.status === "ok" ? null : (
+      <span className={health.tone === "error" ? "text-destructive-text" : "text-muted-foreground"}>{health.label}</span>
+    );
+  return (
+    <>
+      {word && <span className="text-[13px] font-medium">{word}</span>}
+      {run.dry_run && (
+        <span className="text-[13px] text-muted-foreground" title="Nothing was written to Plex.">
+          Dry run
+        </span>
+      )}
+    </>
+  );
+}
+
+/** "47", or "46 of 47" when someone was not built, with failures named. */
+function RunPeople({ run }: { run: Run }) {
+  const ok = run.stats.users_ok ?? 0;
+  const failed = run.stats.users_error ?? 0;
+  const total = ok + failed + (run.stats.users_skipped ?? 0);
+  const shared = run.stats.shared_error ?? 0;
+  return (
+    <>
+      {total === 0 && !run.finished_at ? (
+        "—"
+      ) : (
+        <>
+          {ok === total ? ok.toLocaleString() : `${ok.toLocaleString()} of ${total.toLocaleString()}`}
+          <span className="md:hidden"> {total === 1 ? "person" : "people"}</span>
+        </>
+      )}
+      {failed > 0 && <span className="block text-[13px] text-destructive-text">{failed.toLocaleString()} failed</span>}
+      {shared > 0 && <span className="block text-[13px] text-destructive-text">{sharedRows(shared)} failed</span>}
+    </>
+  );
+}
+
+/** A number column. On a phone the header is gone, so the word follows the number, and a zero is left out. */
+function CountCell({ count, word, comma = false }: { count: number; word: string; comma?: boolean }) {
+  return (
+    <TableCell
+      className={cn(
+        phoneDetail,
+        "text-muted-foreground tabular-nums md:text-right",
+        comma && phoneComma,
+        count === 0 && "hidden md:table-cell",
+      )}
+    >
+      {count.toLocaleString()}
+      {count > 0 && <span className="md:hidden"> {word}</span>}
+    </TableCell>
+  );
+}
+
+// A phone shows two lines: the run and its people, then a comma sentence of the rest.
+const phoneDetail = "order-5 p-0 text-[13px] md:p-2 md:text-sm";
+// After the item, so a line that wraps never starts with a comma.
+const phoneComma = "mr-1 after:content-[','] md:mr-0 md:after:content-none";
+
 function RunRow({ run }: { run: Run }) {
   const cancel = useCancelRun();
   const stopping = isStopping(run, cancel.isSuccess);
   const navigate = useNavigate();
-  const health = runHealth(run);
+  const added = run.stats.titles_added ?? 0;
+  const removed = run.stats.titles_removed ?? 0;
   return (
     // The whole row opens the run; the "#N" link stays for keyboard and middle-click.
     <TableRow
-      className="group relative grid cursor-pointer grid-cols-2 gap-x-3 px-2 py-2 md:table-row md:p-0"
+      className="group relative flex cursor-pointer flex-wrap items-center px-4 py-2.5 before:order-3 before:basis-full before:content-[''] md:table-row md:p-0 md:before:hidden"
       onClick={(event) => {
         // A modified click on the link opens a new tab, and this tab has to stay where it is.
         const modified = event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
@@ -142,40 +208,16 @@ function RunRow({ run }: { run: Run }) {
         void navigate(`/runs/${run.id}`);
       }}
     >
-      <TableCell>
-        <Link
-          to={`/runs/${run.id}`}
-          // Padded out to a 24px-plus target; the negative margin keeps the row's layout as it was.
-          className="-m-1.5 inline-block rounded-sm p-1.5 font-medium tabular-nums group-hover:text-primary group-hover:underline"
-        >
-          #{run.id}
-        </Link>
-      </TableCell>
-      <TableCell className="text-right text-muted-foreground md:text-left">
-        {triggerLabel(run.trigger)}
-      </TableCell>
-      <TableCell
-        className="text-muted-foreground"
-        title={formatDate(run.started_at)}
-      >
-        <RunStarted run={run} />
-      </TableCell>
-      <TableCell className="text-muted-foreground">
-        <span className="mr-1 text-xs md:hidden">Duration:</span><RunDuration run={run} />
-      </TableCell>
-      <TableCell>
-        <div className="flex flex-wrap gap-1">
-          <Badge variant={health.tone === "warn" ? "warning" : runStatusVariant(run.status)}>
-            {health.label}
-          </Badge>
-          {run.dry_run && (
-            <Badge
-              variant="outline"
-              title="Nothing was written to Plex."
-            >
-              Dry run
-            </Badge>
-          )}
+      <TableCell className="order-1 min-w-0 flex-1 p-0 md:p-2">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Link
+            to={`/runs/${run.id}`}
+            // Padded out to a 24px-plus target; the negative margin keeps the row's layout as it was.
+            className="-m-1.5 inline-block rounded-sm p-1.5 font-medium tabular-nums group-hover:underline"
+          >
+            #{run.id}
+          </Link>
+          <RunResult run={run} />
           {!run.finished_at && (
             <Button
               variant="destructive"
@@ -192,59 +234,24 @@ function RunRow({ run }: { run: Run }) {
           )}
         </div>
         {cancel.isError && (
-          <MutationAlert
-            className="mt-1"
-            error={cancel.error}
-            fallback="Couldn’t stop that run. Try again."
-          />
+          <MutationAlert className="mt-1" error={cancel.error} fallback="Couldn’t stop that run. Try again." />
         )}
       </TableCell>
-      <TableCell className="text-muted-foreground">
-        {/* Each figure after the first carries its own "·"; the -ml + overflow-hidden pair clips the
-            one that lands at the start of a wrapped line, so no line ever opens on a separator. */}
-        <div className="overflow-hidden">
-        <div className="-ml-4 flex flex-wrap items-center gap-y-0.5 [&>*]:whitespace-nowrap [&>*]:before:inline-block [&>*]:before:w-4 [&>*]:before:text-center [&>*]:before:content-['·']">
-          <span>
-            {run.stats.users_ok} ok
-            {/* A skipped person built nothing but nothing went wrong — counting them as "ok" made a
-                run where everyone was skipped read as a clean success. */}
-            {(run.stats.users_skipped ?? 0) > 0 && (
-              <span>
-                {" "}
-                · {run.stats.users_skipped} skipped
-              </span>
-            )}
-            {run.stats.users_error > 0 && (
-              <span className="text-destructive-text">
-                {" "}
-                · {run.stats.users_error} failed
-              </span>
-            )}
-            {(run.stats.shared_error ?? 0) > 0 && (
-              <span className="text-destructive-text">
-                {" "}
-                · {sharedRows(run.stats.shared_error ?? 0)} failed
-              </span>
-            )}
-          </span>
-          {/* The words ARE the legend: "+60/−0" alone needed one. */}
-          {(run.stats.titles_added ?? 0) > 0 && (
-            <span>
-              <span className="text-success">+{run.stats.titles_added}</span>{" "}
-              added
-            </span>
-          )}
-          {(run.stats.titles_removed ?? 0) > 0 && (
-            <span>−{run.stats.titles_removed} removed</span>
-          )}
-          {(run.stats.titles_requested ?? 0) > 0 && (
-            <span title="Titles requested from Sonarr/Radarr">
-              {run.stats.titles_requested} requested
-            </span>
-          )}
-        </div>
-        </div>
+      <TableCell
+        className={cn("order-4 p-0 text-[13px] text-muted-foreground md:p-2 md:text-sm", phoneComma)}
+        title={formatDate(run.started_at)}
+      >
+        <RunStarted run={run} />
       </TableCell>
+      <TableCell className={cn(phoneDetail, phoneComma, "text-muted-foreground")}>{triggerLabel(run.trigger)}</TableCell>
+      <TableCell className={cn(phoneDetail, "text-muted-foreground", added + removed > 0 && phoneComma)}>
+        <RunDuration run={run} />
+      </TableCell>
+      <TableCell className="order-2 p-0 text-right tabular-nums md:p-2">
+        <RunPeople run={run} />
+      </TableCell>
+      <CountCell count={added} word="added" comma={removed > 0} />
+      <CountCell count={removed} word="removed" />
       <TableCell className="hidden w-8 text-right md:table-cell">
         <ChevronRight
           aria-hidden="true"
@@ -255,56 +262,55 @@ function RunRow({ run }: { run: Run }) {
   );
 }
 
-/** The strip above the runs table: the last run, the next one, how many are recorded, and how many warned. */
-function RunsStats({ summary, runs }: { summary: RunsSummary; runs: Run[] }) {
+/** "Next run tomorrow at 03:30", for the line under the page's title. */
+function NextRun() {
   const schedule = useSchedule();
-  const last = latestFinishedRun(runs);
-  const health = last ? runHealth(last) : null;
-  const newestWarned = summary.newest_warned;
+  if (schedule.isPending) return null;
+  if (schedule.isError) return <>Next run unknown</>;
   const next = nextRowRun(schedule.data);
-  const failed = summary.error > 0;
+  const when = next ? dayAndTime(next.at) : null;
+  if (!when) return <>No run scheduled</>;
   return (
-    <StatusStrip label="Run history" className="mb-5">
-      <StatusRow className="md:grid-cols-4 md:[&>*:last-child:nth-child(odd)]:col-span-1">
-        <StatusCell
-          label="Last run"
-          tone={health?.tone ?? "neutral"}
-          value={
-            health ? (
-              <Badge variant={health.tone === "warn" ? "warning" : health.tone === "ok" ? "success" : "destructive"}>
-                {health.label}
-              </Badge>
-            ) : (
-              "never"
-            )
-          }
-          sub={summary.last_finished ? timeAgo(summary.last_finished) : undefined}
-        />
-        <StatusCell
-          icon={Clock}
-          label="Next run"
-          value={next ? dayTime(next.at) : "Not scheduled"}
-          sub={next ? timeUntil(next.at) : undefined}
-        />
-        <StatusCell
-          icon={ListChecks}
-          label="Runs recorded"
-          tone={failed ? "error" : "neutral"}
-          value={summary.total}
-          sub={historyHint(summary)}
-        />
-        <StatusCell
-          label="With warnings"
-          tone={summary.warned > 0 ? "warn" : "ok"}
-          value={summary.warned}
-          sub={
-            newestWarned
-              ? `Run #${newestWarned.id} · ${privacyWarnings(newestWarned.privacy).join(", ")}`
-              : undefined
-          }
-        />
-      </StatusRow>
-    </StatusStrip>
+    <>
+      Next run {midSentence(when.day)} at {when.time}
+    </>
+  );
+}
+
+/** The history's problems, which may sit further back than the runs loaded. Nothing when there are none. */
+function RunProblems() {
+  const summary = useRunsSummary();
+  if (summary.isError) {
+    return (
+      <MutationAlert
+        className="mb-4"
+        error={summary.error}
+        fallback="Couldn’t check the run history for warnings and failures. Try again."
+        onRetry={() => void summary.refetch()}
+      />
+    );
+  }
+  if (!summary.data) return null;
+  const { warned, error, newest_warned: newest } = summary.data;
+  if (warned === 0 && error === 0) return null;
+  return (
+    <div role="status" className="mb-4 rounded-xl border border-warning/30 bg-warning/10 px-4 py-2.5 text-sm">
+      {error > 0 && <p>{plural(error, "run")} failed.</p>}
+      {warned > 0 && (
+        <p>
+          {plural(warned, "run has", "runs have")} warnings.
+          {newest && (
+            <>
+              {" "}
+              Newest: {privacyWarnings(newest.privacy).join(", ")}.{" "}
+              <Link to={`/runs/${newest.id}`} className="underline underline-offset-2 hover:text-foreground">
+                Open run #{newest.id}
+              </Link>
+            </>
+          )}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -330,15 +336,15 @@ export function RunsPage() {
   useSSE({ onRunProgress: refetchRuns, onRunFinished: refetchRuns, onReconnect: refetchRuns });
   const clearRuns = useClearRuns();
   const [clearOpen, setClearOpen] = useState(false);
-  const rowName =
-    rowSlug && collections.data
-      ? collections.data.find((c) => c.slug === rowSlug)?.name
-      : undefined;
+  const libraries = useLibraries();
+  const row = rowSlug ? collections.data?.find((c) => c.slug === rowSlug) : undefined;
 
   return (
     <div>
       <PageHeader
         title="Runs"
+        // All rows' next run, so it says nothing while the list is one row's.
+        subtitle={rowSlug ? undefined : <NextRun />}
         actions={
           <>
             <RunRowsDialog
@@ -370,10 +376,8 @@ export function RunsPage() {
         }
       />
 
-      {/* Page-level stats, but not while filtered to one row (they'd describe every run, not this row). */}
-      {!rowSlug && summary.data && summary.data.total > 0 && (
-        <RunsStats summary={summary.data} runs={runs} />
-      )}
+      {/* Not while filtered to one row: these count every run. */}
+      {!rowSlug && <RunProblems />}
 
       <Dialog open={clearOpen} onOpenChange={setClearOpen}>
         <DialogContent>
@@ -423,9 +427,7 @@ export function RunsPage() {
       {rowSlug && (
         <div className="mb-4 flex flex-wrap items-center gap-2 text-sm">
           <span className="text-muted-foreground">Showing runs that built</span>
-          <Badge variant="secondary" className="font-normal">
-            {rowName ? <RowName name={rowName} plain className="" /> : rowSlug}
-          </Badge>
+          {row ? <ReadableRowName row={row} libraries={libraries.data ?? []} /> : <span className="font-medium">{rowSlug}</span>}
           <Button asChild variant="ghost" size="sm">
             <Link to="/runs">
               <X aria-hidden="true" />
@@ -449,22 +451,23 @@ export function RunsPage() {
       >
         {() => (
           <div className="space-y-3">
-            <div className="overflow-hidden rounded-xl border">
+            <div className="overflow-hidden rounded-xl border bg-card">
               <Table>
                 <TableHeader className="hidden md:table-header-group">
                   <TableRow className="hover:bg-transparent">
                     <TableHead>Run</TableHead>
-                    <TableHead>Trigger</TableHead>
                     <TableHead>Started</TableHead>
-                    <TableHead>Duration</TableHead>
-                    <TableHead>Result</TableHead>
-                    <TableHead>Users</TableHead>
+                    <TableHead>Trigger</TableHead>
+                    <TableHead>Took</TableHead>
+                    <TableHead className="text-right">People</TableHead>
+                    <TableHead className="text-right">Added</TableHead>
+                    <TableHead className="text-right">Removed</TableHead>
                     <TableHead className="w-8">
                       <span className="sr-only">Open</span>
                     </TableHead>
                   </TableRow>
                 </TableHeader>
-                <TableBody className="grid md:table-row-group">
+                <TableBody className="block md:table-row-group">
                   {runs.map((run) => (
                     <RunRow key={run.id} run={run} />
                   ))}

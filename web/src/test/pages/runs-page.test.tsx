@@ -149,7 +149,7 @@ describe("RunsPage", () => {
     expect(await screen.findByText(/^Running$/)).toBeTruthy();
   });
 
-  it("counts skipped people in neutral text, and says how long until the next run", async () => {
+  it("counts skipped people in neutral text, and says when the next run is", async () => {
     // A skipped person is not a problem, so a healthy no-op run must not read like a warning; and
     // "Next run" answers with a time until, not the "just now" of a time ago clamped at zero.
     getRuns.mockResolvedValue([
@@ -170,9 +170,9 @@ describe("RunsPage", () => {
       jobs: [],
     } as never);
     renderPage();
-    const skipped = await screen.findByText(/46 skipped/);
-    expect(skipped.className).not.toContain("text-warning");
-    expect(await screen.findByText(/^in 12h/)).toBeInTheDocument();
+    const people = await screen.findByText(/0 of 46/);
+    expect(people.className).not.toContain("text-warning");
+    expect(await screen.findByText(/^Next run .* at /)).toBeInTheDocument();
   });
 
   it("surfaces the server's reason when a run can't start", async () => {
@@ -215,96 +215,81 @@ describe("RunsPage — the headline above the table", () => {
     getSchedule.mockReset();
   });
 
-  // Separate Runs, Succeeded and Failed tiles give several boxes to numbers derivable from one
-  // another. Two tiles: when it last ran, and how the history reads.
-  it("does not spend a tile each on numbers derivable from the count", async () => {
-    getRunsSummary.mockResolvedValue({
-      total: 1,
-      ok: 1,
-      error: 0,
-      last_finished: "2026-09-04T18:00:00Z",
-      last_status: "ok",
-      warned: 0,
-      newest_warned: null,
-    });
-    renderPage();
-
-    expect(await screen.findByText("Last run")).toBeInTheDocument();
-    expect(screen.getByText("Runs recorded")).toBeInTheDocument();
-    expect(screen.getByText(/all finished cleanly/i)).toBeInTheDocument();
-    expect(screen.queryByText("Succeeded")).toBeNull();
-    expect(screen.queryByText("Failed")).toBeNull();
+  const summaryOf = (over: object) => ({
+    total: 1,
+    ok: 1,
+    error: 0,
+    last_finished: "2026-09-04T18:00:00Z",
+    last_status: "ok",
+    warned: 0,
+    newest_warned: null,
+    ...over,
+  });
+  const flagged = { can_see_others: ["kid"], unreadable_filters: [], filters_not_enforced: [] };
+  const run = (over: object) => ({
+    id: 7,
+    trigger: "schedule",
+    status: "ok",
+    started_at: "2026-09-04T17:58:00Z",
+    finished_at: "2026-09-04T18:00:00Z",
+    dry_run: false,
+    stats: { users_ok: 3, users_error: 0 },
+    ...over,
   });
 
-  it("does not call a run with a privacy warning clean", async () => {
-    // The strip said "all finished cleanly" for a run the dashboard and the run page call
-    // "OK with warnings".
-    getRunsSummary.mockResolvedValue({
-      total: 1,
-      ok: 1,
-      error: 0,
-      last_finished: "2026-09-04T18:00:00Z",
-      last_status: "ok",
-      warned: 1,
-      newest_warned: {
-        id: 7,
-        privacy: { can_see_others: ["kid"], unreadable_filters: [], filters_not_enforced: [] },
-      },
-    });
-    getRuns.mockResolvedValue([
-      {
-        id: 7,
-        trigger: "schedule",
-        status: "ok",
-        started_at: "2026-09-04T17:58:00Z",
-        finished_at: "2026-09-04T18:00:00Z",
-        dry_run: false,
-        privacy: { can_see_others: ["kid"], unreadable_filters: [], filters_not_enforced: [] },
-        stats: { users_ok: 3, users_error: 0 },
-      },
-    ]);
+  it("says nothing above a healthy history, and no result word on a clean run", async () => {
+    getRunsSummary.mockResolvedValue(summaryOf({}));
+    getRuns.mockResolvedValue([run({})]);
     renderPage();
 
-    expect(await screen.findByText("1 with warnings")).toBeInTheDocument();
-    expect(screen.queryByText(/all finished cleanly/i)).toBeNull();
-    expect(screen.getAllByText(/^OK · \d+ warnings?$/).length).toBeGreaterThan(0);
+    expect(await screen.findByRole("link", { name: "#7" })).toBeInTheDocument();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByText("OK")).toBeNull();
   });
 
-  it("counts warnings from runs older than the page has loaded", async () => {
-    getRunsSummary.mockResolvedValue({
-      total: 60,
-      ok: 60,
-      error: 0,
-      last_finished: null,
-      last_status: "ok",
-      warned: 2,
-      newest_warned: { id: 3, privacy: { can_see_others: ["kid"], unreadable_filters: [], filters_not_enforced: [] } },
-    });
+  it("marks a run with a privacy warning, on its line and above the table", async () => {
+    getRunsSummary.mockResolvedValue(summaryOf({ warned: 1, newest_warned: { id: 7, privacy: flagged } }));
+    getRuns.mockResolvedValue([run({ privacy: flagged })]);
     renderPage();
 
-    expect(await screen.findByText("2 with warnings")).toBeInTheDocument();
-    expect(screen.getByText(/^Run #3 ·/)).toBeInTheDocument();
+    expect(await screen.findByText("1 warning")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("1 run has warnings.");
   });
 
-  it("keeps the one number that cannot be derived — how many failed", async () => {
-    getRunsSummary.mockResolvedValue({
-      total: 12,
-      ok: 9,
-      error: 3,
-      last_finished: "2026-09-04T18:00:00Z",
-      last_status: "error",
-      warned: 0,
-      newest_warned: null,
-    });
+  it("links the newest warned run even when it is older than the page has loaded", async () => {
+    getRunsSummary.mockResolvedValue(summaryOf({ total: 60, ok: 60, warned: 2, newest_warned: { id: 3, privacy: flagged } }));
     renderPage();
 
-    expect(await screen.findByText("Runs recorded")).toBeInTheDocument();
-    expect(screen.getByText("3 failed")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Open run #3" })).toHaveAttribute("href", "/runs/3");
+  });
+
+  it("says how many runs failed, however far back they are", async () => {
+    getRunsSummary.mockResolvedValue(summaryOf({ total: 12, ok: 9, error: 3, last_status: "error" }));
+    renderPage();
+
+    expect(await screen.findByText("3 runs failed.")).toBeInTheDocument();
+  });
+
+  it("says so when the history's warnings cannot be read", async () => {
+    getRunsSummary.mockRejectedValue(new ApiError(500, "boom"));
+    renderPage();
+
+    expect(await screen.findByRole("button", { name: /try again/i })).toBeInTheDocument();
+  });
+
+  it("names failures and a dry run on the run's own line", async () => {
+    getRunsSummary.mockResolvedValue(summaryOf({}));
+    getRuns.mockResolvedValue([run({ status: "error", dry_run: true, stats: { users_ok: 2, users_error: 1, shared_error: 1 } })]);
+    renderPage();
+
+    expect(await screen.findByText("Failed")).toBeInTheDocument();
+    expect(screen.getByText("Dry run")).toBeInTheDocument();
+    expect(screen.getByText("1 failed")).toBeInTheDocument();
+    expect(screen.getByText("1 shared row failed")).toBeInTheDocument();
   });
 
   it("labels the added / removed figures the way the run's own page does", async () => {
-    // "3 ok · +60/−0" in the Users column had no legend, while run detail calls the same two
-    // figures "added" and "removed" — one fact, two vocabularies.
+    // Run detail calls these "added" and "removed"; the column heads and the phone line must too.
     getRunsSummary.mockResolvedValue({
       total: 1,
       ok: 1,

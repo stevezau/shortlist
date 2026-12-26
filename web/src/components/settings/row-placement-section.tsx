@@ -1,7 +1,7 @@
 import { ArrowUpDown } from "lucide-react";
 import { Link } from "react-router";
 
-import { countModified, useModifiedMarks } from "@/components/settings/modified-marks";
+import { useModifiedMarks } from "@/components/settings/modified-marks";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import { SettingRow, SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
 import { Button } from "@/components/ui/button";
@@ -35,9 +35,7 @@ export function RowPlacementSection({ settings }: { settings: Settings }) {
   return (
     <SettingsSection
       id="placement"
-      modifiedCount={countModified([mOrder])}
       title="Row placement"
-      description="Where Shortlist’s rows sit on each library’s Recommended shelf."
     >
       <SettingsPanel>
         <SettingRow

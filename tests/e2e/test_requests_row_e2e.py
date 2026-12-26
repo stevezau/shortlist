@@ -141,21 +141,26 @@ def test_a_requests_row_reaches_only_the_person_who_asked_when_built_from_the_te
 
     # (d) The trace says what was asked for and that it went in the row.
     page.goto(f"/runs/{run['id']}/trace/{sarah['id']}")
-    expect(page.get_by_text("What they asked for").first).to_be_visible(timeout=LOAD)
+    asked = page.get_by_role("button", name=re.compile("^What they asked for"))
+    asked.click(timeout=LOAD)
     movie_line = page.get_by_role("row").filter(has_text=movie.title)
     expect(movie_line).to_contain_text("In the row")
     expect(movie_line).to_contain_text("Overseerr, tag")
     # The trace shows one library at a time; the show's request is under the TV tab.
     page.get_by_role("tab", name=re.compile(r"^TV Shows")).click()
+    asked.click()
     show_line = page.get_by_role("row").filter(has_text=show.title)
     expect(show_line).to_contain_text("In the row")
     expect(show_line).to_contain_text("tag")
 
-    # (e) The Users page reads the same sources: sarah is linked, mike has no Overseerr account.
+    # (e) The Users page reads the same sources: only mike, with no Overseerr account, is flagged.
     page.goto("/users")
-    for username, status in (("sarah", "Linked"), ("mike", "Not linked")):
-        person = page.get_by_role("row").filter(has=page.get_by_role("link", name=username, exact=True))
-        expect(person.get_by_text(status, exact=True)).to_be_visible(timeout=CHECK)
+    sarah_row, mike_row = (
+        page.get_by_role("row").filter(has=page.get_by_role("link", name=username, exact=True))
+        for username in ("sarah", "mike")
+    )
+    expect(mike_row.get_by_role("link", name="No Overseerr account linked")).to_be_visible(timeout=CHECK)
+    expect(sarah_row.get_by_role("link", name="No Overseerr account linked")).to_have_count(0)
 
 
 def test_the_your_requests_template_cannot_be_confirmed_when_no_source_is_connected(page: Page, app: ShortlistApp):

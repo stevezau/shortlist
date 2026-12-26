@@ -13,11 +13,20 @@ import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
-import { formatDate, settingBool, plural } from "@/lib/format";
-import { dayTime } from "@/lib/when";
-import { PRIVACY_STATES } from "@/lib/privacy/privacy-states";
+import { settingBool, plural } from "@/lib/format";
+import { NOBODY_CHECKED, seesRows, storedNotApplied } from "@/lib/privacy/privacy-words";
+import { clockTime, dayAndTime, dayTime, midSentence } from "@/lib/when";
+import { knownState, PRIVACY_STATES } from "@/lib/privacy/privacy-states";
 import { exposureSentence, rowsNotHidden } from "@/lib/privacy/privacy-attention";
-import { type GridCell, accountHasProblem, accountSummary, gridCell, rowColumnName } from "@/lib/privacy/privacy-grid";
+import {
+  type GridCell,
+  accountHasProblem,
+  accountSummary,
+  gridCell,
+  hidesEveryRow,
+  KNOWN_SUMMARIES,
+  rowColumnName,
+} from "@/lib/privacy/privacy-grid";
 import { usePrivacyStatus, useSaveSettings, useSettings, useStartRun } from "@/lib/queries";
 import type { AccountPrivacy, PrivacyStatus } from "@/lib/types";
 import { USER_TYPE_LABEL, profileLabel } from "@/lib/people/user-profile";
@@ -90,22 +99,22 @@ export function SharingPage() {
       </QueryBoundary>
       {/* Outside the live read on purpose: a server-wide setting must stay reachable when plex.tv
           is down, which is exactly when an owner comes here. */}
-      <PolicyPanel />
-      {/* Shortlist's own record, so it stays true when plex.tv cannot be read. */}
-      {query.data && (
-        <p className="text-sm text-muted-foreground">
-          {`${plural(query.data.snapshots_kept, "snapshot")} kept for uninstall`}
-        </p>
-      )}
+      <PolicyPanel ownerListed={query.data?.accounts.some((a) => a.state === "owner") ?? false} />
     </div>
   );
+}
+
+/** To the second: a read-again within the same minute has to show that it happened. */
+function readTime(iso: string): string {
+  const day = dayAndTime(iso)?.day;
+  return day ? `${day} ${clockTime(iso)}` : "—";
 }
 
 /**
  * Server-wide rules for who sees what. The switch saves the moment it is flipped (the same key and
  * the same save it had under Settings → Advanced); saving updates everyone's share filters straight away.
  */
-function PolicyPanel() {
+function PolicyPanel({ ownerListed }: { ownerListed: boolean }) {
   const settings = useSettings();
   const save = useSaveSettings();
   const [saved, setSaved] = useState(false);
@@ -161,15 +170,15 @@ function PolicyPanel() {
             onRetry={() => save.variables && flip(save.variables["privacy.hide_shared_from_disabled"] === true)}
           />
         </div>
-        <div className="flex items-start justify-between gap-5 px-6 py-4">
-          <div className="min-w-0 space-y-1">
+        {/* The account list says this on the owner's own line; this stands in when it isn't there. */}
+        {!ownerListed && (
+          <div className="space-y-1 px-6 py-4">
             <p className="font-medium">Your own account sees every row</p>
             <p className="max-w-prose text-sm text-muted-foreground">
               Plex never filters the account that owns the server.
             </p>
           </div>
-          <Badge className="shrink-0 font-medium">Plex limit</Badge>
-        </div>
+        )}
       </div>
     </Card>
   );
@@ -254,7 +263,7 @@ function Summary({
     return (
       <Banner tone="bad" role="alert">
         <p>
-          {plural(exposed, "account isn’t", "accounts aren’t")} hiding every row that isn’t theirs.
+          {plural(exposed, "account isn’t", "accounts aren’t")} hiding every other person’s row.
           The accounts below say which.
         </p>
       </Banner>
@@ -330,14 +339,14 @@ function Banner({
 function ReadAt({ at }: { at: string }) {
   return (
     <span className="text-muted-foreground">
-      Read from plex.tv {dayTime(at)}.
+      Read from plex.tv {readTime(at)}.
     </span>
   );
 }
 
 /** The status line under an account's name, in the owner's terms. The evidence is in the sentence, never a bare tick. */
 function accountNote(account: AccountPrivacy, data: PrivacyStatus): { text: string; tone: string } | null {
-  switch (account.state) {
+  switch (knownState(account.state)) {
     case "missing":
       return {
         text: "Missing share filter excludes. The next run adds them back. If they keep disappearing, something else is rewriting this share filter.",
@@ -390,7 +399,7 @@ function Cell({ kind }: { kind: GridCell }) {
     case "refused":
       return <span className="text-xs text-muted-foreground">Rule refused by Plex</span>;
     case "unchecked":
-      return <Badge variant="warning" className="font-semibold">Nobody could check</Badge>;
+      return <Badge variant="warning" className="font-semibold">{NOBODY_CHECKED}</Badge>;
     case "owner":
       return <span className="text-xs text-muted-foreground">Sees all</span>;
     case "left_alone":
@@ -403,29 +412,30 @@ function Cell({ kind }: { kind: GridCell }) {
 /** The one-line answer for an account, from its cell counts. Nothing reads as hiding while any cell says otherwise. */
 function AccountSummaryLine({ account, data }: { account: AccountPrivacy; data: PrivacyStatus }) {
   const muted = "text-sm text-muted-foreground";
-  if (account.state === "owner" || account.state === "left_alone" || account.state === "unknown") {
-    return <span className={muted}>{PRIVACY_STATES[account.state].label}</span>;
+  const state = knownState(account.state);
+  if (state === "owner" || state === "left_alone" || state === "unknown") {
+    return <span className={muted}>{PRIVACY_STATES[state].label}</span>;
   }
 
   const counts = accountSummary(account, data);
   if (counts.sees > 0) {
     return (
       <Badge variant="warning" className="font-semibold">
-        Sees {plural(counts.sees, "row")} that aren’t theirs
+        {seesRows(counts.sees)} that aren’t theirs
       </Badge>
     );
   }
   if (counts.stored_not_applied > 0) {
     return (
       <Badge variant="warning" className="font-semibold">
-        {plural(counts.stored_not_applied, "rule")} stored, not applied
+        {storedNotApplied(counts.stored_not_applied)}
       </Badge>
     );
   }
   if (counts.unchecked > 0) {
     return (
       <Badge variant="warning" className="font-semibold">
-        Nobody could check {plural(counts.unchecked, "row")}
+        {NOBODY_CHECKED} {plural(counts.unchecked, "row")}
       </Badge>
     );
   }
@@ -437,42 +447,76 @@ function AccountSummaryLine({ account, data }: { account: AccountPrivacy; data: 
     <span className={cn(muted, "inline-flex items-center gap-1.5")}>
       <EyeOff className="size-4 shrink-0" aria-hidden="true" />
       {counts.unknown > 0
-        ? `Hides ${plural(counts.hidden, "other row")} · ${counts.unknown} not checked`
+        ? `Hides ${plural(counts.hidden, "other row")}, ${counts.unknown} not checked`
         : `Hides all ${plural(counts.hidden, "other row")}`}
     </span>
   );
 }
 
 /**
- * Who sees what: one line per account, problems first.
+ * Who sees what. Every account that is not `hidesEveryRow` is listed in full, problems first; the rest
+ * fold into one line that opens to names.
  *
  * Counts ROWS, the owner's unit (one per person however many libraries it spans). Collections, one
- * per library, are a different and larger number and are not shown here. A server has dozens of
- * accounts and dozens of rows, so a grid of both cannot fit; each account says its verdict once and
- * keeps the per-row cells behind a toggle.
+ * per library, are a different and larger number and are not shown here.
  */
 function AccountsGrid({ data }: { data: PrivacyStatus }) {
-  const problems = data.accounts.filter((account) => accountHasProblem(account, data));
-  const rest = data.accounts.filter((account) => !accountHasProblem(account, data));
-  const readAt = dayTime(data.read_at);
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  // Nothing folds under a verdict this build doesn't know, or with no rows to have hidden.
+  const mayFold = KNOWN_SUMMARIES.includes(data.summary) && data.rows_on_plex.length > 0;
+  const healthy = mayFold ? data.accounts.filter((account) => hidesEveryRow(account, data)) : [];
+  const others = data.accounts.filter((account) => !healthy.includes(account));
+  const listed = [
+    ...others.filter((account) => accountHasProblem(account, data)),
+    ...others.filter((account) => !accountHasProblem(account, data)),
+  ];
   return (
     <Card>
       <CardHeader className="pb-3">
         <CardTitle role="heading" aria-level={2}>
           Who sees what
         </CardTitle>
-        <CardDescription>Read from plex.tv {readAt}.</CardDescription>
+        <CardDescription>Read from plex.tv {readTime(data.read_at)}.</CardDescription>
       </CardHeader>
       <ul aria-label="Plex accounts">
-        {[...problems, ...rest].map((account) => (
+        {listed.map((account) => (
           <AccountRow key={account.account_id} account={account} data={data} />
         ))}
+        {healthy.length > 0 && (
+          <li className="border-t first:border-t-0">
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-6 py-3">
+              <p className="text-sm">
+                {plural(healthy.length, "account hides", "accounts hide")} every other person’s row
+              </p>
+              <Button variant="outline" size="sm" aria-expanded={open} aria-controls={listId} onClick={() => setOpen(!open)}>
+                {open ? "Hide them" : "Show them"}
+              </Button>
+            </div>
+            {open && (
+              <ul id={listId} aria-label="Accounts hiding every row" className="border-t">
+                {healthy.map((account) => (
+                  <AccountRow key={account.account_id} account={account} data={data} compact />
+                ))}
+              </ul>
+            )}
+          </li>
+        )}
       </ul>
     </Card>
   );
 }
 
-function AccountRow({ account, data }: { account: AccountPrivacy; data: PrivacyStatus }) {
+function AccountRow({
+  account,
+  data,
+  compact = false,
+}: {
+  account: AccountPrivacy;
+  data: PrivacyStatus;
+  /** A healthy account in the folded list: its name and its rows, nothing to report. */
+  compact?: boolean;
+}) {
   const [filtersOpen, setFiltersOpen] = useState(false);
   // null = follow the default: open when this account sees something, so an exposure never hides behind a toggle.
   const [rowsToggled, setRowsToggled] = useState<boolean | null>(null);
@@ -494,15 +538,15 @@ function AccountRow({ account, data }: { account: AccountPrivacy; data: PrivacyS
     .sort((a, b) => Number(a.kind === "hidden") - Number(b.kind === "hidden"));
   // The owner, a left-alone account and an unread one say the same thing for every row, so a list
   // of 46 identical cells adds nothing.
-  const perRow = rows.length > 0 && !["owner", "left_alone", "unknown"].includes(account.state);
+  const perRow = rows.length > 0 && !["owner", "left_alone", "unknown"].includes(knownState(account.state));
   const linkButton =
-    "text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none";
+    "text-sm font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:underline focus-visible:outline-none";
 
   return (
-    <li className="space-y-2 border-t px-6 py-3 first:border-t-0">
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
-        <div className="flex min-w-0 flex-1 basis-64 items-start gap-3">
-          <UserAvatar name={account.display_name} />
+    <li className={cn("space-y-2 border-t px-6 first:border-t-0", compact ? "py-1.5" : "py-3")}>
+      <div className={cn("flex flex-wrap justify-between gap-x-6 gap-y-1", compact ? "items-center" : "items-start")}>
+        <div className={cn("flex min-w-0 flex-1 items-start gap-3", compact ? "items-center" : "basis-64")}>
+          <UserAvatar userId={account.user_id ?? undefined} name={account.display_name} size={compact ? "xs" : "md"} />
           <div className="min-w-0">
             <p className="font-semibold">
               {account.user_id !== null ? (
@@ -515,17 +559,14 @@ function AccountRow({ account, data }: { account: AccountPrivacy; data: PrivacyS
               ) : (
                 account.display_name
               )}
-              {account.state === "owner" && (
-                <span className="ml-2 rounded-full border border-border-strong px-2 py-0.5 align-middle text-xs font-medium text-muted-foreground">
-                  Plex limit
-                </span>
-              )}
             </p>
             {/* Shared or Managed decides what Plex lets an owner restrict, so it sits by the name. Not
                 for an account Shortlist has not synced, whose kind is only a fallback (see the note). */}
-            <p className="text-xs text-muted-foreground">
-              {account.user_id !== null && USER_TYPE_LABEL[account.user_type]}
-              {account.restriction_profile && ` · Restriction Profile ${profileLabel(account.restriction_profile)}`}
+            <p className="text-xs text-muted-foreground empty:hidden">
+              {account.user_id !== null &&
+                !(compact && account.user_type === "shared") &&
+                USER_TYPE_LABEL[account.user_type]}
+              {account.restriction_profile && `, Restriction Profile ${profileLabel(account.restriction_profile)}`}
             </p>
             {account.user_id === null && (
               // A share added since the last user sync. Every attribute beside the filter is a
@@ -542,7 +583,7 @@ function AccountRow({ account, data }: { account: AccountPrivacy; data: PrivacyS
         {/* The verdict and the toggles share a column beside the name, so a healthy account is one
             line tall: with 48 accounts, a line of toggles under each made the page 5,700px. */}
         <div className="flex shrink-0 flex-col gap-1 sm:items-end">
-          <AccountSummaryLine account={account} data={data} />
+          {!compact && <AccountSummaryLine account={account} data={data} />}
           <div className="flex flex-wrap gap-x-4 gap-y-1">
             {account.other_conditions.length > 0 && (
               <button
@@ -561,7 +602,7 @@ function AccountRow({ account, data }: { account: AccountPrivacy; data: PrivacyS
                 aria-expanded={rowsOpen}
                 className={linkButton}
               >
-                {rowsOpen ? "Hide" : "Show"} each row ({rows.length})
+                {compact ? `${rowsOpen ? "Hide" : "Show"} rows` : `${rowsOpen ? "Hide" : "Show"} each row (${rows.length})`}
               </button>
             )}
           </div>
@@ -650,7 +691,7 @@ function EnforcementPanel({ data }: { data: PrivacyStatus }) {
             {measured && !ignored && (
               <p className="text-sm text-muted-foreground">
                 {run_id === null ? "Checked by a privacy sync" : `Checked in run #${run_id}`}
-                {measured_at ? ` on ${formatDate(measured_at)}` : ""}.
+                {measured_at ? ` ${midSentence(dayTime(measured_at))}` : ""}.
               </p>
             )}
             {ignored && (
@@ -659,7 +700,7 @@ function EnforcementPanel({ data }: { data: PrivacyStatus }) {
               </p>
             )}
             <p className="text-sm text-muted-foreground">
-              Verify now runs every row, then checks the Home screen as one shared and one managed account. It can&rsquo;t check the Collections tab or Related shelves.
+              Verify now runs every row and checks the Home screen as one shared and one managed account, but not the Collections tab or Related shelves.
             </p>
           </div>
         </div>

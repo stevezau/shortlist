@@ -47,7 +47,7 @@ describe("the 'who can see which rows' verdict", () => {
 
     expect(verdictFor("sharing", sharing({ accounts }))).toEqual({
       bad: false,
-      text: "Every account Shortlist manages hides the rows that aren't theirs. Set to be left alone: jess. The text below says what that means for them.",
+      text: "Every account Shortlist manages hides every other person's row. Set to be left alone: jess. The text below says what that means for them.",
     });
   });
 

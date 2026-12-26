@@ -68,8 +68,8 @@ describe("PickOutcomes", () => {
     ]);
     renderIt();
 
-    expect(await screen.findByText(/· 40%/)).toBeTruthy();
-    expect(screen.queryByText(/· 100%/)).toBeNull();
+    expect(await screen.findByText(/at 40%/)).toBeTruthy();
+    expect(screen.queryByText(/at 100%/)).toBeNull();
   });
 
   it("calls an unsettled watch 'still watching', not a failure", async () => {
@@ -139,7 +139,7 @@ describe("PickOutcomes", () => {
 
     expect(await screen.findByText("Gave up part-way")).toBeTruthy();
     expect(screen.queryByText(/null/)).toBeNull();
-    expect(screen.queryByText(/·\s*%/)).toBeNull();
+    expect(screen.queryByText(/at\s*%/)).toBeNull();
   });
 
   it("does not call an outcome it does not recognise 'Finished'", async () => {

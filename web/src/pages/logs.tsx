@@ -254,10 +254,10 @@ export function LogsPanel() {
               {!page.truncated
                 ? plural(page.lines.length, "line")
                 : context
-                  ? `Showing the newest ${LIMIT} of ${page.total_matched} warnings and errors, with the lines around them`
-                  : `Showing the newest ${page.lines.length} of ${page.total_matched} matching lines`}
-              {page.file ? ` · ${page.file}` : ""} · everything down to DEBUG is
-              recorded whatever level you pick. The download has the full history.
+                  ? `Showing the newest ${LIMIT.toLocaleString()} of ${page.total_matched.toLocaleString()} warnings and errors, with the lines around them`
+                  : `Showing the newest ${page.lines.length} of ${page.total_matched.toLocaleString()} matching lines`}
+              {page.file ? ` from ${page.file}` : ""}. Everything down to DEBUG is recorded whatever level you pick,
+              and the download has the full history.
             </p>
           </div>
         )}

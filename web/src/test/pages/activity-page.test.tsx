@@ -26,7 +26,9 @@ vi.mock("@/pages/jobs", () => ({
 }));
 vi.mock("@/pages/logs", () => ({ LogsPanel: () => <p>log panel</p> }));
 
-const { getEventLog, getJobCatalog, getRuns, getSettings, listCollections, getUsers } = vi.hoisted(() => ({
+const { clearErrors, getClearedErrors, getEventLog, getJobCatalog, getRuns, getSettings, listCollections, getUsers } = vi.hoisted(() => ({
+  clearErrors: vi.fn(),
+  getClearedErrors: vi.fn(),
   getJobCatalog: vi.fn(),
   getEventLog: vi.fn(),
   getRuns: vi.fn(),
@@ -41,6 +43,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     api: {
       getEventLog: (params: unknown) => getEventLog(params),
+      clearErrors: (throughId: number) => clearErrors(throughId),
+      getClearedErrors: () => getClearedErrors(),
       getRuns: () => getRuns(),
       getSettings: () => getSettings(),
       listCollections: () => listCollections(),
@@ -74,6 +78,8 @@ describe("ActivityPage", () => {
   beforeEach(() => {
     getEventLog.mockReset();
     getEventLog.mockResolvedValue([]);
+    getClearedErrors.mockReset();
+    getClearedErrors.mockResolvedValue({ cleared_through_id: 0, hidden: false });
     getRuns.mockResolvedValue([]);
     getSettings.mockResolvedValue({});
     listCollections.mockResolvedValue([]);
@@ -153,13 +159,62 @@ describe("ActivityPage", () => {
     expect(screen.getByText("Restoring the backup failed, so the previous database is still in use")).toBeInTheDocument();
     expect(screen.getByText(/nothing was sent to your download apps: Radarr unreachable/)).toBeInTheDocument();
     await waitFor(() => expect(screen.getAllByText("Explore")).toHaveLength(2));
-    expect(screen.getByText(/· robin/)).toBeInTheDocument();
+    expect(screen.getByText("robin")).toBeInTheDocument();
   });
 
   it("says so when there are no errors", async () => {
     renderAt("/activity?tab=errors");
 
-    expect(await screen.findByText("No errors recorded")).toBeInTheDocument();
+    expect(await screen.findByText("No errors")).toBeInTheDocument();
+  });
+
+  it("clears the errors up to the newest one on screen", async () => {
+    getEventLog.mockResolvedValueOnce([ev(9, "requests.failed", {}), ev(4, "requests.failed", {})]);
+    getEventLog.mockResolvedValue([]);
+    clearErrors.mockResolvedValue({ cleared_through_id: 9 });
+    renderAt("/activity?tab=errors");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Clear errors" }));
+
+    expect(clearErrors).toHaveBeenCalledWith(9);
+    expect(await screen.findByText("No errors")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear errors" })).not.toBeInTheDocument();
+  });
+
+  it("says when the errors could not be cleared, and keeps them", async () => {
+    getEventLog.mockResolvedValue([ev(9, "requests.failed", {})]);
+    clearErrors.mockRejectedValue(new ApiError(500, "The database is locked."));
+    renderAt("/activity?tab=errors");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Clear errors" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The database is locked.");
+    expect(screen.getByRole("button", { name: "Clear errors" })).toBeEnabled();
+    expect(screen.getByText(/nothing was sent to your download apps/)).toBeInTheDocument();
+  });
+
+  it("offers cleared errors back, and hides them again", async () => {
+    getClearedErrors.mockResolvedValue({ cleared_through_id: 9, hidden: true });
+    getEventLog.mockImplementation((params: { includeCleared?: boolean }) =>
+      Promise.resolve(params.includeCleared ? [ev(9, "requests.failed", {})] : []),
+    );
+    renderAt("/activity?tab=errors");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Show cleared errors" }));
+
+    expect(await screen.findByText(/nothing was sent to your download apps/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear errors" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Hide cleared errors" }));
+
+    expect(await screen.findByText("No errors")).toBeInTheDocument();
+  });
+
+  it("offers nothing to show when nothing has been cleared", async () => {
+    renderAt("/activity?tab=errors");
+
+    expect(await screen.findByText("No errors")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /cleared errors/ })).not.toBeInTheDocument();
   });
 
   it("falls back to Jobs for a tab it does not know", () => {
@@ -294,24 +349,24 @@ describe("ChangesOnPlex", () => {
 
     const header = await screen.findByText(/Run #12/);
     const headerRow = header.closest("tr") as HTMLElement;
-    expect(headerRow).toHaveTextContent(/Scheduled · 4 people/);
+    expect(headerRow).toHaveTextContent(/Scheduled, 4 people/);
     const rows = screen.getAllByRole("row").map((row) => row.textContent ?? "");
     const at = (text: string) => rows.findIndex((row) => row.includes(text));
     // Run #12's header, then its two changes, then the older dry run's header and change.
     expect(at("Run #12")).toBeLessThan(at("Share filter merged"));
     expect(at("Share filter merged")).toBeLessThan(at("+2 titles, collection created"));
     expect(at("+2 titles, collection created")).toBeLessThan(at("Run #9"));
-    expect(rows[at("Run #9")]).toMatch(/dry run · nothing written/i);
+    expect(rows[at("Run #9") + 1]).toMatch(/Dry run/);
   });
 
-  it("sets filter rules in the code face and labels each change Real or Dry run", async () => {
+  it("sets filter rules in the code face and marks only the dry runs", async () => {
     getEventLog.mockResolvedValue([SHARE_MERGE, DRY_MERGE]);
     renderChanges();
 
     const rule = await screen.findByText("label!=shortlist_kid");
     expect(rule.tagName).toBe("CODE");
     const realRow = rule.closest("tr") as HTMLElement;
-    expect(within(realRow).getByText("Real")).toBeInTheDocument();
+    expect(within(realRow).queryByText(/Real|Dry run/)).not.toBeInTheDocument();
     const dryRow = screen.getByText("label!=shortlist_sarah").closest("tr") as HTMLElement;
     expect(within(dryRow).getByText("Dry run")).toBeInTheDocument();
   });
@@ -350,12 +405,21 @@ describe("ChangesOnPlex", () => {
     expect(screen.queryByText(/Nothing changed on Plex/)).toBeNull();
   });
 
+  it("opens the raw message from anywhere on the line", async () => {
+    getEventLog.mockResolvedValue([SHARE_MERGE]);
+    renderChanges();
+
+    await userEvent.click(await screen.findByText("label!=shortlist_kid"));
+
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
   it("opens the raw message for any change", async () => {
     getEventLog.mockResolvedValue([SHARE_MERGE]);
     renderChanges();
     await screen.findByText("mike");
 
-    await userEvent.click(screen.getByRole("button", { name: /Diff/ }));
+    await userEvent.click(screen.getByRole("button", { name: /mike.*show the recorded change/ }));
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText(/"filterMovies"/)).toBeInTheDocument();
@@ -381,13 +445,12 @@ describe("ChangesOnPlex", () => {
     expect(await screen.findByText(/Kept for 6 months\./)).toBeInTheDocument();
   });
 
-  it("points at the Jobs tab's pills for the jobs that make these writes", async () => {
-    getEventLog.mockResolvedValue([SHARE_MERGE]);
+  it("says in words that a dry run's group wrote nothing when it lists no line", async () => {
+    getEventLog.mockResolvedValue([ev(38, "run.user", { ...MIKE_UNCHANGED.message, dry_run: true })]);
+    getRuns.mockResolvedValue([]);
     renderChanges();
 
-    await screen.findByText("mike");
-    expect(screen.getByText("Changes Plex")).toBeInTheDocument();
-    expect(screen.getByText("Can delete")).toBeInTheDocument();
+    expect(await screen.findByText(/dry run, nothing written/)).toBeInTheDocument();
   });
 
   it("explains an empty record", async () => {

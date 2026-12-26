@@ -57,7 +57,7 @@ describe("ActivityFeed repeats", () => {
       job(2, "playback.credit"),
     ]);
     renderFeed();
-    const group = await screen.findByRole("button", { name: /Credit a finished playback.*×\s*3/ });
+    const group = await screen.findByRole("button", { name: /Credit a finished playback 3 runs/ });
     // 1 group + the backup + the lone later credit: three rows, not five.
     expect(screen.getAllByText("Credit a finished playback")).toHaveLength(2);
     expect(group).toHaveAttribute("aria-expanded", "false");
@@ -70,7 +70,7 @@ describe("ActivityFeed repeats", () => {
     getJobs.mockResolvedValue([job(3, "playback.credit", "failed"), job(2, "playback.credit", "failed")]);
     renderFeed();
     expect(await screen.findAllByText("Credit a finished playback")).toHaveLength(2);
-    expect(screen.queryByText(/×/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\d runs/)).not.toBeInTheDocument();
   });
 });
 

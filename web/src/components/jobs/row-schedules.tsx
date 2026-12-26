@@ -1,10 +1,10 @@
-import { CalendarClock, Clock } from "lucide-react";
+import { Fragment } from "react";
 import { Link } from "react-router";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import { themedName } from "@/lib/rows/collections";
 import { describeCron } from "@/lib/cron";
-import { timeUntil, plural } from "@/lib/format";
+import { timeUntil } from "@/lib/format";
 import { useCollections, useSchedule } from "@/lib/queries";
 import { resolveRowName } from "@/lib/runs/run-rows";
 
@@ -29,12 +29,7 @@ export function RowSchedules() {
   // The schedule sends a row's template only, so an AI row's theme comes from the row itself.
   const collections = useCollections();
   const groups = (query.data?.rows ?? []).filter((entry) => entry.cron);
-  const heading = (
-    <div className="flex flex-wrap items-baseline gap-x-2 px-1">
-      <h2 className="text-sm font-semibold text-muted-foreground">Rows</h2>
-      <p className="text-xs text-muted-foreground">· built on their own schedule</p>
-    </div>
-  );
+  const heading = <h2 className="px-1 text-sm font-semibold">Rows</h2>;
 
   // Loading, a failed fetch and "genuinely nothing on its own schedule" all produced an empty list
   // and rendered nothing at all — three different situations collapsed into one blank space, so a
@@ -71,66 +66,38 @@ export function RowSchedules() {
     <section className="space-y-2">
       {heading}
 
-      <div className="overflow-hidden rounded-md border">
-        {groups.map((entry, index) => {
-          const rows = entry.rows ?? [];
-          return (
-            // The icon sits in the job rows' icon column and the text on their name line, so this
-            // list lines up with the two around it: the leading inset is the width of a job row's
-            // chevron and its gap, which a schedule (nothing to expand) has no use for.
-            <div
-              key={entry.cron}
-              className={`flex items-start gap-2.5 py-2.5 pl-[2.375rem] pr-3 ${index > 0 ? "border-t" : ""}`}
-            >
-              <CalendarClock
-                aria-hidden="true"
-                className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-              />
-              <div className="min-w-0 flex-1 space-y-2">
-                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <p className="text-sm font-medium">
-                    {describeCron(entry.cron) || entry.cron}
-                  </p>
-                  {entry.next_run && (
-                    <span className="flex items-center gap-1.5 self-center text-xs text-muted-foreground">
-                      <Clock className="size-3 shrink-0" aria-hidden="true" />
-                      {timeUntil(entry.next_run)}
-                    </span>
-                  )}
-                  {/* The count is what makes the chips below read as a list rather than as tags on
-                      the schedule — and it is the number that matters when one cron drives twelve. */}
-                  <span className="text-xs text-muted-foreground/80">
-                    · builds {plural(rows.length, "row")}
-                  </span>
-                </div>
-
-                {/* One link per row, to that row's own editor. The old single "Edit" button pointed
-                    at /rows — the list — because with N names on one line there was no single row it
-                    could mean. It read as "edit this schedule" and could not be. */}
-                <div className="flex flex-wrap gap-1.5">
-                  {rows.map((row) => {
-                    const template = row.name || row.slug;
-                    const collection = collections.data?.find((c) => c.id === row.id);
-                    const name =
-                      resolveRowName(collection ? themedName(collection, template) : template, {
-                        user: "each person",
-                      }) || row.slug;
-                    return (
-                      <Link
-                        key={row.id}
-                        to={`/rows/${row.id}`}
-                        title={`Edit ${name}`}
-                        className="inline-flex max-w-full items-center rounded-full border bg-muted/40 px-2.5 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <span className="min-w-0 break-words">{name}</span>
-                      </Link>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          );
-        })}
+      <div className="divide-y overflow-hidden rounded-xl border bg-card">
+        {groups.map((entry) => (
+          <div key={entry.cron} className="space-y-1 px-3 py-2.5 text-sm">
+            <p className="flex flex-wrap items-baseline gap-x-3">
+              <span className="font-medium">{describeCron(entry.cron) || entry.cron}</span>
+              {entry.next_run && <span className="text-muted-foreground">{timeUntil(entry.next_run)}</span>}
+            </p>
+            {/* One link per row, to that row's own editor. */}
+            <p className="text-muted-foreground">
+              {(entry.rows ?? []).map((row, index, rows) => {
+                const template = row.name || row.slug;
+                const collection = collections.data?.find((c) => c.id === row.id);
+                const name =
+                  resolveRowName(collection ? themedName(collection, template) : template, {
+                    user: "each person",
+                  }) || row.slug;
+                return (
+                  <Fragment key={row.id}>
+                    {index > 0 && (index === rows.length - 1 ? " and " : ", ")}
+                    <Link
+                      to={`/rows/${row.id}`}
+                      title={`Edit ${name}`}
+                      className="break-words rounded hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {name}
+                    </Link>
+                  </Fragment>
+                );
+              })}
+            </p>
+          </div>
+        ))}
       </div>
     </section>
   );

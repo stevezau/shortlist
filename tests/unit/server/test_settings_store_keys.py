@@ -41,6 +41,7 @@ _SHIPPED = {
     "log.level",
     "maintenance.prune_cron",
     "notifications.dismissed",
+    "errors.cleared_through_id",
     "notify.webhook.auth_header_name",
     "notify.webhook.auth_header_value",
     "notify.webhook.enabled",
@@ -173,6 +174,7 @@ def test_the_retired_shelf_anchor_setting_is_purged_at_boot(threaded_sessions):
         "report.watch_full_at",
         "setup.env_seeded",
         "sync.history_cursor",
+        "errors.cleared_through_id",
     ],
 )
 def test_internal_bookkeeping_is_not_returned_to_clients(threaded_sessions, key):

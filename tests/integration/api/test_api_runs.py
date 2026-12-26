@@ -208,6 +208,16 @@ class TestRunsApi:
         assert body["trace"] == {"gathers": [{"source": "popular"}]}
         assert client.get(f"/api/runs/{run_id}/rows/nope/trace").status_code == 404
 
+    def test_a_shared_rows_trace_lists_picks_by_rank_whatever_order_they_went_to_plex(self, client: TestClient):
+        shuffled = [{"rank": rank, "title": f"Title {rank}"} for rank in (3, 1, 2)]
+        run_id = self._run_with_a_shared_row(
+            client, breakdown=[{"row_slug": "popular", "library_key": "1", "picks": shuffled}]
+        )
+
+        body = client.get(f"/api/runs/{run_id}/rows/popular/trace").json()
+
+        assert [pick["rank"] for pick in body["breakdown"][0]["picks"]] == [1, 2, 3]
+
     def test_a_legacy_run_reports_no_shared_rows_rather_than_failing(self, client: TestClient):
         """Nothing is backfilled: a run recorded before this existed keeps exactly what it had. The
         key must still be present and empty, so the UI can say "not recorded for this run" instead of

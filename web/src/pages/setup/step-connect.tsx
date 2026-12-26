@@ -3,7 +3,6 @@ import { Check, Loader2, X } from "lucide-react";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -17,7 +16,8 @@ import { plural } from "@/lib/format";
 
 import type { StepProps } from "./step-props";
 
-function CheckLine({ label, check }: { label: string; check: ProbeCheck }) {
+/** One check, in the server's own words, which already name what was checked. */
+function CheckLine({ check, message = check.message }: { check: ProbeCheck; message?: string }) {
   return (
     <li className="flex items-start gap-2 text-sm">
       {check.ok ? (
@@ -31,10 +31,7 @@ function CheckLine({ label, check }: { label: string; check: ProbeCheck }) {
           aria-hidden="true"
         />
       )}
-      <span>
-        <span className="font-medium">{label}:</span>{" "}
-        <span className="text-muted-foreground">{check.message}</span>
-      </span>
+      <span className={check.ok ? "text-muted-foreground" : "text-destructive-text"}>{message}</span>
     </li>
   );
 }
@@ -220,20 +217,16 @@ export function StepConnect({ data, update }: StepProps) {
           </p>
         ) : null}
 
-        <div className="space-y-3">
-          {servers.data?.map((server) => (
-            <Card
+        {servers.data?.length ? (
+          <div className="divide-y rounded-xl border bg-card">
+          {servers.data.map((server) => (
+            <div
               key={server.machine_id}
               data-testid={`server-${server.machine_id}`}
+              className="space-y-2 px-4 py-4"
             >
-              <CardContent className="space-y-2 pt-6">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium">{server.name}</span>
-                  {server.owned ? (
-                    <Badge>owned</Badge>
-                  ) : (
-                    <Badge variant="secondary">shared with you</Badge>
-                  )}
                   {server.version ? (
                     <span className="text-xs text-muted-foreground">
                       {server.version}
@@ -291,10 +284,10 @@ export function StepConnect({ data, update }: StepProps) {
                     </Button>
                   ))}
                 </fieldset>
-              </CardContent>
-            </Card>
+            </div>
           ))}
-        </div>
+          </div>
+        ) : null}
       </section>
 
       {/* The common case needs none of this: the first address that answered is already chosen and
@@ -382,28 +375,20 @@ export function StepConnect({ data, update }: StepProps) {
         <Card>
           <CardContent className="space-y-3 pt-6">
             <ul className="space-y-2">
+              <CheckLine check={result.checks.pms_version} />
+              <CheckLine check={result.checks.plex_pass} />
+              {/* A passing check names the libraries, so the count is said once. */}
               <CheckLine
-                label="Plex version"
-                check={result.checks.pms_version}
-              />
-              <CheckLine
-                label="Plex Pass"
-                check={result.checks.plex_pass}
-              />
-              <CheckLine
-                label="Libraries"
                 check={result.checks.libraries}
+                message={
+                  result.checks.libraries.ok
+                    ? `${plural(result.libraries.length, "library", "libraries")}: ${result.libraries
+                        .map((library) => `${library.title} (${plural(library.count, library.type)})`)
+                        .join(", ")}`
+                    : undefined
+                }
               />
             </ul>
-            <p className="text-sm text-muted-foreground">
-              {plural(result.libraries.length, "library", "libraries")}:{" "}
-              {result.libraries
-                .map(
-                  (library) =>
-                    `${library.title} (${plural(library.count, library.type)})`,
-                )
-                .join(", ")}
-            </p>
             {!requiredChecksPass ? (
               <div className="space-y-3">
                 <p className="text-sm text-destructive-text">

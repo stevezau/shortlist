@@ -7,11 +7,12 @@ nightly job is its other caller, so it is not this layer's to own.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from loguru import logger
 from sqlalchemy import String, and_, cast, func, or_
 from sqlalchemy.orm import Session
@@ -48,6 +49,7 @@ from shortlist.server.run_measurements import newest_measurement, privacy_findin
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs, report_service
 from shortlist.server.services.audit import actor_of, add_audit
+from shortlist.server.services.people.avatars import AvatarUnavailable, read_avatar
 from shortlist.server.services.people.user_models import BlockSeedBody, UserPatch, UserPrefs
 from shortlist.server.services.runs.context_builder import ON_SERVER
 from shortlist.server.services.settings.connection_choices import AppNotConfigured, configured_seerr_connection
@@ -562,6 +564,39 @@ class UserPickOutcomeOut(PassthroughModel):
     percent: int | None
     watched_at: str | None
     finished_at: str | None
+
+
+@router.get(
+    "/{user_id}/avatar",
+    response_class=Response,
+    responses={
+        200: {"content": {"image/webp": {}}},
+        204: {"description": "No picture of their own"},
+        304: {"description": "The browser's copy is current"},
+    },
+)
+async def user_avatar(user_id: int, request: Request) -> Response:
+    """This person's own Plex profile picture, or 204 when there is none to show.
+
+    Not 404 for "none": the browser logs an error for each, and most people have no picture.
+    """
+    with request.app.state.sessions() as session:
+        user = session.get(User, user_id)
+        url = user.avatar_url if user is not None and user.removed_at is None else ""
+    # Checked every time, by the picture's own address: after a reinstall the same id can be somebody else, and
+    # a copy kept on trust would put the old face beside the new name.
+    headers = {"Cache-Control": "private, no-cache", "ETag": f'"{hashlib.sha256(url.encode()).hexdigest()[:32]}"'}
+    if url and request.headers.get("if-none-match") == headers["ETag"]:
+        return Response(status_code=304, headers=headers)
+    # The session is closed first: the fetch can take seconds.
+    try:
+        picture = await read_avatar(url) if url else None
+    except AvatarUnavailable:
+        picture = None
+    if picture is None:
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+    body, content_type = picture
+    return Response(body, media_type=content_type, headers=headers)
 
 
 @router.get("/{user_id}/outcomes", response_model=list[UserPickOutcomeOut])

@@ -28,28 +28,14 @@ import { useDebouncedValue } from "@/lib/hooks/use-debounced-value";
 import type { Settings, TestableService } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type PillTone = "ok" | "bad" | "warn" | "neutral";
+type StatusTone = "ok" | "bad" | "warn" | "neutral";
 
-const PILL_TONES: Record<PillTone, string> = {
-  ok: "border-success/40 bg-success/10 text-success",
-  bad: "border-destructive/40 bg-destructive/10 text-destructive-text",
-  warn: "border-warning/40 bg-warning/10 text-warning",
-  neutral: "border-border-strong bg-elevated text-muted-foreground",
+const STATUS_TONES: Record<StatusTone, string> = {
+  ok: "text-success",
+  bad: "text-destructive-text",
+  warn: "text-warning",
+  neutral: "text-muted-foreground",
 };
-
-function StatusPill({ tone, children }: { tone: PillTone; children: ReactNode }) {
-  return (
-    <span
-      className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2 py-px text-xs font-medium leading-4",
-        PILL_TONES[tone],
-      )}
-    >
-      {tone === "ok" && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-success" />}
-      {children}
-    </span>
-  );
-}
 
 /** One editable field on a connection card. `showIf` hides it based on the other fields' values. */
 export type ConnectionField =
@@ -114,9 +100,9 @@ export function ConnectionCard({
   settings,
   fields,
   summary,
+  isSetUp,
   footnote,
   testLabel = "Test",
-  unsetLabel,
   builtInOnly = false,
   headerExtra,
 }: {
@@ -130,28 +116,26 @@ export function ConnectionCard({
    *  own — it is one card either way, and tests should not have to know which backend is selected. */
   testId?: string;
   title: string;
-  /** Whether Shortlist works without this. Shown as a badge, so it is answerable at a glance
-      instead of being the first clause of a paragraph on every card. */
+  /** Whether Shortlist works without this: a required service that isn't set up is a warning. */
   need?: "required" | "optional";
   /** A cost or precondition worth seeing BEFORE going to get a key — "Needs paid Trakt VIP". Given
       its own warning-toned line, because buried mid-sentence is exactly how someone ends up hunting
       for a key they cannot create (issue #73). */
   requires?: string;
-  /** What the service is and what Shortlist does with it. One or two sentences. */
+  /** What the service is and what Shortlist does with it, shown while it isn't set up. */
   purpose: string;
   /** The service's brand mark, shown in the logo tile. */
   glyph: ReactNode;
   settings: Settings;
   fields: ConnectionField[];
-  /** One-line description of the saved config when idle (e.g. the URL, or "API key saved"). */
+  /** One line of the saved config worth reading, such as its address. Never just that a key is saved. */
   summary: string;
+  /** Whether something is on file, for a service with no line to show. Defaults to having a `summary`. */
+  isSetUp?: boolean;
   /** Optional extra line shown under the card when idle — e.g. recent usage the owner should see. */
   footnote?: ReactNode;
   /** Wording for the test button, where the test is not a silent ping: the webhook's posts a message. */
   testLabel?: string;
-  /** What the pill says while an optional service is not set up. "Optional" by default; a service
-   *  that another feature waits on (a request app, the webhook) says "Not set up" instead. */
-  unsetLabel?: "Optional" | "Not set up";
   /** True when the saved choice is "no AI": rows use the built-in picker, which has nothing to
    *  connect. Said as "Not set up" rather than a green "Connected" beside a provider of "None". */
   builtInOnly?: boolean;
@@ -172,7 +156,7 @@ export function ConnectionCard({
   );
   const fieldId = useId();
   // "No AI" is a choice, not something on file: it gets "Set up", never Edit / Test / Remove.
-  const configured = Boolean(summary) && !builtInOnly;
+  const configured = (isSetUp ?? Boolean(summary)) && !builtInOnly;
   // A saved secret belongs to the choice it was saved under (an API key to its provider). Once the
   // form picks another, it must not be shown, sent or kept as that choice's own.
   const orphaned = new Set(
@@ -238,9 +222,8 @@ export function ConnectionCard({
     }
   }, [autoTest, configured, editing, service, test, settings, fields]);
 
-  // One pill says the state in words: whether it works when it is set up, and whether Shortlist
-  // needs it when it isn't. "Connected" only ever comes from a test that passed.
-  const pill: { label: string; tone: PillTone } = builtInOnly
+  // The state in words, once. "Connected" only ever comes from a test that passed.
+  const status: { label: string; tone: StatusTone } = builtInOnly
     ? { label: "Not set up", tone: "neutral" }
     : test.isSuccess && test.data.ok
       ? { label: "Connected", tone: "ok" }
@@ -248,9 +231,9 @@ export function ConnectionCard({
         ? { label: "Connection failed", tone: "bad" }
         : configured
           ? { label: test.isPending ? "Checking…" : "Not tested yet", tone: "neutral" }
-          : need === "required"
-            ? { label: "Not set up", tone: "warn" }
-            : { label: unsetLabel ?? "Optional", tone: "neutral" };
+          : { label: "Not set up", tone: need === "required" ? "warn" : "neutral" };
+  // A test the owner pressed answers in the server's own words, which then stand in for the status.
+  const answered = testRequested && !editing && test.isSuccess && test.data.ok;
 
   const openEditor = () => {
     setValues(initialValues(settings, fields));
@@ -307,31 +290,18 @@ export function ConnectionCard({
       className="scroll-mt-32 rounded-none border-0 bg-transparent shadow-none md:scroll-mt-8"
     >
       <CardHeader className="px-4 py-4 sm:px-5">
-        {/* Wraps, and the name side may shrink: the glyph, the service name and the buttons together
-            held the row open past a 320px screen. */}
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-          <div className="flex min-w-0 flex-1 basis-60 items-start gap-3">
+        {/* On a phone the status sits under the name, so the buttons keep the same place on every card. */}
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="flex min-w-32 flex-1 items-center gap-3">
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border bg-elevated [&>svg]:h-4 [&>svg]:w-4">
               {glyph}
             </span>
-            <div className="min-w-0 space-y-1">
-              <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold leading-6">
-                {title}
-                <StatusPill tone={pill.tone}>{pill.label}</StatusPill>
-                {/* "Optional" says whether it is needed, not whether it is set up — say that too. */}
-                {!configured && need !== "required" && pill.label !== "Not set up" && <span className="sr-only">Not set up</span>}
-              </h3>
-              <p className="max-w-prose text-sm text-muted-foreground">{purpose}</p>
-              {configured && !editing && <p className="break-words text-sm text-foreground/80">{summary}</p>}
-              {builtInOnly && !editing && (
-                <p className="text-sm text-foreground/80">Rows use the built-in picker. Nothing to test.</p>
-              )}
-              {test.isSuccess && test.data.ok && !testRequested && !editing && !builtInOnly && (
-                <TestResult result={test.data} className="text-sm [&>svg]:h-3.5 [&>svg]:w-3.5" />
-              )}
-            </div>
+            <h3 className="flex min-w-0 flex-col text-sm font-semibold leading-6 sm:flex-row sm:flex-wrap sm:gap-x-2">
+              {title}
+              {!answered && <span className={cn("font-normal", STATUS_TONES[status.tone])}>{status.label}</span>}
+            </h3>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-3">
+          <div className="ml-auto flex shrink-0 flex-wrap items-center gap-3">
           {!editing && headerExtra}
           {!editing &&
             (confirmRemove ? (
@@ -397,6 +367,8 @@ export function ConnectionCard({
             ))}
           </div>
         </div>
+        {!configured && <p className="max-w-prose text-sm text-muted-foreground sm:pl-11">{purpose}</p>}
+        {configured && !editing && summary && <p className="break-words text-sm text-muted-foreground sm:pl-11">{summary}</p>}
       </CardHeader>
       {(editing || testRequested || test.isError || (test.isSuccess && !test.data.ok) || footnote) && <CardContent className="px-4 pb-4 pt-0 sm:pl-16 sm:pr-5">
         {editing ? (
@@ -536,8 +508,7 @@ export function ConnectionCard({
             </div>
           </div>
         ) : test.isSuccess ? (
-          // A passing background check is already shown, small, under the summary above; only the
-          // footnote opened this section, so don't say it twice.
+          // A passing background check is the status above; only the footnote opened this section.
           test.data.ok && !testRequested ? null : (
             <TestResult result={test.data} />
           )

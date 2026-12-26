@@ -13,11 +13,7 @@ export function NotFoundPage() {
   const { pathname, search } = useLocation();
   return (
     <div className="space-y-4">
-      <PageHeader
-        className="mb-0"
-        title="Page not found"
-        subtitle="No page at this address."
-      />
+      <PageHeader className="mb-0" title="Page not found" />
       <p className="text-sm text-muted-foreground">
         Address tried:{" "}
         <code className="break-all rounded bg-muted px-1 py-0.5 font-mono text-xs">{`${pathname}${search}`}</code>

@@ -9,7 +9,7 @@ import { EmptyState, QueryBoundary } from "@/components/query-boundary";
 import { SafeModeNotice } from "@/components/safe-mode-notice";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError } from "@/lib/api";
 import { rowsOnTheSharedShelf } from "@/lib/rows/collections";
@@ -66,15 +66,13 @@ function OptionCard({
   action: React.ReactNode;
 }) {
   return (
-    <Card>
-      <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0 space-y-1">
-          <p className="font-medium">{title}</p>
-          <p className="text-sm text-muted-foreground">{body}</p>
-        </div>
-        <div className="shrink-0">{action}</div>
-      </CardContent>
-    </Card>
+    <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0 space-y-1">
+        <p className="font-medium">{title}</p>
+        <p className="text-sm text-muted-foreground">{body}</p>
+      </div>
+      <div className="shrink-0">{action}</div>
+    </div>
   );
 }
 
@@ -169,6 +167,7 @@ export function WatchingAccountPage() {
       </details>
 
       <Step title="Choose how you want to watch">
+        <Card className="divide-y">
         <OptionCard
           title="Take the rows off the Recommended shelf"
           // `collectionsQuery.data ?? []` cannot tell "no row is on the shelf" from "nobody has told
@@ -201,6 +200,7 @@ export function WatchingAccountPage() {
                 )}
                 <Button
                   variant="outline"
+                  className="h-auto min-h-9 whitespace-normal"
                   // Never offer to fix what we have not managed to look at.
                   disabled={!collectionsQuery.isSuccess || !affected.length}
                   loading={shelfOff.isPending}
@@ -230,20 +230,31 @@ export function WatchingAccountPage() {
           }
         />
         {dismiss.isError && (
-          <MutationAlert error={dismiss.error} fallback="Couldn’t save that. Try again." />
+          <div className="p-4">
+            <MutationAlert error={dismiss.error} fallback="Couldn’t save that. Try again." />
+          </div>
         )}
 
         <OptionCard
           title="Use a watching account"
           body="Watch on a second Plex account and keep this one for administering. Shortlist can copy your watch history across."
           action={
-            <Button onClick={() => setChose("transfer")}>
+            // Amber only until the steps are open: their Copy button is the action then.
+            <Button
+              variant={chose === "transfer" ? "outline" : "default"}
+              onClick={() => {
+                setChose("transfer");
+                // The steps scroll into view as they mount; once open, the press has to do it.
+                document.getElementById("watching-account-steps")?.scrollIntoView({ behavior: scrollBehavior() });
+              }}
+            >
               <UserPlus className="h-4 w-4" aria-hidden="true" />
               Set it up
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </Button>
           }
         />
+        </Card>
 
         {chose === "shelf-off" && (
           <p className="rounded-md border border-dashed bg-muted/30 p-3 text-sm">
@@ -474,7 +485,7 @@ export function TransferSteps() {
   const runningDry = transfer.isPending ? transfer.variables?.dry_run : undefined;
 
   return (
-    <div ref={ref} className="min-w-0 scroll-mt-6 [overflow-wrap:anywhere]">
+    <div id="watching-account-steps" ref={ref} className="min-w-0 scroll-mt-6 [overflow-wrap:anywhere]">
       <Step title="Set up the watching account">
         <div className="space-y-2">
           <p className="text-sm text-muted-foreground">

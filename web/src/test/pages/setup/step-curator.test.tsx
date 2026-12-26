@@ -350,3 +350,14 @@ describe("StepCurator — what is saved and what stays open", () => {
     await waitFor(() => expect(screen.getByLabelText(/Server URL/i)).toHaveValue("http://gpu-box:8080/v1"));
   });
 });
+
+describe("StepCurator — None", () => {
+  it("saves it without printing a second copy of what its card says", async () => {
+    putSettings.mockClear();
+    renderStep("openai_compatible");
+    await userEvent.click(await screen.findByRole("button", { name: /^None/ }));
+    await waitFor(() => expect(putSettings).toHaveBeenCalledWith({ "curator.provider": "none" }));
+    await act(async () => {});
+    expect(screen.queryByText(/Built-in picker ready/)).not.toBeInTheDocument();
+  });
+});

@@ -4,7 +4,7 @@ import type { WizardApi } from "@/lib/wizard";
 export interface StepHeader {
   title: string;
   why: string;
-  /** Replaces "Step N of M" in the corner, e.g. "Step 7 of 7 · Done". */
+  /** Replaces "Step N of M" in the corner, e.g. "Step 7 of 7". */
   stepLabel?: string;
   /** A status pill beside the title. */
   badge?: { text: string; variant: "success" | "warning" | "destructive" };

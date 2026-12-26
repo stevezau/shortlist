@@ -169,7 +169,6 @@ function RequestField({
   labelFor,
   description,
   inheriting,
-  overridden,
   globalValue,
   onToggle,
   after,
@@ -179,8 +178,6 @@ function RequestField({
   labelFor?: string;
   description?: ReactNode;
   inheriting: boolean;
-  /** For a field that can be open with nothing chosen: whether a value is. */
-  overridden?: boolean;
   globalValue: string | null;
   onToggle: (usesGlobal: boolean) => void;
   /** Extra content shown regardless of inheriting (the one-person demand warning). */
@@ -201,7 +198,6 @@ function RequestField({
         }
         name={label}
         inheriting={inheriting}
-        overridden={overridden}
         globalValue={globalValue}
         onChange={onToggle}
       />
@@ -247,7 +243,6 @@ function RowFiling({
       label={label}
       description={description}
       inheriting={!opened && !chosen}
-      overridden={chosen}
       globalValue={requestRootFolderGlobal(settings, service)}
       onToggle={(on) => {
         setOpened(!on);

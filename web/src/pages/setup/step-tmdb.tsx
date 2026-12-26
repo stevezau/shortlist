@@ -4,7 +4,6 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
 import { TestResult } from "@/components/test-result";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -207,7 +206,8 @@ export function StepTmdb({ data, update }: StepProps) {
               errorFallback="Couldn’t reach Tautulli. Check the URL and key, then try again."
             />
           )}
-          {data.history_source === "tautulli" && <Badge variant="success">Connected</Badge>}
+          {/* Said here only when the result above isn't already saying it. */}
+          {data.history_source === "tautulli" && !saveAndTest.isSuccess && <p className="text-sm text-success">Connected</p>}
         </div>
       </details>
     </div>

@@ -546,7 +546,7 @@ def _write_unrun_job(app, scope: str, fields: dict[str, object]) -> None:
         enqueue_job_skipped(
             app.state.sessions,
             job_id,
-            str(fields.get("name") or job_id),
+            str(fields.get("name") or "a background job"),
             str(fields["scheduled_for"]),
             could_not_start=scope == SCHEDULE_FAILED_SCOPE,
         )

@@ -177,7 +177,7 @@ describe("StepCustomize after a save", () => {
 
     expect(screen.getByRole("button", { name: "Save & continue" })).toBeDisabled();
     expect(screen.getByText("Enter a name")).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Preview on Plex" })).toHaveTextContent("Your row name");
-    expect(screen.getByRole("region", { name: "Preview on Plex" })).not.toHaveTextContent("{library_name}");
+    expect(screen.getByRole("region", { name: "Preview" })).toHaveTextContent("Your row name");
+    expect(screen.getByRole("region", { name: "Preview" })).not.toHaveTextContent("{library_name}");
   });
 });

@@ -88,7 +88,7 @@ export function BackupPanel() {
 
   return (
     <div className="space-y-4">
-      <div className="space-y-1.5 rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
+      <div className="space-y-1.5 text-sm text-muted-foreground">
         <p>
           Backups hold settings, rows, people, run history and each
           user&rsquo;s original Plex share filters.

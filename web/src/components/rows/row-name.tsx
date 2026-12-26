@@ -4,7 +4,7 @@ import { LIBRARY_NAME, PLACEHOLDER_EXACT, PLACEHOLDER_SPLIT, SEASON, SEASON_EMOJ
 const PLAIN_WORDS: Record<string, string> = {
   user: "each person’s name",
   library_name: "each library",
-  top_seed: "each person’s top title",
+  top_seed: "each person’s latest watch",
   season: "the current season",
   season_emoji: "the season’s emoji",
   theme: "the theme",

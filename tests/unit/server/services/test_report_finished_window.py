@@ -402,7 +402,7 @@ class TestADeltaNeedsAPreviousPeriodToCompareAgainst:
 class TestTheRowLabelIsStable:
     """A title delivered on TWO rows is credited on both with the identical `watched_at` — that is
     what `_apply_outcomes` does — so a tie is the normal case, not an edge. The query has no ORDER BY, so without a
-    stated tie-break the label on "Worth a look" and the recent-watches feed is whichever row the database
+    stated tie-break the label on the recent-watches feed is whichever row the database
     returns first.
     """
 
@@ -656,6 +656,10 @@ class TestRowNamerLabel:
     def test_a_template_that_is_only_a_placeholder_falls_back(self, sessions):
         """A row named "…" names nothing. The ellipsis shows a name was shortened; it is not a name."""
         assert self.label(sessions, "{top_seed}") == "Picked for You"
+
+    def test_an_emoji_beside_a_placeholder_is_not_a_name(self, sessions):
+        """ "🧭…" on the dashboard names nothing."""
+        assert self.label(sessions, "🧭 {theme}") == "row"
 
     def test_a_seasonal_row_reads_as_seasonal(self, sessions):
         """A report spans seasons, so no one season names the row — but two ellipses in a row name nothing."""

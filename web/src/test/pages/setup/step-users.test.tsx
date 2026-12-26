@@ -278,3 +278,14 @@ describe("StepUsers — everyone is pre-selected once per setup", () => {
     expect(update).not.toHaveBeenCalled();
   });
 });
+
+describe("StepUsers — who is what", () => {
+  it("says managed account and little history by the name, with no Type column", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, user_type: "managed", cold_start: true, enabled: true }]);
+    renderStep();
+
+    expect(await screen.findByText("Managed account")).toBeInTheDocument();
+    expect(screen.getByText("Little history")).toHaveClass("text-warning");
+    expect(screen.queryByRole("columnheader", { name: "Type" })).not.toBeInTheDocument();
+  });
+});
