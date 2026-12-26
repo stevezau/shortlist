@@ -6,7 +6,6 @@ and the only credential issued is a local test grant credential.
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -144,12 +143,10 @@ def test_grant_credential_and_stateless_mcp_contracts(tmp_path: Path, monkeypatc
             },
         }
         assert client.post("/mcp", json=body, headers=headers).status_code == 200
-        # This stateless runtime has no session to terminate.  A GET without
-        # SSE acceptance is rejected rather than opening an unbounded stream.
-        assert client.get("/mcp", headers=headers).status_code == 406
-        status, response_headers = client.portal.call(_open_and_disconnect_sse, app, credential)
-        assert status == 200
-        assert response_headers[b"content-type"].startswith(b"text/event-stream")
+        # Stateless: no session to stream to or end. The MCP spec answers a GET with 405 when a server offers no stream,
+        # whatever the client accepts; an open stream here would hold a connection for nothing.
+        assert client.get("/mcp", headers=headers).status_code == 405
+        assert client.get("/mcp", headers={**headers, "Accept": "text/event-stream"}).status_code == 405
         assert client.delete("/mcp", headers=headers).status_code == 405
         assert (
             client.post(
@@ -170,48 +167,6 @@ def test_grant_credential_and_stateless_mcp_contracts(tmp_path: Path, monkeypatc
             ).status_code
             == 403
         )
-
-
-async def _open_and_disconnect_sse(app: FastAPI, credential: str) -> tuple[int, dict[bytes, bytes]]:
-    """Read GET's real response headers, then disconnect without waiting for an SSE event."""
-    started = asyncio.Event()
-    response: dict = {}
-    request_sent = False
-
-    async def receive() -> dict:
-        nonlocal request_sent
-        if not request_sent:
-            request_sent = True
-            return {"type": "http.request", "body": b"", "more_body": False}
-        await started.wait()
-        return {"type": "http.disconnect"}
-
-    async def send(message: dict) -> None:
-        if message["type"] == "http.response.start":
-            response.update(message)
-            started.set()
-
-    scope = {
-        "type": "http",
-        "asgi": {"version": "3.0", "spec_version": "2.3"},
-        "http_version": "1.1",
-        "method": "GET",
-        "scheme": "http",
-        "path": "/mcp",
-        "raw_path": b"/mcp",
-        "query_string": b"",
-        "root_path": "",
-        "client": ("127.0.0.1", 1234),
-        "server": ("localhost", 80),
-        "headers": [
-            (b"host", b"localhost"),
-            (b"accept", b"text/event-stream"),
-            (b"authorization", f"Bearer {credential}".encode()),
-            (b"mcp-protocol-version", b"2025-11-25"),
-        ],
-    }
-    await asyncio.wait_for(app(scope, receive, send), timeout=5)
-    return response["status"], dict(response["headers"])
 
 
 def _create_grant(client: TestClient, *, client_id: str = "http-matrix") -> dict:

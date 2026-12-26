@@ -42,8 +42,8 @@ dependencies = [
     "urllib3>=2.0",
     "starlette>=0.37",
     "anyio>=4.0",
-    "mcp==2.3.0",
-    "Authlib==1.9.11",
+    "mcp==2.4.0",
+    "Authlib==1.9.12",
     # The PMS notification socket (`watching.stream`). google-genai also pulls it into the lock, but it is declared
     # here because we import it directly: a transitive dependency that another package stops needing would break
     # the only source of partial-watch data.
